@@ -41,6 +41,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       # With a GitHub App instead of a token, make its installation token here (actions/create-github-app-token, with the
       # App's id and private key as secrets, the member repositories as its repositories, Contents read) and pass its
       # output as SF_HUB_TOKEN below.

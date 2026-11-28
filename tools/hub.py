@@ -409,9 +409,13 @@ def read_member(reader: Reader, mem: dict) -> dict:
         if not isinstance(pin, dict) or not pin.get("version"):
             raise Unreadable("is not a factory pin (no version)")
         out["pin"] = {"version": str(pin["version"]), "commit": pin.get("commit"), "source": pin.get("source")}
-    except (Unreadable, yaml.YAMLError) as e:
+    except Unreadable as e:
         out["missing"].append("the pin")
         out["why"].append(f"factory-pin.yaml on {branch}: {e}")
+    except yaml.YAMLError as e:  # the parser's message quotes the member's own line, so only where it broke is said (A5-09)
+        mark = getattr(e, "context_mark", None) or getattr(e, "problem_mark", None)
+        out["missing"].append("the pin")
+        out["why"].append(f"factory-pin.yaml on {branch}: does not parse as YAML" + (f" (line {mark.line + 1})" if mark is not None else ""))
     for at in CODEOWNERS_AT:
         try:
             got["codeowners"] = reader.get(mem, branch, at).decode("utf-8", "replace")
@@ -425,7 +429,8 @@ def read_member(reader: Reader, mem: dict) -> dict:
             if not isinstance(w, dict) or w.get("schema") != STATUS_SCHEMA or w.get("kind") != kind:
                 raise Unreadable(f"is not what `hub.py member-status --kind {kind}` writes")
             if str(w.get("repository") or "").lower() != repo.lower():
-                raise Unreadable(f"says it is from {w.get('repository')!r}, not {repo}")
+                raise Unreadable(f"says it is from another repository, not {repo}" if mem["visibility"] == "private"
+                                 else f"says it is from {w.get('repository')!r}, not {repo}")
             if not isinstance(w.get("body"), dict) or w["body"].get("schema") != body_schema:
                 raise Unreadable(f"does not hold a {body_schema}")
             got[kind] = w
@@ -531,7 +536,7 @@ def gather(hub, reader: Reader, show_private: bool = False) -> dict:
         said["shown"] = not (withhold and mem["visibility"] == "private")
         if said["pin"]:
             said["pin"]["relation"] = relation(said["pin"]["version"], m["factory"]["version"])
-        if not said["read"]:
+        if not said["read"]:  # why, in the hub's own words: no line of a member's file is quoted (A5-09)
             not_read.append({"member": mem["repository"], "visibility": mem["visibility"], "how": said["how"], "why": said["why"]})
         elif said["shown"]:
             read.append({k: v for k, v in said.items() if k not in ("why", "read")})
@@ -1115,11 +1120,19 @@ def catalog_problems(hub) -> tuple:
             problems.append(f"{name}: its finding is not beside it ({a.get('href')})")
         elif st.sha_of(a.get("file:checksum")) != sf.sha_file(f) or a.get("file:size") != f.stat().st_size:
             problems.append(f"{name}: its finding's checksum or size is not what the Item gives: the finding was edited after it entered")
+        reg = place_of(hub, m, "openings")
         for ln in it.get("links") or []:
             if ln.get("sf:role") == "opening":
                 target = (path.parent / str(ln.get("href"))).resolve()
-                if not target.is_file():
+                record = None
+                with contextlib.suppress(OSError, ValueError):
+                    record = json.loads(target.read_text()) if target.is_file() else None
+                if not target.is_file() or (reg["inside"] and not target.is_relative_to(reg["path"])):
                     problems.append(f"{name}: the opening's record it links to is not in the registry ({ln.get('href')})")
+                elif not (isinstance(record, dict) and record.get("type") == "Feature" and (record.get("properties") or {}).get("sf:study")
+                          and record.get("id") == ln.get("sf:item")):
+                    problems.append(f"{name}: the file its opening link names is not the opening's record ({ln.get('href')}): an Item of the "
+                                    "registry with the study and the Item id the link gives")
     return problems, len(found)
 
 
@@ -1642,6 +1655,20 @@ def selftest() -> int:
             g1 = gather(hub, clones)
             ok("a member's file that says it is from another repository is not read, with why", any("says it is from" in y for x in g1["report"]["not_read"]
                                                                                                    if x["member"] == PRIV for y in x["why"]))
+            secret = "PRIVATE-MEMBER-SECRET-LINE 4242.4242"  # A5-09: words from a private member's own files, which a public page must not show
+            liar["repository"] = "acme/" + secret.replace(" ", "-")
+            _publish(b, {"report.json": json.dumps(liar), "waiting.json": _g(b, "show", f"{STATUS_BRANCH}:waiting.json")})
+            kept_pin = (b / "factory-pin.yaml").read_text()
+            (b / "factory-pin.yaml").write_text(f"version: 0.1.0\nnotes: [unclosed {secret}\n")
+            _g(b, "commit", "-q", "-am", "a pin that does not parse")
+            g2 = gather(hub, clones)
+            shown_ = [json.dumps(g2["report"]), markdown(g2["report"], g2["waiting"]), html_page(g2["report"], g2["waiting"])]
+            ok("A5-09: a private member whose pin does not parse and whose status names another repository is listed as not read, with "
+               "why in the hub's own words: no line of its files is on the page, in the Markdown or in the JSON",
+               any(x["member"] == PRIV for x in g2["report"]["not_read"]) and not any("PRIVATE-MEMBER-SECRET" in s or "4242.4242" in s for s in shown_)
+               and any("does not parse as YAML (line 2)" in y for x in g2["report"]["not_read"] if x["member"] == PRIV for y in x["why"]))
+            (b / "factory-pin.yaml").write_text(kept_pin)
+            _g(b, "commit", "-q", "-am", "the pin again")
             _status(b, PRIV)
             env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
             me = [sys.executable, str(Path(__file__).resolve())]
@@ -1723,6 +1750,20 @@ def selftest() -> int:
             asset_file.write_bytes(kept_bytes + b"\nedited in the catalog\n")
             ok("a finding edited in the catalog fails the catalog's check by its checksum", any("edited after it entered" in p for p in catalog_problems(hub)[0]))
             asset_file.write_bytes(kept_bytes)
+            item_file = hub / "findings" / fgot["collection"] / "items" / f"{fgot['item']}.json"
+            kept_item = item_file.read_text()
+            relinked = {}
+            for label, target in (("the hub's own README", hub / "README.md"), ("a file of the registry that is not the opening's record",
+                                                                                  hub / "openings" / "catalog.json")):
+                bent = json.loads(kept_item)
+                for x in bent["links"]:
+                    if x.get("sf:role") == "opening":
+                        x["href"] = Path(os.path.relpath(target, item_file.parent)).as_posix()
+                item_file.write_text(json.dumps(bent))
+                relinked[label] = any("opening" in p and ("not in the registry" in p or "not the opening's record" in p) for p in catalog_problems(hub)[0])
+            item_file.write_text(kept_item)
+            ok("A5-10: an Item whose opening link names any other existing file (" + ", ".join(relinked) + ") fails the catalog's check; "
+               "the real link passes", all(relinked.values()) and catalog_problems(hub)[0] == [])
             sf.STAND_INS_COUNT = False
             outside = catalog_problems(hub)[0]
             sf.STAND_INS_COUNT = True

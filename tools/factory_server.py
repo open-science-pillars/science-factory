@@ -639,7 +639,8 @@ class Server:
         elif ext in (".svg", ".html"):
             if ext == ".html":
                 words += (" It is an interactive notebook page: open it in a browser; it loads marimo's page code from a public site, and "
-                          "the outputs are inside the file.")
+                          "the outputs are inside the file. It is a second run of the notebook, as marimo draws its page: it may show what the "
+                          "look never printed, so nothing on it is quotable.")
             shown = {"type": "resource", "resource": {"uri": f"factory://{ws.name}/{rel}/{f['file']}", "mimeType": DRAWINGS[ext],
                                                       "text": data.decode("utf-8", "replace")}}
         elif ext == ".pdf":
@@ -1343,9 +1344,9 @@ def selftest() -> int:
         python = {os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)} | {os.path.realpath(p) for p in sys.path if p}
         outside = sorted({p for kind_, p in ev if kind_ == "open" for rp in [os.path.realpath(p)]
                           if not any(rp == r or rp.startswith(r + os.sep) for r in roots + sorted(python))
-                          and not rp.startswith(("/proc/", "/dev/null")) and rp != str(audit)})
-        check("the server opened no file outside its roots (the workspaces, the wiki, its own tools and factory; Python's own files and "
-              "/proc for the look check apart)", ev and not outside)
+                          and not rp.startswith(("/proc/", "/dev/null")) and rp not in ("/dev/urandom", "/dev/random") and rp != str(audit)})
+        check("the server opened no file outside its roots (the workspaces, the wiki, its own tools and factory; Python's own files, "
+              "/proc for the look check, and the random device a Python built by uv opens to seed `random`, apart)", ev and not outside)
         if outside:
             print("opened outside the roots:", outside[:8])
         check("nothing the server returned holds the secret outside every root", SECRET not in done.stdout + done2.stdout)

@@ -4,7 +4,7 @@ Every review and attack made of this factory, one line per finding: its label, w
 
 **How to read "fixed".** One author made every fix and wrote its self-test. A fix was checked by an attack only where the table of rounds says so. "Fixed" means the attack as shown, and the author's variations on it, no longer work; it does not mean it cannot be done.
 
-**Labels.** A label is the round's prefix and the label the round gave: `P1-S1` is the statistician's first finding in the first red team pass. The independent attacks are `R1-01` to `R1-12`, `R2-01` to `R2-14`, `R3-01` to `R3-05` and `R4-01` to `R4-15`, with the attacker's own label beside each. A test named as a tool is its self-test (`uv run tools/<tool> selftest`, or `--selftest` for the scripts that take it), with the checks' names in quotes where they carry the attack's words; "none named" means the round named no test, and "none" that none applies.
+**Labels.** A label is the round's prefix and the label the round gave: `P1-S1` is the statistician's first finding in the first red team pass. The independent attacks are `R1-01` to `R1-12`, `R2-01` to `R2-14`, `R3-01` to `R3-05`, `R4-01` to `R4-15` and `R5-01` to `R5-11`, with the attacker's own label beside each. A test named as a tool is its self-test (`uv run tools/<tool> selftest`, or `--selftest` for the scripts that take it), with the checks' names in quotes where they carry the attack's words; "none named" means the round named no test, and "none" that none applies.
 
 ## The rounds
 
@@ -22,13 +22,14 @@ Every review and attack made of this factory, one line per finding: its label, w
 | R2 | Second independent attack on the tools | 2026-11-26 | yes | 14: 2 blockers, 4 serious, 8 minor | section 5 | R3 |
 | R3 | Third independent attack, the pull request route included | 2026-11-26 | yes | 5: 1 serious, 4 minor | section 7 | the author only |
 | R4 | Fourth independent attack: the three standings, `verify-acts`, the random draw, the exception's gate, the release fence | 2026-11-27 | yes | 15: 2 blockers, 9 serious, 4 minor | below | the author only |
+| R5 | Fifth independent attack: what was added since R4 (the fence's prepared interpreter, Parquet and DuckDB, STAC and the registry, notebooks, the hub) | 2026-11-28 | yes | 11: 1 blocker, 3 serious, 7 minor | below | the author only |
 | WR | The first real run, on a public monthly global temperature record, by separate agents from the role files | 2026-11-26 | separate agents, two models | 19 | [the change log](../../factory/change-log.jsonl), definition 0.14.0, parts 1 to 5 | the author only |
 
 A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and applied to the documents as they then stood. It found no fault in the tools beyond R1 to R3 and its own list of false statements, which were corrected.
 
 ## What is owed now
 
-- **A fifth independent attack**, on the fixes of R4: the standing asked of the platform at every point of use, the verifier in its own process at a fixed host, the refusal of bytecode and unbound files, the random set aside drawn from the lock's merge commit, the so what required of every study that comes from an exploration, and the reading of dates row by row. Nobody but their author has tested them.
+- **A sixth independent attack**, on the fixes of R5: the interpreter and uv's configuration chosen by the tool from the definition, Parquet read as strictly as text, the registry matching files by checksum across collections, the catalog asked again at the opening, and the minor fixes. Nobody but their author has tested them, and R4's fixes were attacked again only where R5 reached them.
 - **A first run on GitHub**: the workflow in `factory/harnesses/github/`, the required check, the recording job, and `verify-acts` asking GitHub itself. None has ever run there. Step 7 of that folder's checklist is that run.
 - **A real model run** of the three judges in `factory/scorers/`, and of the agents under the Claude Code harness (`factory/harnesses/claude-code/`), whose per-call check has never been called by Claude Code.
 
@@ -107,6 +108,24 @@ A red-team agent that built none of the tools and made none of the earlier fixes
 | R4-13 | A4-13, minor | `TZ` decided whether the last period had ended | Fixed: the date is the UTC date | `sf.py`: "A4-13" |
 | R4-14 | A4-14, minor | A study from a release exploration always came out exploratory | Fixed: an exploration that set a release aside explored the data up to the cut-off, also as 0.15.0 wrote its line | `explore.py`: "A4-14" (two checks) |
 | R4-15 | A4-15, minor | The contribution statement credited names from a hand-written file as accounts that approved | Fixed: names handed to the tool are shown as handed, with their standing; only an answer asked now names a person as confirmed | `sf.py`: "A4-15" |
+
+## R5: the fifth independent attack
+
+A red-team agent that built none of the tools and made none of the earlier fixes, on a plain copy of definition 0.22.0, running as root on Linux with Landlock 7, with no network beyond uv fetching packages. Its report is not kept in the repository; this table is its summary. The fence itself, once up, held against every route tried; the holes were before it and beside it. Its lesson: anything that runs before the fence is part of the fence, so the tool chooses all of it. These fixes are tested by their author only: 36 new checks reproduce the attacks and their variations, and 32 of them were seen to fail in a copy with each fix undone; the other four are controls that pass either way (a clean Parquet file still runs, the pin is read from the definition, a `{python}` look's receipt names its interpreter, a key the definition does not know is refused).
+
+| Label | Theirs, severity | What was shown | What became of it | Test |
+|---|---|---|---|---|
+| R5-01 | A5-01, blocker | A look's `requires-python` named a program beside it, which uv ran outside the fence, as root, before the fence went up; the same route served a session, a plan's steps and a recheck | Fixed: the interpreter is the Python the definition pins (`scripts.python`), found by uv among its own installs or the system's and checked by path and checksum, which the receipt records; a header or `--python` that chooses another, `[tool.uv]`, or a dependency by address is refused before uv runs | `explore.py`, `sf.py`, `check_factory.py`: "A5-01" (ten checks) |
+| R5-02 | A5-02, serious | Window dates in a nested, text or integer column, or in the footer, entered a look while the same date in CSV was refused | Fixed: every column at every depth, the names and the footer are read as text, and whole numbers as days, seconds and YYYYMMDD; a time with an offset is read in UTC | `explore.py`: "A5-02" (three checks); `stac.py`: "A5-02" |
+| R5-03 | A5-03, minor | Importing `_duckdb` before `duckdb` gave an unlocked connection | Fixed: the guard locks whichever is imported first; loading the compiled module by its file path is a stated limit (row 2.4) | `explore.py`: "A5-03" |
+| R5-04 | A5-04, serious | The registry missed the same file opened under another collection name | Fixed: a file counts by its checksum in any collection; another collection's overlapping query is named; before and after the lock are compared as moments; an opening in any folder of the registry's tree is read | `openings.py`: "A5-04" (four checks) |
+| R5-05 | A5-05, serious | A `uv.toml` in any folder above a look or a study chose the package index, unrecorded | Fixed: uv runs with `--no-config` in an empty folder of the tool's and a configuration the tool writes; packages come from the definition's index, which the receipt records with what was installed; an index set in the environment is refused | `explore.py`, `sf.py`, `check_factory.py`: "A5-05" (six checks) |
+| R5-06 | A5-06, minor | A fenced script learned a set-aside file's size and times by `stat` | Not closed: Landlock does not mediate `stat`, and the fence makes no mount namespace; stated in row 2.2 and in every receipt | `explore.py`: "A5-06" |
+| R5-07 | A5-07, minor | A notebook's exported page, a second run, showed a number the look never printed | Fixed by marking: the page is a second run, not quotable, in its receipt, the lock request, the so-what question and the factory server; a number only the page shows is refused in a lead | `explore.py`: "A5-07" |
+| R5-08 | A5-08, minor | Outputs on a markdown cell survived the strip | Fixed: outputs come off every kind of cell | `explore.py`: "A5-08" |
+| R5-09 | A5-09, minor | A private member's unparsable pin was quoted on a public hub page by the parser's message | Fixed: a reason is in the hub's own words (the line number only), and a private member's file is never quoted | `hub.py`: "A5-09" |
+| R5-10 | A5-10, minor | The opening checked the catalog's coverage only; a redirect or a `next` link left the catalog's origin; the hub's catalog took any file as an opening's record | Fixed: the opening asks for the Items the lock bound and refuses, unused, one gone or republished; redirects and `next` links stay on one scheme, host and port; the opening link must be the registry's record. A catalog that lies about coverage is a stated limit (list 4) | `openings.py`, `stac.py`, `hub.py`: "A5-10" (five checks) |
+| R5-11 | A5-11, minor | `recheck` of a look logged without `ran_in` ran with the kernel fence off | Fixed: it runs in the fence, in a copy without the log, and is refused where the fence cannot be put up | `explore.py`: "A5-11" (two checks) |
 
 ## WR: the first real run
 

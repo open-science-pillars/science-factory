@@ -494,6 +494,7 @@ FACTORY = {
         "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", SO_WHAT_ROUTES), "harness": TEXT, "repository": TEXT,
                     "answers!": STRINGS, "evidence!": TEXT, "not_held_by_the_tool": TEXT},
         "rules_for_people": STRINGS},
+    "scripts": {"python!": TEXT, "package_index!": TEXT},
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
     "runner_contract!": {"keys!": ("map", TEXT), "rules_for_every_runner": STRINGS},
     "measure": {"scorecard": TEXT, "judges": TEXT, "blind_test_of_the_system": TEXT,
@@ -790,6 +791,12 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             if n not in STAGE_CHECKS:
                 bad("references", f"factory.yaml: stage {sid}: `done_when` names `{n}`, which the study tool cannot check "
                                   f"(it can check: {', '.join(STAGE_CHECKS)})")
+    pins = spec.get("scripts") if isinstance(spec.get("scripts"), dict) else {}
+    if "python" in pins and not re.fullmatch(r"3\.\d{1,2}(\.\d{1,3})?", str(pins["python"])):
+        bad("form", f"factory.yaml: scripts.python is `{pins['python']}`, which is not a Python version such as 3.13: the interpreter "
+                      "every script runs under is pinned by version, never by a path or a program's name")
+    if "package_index" in pins and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?", str(pins["package_index"])):
+        bad("form", f"factory.yaml: scripts.package_index is `{pins['package_index']}`, which is not an https address of a package index")
     where = spec.get("where_it_runs") if isinstance(spec.get("where_it_runs"), dict) else {}
     for k in ("default", "tests"):
         if k in where and where[k] not in runners:
@@ -1432,6 +1439,15 @@ def selftest() -> int:
              lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "plan: examples/stand-alone/system-trial", "plan: examples/nowhere"), "no analysis-plan.yaml is there")
         case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/maap.yaml", "  cancel:", "  stop:"),
              "does not have exactly the keys")
+        case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
+             lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "/tmp/planted/python3"'), "scripts.python is `/tmp/planted/python3`")
+        case("A5-01: the definition pins the scripts' interpreter by a program's name", lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "pypy"'),
+             "scripts.python is `pypy`")
+        case("A5-05: the definition names a package index that is not an https address",
+             lambda d: edit(d, "factory.yaml", "  package_index: https://pypi.org/simple", "  package_index: http://127.0.0.1:9/simple"),
+             "scripts.package_index is `http://127.0.0.1:9/simple`")
+        case("A5-05: a key under scripts the tool does not know", lambda d: edit(d, "factory.yaml", "  package_index: https://pypi.org/simple",
+             "  package_index: https://pypi.org/simple\n  find_links: /tmp/wheels"), "find_links")
         case("where_it_runs names a runner that is not a file", lambda d: edit(d, "factory.yaml", "  tests: local", "  tests: laptop"),
              "where_it_runs.tests names `laptop`")
         case("a checker that is not pinned by a checksum", lambda d: edit(d, "checkers.yaml", "sha256: cc11ab5f", "sha256: latest-cc11ab5f"),

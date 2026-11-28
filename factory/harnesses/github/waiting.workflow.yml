@@ -36,6 +36,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: What waits on a person, in plain words, to the job summary
         env:
           GH_TOKEN: ${{ github.token }}

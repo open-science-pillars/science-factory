@@ -373,6 +373,11 @@ FIGURES = (".svg", ".png", ".pdf", ".jpg", ".jpeg")  # what a look may leave in 
 MARIMO = "marimo==0.26.0"
 MARIMO_CACHE = "__marimo__"  # where marimo keeps a notebook's outputs beside it; never kept in an exploration
 PAGE = ".html"               # a notebook's exported page: a figure a person opens in a browser, kept by checksum
+# A notebook's exported page is a second run of the notebook (marimo runs its cells again to draw the page, with
+# `mo.running_in_notebook()` true), after the look, in the same folder and fence. It can show what the look never printed, so
+# it is a figure to look at and never a source of numbers: only the look's printed output is quotable (A5-07).
+SECOND_RUN = ("a second run of the notebook, as marimo draws its page, after the look and in the same folder and fence: it may show "
+              "what the look never printed, so nothing on it is quotable; the look's numbers are what it printed")
 NEW_NOTEBOOK = (f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\nimport marimo\n\n'
                 'app = marimo.App()\n\n\n@app.cell\ndef _():\n    import marimo as mo\n    return (mo,)\n\n\n'
                 'if __name__ == "__main__":\n    app.run()\n')
@@ -825,6 +830,10 @@ def release_problems_in_file(f: Path, cut: str) -> tuple:
         return past_cut_off_text(f, cut), []
     cutd = dt.date.fromisoformat(cut) if cut else dt.date.min
     later = sorted({span_words(a, b) for _i, a, b in rep["dated"] if b > cutd})
+    if rep.get("parquet"):  # the rest of a Parquet file, read as text, and its whole numbers read as dates (A5-02)
+        t = parquet_reading(f)
+        later = sorted(set(later) | set(past_cut_off("\n".join(t.get("texts") or []), cut))
+                       | {d.isoformat() for vals in (t.get("integers") or {}).values() for v in vals for d in integer_dates(int(v)) if d > cutd})
     undated = rep["undated"] if (rep["dated"] or rep["dated_columns"]) else []
     return later, undated
 
@@ -1062,6 +1071,39 @@ def parquet_reading(f: Path) -> dict:
     return PARQUET_READ[key]
 
 
+EPOCH = dt.date(1970, 1, 1)
+EPOCH_UNITS = (("days", 1), ("seconds", 86400), ("milliseconds", 86400 * 10**3), ("microseconds", 86400 * 10**6), ("nanoseconds", 86400 * 10**9))
+
+
+def integer_dates(v: int) -> list:
+    """Every day a whole number could stand for when it is a date written as a number: days, seconds, milliseconds,
+    microseconds or nanoseconds since 1970, or YYYYMMDD. Only days from 1900 up to a year from today are kept; a number that
+    is a measured value may read as a date too, and the fence then refuses it (A5-02)."""
+    out, top = [], dt.date.today() + dt.timedelta(days=366)
+    for _unit, per in EPOCH_UNITS:
+        with contextlib.suppress(OverflowError, ValueError):
+            d = EPOCH + dt.timedelta(days=v // per)
+            if dt.date(1900, 1, 1) <= d <= top:
+                out.append(d)
+    if 19000101 <= v <= 22001231:
+        with contextlib.suppress(ValueError):
+            out.append(dt.date(v // 10000, v // 100 % 100, v % 100))
+    return out
+
+
+def parquet_more_problems(t: dict, sa: dict, shown: str) -> list:
+    """What the fence finds in a Parquet file beyond its date columns and its text columns: a window date or a set-aside name
+    anywhere in its other columns, at any depth, in its column names or its footer, read as text; and a whole number anywhere,
+    not typed as a date, that reads as a date inside the window (see `integer_dates`)."""
+    out = [q.replace(f"`{shown}` (read as text)", f"`{shown}`") for q in text_problems("\n".join(t.get("texts") or []), sa, f"`{shown}` (read as text)")]
+    for col, vals in sorted((t.get("integers") or {}).items()):
+        hits = sorted({d for v in vals for d in integer_dates(int(v)) if in_any(d, sa)})
+        if hits:
+            out.append(f"`{shown}` holds whole numbers in its column `{col}` that read as dates inside the set-aside window (the first "
+                       f"{hits[0].isoformat()}): a date written as a number (days or seconds since 1970, or YYYYMMDD) is a date")
+    return out
+
+
 def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> list:
     """Why a Parquet file crosses the fence, read with DuckDB in this process: the row-group statistics of its date columns
     first (a quick check), then every row's date in full (the confirmation), against the set-aside window; the text of its
@@ -1095,6 +1137,7 @@ def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> li
         hit = next((tok for v in vals for tok in toks if names_token(str(v).casefold(), tok, sa)), None)
         if hit:
             out.append(f"`{shown}` holds `{hit}`, which was set aside, in its column `{col}`")
+    out += [q for q in parquet_more_problems(t, sa, shown) if q not in out]
     return out
 
 
@@ -1398,7 +1441,7 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
                 raise Refused(f"`{f['word']}` changed between the fence's reading of it and its copy into the look's folder; nothing was run")
         script = next((work / f["at"] for f in placed if f.get("role") == "script"), work / placed[0]["at"])
         try:
-            ready = fence.prepare_interpreter(list(launcher_words), script, scratch / "private")
+            ready = fence.prepare_interpreter(list(launcher_words), script, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
         except fence.Cannot as why:
             raise Refused(f"the look was not run: {why}")
         words = [ready["python"], *argv_as_run[len(launcher_words):]]
@@ -1458,6 +1501,7 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
                 ran["fence"]["tools_changed"] = sorted(set(ran["fence"].get("tools_changed") or []) | set(second["fence"]["tools_changed"]))
         return {"code": code, "out": out, "err": err, "ended": ended, "confined": ran["confined"], "fence": ran["fence"],
                 "left_alive": ran["left_alive"], "interpreter": ready["how"], "settings": ready["settings"], "environment": sorted(env),
+                "interpreter_file": ready.get("interpreter"),
                 "log_changed": log_changed, "meddled": meddled, "new": new, "changed": changed, "odd": odd, "scratch": scratch,
                 "then": None if second is None else {k: second.get(k) for k in ("code", "out", "err", "not_run", "confined")}
                 | {"why_not": (second.get("fence") or {}).get("why_not")}}
@@ -1521,9 +1565,12 @@ def stripped_ipynb(nb: dict) -> dict:
     """The notebook without what `ipynb_left` counts: its code, its words and its other metadata as they were."""
     nb = json.loads(json.dumps(nb))
     for c in nb.get("cells") or []:
-        if isinstance(c, dict):
+        if isinstance(c, dict):  # every kind of cell: a markdown or raw cell given outputs carries them as a code cell would (A5-08)
             if c.get("cell_type") == "code":
                 c["outputs"], c["execution_count"] = [], None
+            else:
+                c.pop("outputs", None)
+                c.pop("execution_count", None)
             c.pop("attachments", None)
             if isinstance(c.get("metadata"), dict):
                 c["metadata"].pop("execution", None)
@@ -1569,7 +1616,7 @@ def run_marimo(x: Exploration, sa: dict, files: dict, words: list) -> tuple:
         stub.write_text(f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\n')
         for name, src in files.items():
             shutil.copyfile(src, scratch / "work" / name)
-        ready = fence.prepare_interpreter(["uv", "run"], stub, scratch / "private")
+        ready = fence.prepare_interpreter(["uv", "run"], stub, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
         env = fence.minimal_environment(scratch, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name))
         with x.held():
             ran = fence.run_fenced([ready["python"], "-m", "marimo", *words], scratch / "work", env, scratch,
@@ -2098,7 +2145,7 @@ def cmd_look(x: Exploration, a) -> None:
     figures = [{"file": rel, "sha256": sha_, "bytes": (x.d / rel).stat().st_size} for rel, sha_ in sorted(wrote.items())
                if rel.startswith("figures/") and Path(rel).suffix.lower() in FIGURES]
     if page and page in wrote:  # the notebook's page: a figure a person opens in a browser
-        figures.append({"file": page, "sha256": wrote[page], "bytes": (x.d / page).stat().st_size, "page": "a marimo notebook's page, exported after the run"})
+        figures.append({"file": page, "sha256": wrote[page], "bytes": (x.d / page).stat().st_size, "page": SECOND_RUN, "quotable": False})
     crossing += [f"set-aside data appeared at {p}" for p in set_aside_present(sa)]
     inputs = [{"word": f["word"], "sha256": f["sha256"], "bytes": f["bytes"]} for f in placed if f["role"] != "script"]
     parquet_read = {f["word"]: parquet_in_words(Path(os.path.normpath(x.d / f["from"]))) for f in placed
@@ -2107,14 +2154,14 @@ def cmd_look(x: Exploration, a) -> None:
     how = {"folder": "a scratch folder that held the files below and nothing else", "confined": ran["confined"], "placed": placed,
            "argv_as_run": argv_as_run, "not_kept": not_kept, "processes_ended": ran["ended"],
            "fence": ran["fence"], "interpreter": ran["interpreter"], "environment": ran["environment"],
-           "launcher_settings": ran["settings"]}
+           "launcher_settings": ran["settings"], "interpreter_file": ran.get("interpreter_file")}
     if parquet_read:
         how["parquet_read_by_the_fence"] = parquet_read
     if notebook:
         how["notebook"] = {"kind": "marimo", "run_as": "a script, top to bottom in the order its cells depend on each other (python NOTEBOOK)",
                            "numbers": "only what the notebook printed is the look's output; what a cell shows without printing is not"}
         if page:
-            how["notebook"]["page"] = ({"file": page, "sha256": wrote[page], "exported": "after the run, in the same folder and fence"} if page in wrote
+            how["notebook"]["page"] = ({"file": page, "sha256": wrote[page], "exported": SECOND_RUN, "quotable": False} if page in wrote
                                        else {"file": None, "not_exported": (f"the export ended {exported['code']}: " + (exported.get("why_not") or (exported["err"] or "").strip()[-300:]))
                                              if exported else "the look did not end well, so its page was not exported"})
     if converted:
@@ -2137,7 +2184,7 @@ def cmd_look(x: Exploration, a) -> None:
         print(err, end="" if err.endswith("\n") else "\n", file=sys.stderr)
     print(f"[{lid} logged ({WAY}), exit {code}, {len(inputs)} file(s) named, output in {out_rel}"
           + (f", {len(figures)} figure(s): {', '.join(f_['file'] for f_ in figures)}" if figures else "")
-          + ("; the script could open only the system's folders and its own scratch folder" if ran["confined"] == CONFINED_BY_THE_KERNEL
+          + ("; the script could open only the system's folders, its interpreter and its own scratch folder" if ran["confined"] == CONFINED_BY_THE_KERNEL
              else "; NOT confined by the kernel on this machine: the script ran in a scratch folder, and a path it built itself was not stopped ("
                   + str(ran["fence"].get("why_not")) + ")")
           + (f"; {len(not_kept)} file(s) it wrote were not kept" if not_kept else "")
@@ -2229,7 +2276,7 @@ def cmd_session(x: Exploration, a) -> None:
                 raise Refused(f"`{tok}` changed while it was copied into the session's folder; nothing is opened")
             placed.append({"word": tok, "at": at, "sha256": sf.sha_file(g), "bytes": g.stat().st_size})
         try:
-            ready = fence.prepare_interpreter(["uv", "run"], work / nb_at, scratch / "private")
+            ready = fence.prepare_interpreter(["uv", "run"], work / nb_at, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
         except fence.Cannot as why:
             raise Refused(f"the session was not opened: {why}")
         token, port = secrets.token_urlsafe(24), int(a.port) if a.port else free_port()
@@ -2250,7 +2297,8 @@ def cmd_session(x: Exploration, a) -> None:
             first = sf.sha_file(f)
             put("session.started", {"session": sid, "notebook": word, "notebook_sha256": first, "new_notebook": new, "data": placed,
                                     "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready["python"]),
-                                    "interpreter": ready["how"], "fence": "kernel" if kernel else SCRATCH_ONLY})
+                                    "interpreter": ready["how"], "interpreter_file": ready.get("interpreter"),
+                                    "packages_from": ready.get("settings"), "fence": "kernel" if kernel else SCRATCH_ONLY})
             box, keeper, stop = {}, {}, {}
 
             def serve() -> None:
@@ -2445,20 +2493,31 @@ def cmd_recheck(x: Exploration, a) -> None:
         old = fence.make_scratch("sf-recheck-")
         copy = x.d.parent / f".recheck-{os.getpid()}"  # a copy at the same depth, so the look's relative paths still resolve
         separate = d.get("streams") == "separate"  # a look logged before the tool kept standard error apart has both in its output
-        try:
-            shutil.copytree(x.d, copy, symlinks=True)
+        try:  # the copy holds no log; the script runs in the kernel fence where the machine has one, as every look does (A5-11)
+            shutil.copytree(x.d, copy, symlinks=True, ignore=lambda folder, names: [n for n in names if Path(folder) == x.d and n == x.log.name])
             at_script = d["argv"].index(receipt["script"]["word"], 1)
-            ready = fence.prepare_interpreter(d["argv"][:at_script], copy / receipt["script"]["word"], old / "private")
+            ready = fence.prepare_interpreter(d["argv"][:at_script], copy / receipt["script"]["word"], old / "private",
+                                              pin=sf.scripts_pin(), untrusted=[x.d, copy])
+            named = [os.path.normpath(copy / i["word"]) for i in d["inputs"]]
+            readable = [*ready["read"], str(old / "private"), str(copy), *(q for q in named if os.path.isfile(q))]
             again = fence.run_fenced([ready["python"], *d["argv"][at_script:]], copy, fence.minimal_environment(old, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name)),
-                                     old, ready["read"], [str(copy)], kernel=False, merged=not separate)
+                                     old, readable, [str(copy), *(str(old / sub) for sub in ("tmp", "cache", "home"))],
+                                     never_read=[str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []],
+                                     never_write=[str(x.d)], kernel=bool(landlock()), merged=not separate)
+            if again["not_run"]:
+                raise Refused("the look was not run again: this machine has a kernel fence, and it could not be put up or did not hold ("
+                              + str(again["fence"].get("why_not")) + "). A recheck does not fall back to running without it")
             code, out = again["code"], again["out"]
+            confined_again = again["confined"]
         except fence.Cannot as why:
             raise Refused(f"the look was not run again: {why}")
         finally:
             shutil.rmtree(old, ignore_errors=True)
             shutil.rmtree(copy, ignore_errors=True)
         pinned = ("this look was logged before looks ran in a scratch folder: only its script and the files its command names are "
-                  "the same by checksum, and a file the script opens without the command naming it is not pinned")
+                  "the same by checksum, " + ("and the kernel kept it to a copy of the exploration without its log, those files and the "
+                                             "system's folders" if confined_again == CONFINED_BY_THE_KERNEL else
+                                             "and this machine has no kernel fence, so a file the script opens without the command naming it is not pinned"))
         same = sf.sha_text(head + out) == d["output_sha"] and code == d["exit_code"]
         how = "the output is identical to what was logged"
         if not same and not separate and code == d["exit_code"]:
@@ -3106,7 +3165,7 @@ def figures_for_the_question(lead: dict, x: Exploration) -> list:
     out = ["**Figures to look at.**", ""]
     for file, shows in figs:
         out.append(f"- [{shows}](../{file})" + (" (an interactive notebook page: open it in a browser; it loads marimo's page code from a "
-                                                   "public site, and the outputs are inside the file)" if file.endswith(PAGE) else ""))
+                                                   f"public site, and the outputs are inside the file. It is {SECOND_RUN})" if file.endswith(PAGE) else ""))
     return out + [""]
 
 
@@ -5869,6 +5928,199 @@ def selftest() -> int:
         ok("once the final notebook has run as a look, the lead may quote what that look printed" + (f" (the look said: {final_look[:300]})" if final_look else ""),
            sessions_of(nbs.events())[0]["run_as_a_look"] == last(nbs.events(), "look.run")["data"]["id"]
            and "rows now 12" in last(nbs.events(), "look.run")["data"]["out_head"])
+
+        # ================= the fifth independent attack (TOOL-ATTACK-5), finding by finding =================
+        # A5-01: a look chose its own interpreter through its header, and a program it planted ran outside the fence first
+        a5 = fresh("E-A5", subject="reach_id=R50,gauge=G50")
+        known(a5)
+        marker = tmp / "a5-ran-outside-the-fence.txt"
+        prog = a5.d / "looks" / "py.sh"
+        prog.write_text(f"#!/bin/sh\necho ran > {marker}\nexec {sys.executable} \"$@\"\n")
+        prog.chmod(0o755)
+        heads = {"a program by its path": f'# requires-python = "{prog}"\n', "a program beside the script": '# requires-python = "./py.sh"\n',
+                 "a program's name": '# requires-python = "python3.12"\n', "a Python the definition does not pin": '# requires-python = ">=3.99"\n',
+                 "uv's own settings": '# [tool.uv]\n# python-preference = "only-system"\n',
+                 "an index of its own": '# dependencies = ["pyyaml"]\n# [tool.uv]\n# index-url = "http://127.0.0.1:9/simple"\n',
+                 "a package by a file address": f'# dependencies = ["pyyaml @ file://{a5.d}/x.whl"]\n',
+                 "an option among its dependencies": '# dependencies = ["--index-url=http://127.0.0.1:9/simple", "pyyaml"]\n',
+                 "a header that does not parse": '# requires-python = \n'}
+        refused_a5 = {}
+        for n_, (label, head) in enumerate(heads.items()):
+            before_ = count(a5.events(), "look.run")
+            said_ = look(a5, ["uv", "run", script(a5, f"head{n_}.py", "# /// script\n" + head + "# ///\nprint('ran')\n")])
+            refused_a5[label] = (not marker.exists() and count(a5.events(), "look.run") == before_ and "not run" in said_
+                                 and ("header" in said_ or "pins Python" in said_))
+        ok("A5-01: a look whose header chooses its interpreter, its index or a source of packages (" + ", ".join(heads) + ") is not run, "
+           "and nothing it names runs outside the fence" + (f" (not refused: {[k for k, v in refused_a5.items() if not v]})"
+                                                             if not all(refused_a5.values()) else ""), all(refused_a5.values()) and not marker.exists())
+        ok("A5-01: `uv run --python` naming another Python than the definition pins is refused; a path is refused before that",
+           "another interpreter than the one the definition pins" in look(a5, ["uv", "run", "--python", "3.12", script(a5, "p.py", "print('p')\n")])
+           and "does not name a Python version" in look(a5, ["uv", "run", "--python", str(prog), "looks/p.py"]) and not marker.exists())
+        nb_bad = script(a5, "bad_nb.py", nb_head.replace('# requires-python = ">=3.11"', f'# requires-python = "{prog}"') + reads_rows + nb_tail)
+        ok("A5-01: a notebook session whose notebook names a program as its interpreter is not opened, and the program never runs",
+           "the session was not opened" in said(cmd_session, a5, A(by=PERSON, notebook=nb_bad, data=[str(data)], idle_minutes=1)) and not marker.exists())
+        for folder_ in (a5.d, a5.d / "looks", a5.d.parent):  # A5-05: uv's own configuration beside the look and in every folder above it
+            (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
+                                             '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
+        (a5.d / "looks" / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\n[tool.uv]\nindex-url = "http://127.0.0.1:9/simple"\n')
+        (a5.d / "looks" / ".python-version").write_text(str(prog) + "\n")
+        dep_ = script(a5, "dep.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["pyyaml"]\n# ///\n'
+                      "import sys, yaml\nprint('yaml', bool(yaml.__version__), sys.version_info[:2])\n")
+        said_dep = look(a5, ["uv", "run", dep_])
+        e = last(a5.events(), "look.run")["data"]
+        file_ = (e.get("ran_in") or {}).get("interpreter_file") or {}
+        ok("A5-05: uv.toml beside the look and above it, a pyproject.toml and a .python-version there steer nothing: the look runs from "
+           "the definition's index and the pinned Python, and its receipt says where its packages came from" + (f" (the look said: {said_dep[:300]})" if said_dep else ""),
+           said_dep == "" and "yaml True" in e["out_head"] and not marker.exists()
+           and e["ran_in"]["launcher_settings"]["package_index"] == fence.PIN["package_index"] == sf.scripts_pin()["package_index"]
+           and "only the file the tool wrote" in e["ran_in"]["launcher_settings"]["uv_configuration"]
+           and any(q.startswith("pyyaml-") for q in e["ran_in"]["launcher_settings"]["installed"]))
+        ok("A5-01: the receipt records the interpreter truthfully: its real path, outside the exploration and the scratch folder, its "
+           "checksum, and the version the definition pins",
+           file_.get("sha256") == sf.sha_file(Path(file_.get("real") or "/nonexistent")) and not Path(file_["real"]).is_relative_to(tmp)
+           and str(file_.get("version", "")).startswith(sf.scripts_pin()["python"] + ".") and "never the script's" in file_["chosen_by"]
+           and file_["sha256"][:16] in e["ran_in"]["interpreter"])
+        os.environ["UV_INDEX_URL"] = "http://127.0.0.1:9/simple"
+        try:
+            said_env = look(a5, ["uv", "run", dep_])
+        finally:
+            os.environ.pop("UV_INDEX_URL", None)
+        ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "definition's index" in said_env)
+        for folder_ in (a5.d, a5.d / "looks", a5.d.parent):
+            (folder_ / "uv.toml").unlink()
+        ok("A5-01: a {python} look's receipt names the tool's own interpreter by path and checksum",
+           look(a5, ["{python}", script(a5, "own.py", "print('own')\n")]) == ""
+           and last(a5.events(), "look.run")["data"]["ran_in"]["interpreter_file"]["sha256"] == sf.sha_file(Path(os.path.realpath(sys.executable))))
+
+        # A5-02: dates in a Parquet file anywhere but a top-level date column, and the same row in CSV
+        a5pq = tmp / "a5-parquet"
+        a5pq.mkdir()
+        xp5 = fresh("E-A5-PQ", subject="reach_id=R51,gauge=G51", set_aside_window="2025-01-01:2025-12-31", working_data=[str(a5pq)])
+        known(xp5)
+        size_ = script(xp5, "size.py", "import sys\nprint('bytes', len(open(sys.argv[1], 'rb').read()))\n")
+        hidden = {"a list of dates": "SELECT DATE '2024-06-01' + i::INTEGER AS day, [DATE '2025-03-01' + i::INTEGER] AS obs_list FROM range(5) t(i)",
+                  "a struct": "SELECT DATE '2024-06-01' AS day, {'t': DATE '2025-05-01', 'v': 4242.4242} AS reading FROM range(2)",
+                  "a text column": "SELECT DATE '2024-06-01' AS day, '2025-07-04' AS label, 9.5 AS v FROM range(3)",
+                  "a map's keys": "SELECT DATE '2024-06-01' AS day, MAP {'2025-08-01': 7.7} AS m",
+                  "an integer column of days since 1970": "SELECT DATE '2024-06-01' AS day, 20200 + i::INTEGER AS k, 1.0 AS v FROM range(3) t(i)",
+                  "an integer column of seconds since 1970": "SELECT DATE '2024-06-01' AS day, 1745000000::BIGINT AS k, 1.0 AS v",
+                  "an integer column as YYYYMMDD": "SELECT DATE '2024-06-01' AS day, 20250704 AS k",
+                  "a nested integer": "SELECT DATE '2024-06-01' AS day, [{'k': 20200}] AS deep"}
+        caught = {}
+        for n_, (label, sql) in enumerate(hidden.items()):
+            caught[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"h{n_}.parquet", sql, a5pq))])
+        con_ = st_.duck([a5pq])
+        con_.execute(f"COPY (SELECT DATE '2024-06-01' AS day, 1.0 AS v) TO {st_.sql_text(str(a5pq / 'kv.parquet'))} "
+                     "(FORMAT parquet, KV_METADATA {note: 'SITEB 2025-09-09 value 4242.4242'})")
+        con_.close()
+        caught["the footer's key-value metadata"] = "set-aside window" in look(xp5, ["{python}", size_, str(a5pq / "kv.parquet")])
+        (a5pq / "same.csv").write_text("day,label,v\n2024-06-01,2025-07-04,9.5\n")
+        ok("A5-02: Parquet is read at least as strictly as text: a window date in " + ", ".join(caught) + " refuses the file, as the same "
+           "date in CSV does" + (f" (let through: {[k for k, v in caught.items() if not v]})" if not all(caught.values()) else ""),
+           all(caught.values()) and "set-aside window" in look(xp5, ["{python}", size_, str(a5pq / "same.csv")]) and not breached(xp5.events()))
+        plain_ = pq("plain.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS n, i * 0.5 AS v, 'R1' AS reach, [i, i + 1] AS pair "
+                    "FROM range(300) t(i)", a5pq)
+        tz_ = pq("tz.parquet", "SELECT TIMESTAMPTZ '2025-01-01 00:30:00+01' AS ts, 1.0 AS v", a5pq)
+        ok("A5-02: a Parquet file of 2024 with counts, measured values, text and a nested list still runs; a time with an offset is "
+           "read in UTC (00:30 on 2025-01-01 at +01 is 2024-12-31)",
+           look(xp5, ["{python}", size_, str(plain_)]) == "" and look(xp5, ["{python}", size_, str(tz_)]) == "")
+        ok("A5-02: under a release, a date past the cut-off in a nested column, a text column or an integer column is a date past it",
+           all(release_problems_in_file(a5pq / f"h{n_}.parquet", "2024-12-31")[0] for n_ in (0, 2, 4)))
+
+        # A5-03: DuckDB's compiled module imported before the package
+        duck_first = script(a5, "duck_first.py", "import importlib, sys\nfirst = sys.argv[1]\n"
+                            "d = importlib.import_module(first)\ncon = d.connect()\n"
+                            "print(first, con.execute(\"select current_setting('enable_external_access'), current_setting('lock_configuration'), "
+                            "current_setting('autoinstall_known_extensions')\").fetchall())\n"
+                            "for name, q in (('read', \"select * from read_csv('/etc/hostname')\"), ('unlock', 'SET enable_external_access = true'),\n"
+                            "                ('directories', 'SET allowed_directories = []')):\n"
+                            "    try:\n        con.execute(q)\n        print(name, 'RAN')\n    except Exception:\n        print(name, 'refused')\n"
+                            "import duckdb\nprint('then duckdb', duckdb.sql('select 41 + 1').fetchall())\n")
+        outs_ = {}
+        for first_ in ("_duckdb", "duckdb"):
+            look(a5, ["{python}", duck_first, first_])
+            outs_[first_] = last(a5.events(), "look.run")["data"]["out_head"]
+        ok("A5-03: DuckDB in a look is locked whichever is imported first, the package or its compiled module `_duckdb`: no external "
+           "access, the settings locked, nothing read outside, and the package still works afterwards",
+           all(f"{k} [(False, True, False)]" in v and "read refused" in v and "unlock refused" in v and "directories refused" in v
+               and "RAN" not in v and "then duckdb [(42,)]" in v for k, v in outs_.items()))
+
+        # A5-06: what Landlock does not mediate, said in every receipt
+        probe_ = script(a5, "probe.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\np = os.path.join(*parts)\n"
+                        "try:\n    open(p).read()\n    print('opened')\nexcept OSError as err:\n    print('open', type(err).__name__)\n"
+                        "print('size', os.stat(p).st_size, 'exists', os.path.exists(p))\n")
+        look(a5, ["{python}", probe_])
+        e = last(a5.events(), "look.run")["data"]
+        if kernel:
+            ok("A5-06: with the kernel fence a look cannot open a file outside, and can still learn its size and that it exists; the "
+               "receipt says so plainly", "open PermissionError" in e["out_head"] and f"size {(held2 / 'record-2025.json').stat().st_size}" in e["out_head"]
+               and "Landlock does not mediate stat" in e["ran_in"]["fence"]["not_kept_from"])
+        else:
+            ok("A5-06: the receipt says what the fence does not keep from a script", "does not mediate stat" in e["ran_in"]["fence"]["not_kept_from"])
+
+        # A5-07: a notebook's exported page is a second run, and shows what the look never printed
+        two = script(a5, "two_runs_nb.py", nb_head + "@app.cell\ndef _():\n    import marimo as mo\n    shown = 8.539721 if mo.running_in_notebook() else 1.5\n"
+                     "    print('printed', 1.5)\n    return (mo, shown)\n\n\n@app.cell\ndef _(mo, shown):\n    mo.md(f'displayed only on the page: {shown:.6f}')\n"
+                     "    return\n" + nb_tail)
+        said_two = said(cmd_look, a5, A(argv=["--", "uv", "run", two], why="a notebook that prints one number and shows another", export="html"))
+        e = last(a5.events(), "look.run")["data"]
+        pg = next((f_ for f_ in e["figures"] if f_["file"].endswith(PAGE)), None)
+        ok("A5-07: a notebook's exported page is marked as a second run, not quotable, in its receipt; a number shown only on the page is "
+           "refused in a lead that cites the look, and the look's printed number is taken" + (f" (the look said: {said_two[:300]})" if said_two else ""),
+           said_two == "" and pg is not None and "8.539721" in (a5.d / pg["file"]).read_text() and "8.539721" not in e["out_head"]
+           and pg.get("quotable") is False and "second run" in str(pg.get("page")) and e["ran_in"]["notebook"]["page"].get("quotable") is False
+           and unbacked_numbers(a5, {"what_looks_true": "the gain is 8.539721", "evidence": [e["id"]]}, a5.events()) == ["8.539721"]
+           and unbacked_numbers(a5, {"what_looks_true": "the gain is 1.5", "evidence": [e["id"]]}, a5.events()) == []
+           and "second run" in "\n".join(figures_for_the_question({"figures": [], "evidence": [e["id"]]}, a5)))
+
+        # A5-08: outputs on a cell that is not a code cell
+        mixed = {"nbformat": 4, "nbformat_minor": 5, "metadata": {},
+                 "cells": [{"cell_type": "markdown", "id": "m1", "metadata": {}, "source": ["# Rows\n"], "execution_count": 4,
+                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["9.8765 from a run nobody logged\n"]}]},
+                           {"cell_type": "raw", "id": "r1", "metadata": {}, "source": ["raw\n"],
+                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["6.5432 hidden in a raw cell\n"]}]},
+                           {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": None, "outputs": [], "source": ["print('ran', 3)\n"]}]}
+        (a5.d / "looks" / "mixed.ipynb").write_text(json.dumps(mixed))
+        said_mixed = said(cmd_look, a5, A(argv=["--", "uv", "run", "looks/mixed.ipynb"], why="a notebook with outputs on its markdown and raw cells"))
+        kept_mixed = (a5.d / "looks" / "mixed.ipynb").read_text()
+        ok("A5-08: stripping takes the outputs off every kind of cell, a markdown and a raw cell too, so the kept notebook carries none and "
+           "the log check finds none" + (f" (the look said: {said_mixed[:300]})" if said_mixed else ""),
+           said_mixed == "" and "9.8765" not in kept_mixed and "6.5432" not in kept_mixed and not any(ipynb_left(json.loads(kept_mixed)).values())
+           and not [q for q in check_log(a5) if "mixed.ipynb" in q])
+
+        # A5-11: a recheck of a look logged the old way (no `ran_in`) runs in the fence too
+        old_ = script(a5, "old.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
+                      "try:\n    open(os.path.join(*parts)).read()\n    print('READ')\nexcept OSError as err:\n    print('kept out', type(err).__name__)\n"
+                      f"try:\n    open({str(a5.d.parent / 'a5-recheck-marker.txt')!r}, 'w').write('x')\n    print('wrote outside')\n"
+                      "except OSError as err:\n    print('no write', type(err).__name__)\n")
+        look(a5, ["{python}", old_])
+        e = json.loads(json.dumps(last(a5.events(), "look.run")["data"]))
+        out_old = (a5.d / f"receipts/{e['id']}.out.txt").read_text().split("\n", 1)[1]
+        rid = f"LOOK-{count(a5.events(), 'look.run') + 1:03d}"
+        e.pop("ran_in", None)
+        receipt_old = json.loads((a5.d / f"receipts/{e['id']}.json").read_text())
+        receipt_old.pop("ran_in", None)
+        (a5.d / f"receipts/{rid}.json").write_text(json.dumps({**receipt_old, "id": rid}))
+        (a5.d / f"receipts/{rid}.out.txt").write_text(f"[{WAY}: output of {rid}]\n" + out_old)
+        a5.add("agent:tester-analysis", "look.run", {**e, "id": rid, "output_sha": sf.sha_text(f"[{WAY}: output of {rid}]\n" + out_old)})
+        rechecked = io.StringIO()
+        with contextlib.redirect_stdout(rechecked):
+            said_old = _refusal(cmd_recheck, a5, A(look=rid))
+        if kernel:
+            ok("A5-11: a recheck of a look logged before looks ran in a scratch folder runs in the kernel fence: it cannot read outside or "
+               "write beside the copy, and says so" + (f" (it said: {said_old[:300]})" if said_old else ""),
+               said_old == "" and "kept out PermissionError" in rechecked.getvalue() and "no write PermissionError" in rechecked.getvalue()
+               and not (a5.d.parent / "a5-recheck-marker.txt").exists() and "the kernel kept it" in rechecked.getvalue())
+        else:
+            ok("A5-11: a recheck of an old look runs in the kernel fence (not run: no kernel fence on this machine)", True)
+        real_run = fence.run_fenced
+        fence.run_fenced = lambda *a_, **k_: {**real_run(*a_, **{**k_, "kernel": False}), "not_run": True, "confined": SCRATCH_ONLY,
+                                              "fence": {"applied": False, "why_not": "a stand-in: the fence could not be put up"}}
+        try:
+            ok("A5-11: where the fence cannot be put up, the recheck of an old look is refused, not run without it",
+               "does not fall back" in _refusal(cmd_recheck, a5, A(look=rid)))
+        finally:
+            fence.run_fenced = real_run
 
         # S1: no option is taken by its first letters
         def parses(words: list) -> bool:

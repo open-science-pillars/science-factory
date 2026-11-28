@@ -54,6 +54,8 @@ jobs:
           path: head
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: The reviews, as the platform records them
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,6 +88,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: The pull request this commit merged, and its reviews, as the platform records them
         env:
           GH_TOKEN: ${{ github.token }}
@@ -121,6 +125,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: The comment, as the platform records it
         env:
           GH_TOKEN: ${{ github.token }}

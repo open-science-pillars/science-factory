@@ -44,6 +44,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: The report, in plain words, to the job summary, and as one page
         run: |
           mkdir -p "$RUNNER_TEMP/site"

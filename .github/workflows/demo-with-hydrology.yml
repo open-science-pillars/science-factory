@@ -35,6 +35,8 @@ jobs:
           ref: c04ae2e156ca8672c7724254a2c738bd252e9de6
           path: nasa-daac-knowledge
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       - name: The demo's system trial plan, which pairs with the hydrology script, is complete
         run: uv run science-factory/tools/sf.py check-plan --study science-factory/examples/baton-rouge/system-trial
       - name: A short blind test of the system, on the hydrology pairing script

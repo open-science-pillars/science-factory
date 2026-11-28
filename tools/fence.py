@@ -16,13 +16,27 @@ What a script started here is given.
   command names). It is never given the tools of this package, the launcher's
   cache, the home folder, or anything the caller did not list.
 
-  An interpreter prepared beforehand. `uv run SCRIPT` does not run uv inside
-  the fence. Before the script starts, and outside the fence, uv builds a
-  throwaway environment from the script's own inline dependencies (PEP 723),
-  from wheels only, so that no package's build code runs; the script is then
-  started with that environment's interpreter, which it can read and cannot
-  write. The interpreter of that environment is never run outside the fence.
-  `{python}` is the interpreter the tool itself runs under, read-only.
+  An interpreter prepared beforehand, chosen by the tool. `uv run SCRIPT` does
+  not run uv inside the fence. Before the script starts, and outside the
+  fence, uv finds the Python the definition pins (factory.yaml, `scripts`)
+  among its own installs or the system's; the tool checks it by path (a
+  system's folder or uv's own, never one the script's side supplies or
+  anybody may write) and by checksum, and the receipt records both. Nothing
+  the script or its folder says chooses it: a `requires-python` that is not a
+  version specifier, or that the pinned Python does not meet, `--python` for
+  another version, and a `[tool.uv]` table are refused before uv runs. uv
+  then makes a throwaway environment from that interpreter and installs the
+  script's own dependencies (PEP 723), each a plain name with versions,
+  written by the tool into a requirements file, from wheels only, so that no
+  package's build code runs, and from the definition's index only. uv runs
+  in an empty folder of the tool's, with its discovery of configuration off
+  (`--no-config`) and a configuration file the tool writes, so no uv.toml or
+  pyproject.toml of the study, the look or any folder above them (or the
+  user's) is read, and a setting in the environment that would choose an
+  index is refused. The script is then started with that environment's
+  interpreter, which it can read and cannot write; no code of the script or
+  of its packages runs before the fence is up. `{python}` is the interpreter
+  the tool itself runs under, read-only.
 
   An environment built by the tool. A short fixed list of variables, with
   values the tool makes (PATH, HOME, TMPDIR and the cache all point into the
@@ -95,16 +109,23 @@ WRITABLE_DEVICES = ("/dev/null", "/dev/zero", "/dev/tty")
 # It is the one place a fenced script can write that outlives it and that another script can read: the receipt
 # lists whatever the user's own processes left there while the script ran. Nothing the tools run or import is there.
 SHARED_MEMORY = "/dev/shm"
+# What the kernel fence does not keep from a script, said in every receipt (A5-06). Landlock decides who may open a file, list a
+# folder or write; it does not decide who may ask whether a path exists, what size it has, when it changed, or where a link
+# points (stat, access, readlink), and an unprivileged process cannot hide a path from itself without a mount namespace, which
+# this fence does not make. So a script can learn the size and times of a file it knows the path of, a set-aside file included.
+NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
+                 "file included (Landlock does not mediate stat, access or readlink); the network; the system's folders; shared memory")
 LOCALE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
 ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,3}$")
 BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$")  # PEP 723, as the PEP gives it
 # what uv is given when it prepares an interpreter, outside the fence: where its cache and its Pythons are, how it
-# reaches an index, and nothing that names a file of settings or code to load (UV_ENV_FILE, UV_PYTHON, a project)
+# reaches an index, and nothing that names a file of settings or code to load (UV_ENV_FILE, UV_PYTHON, a project).
+# UV_NO_CONFIG and UV_PYTHON_DOWNLOADS are set by the tool itself, whatever the caller's are.
 UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE",
              "UV_PYTHON_DOWNLOADS", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
              "UV_CONCURRENT_DOWNLOADS", "UV_NO_PROGRESS", "UV_NO_CONFIG")
 UV_DECIDES = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_EXCLUDE_NEWER",
-              "UV_CONFIG_FILE", "UV_INDEX_STRATEGY", "UV_PRERELEASE", "UV_RESOLUTION")  # these decide what is installed: recorded
+              "UV_CONFIG_FILE", "UV_INDEX_STRATEGY", "UV_PRERELEASE", "UV_RESOLUTION")  # these decide what is installed: refused when set
 FOR_UV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
           "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
           "http_proxy", "https_proxy", "no_proxy", "all_proxy")
@@ -252,18 +273,34 @@ def _lock(con):
     return con
 
 
+def _locked(con):
+    try:
+        return bool(con.execute("SELECT current_setting('lock_configuration')").fetchall()[0][0])
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _guard(*mods):
     real = mods[0].connect
-
-    def connect(*args, **kwargs):
-        config = dict(kwargs.pop("config", None) or {})
-        for k in ("enable_external_access", "lock_configuration", "allowed_directories", "allowed_paths"):
-            config.pop(k, None)
-        config.update({k: False for k in _OFF})
-        return _lock(real(*args, config=config, **kwargs))
+    if getattr(real, "_sf_guarded", False):  # already the guard's: `duckdb` takes `connect` from `_duckdb`, which was guarded first
+        connect = real
+    else:
+        def connect(*args, **kwargs):
+            config = dict(kwargs.pop("config", None) or {})
+            for k in ("enable_external_access", "lock_configuration", "allowed_directories", "allowed_paths"):
+                config.pop(k, None)
+            config.update({k: False for k in _OFF})
+            con = real(*args, config=config, **kwargs)
+            return con if _locked(con) else _lock(con)
+        connect._sf_guarded = True
     for m in mods:
         m.connect = connect
-    _lock(mods[0].default_connection())
+    default = mods[0].default_connection()
+    if not _locked(default):
+        _lock(default)
+
+
+_NAMES = ("duckdb", "_duckdb")  # the package and its compiled module: either may be imported first (A5-03)
 
 
 class _Loader(importlib.abc.Loader):
@@ -280,7 +317,7 @@ class _Loader(importlib.abc.Loader):
 
 class _Finder(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path, target=None):
-        if name != "duckdb":
+        if name not in _NAMES:
             return None
         spec = importlib.machinery.PathFinder.find_spec(name, path)
         if spec is not None and spec.loader is not None:
@@ -317,6 +354,21 @@ def minimal_environment(scratch: Path, python: str, passes: dict | None = None, 
 
 
 # ---- an interpreter prepared before the script starts ----------------------------------
+# Everything that runs before the fence is chosen here, never by the script or the folder it sits in: which interpreter
+# (the version the definition pins, found by uv among its own installs or the system's, and checked by path and checksum),
+# where packages come from (the definition's index, named in a configuration file this tool writes; uv reads no other),
+# and which packages (the script's own `dependencies`, each a plain name with versions, written into a requirements file
+# this tool writes). A header field that would choose an executable, an index or a source is refused (A5-01, A5-05).
+PIN = {"python": "3.13", "package_index": "https://pypi.org/simple",
+       "from": "the tool's own default: the definition pins none (factory.yaml, `scripts`)"}
+HEADER_KEYS = ("requires-python", "dependencies", "tool")
+SPECIFIER = re.compile(r"^\s*(~=|===|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?\s*$")
+REQUIREMENT = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,\s-]*\])?"
+                         r"(?:\s*\(?\s*(?:~=|===|==|!=|<=|>=|<|>)\s*[A-Za-z0-9.*+!_-]+(?:\s*,\s*(?:~=|===|==|!=|<=|>=|<|>)\s*[A-Za-z0-9.*+!_-]+)*\s*\)?)?"
+                         r"(?:\s*;\s*[A-Za-z0-9_.\s'\"<>=!~(),-]+)?$")
+TRUSTED_PLACES = ("/usr", "/bin", "/lib", "/lib64", "/opt", "/nix")  # where a system's interpreter lives; uv's own folder of Pythons is added
+
+
 def inline_metadata(text: str) -> dict | None:
     """The script's own `# /// script` block (PEP 723), read, or None when it has none."""
     import tomllib
@@ -330,23 +382,142 @@ def inline_metadata(text: str) -> dict | None:
         return None
 
 
+def has_header(text: str) -> bool:
+    return bool(re.search(r"(?m)^# /// script\s*$", text))
+
+
+def _version(text: str) -> tuple:
+    return tuple(int(p) for p in text.split("."))
+
+
+def specifier_allows(spec: str, version: str) -> bool | None:
+    """Does a `requires-python` value allow this interpreter's version (such as 3.13.5)? None when the value is not a list of
+    version specifiers (PEP 440, as `>=3.11` or `>=3.11,<4`): a path, a program's name or anything else is never read as one."""
+    have = _version(version)
+    clauses = [c for c in str(spec).split(",")]
+    if not clauses or len(str(spec)) > 200:
+        return None
+    good = True
+    for c in clauses:
+        m = SPECIFIER.match(c)
+        if not m:
+            return None
+        op, want, star = m.group(1), _version(m.group(2)), bool(m.group(3))
+        if star and op not in ("==", "!="):
+            return None
+        if op == "~=" and len(want) < 2:
+            return None
+        n = max(len(want), len(have))
+        h, w = have + (0,) * (n - len(have)), want + (0,) * (n - len(want))
+        if star:
+            same = have[:len(want)] + (0,) * max(0, len(want) - len(have)) == want
+            good &= same if op == "==" else not same
+        elif op in ("==", "==="):
+            good &= h == w
+        elif op == "!=":
+            good &= h != w
+        elif op == ">=":
+            good &= h >= w
+        elif op == "<=":
+            good &= h <= w
+        elif op == ">":
+            good &= h > w
+        elif op == "<":
+            good &= h < w
+        else:  # ~=
+            good &= h >= w and have[:len(want) - 1] == want[:len(want) - 1]
+    return good
+
+
+def header_problems(meta: dict | None, text: str) -> list:
+    """Why a script's inline header cannot be taken as it is: it chooses something the tool chooses (an interpreter, an
+    index, a source of packages, a setting of uv), or it cannot be read. The tool reads `requires-python` only as a check
+    on the interpreter it prepares, and `dependencies` only as names with versions."""
+    if meta is None:
+        return ["the script's `# /// script` block cannot be read (TOML, PEP 723)"] if has_header(text) else []
+    p = []
+    for k in meta:
+        if k not in HEADER_KEYS:
+            p.append(f"the script's header has `{k}`, which is not a field of PEP 723 (only requires-python, dependencies and tool)")
+    tool = meta.get("tool")
+    if tool is not None and (not isinstance(tool, dict) or "uv" in tool):
+        p.append("the script's header has a `[tool.uv]` table: what uv does before a script starts (its interpreter, its index, where "
+                 "packages come from, its settings) is the tool's to choose, from the definition, never the script's")
+    rp = meta.get("requires-python")
+    if rp is not None and (not isinstance(rp, str) or specifier_allows(rp, "3.13.0") is None):
+        p.append(f"the script's `requires-python = {rp!r}` is not a list of version specifiers (such as \">=3.11\"): a path or the name "
+                 "of a program is never taken, because the interpreter is the tool's to choose")
+    deps = meta.get("dependencies")
+    if deps is not None and not (isinstance(deps, list) and all(isinstance(d, str) for d in deps)):
+        p.append("the script's `dependencies` is not a list of requirements")
+    for d in deps if isinstance(deps, list) else []:
+        if isinstance(d, str) and (not REQUIREMENT.match(d.strip()) or "\n" in d or "@" in d or "://" in d):
+            p.append(f"the dependency `{d[:120]}` is not a package name with versions (a direct address, a path, a file, an option "
+                     "or a source of its own is refused: packages come from the definition's index only)")
+    return p
+
+
+def _uv_env(base: dict, config: Path | None) -> dict:
+    env = {**base, "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", "UV_NO_PROGRESS": "1"}
+    if config is not None:
+        env["UV_CONFIG_FILE"] = str(config)  # the file this tool wrote; with --no-config uv discovers no other
+    return env
+
+
 def uv_environment() -> tuple:
-    """(the environment uv is run under when it prepares an interpreter, the settings among it that decide what
-    gets installed). uv runs outside the fence and runs none of the script; it is still given a short list."""
-    names = [n for n in (*FOR_UV, *UV_PASSED, *UV_DECIDES) if os.environ.get(n)]
-    return {n: os.environ[n] for n in names}, {n: os.environ[n] for n in UV_DECIDES if os.environ.get(n)}
+    """(the environment uv is run under when it prepares an interpreter, the settings of the caller's that would decide
+    what gets installed). uv runs outside the fence and runs none of the script; it is given a short list, never a
+    setting that chooses an index, a configuration file, a mirror of Pythons or an interpreter."""
+    names = [n for n in (*FOR_UV, *UV_PASSED) if os.environ.get(n) and n not in ("UV_PYTHON_DOWNLOADS", "UV_NO_CONFIG")]
+    env = {n: os.environ[n] for n in names}
+    if env.get("PATH"):  # a virtual environment's folder on the PATH (the tool's own, under `uv run`) is not where an interpreter is found
+        env["PATH"] = os.pathsep.join(q for q in env["PATH"].split(os.pathsep) if q and not (Path(q).parent / "pyvenv.cfg").is_file())
+    return env, {n: os.environ[n] for n in UV_DECIDES if os.environ.get(n)}
 
 
-def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: Path | None = None) -> dict:
-    """The interpreter a script will be started with, made ready outside the fence: {python, read, how, settings}.
-    `{python}` (or the tool's own interpreter by its path) is the interpreter this tool runs under. `uv run` gets a
-    new environment in `private` (a folder the script cannot write): `uv venv`, then the script's own inline
-    dependencies installed from wheels with `uv pip install --no-build`. No interpreter of that environment and no
-    package code runs here. A project file above the study or the look is not used."""
+def interpreter_record(path: str) -> dict:
+    real = os.path.realpath(path)
+    return {"path": str(path), "real": real, "sha256": sha256(Path(real)), "bytes": os.path.getsize(real) if os.path.isfile(real) else None}
+
+
+def interpreter_place_problem(real: str, untrusted: list, uv_pythons: str | None) -> str | None:
+    """Why an interpreter found for a script is not one the tool takes: it lies where the look, the study or their
+    scratch folder can write, where anybody may write, or outside the system's folders and uv's own folder of Pythons."""
+    rp = Path(real)
+    if not rp.is_file() or not os.access(real, os.X_OK):
+        return f"{real} is not an executable file"
+    for u in untrusted:
+        with contextlib.suppress(OSError, ValueError):
+            if rp.is_relative_to(Path(os.path.realpath(u))):
+                return f"{real} lies inside {u}, which the script's side supplies"
+    roots = [Path(os.path.realpath(r)) for r in (*TRUSTED_PLACES, uv_pythons, sys.base_prefix) if r]
+    if not any(rp.is_relative_to(r) for r in roots):
+        return f"{real} is neither a system's interpreter nor one of uv's own installs (" + ", ".join(map(str, roots)) + ")"
+    for q in (rp, rp.parent):
+        st = q.stat()
+        if st.st_mode & 0o002 and not (q.is_dir() and st.st_mode & 0o1000):
+            return f"{q} may be written by anybody on this machine"
+    return None
+
+
+def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: Path | None = None, pin: dict | None = None,
+                        untrusted: list = ()) -> dict:
+    """The interpreter a script will be started with, made ready outside the fence: {python, read, how, settings, interpreter}.
+    `{python}` (or the tool's own interpreter by its path) is the interpreter this tool runs under. `uv run` gets a new
+    environment in `private` (a folder the script cannot write), made from the interpreter the definition pins (`pin`:
+    {python, package_index}), which uv finds among its own installs or the system's, never one the script, its header or its
+    folder names; then the script's own dependencies, as a requirements file this tool writes, from wheels only and from
+    the definition's index only. uv is run in an empty folder of its own with its discovery of configuration off
+    (`--no-config`) and a configuration this tool writes, so no uv.toml or pyproject.toml of the study, the look or any
+    folder above them is read. Nothing of the script and no package code runs here. `cwd` is not used (it was uv's
+    working folder; now uv never runs in the study). `untrusted`: folders the script's side supplies, where an
+    interpreter is never taken from."""
     first = launcher_words[0] if launcher_words else ""
     if first in ("{python}", sys.executable):
         return {"python": sys.executable, "read": interpreter_places(sys.executable), "settings": {},
+                "interpreter": {**interpreter_record(sys.executable), "chosen_by": "the tool: the interpreter it runs under itself"},
                 "how": "the interpreter the tool itself runs under, which the script can read and cannot write"}
+    pin = {**PIN, **(pin or {})}
     uv = shutil.which("uv")
     if not uv:
         raise Cannot("`uv` is not on the PATH, so the interpreter for `uv run` could not be prepared")
@@ -354,33 +525,106 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
     while i < len(flags):
         if flags[i] in ("--python", "-p") and i + 1 < len(flags):
             version, i = flags[i + 1], i + 1
+        elif flags[i].startswith(("--python=", "-p=")):
+            version = flags[i].split("=", 1)[1]
         i += 1
     try:
-        meta = inline_metadata(script.read_text(errors="replace")) or {}
+        text = script.read_text(errors="replace")
     except OSError:
-        meta = {}
-    wanted = version or str(meta.get("requires-python") or f"{sys.version_info.major}.{sys.version_info.minor}")
+        text = ""
+    meta = inline_metadata(text)
+    problems = header_problems(meta, text)
+    if problems:
+        raise Cannot("the script's header chooses what the tool chooses, so nothing was prepared or run: " + "; ".join(problems[:3]))
+    meta = meta or {}
     env, decides = uv_environment()
+    if decides:
+        raise Cannot("this machine's environment sets " + ", ".join(sorted(decides)) + ", which would decide where a script's packages "
+                     f"come from; they come from the definition's index ({pin['package_index']}) and from nowhere else, so nothing was "
+                     "prepared. Unset it, or change the definition's `scripts.package_index`, which a lock then binds")
+    untrusted = [str(q) for q in (*untrusted, script.parent, private.parent) if q]
+    if cwd is not None:
+        untrusted.append(str(cwd))
+    home = private / "uv"
+    home.mkdir(parents=True, exist_ok=True)
+    config = home / "uv.toml"  # the only configuration uv reads here: written by this tool from the definition
+    index = str(pin["package_index"])
+    config.write_text(f'index-url = "{index}"\nno-build = true\npython-downloads = "never"\n')
     venv = private / "env"
-    where = str(cwd or private)
 
-    def run(*words) -> None:
+    def run(*words, downloads: bool = False) -> str:
+        e = _uv_env(env, config)
+        if downloads:  # uv fetches the pinned Python from its own default source only when no install of it is found
+            e.pop("UV_PYTHON_DOWNLOADS", None)
+            e["UV_PYTHON_DOWNLOADS"] = os.environ.get("UV_PYTHON_DOWNLOADS") or "automatic"
+            e.pop("UV_CONFIG_FILE", None)
         try:
-            done = subprocess.run([uv, *words], cwd=where, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        except OSError as e:
-            raise Cannot(f"uv could not be run to prepare the interpreter ({e})")
+            done = subprocess.run([uv, *words], cwd=str(home), env=e, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        except OSError as err:
+            raise Cannot(f"uv could not be run to prepare the interpreter ({err})")
         if done.returncode != 0:
             said = [ln for ln in (done.stderr or done.stdout).strip().splitlines() if not ln.startswith("warning: ")]
             raise Cannot("uv could not prepare the script's interpreter (" + " ".join(words[:2]) + "): " + " | ".join(said[-4:])[:600])
+        return done.stdout.strip()
     offline = ["--offline"] if "--offline" in flags else []
-    run("venv", "--quiet", "--no-project", "--python", wanted, *offline, str(venv))
-    wants = meta.get("dependencies") or (meta.get("tool") or {}).get("uv")
+    try:
+        found = run("python", "find", "--no-config", "--no-project", str(pin["python"]))
+    except Cannot:
+        if offline:
+            raise
+        run("python", "install", "--no-config", str(pin["python"]), downloads=True)
+        found = run("python", "find", "--no-config", "--no-project", str(pin["python"]))
+    found = found.splitlines()[-1].strip() if found else ""
+    shown = ""
+    with contextlib.suppress(Cannot):  # the version as uv reads it (a venv of uv's own Python may say only 3.13 in its pyvenv.cfg)
+        shown = (run("python", "find", "--no-config", "--no-project", "--show-version", str(pin["python"])).splitlines() or [""])[-1].strip()
+    uv_pythons = None
+    with contextlib.suppress(Cannot):
+        uv_pythons = run("python", "dir", "--no-config") or None
+    rec = interpreter_record(found)
+    why = interpreter_place_problem(rec["real"], untrusted, uv_pythons) if found else "uv found none"
+    if why:
+        raise Cannot(f"the interpreter found for Python {pin['python']} is not one the tool takes ({why}); nothing was prepared or run")
+    run("venv", "--no-config", "--quiet", "--no-project", "--python", rec["real"], *offline, str(venv))
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    have = ""
+    with contextlib.suppress(OSError):
+        for line in (venv / "pyvenv.cfg").read_text().splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() in ("version_info", "version"):
+                have = have or v.strip()
+    have = re.match(r"\d+(\.\d+)*", have).group(0) if re.match(r"\d+(\.\d+)*", have) else ""
+    if re.fullmatch(r"\d+(\.\d+)+", shown) and (not have or shown.split(".")[:len(have.split("."))] == have.split(".")):
+        have = shown
+    if os.path.realpath(python) != rec["real"] or interpreter_record(str(python))["sha256"] != rec["sha256"] or not have:
+        raise Cannot("the environment uv made does not run the interpreter the tool chose (by path and checksum); nothing was run")
+    if have.split(".")[:len(str(pin["python"]).split("."))] != str(pin["python"]).split("."):
+        raise Cannot(f"uv found Python {have} for the pinned {pin['python']}; nothing was run")
+    rp = meta.get("requires-python")
+    if rp and not specifier_allows(rp, have):
+        raise Cannot(f"the script asks for Python {rp}, and the definition pins Python {pin['python']} (here {have}): the interpreter "
+                     "is the definition's, so the script is not run")
+    if version is not None and not (re.fullmatch(r"\d+(\.\d+){0,2}", version) and have.split(".")[:len(version.split("."))] == version.split(".")):
+        raise Cannot(f"`--python {version}` asks for another interpreter than the one the definition pins (Python {pin['python']}, here "
+                     f"{have}): the interpreter is the definition's to choose, so nothing was run")
+    wants = [d.strip() for d in meta.get("dependencies") or []]
+    installed = []
     if wants:
-        run("pip", "install", "--quiet", "--no-build", *offline, "--python", str(python), "-r", str(script))
-    return {"python": str(python), "read": interpreter_places(str(python)), "settings": decides,
-            "how": "a throwaway environment made before the script started (uv venv, then its inline dependencies from wheels "
-                   "only); the script can read it and cannot write it"}
+        reqs = home / "requirements.txt"
+        reqs.write_text("".join(d + "\n" for d in wants))
+        run("pip", "install", "--no-config", "--quiet", "--no-build", "--index-url", index, *offline, "--python", str(python), "-r", str(reqs))
+        for sp in sorted(venv.glob("lib/python*/site-packages")) + sorted(venv.glob("Lib/site-packages")):
+            installed += sorted(q.name[:-len(".dist-info")] for q in sp.glob("*.dist-info"))
+    if interpreter_record(rec["real"])["sha256"] != rec["sha256"]:
+        raise Cannot("the interpreter changed while its environment was prepared; nothing was run")
+    return {"python": str(python), "read": interpreter_places(str(python)),
+            "settings": {"package_index": index, "pin_from": pin.get("from"), "uv_configuration": "only the file the tool wrote (--no-config)",
+                         "installed": installed, "only_wheels": True},
+            "interpreter": {**rec, "version": have, "pinned": str(pin["python"]), "found_by": "uv python find, among uv's own installs and the system's",
+                            "chosen_by": "the tool, from the definition's pin; never the script's header or its folder"},
+            "how": f"a throwaway environment made before the script started from Python {have} as the definition pins it ({rec['real']}, "
+                   f"sha256 {rec['sha256'][:16]}), then its inline dependencies from wheels only, from {index}; the script can read it and "
+                   "cannot write it"}
 
 
 # ---- the kernel fence -----------------------------------------------------------------
@@ -665,7 +909,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     held = bool(use_kernel and report.get("applied") and report.get("tried") and not report.get("why_not"))
     fence = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
              "could_read": readable if held else "anything its user can", "could_write": writable if held else "anything its user can",
-             "landlock": landlock()}
+             "landlock": landlock(), "not_kept_from": NOT_KEPT_FROM}
     if shared_before is not None:
         left = []
         with contextlib.suppress(OSError):
