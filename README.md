@@ -45,7 +45,7 @@ Reference: [the words](docs/WORDS.md), [compared with Warp Factories](docs/WARP-
 | Folder | What is in it |
 |---|---|
 | `factory/` | the definition: `factory.yaml`, the agents, skills, harnesses, runners, checks, benchmarks, templates and change log |
-| `tools/` | the programs you run: `check_factory.py`, `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py` (data described as STAC), `openings.py` (the shared registry of openings), `knowledge.py`, `scorers.py`, `benchmark.py`, `check_roles.py`, `waiting.py` (what waits on a person), `factory_update.py` (a study repository's copy, updated), `report.py` (what a workspace did), `factory_server.py` (the factory from Claude), `hub.py` (a group's hub across study repositories) |
+| `tools/` | the programs you run: `check_factory.py`, `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py` (data described as STAC), `openings.py` (the shared registry of openings), `knowledge.py`, `scorers.py`, `benchmark.py`, `check_roles.py`, `waiting.py` (what waits on a person), `factory_update.py` (a study repository's copy, updated), `extensions.py` (skills, knowledge bases and methods by reference), `report.py` (what a workspace did), `factory_server.py` (the factory from Claude), `hub.py` (a group's hub across study repositories) |
 | `methods/` | the built-in method the trials and examples use |
 | `compute/` | the contract any runner keeps, and its test |
 | `openwiki/` | this repository's knowledge base, a wiki |
