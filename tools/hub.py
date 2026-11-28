@@ -413,7 +413,7 @@ def read_member(reader: Reader, mem: dict) -> dict:
         out["missing"].append("the pin")
         out["why"].append(f"factory-pin.yaml on {branch}: {e}")
     except yaml.YAMLError as e:  # the parser's message quotes the member's own line, so only where it broke is said (A5-09)
-        mark = getattr(e, "problem_mark", None)
+        mark = getattr(e, "context_mark", None) or getattr(e, "problem_mark", None)
         out["missing"].append("the pin")
         out["why"].append(f"factory-pin.yaml on {branch}: does not parse as YAML" + (f" (line {mark.line + 1})" if mark is not None else ""))
     for at in CODEOWNERS_AT:

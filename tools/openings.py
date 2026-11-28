@@ -633,7 +633,9 @@ def selftest() -> int:
             said_c = refusal(opening, sc)
             ok("A5-10: an Item the lock bound, republished in the catalog with another file after the lock, refuses the opening, unused",
                "republished after the lock" in said_c and "gauge-2025" in said_c and not sc.last("opening.started"))
-            it_file.unlink()
+            gone = json.loads(kept_item)
+            gone["id"] = "gauge-2025-renamed"
+            it_file.write_text(json.dumps(gone))
             said_gone = refusal(opening, sc)
             it_file.write_text(kept_item)
             ok("A5-10: an Item the lock bound that the catalog no longer lists refuses the opening too; listed again as bound, it opens",
