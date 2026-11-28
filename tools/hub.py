@@ -585,7 +585,7 @@ def counted(w: dict) -> dict:
 def for_person(w: dict, person: str | None) -> dict:
     """The combined waiting list with only the items that wait on this login (case does not matter, as on GitHub)."""
     if not person:
-        return w
+        return counted({**w, "person": None})
     if not LOGIN.fullmatch(str(person)):
         raise Refused(f"--person is a GitHub login: {str(person)[:40]!r}")
     p = person.lower()

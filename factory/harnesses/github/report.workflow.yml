@@ -13,6 +13,11 @@
 # (supported, refuted, inconclusive). If a study's outcome must not be public before you choose to say it, keep this
 # workflow off, keep the repository private, or use Pages with access control where your plan offers it. The job
 # summary is visible to whoever can see the repository's Actions.
+#
+# For a hub. When this repository is a member of a group's hub (docs/A-GROUP.md), the job also writes the report as
+# report.json (`tools/hub.py member-status`) on the branch factory-status, where the hub reads it; the hub's own page
+# carries the same warning, and on a public hub page a private member is listed and not shown. That push is why this
+# job may write contents; it writes nothing else.
 name: report
 
 on:
@@ -33,7 +38,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write           # only to push report.json to the branch factory-status, for a hub
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,6 +50,29 @@ jobs:
           uv run tools/report.py --workspace . | tee -a "$GITHUB_STEP_SUMMARY"
           uv run tools/report.py --workspace . --html "$RUNNER_TEMP/site/index.html"
           touch "$RUNNER_TEMP/site/.nojekyll"
+      - name: The report as report.json, on the branch factory-status, where a hub reads it
+        # For a hub (tools/hub.py gather): the file goes on a branch of its own, factory-status, which nobody merges. A branch,
+        # not a release asset or a file on main: it is rewritten on every run, a release would pile up assets, and a file on
+        # main would need this workflow to bypass the protected branch each time. The hub reads the file, never the logs.
+        run: |
+          uv run tools/hub.py member-status --kind report --workspace . --out "$RUNNER_TEMP/report.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/status" && git worktree prune
+            if git fetch -q origin factory-status; then
+              git worktree add -q --detach "$RUNNER_TEMP/status" FETCH_HEAD
+            else
+              git worktree add -q --detach "$RUNNER_TEMP/status" HEAD
+              git -C "$RUNNER_TEMP/status" checkout -q --orphan factory-status-first
+              git -C "$RUNNER_TEMP/status" rm -rqf .
+            fi
+            cp "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/status/report.json"
+            git -C "$RUNNER_TEMP/status" add report.json
+            git -C "$RUNNER_TEMP/status" diff --cached --quiet || git -C "$RUNNER_TEMP/status" commit -q -m "report.json, made from ${{ github.sha }}"
+            git -C "$RUNNER_TEMP/status" push -q origin HEAD:refs/heads/factory-status && break
+            sleep 5
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/site

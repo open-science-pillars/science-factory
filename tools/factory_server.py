@@ -14,7 +14,9 @@ so the server and the command line give the same answer; each result names
 the command line that gives it. It runs no language model.
 
 Read (write nothing):
-  waiting          what waits on a person, across the workspaces (waiting.py)
+  waiting          what waits on a person, across the workspaces (waiting.py); given a
+                   person or the hub, the hub's combined list, filtered by that person's
+                   GitHub login (hub.py waiting, reading what hub.py gather last wrote)
   status           where a study or an exploration stands (sf.py status, explore.py status)
   lead             the latest lead of an exploration: its summary block, its
                    reviews and their verdicts, and its standing
@@ -38,8 +40,14 @@ none runs a look, a script or any other command. Where a person must act,
 status and lead return waiting.py's exact next step and the GitHub page to
 open. The commands the server can run are the list ALLOW below, checked
 before every run; the server opens no file outside its roots (the
-workspaces, the wiki, and this package's tools/ and factory/), and refuses
-a path with `..`, a hidden part or a symbolic link in it.
+workspaces, the wiki, the hub's hub.yaml, and this package's tools/ and
+factory/), and refuses a path with `..`, a hidden part or a symbolic link
+in it.
+
+A hub (`--hub DIR`, a clone of a group's hub, tools/hub.py): `waiting` can
+read its combined list, and, unless `--wiki` or `--registry` is given, the
+knowledge tool searches the hub's knowledge base and registry_check asks
+the hub's registry of openings, in the folders its hub.yaml names.
 
 Standings are as the command line gives them: the read commands get the
 token variables the server was started with (GH_TOKEN, GITHUB_TOKEN,
@@ -52,7 +60,7 @@ variable, no user site, no start-up file), as every tool here does, and the
 protocol it needs is four methods; the package would bring a stack of
 dependencies into that clean start for no change in what it does.
 
-Usage: factory_server.py --workspace DIR [--workspace DIR ...] [--wiki DIR]
+Usage: factory_server.py --workspace DIR [--workspace DIR ...] [--wiki DIR] [--registry DIR] [--hub DIR]
        factory_server.py --selftest
 """
 import sys
@@ -100,6 +108,7 @@ PACKAGE = HERE.parent
 PROTOCOL = "2024-11-05"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 AGENT = re.compile(r"agent:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")  # a GitHub login, as the hub's waiting list names people
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN")
 PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
              "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "SSL_CERT_FILE", "SSL_CERT_DIR",
@@ -130,6 +139,7 @@ ALLOW = {
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
                                                "--drop-properties", "--bbox", "--catalog", "--registry"}},
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
+    ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
                                           "--how", "--set-aside-window", "--set-aside-sites", "--set-aside-release", "--release-cut-off",
                                           "--set-aside-path", "--fresh-data", "--why", "--working", "--working-data", "--working-window",
@@ -341,8 +351,11 @@ def _tool(name, desc, props, required=()):
 
 TOOLS = [
     _tool("waiting", "What waits on a person, or is stuck, across the workspaces, oldest first: what is wanted, since when, who acts, and the "
-          "exact next step or the GitHub page to open (tools/waiting.py). Read-only.",
-          {"workspace": WS, "format": {"type": "string", "enum": ["text", "json"], "description": "plain words (default) or JSON"}}),
+          "exact next step or the GitHub page to open (tools/waiting.py). Given a person or the hub, the hub's combined list across every "
+          "member, as tools/hub.py gather last wrote it, with only what waits on that GitHub login (tools/hub.py waiting). Read-only.",
+          {"workspace": WS, "format": {"type": "string", "enum": ["text", "json"], "description": "plain words (default) or JSON"},
+           "person": _s("a GitHub login: the hub's combined list, only what waits on that person"),
+           "hub": _s("the hub by its folder's name (the server's --hub): its combined list")}),
     _tool("status", "Where a study or an exploration stands, as sf.py status or explore.py status says, with what waits on a person for it "
           "and the standing of its acts. Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
     _tool("lead", "The latest lead of an exploration: its summary block, its reviews and their verdicts (and whether each reviewed the lead "
@@ -418,7 +431,7 @@ TOOL_NAMES = [t["name"] for t in TOOLS]
 # ---------------------------------------------------------------- the server
 
 class Server:
-    def __init__(self, workspaces: list, wiki: Path | None, registry: Path | None = None):
+    def __init__(self, workspaces: list, wiki: Path | None, registry: Path | None = None, hub: Path | None = None):
         try:
             self.workspaces = [Workspace(w) for w in workspaces]
         except Refusal as r:
@@ -426,6 +439,12 @@ class Server:
         names = [w.name for w in self.workspaces]
         if not self.workspaces or len(set(names)) != len(names):
             raise SystemExit("factory_server: give each workspace once, with folders of different names (" + ", ".join(names) + ")")
+        self.hub = None
+        if hub is not None:
+            self.hub, places = hub_places(Path(hub))
+            wiki = places.get("knowledge") if wiki is None else wiki
+            registry = places.get("openings") if registry is None else registry
+        wiki = PACKAGE / "openwiki" if wiki is None else wiki
         self.wiki = Path(wiki).resolve() if wiki and Path(wiki).is_dir() else None
         self.registry = Path(registry).resolve() if registry and (Path(registry) / "catalog.json").is_file() else None
         self._wiki_server = None
@@ -481,8 +500,24 @@ class Server:
             return r, None, []
         return r, w, [g for g in w.get("groups", []) if rel is None or g.get("path") == rel]
 
+    def hub_named(self, name) -> Path:
+        if self.hub is None:
+            raise Refusal("this server was started without a hub (--hub): the combined list and a person's part of it come from a hub")
+        if name not in (None, "") and name != self.hub.name:
+            raise Refusal(f"no hub named {str(name)[:40]!r}; this server reaches the hub {self.hub.name}")
+        return self.hub
+
     # -- the read tools
     def t_waiting(self, a):
+        if a.get("person") not in (None, "") or a.get("hub") not in (None, ""):
+            hub = self.hub_named(a.get("hub"))
+            person = a.get("person")
+            if person not in (None, "") and not LOGIN.fullmatch(str(person)):
+                raise Refusal("person is a GitHub login, such as example-scientist-a")
+            r = run_tool(["hub.py", "waiting", f"--hub={hub}", *([f"--person={person}"] if person else []),
+                          *(["--json"] if a.get("format") == "json" else [])], hub)
+            return [r], {"say": "the hub's combined list, as `hub.py gather` last wrote it (its time is in the answer); each item says whom it "
+                                "waits on and where that came from. No tool of this server makes a person's act."}
         chosen = [self.ws(a)] if a.get("workspace") else self.workspaces
         by_factory = {}
         for w in chosen:
@@ -914,11 +949,35 @@ def refuse_inside_a_look() -> None:
                          "start this server")
 
 
+def hub_places(hub: Path) -> tuple:
+    """(the hub's folder, {knowledge, openings: folders of the hub}) from its hub.yaml; a place in another repository is left out."""
+    import yaml
+    hub = Path(hub).resolve()
+    f = hub / "hub.yaml"
+    if f.is_symlink() or not f.is_file():
+        raise SystemExit(f"factory_server: {hub} is not a hub (no hub.yaml there)")
+    try:
+        m = yaml.safe_load(f.read_text()) or {}
+    except yaml.YAMLError as e:
+        raise SystemExit(f"factory_server: {f} is not YAML ({e})")
+    out = {}
+    for what in ("knowledge", "openings"):
+        raw = str((m if isinstance(m, dict) else {}).get(what) or what)
+        if ":" in raw:
+            continue
+        try:
+            out[what] = inside(hub, raw, f"the hub's {what}")
+        except Refusal as r:
+            raise SystemExit(f"factory_server: {r}")
+    return hub, out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--workspace", action="append", type=Path, default=None, help="a workspace (studies/, explorations/); repeatable")
-    ap.add_argument("--wiki", type=Path, default=PACKAGE / "openwiki", help="the wiki the knowledge tool searches (default: openwiki/)")
-    ap.add_argument("--registry", type=Path, default=None, help="a clone of the shared registry of openings, read by registry_check")
+    ap.add_argument("--wiki", type=Path, default=None, help="the wiki the knowledge tool searches (default: the hub's knowledge base, or openwiki/)")
+    ap.add_argument("--registry", type=Path, default=None, help="a clone of the shared registry of openings, read by registry_check (default: the hub's)")
+    ap.add_argument("--hub", type=Path, default=None, help="a clone of the group's hub: its combined waiting list, knowledge base and registry")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -927,7 +986,7 @@ def main(argv=None) -> int:
     if any(not Path(w).is_dir() for w in a.workspace or []) or not a.workspace:
         print("factory_server: each --workspace is a folder, and at least one is given", file=sys.stderr)
         return 2
-    return Server(a.workspace, a.wiki, a.registry).serve()
+    return Server(a.workspace, a.wiki, a.registry, a.hub).serve()
 
 
 # ---------------------------------------------------------------- the self-test
@@ -1098,6 +1157,7 @@ def selftest() -> int:
                  call(39, "status", workspace="alpha", path="X1", factory="/etc"), call(40, "status", workspace="alpha", path=".git"),
                  call(41, "status", workspace="crafted", path="X8"), call(42, "report", workspace="crafted"), call(43, "factory_summary", workspace="crafted"),
                  call(44, "contribution", workspace="crafted", path="X8"), call(45, "waiting", workspace="crafted"),
+                 call(48, "waiting", person="example-steward"),
                  call(46, "status", workspace="alpha", path="explorations/--by=human:throwaway-placeholder"),
                  *[call(100 + n, name, workspace="alpha", path="X1") for n, name in enumerate(
                      ("so_what", "lock", "sign", "signature", "verify_acts", "open_held_out", "promote", "log_change", "run_command", "look", "openwiki_write"))]]
@@ -1171,6 +1231,36 @@ def selftest() -> int:
         done2 = subprocess.run(driver, input="\n".join(json.dumps(m) for m in intake) + "\n", capture_output=True, text=True, env=env, timeout=1800)
         got.update({r["id"]: r for r in (json.loads(ln) for ln in done2.stdout.splitlines() if ln.strip())})
         after = snapshot()
+        # a hub: hub.yaml, its knowledge base and registry, and the combined waiting list `hub.py gather` writes into view/
+        hubdir = tmp / "a-hub"
+        (hubdir / "knowledge").mkdir(parents=True)
+        (hubdir / "hub.yaml").write_text(json.dumps({"schema": "science-factory/hub/v1", "name": "a made-up group", "page": "public",
+                                                     "factory": {"source": "https://example.invalid/science-factory", "version": "0.22.0"},
+                                                     "stewards": ["example-steward"], "members": [
+                                                         {"repository": "example-org/example-a", "visibility": "public", "people": ["example-scientist-a", "example-steward"]}]}))
+        (hubdir / "knowledge" / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the group\n')
+        (hubdir / "knowledge" / "the-shared-gauge.md").write_text("---\ntype: pitfall\nstatus: draft\n---\n\n# The shared gauge drifts in summer\n\n"
+                                                                  "Every member's gauge record drifts in the summer months.\n")
+        subprocess.run([sys.executable, str(HERE / "openings.py"), "init", f"--registry={hubdir / 'openings'}"], capture_output=True, env=environment(False), check=True)
+        (hubdir / "view").mkdir()
+        item = lambda what, who, on: {"what": what, "wanted": f"{what}, wanted", "since": "2026-11-01T00:00:00Z", "who": who,  # noqa: E731
+                                      "next_step": {"do": "read it and act"}, "details": {}, "waits_on": on, "waits_on_from": "the member's CODEOWNERS"}
+        (hubdir / "view" / "waiting.json").write_text(json.dumps({
+            "schema": "science-factory/hub-waiting/v1", "made_at": "2026-11-27T00:00:00Z", "hub": {"name": "a made-up group"}, "privacy": "public",
+            "read": [], "not_read": [], "person": None, "people": {}, "counts": {}, "says": "gathered",
+            "groups": [{"member": "example-org/example-a", "path": "studies/S1", "kind": "study", "stage": "lock", "tracking_issue": None,
+                        "items": [item("lock-request-not-merged", "people", ["example-scientist-a", "example-steward"]),
+                                  item("draft-awaiting-the-steward", "people", ["example-steward"]),
+                                  item("a-test-failed", "agent:analysis", [])]}]}))
+        hub_session = [call(201, "waiting", person="example-scientist-a"), call(202, "waiting", hub="a-hub", format="json"),
+                       call(203, "waiting", person="not a login; rm"), call(204, "waiting", hub="another-hub"),
+                       call(205, "knowledge", query="Does the shared gauge drift in summer?")]
+        hub_driver = [sys.executable, "-I", "-B", "-c", AUDIT_DRIVER, str(tmp / "audit3.jsonl"), str(Path(__file__).resolve()),
+                      "--workspace", str(alpha), "--hub", str(hubdir)]
+        done3 = subprocess.run(hub_driver, input="\n".join(json.dumps(m) for m in hub_session) + "\n", capture_output=True, text=True, env=env, timeout=600)
+        got3 = {r["id"]: r for r in (json.loads(ln) for ln in done3.stdout.splitlines() if ln.strip())}
+        hub_cli = subprocess.run([sys.executable, str(HERE / "hub.py"), "waiting", f"--hub={hubdir}", "--person=example-scientist-a"],
+                                 capture_output=True, text=True, env=environment(False)).stdout
 
         def text(i, n=0):
             r = got.get(i, {}).get("result") or {}
@@ -1202,10 +1292,23 @@ def selftest() -> int:
               all("error" in got.get(100 + n, {}) and "no such tool" in got[100 + n]["error"]["message"] for n in range(11)))
         check("every tool takes only the arguments it lists", all(t["inputSchema"].get("additionalProperties") is False for t in TOOLS))
         # the allow list
-        check("the allow list is exactly the eleven commands the tools wrap",
+        check("the allow list is exactly the twelve commands the tools wrap",
               set(ALLOW) == {("waiting.py", None), ("report.py", None), ("check_factory.py", None), ("sf.py", "status"), ("sf.py", "contribution"),
                              ("explore.py", "status"), ("explore.py", "contribution"), ("fresh_data.py", "describe"), ("fresh_data.py", "propose"),
-                             ("explore.py", "start"), ("openings.py", "check")})
+                             ("explore.py", "start"), ("openings.py", "check"), ("hub.py", "waiting")})
+        t3 = lambda i: ((got3.get(i, {}).get("result") or {}).get("content") or [{}])[0].get("text", "")  # noqa: E731
+        e3 = lambda i: "error" in got3.get(i, {}) or (got3.get(i, {}).get("result") or {}).get("isError") is True  # noqa: E731
+        whole = {}
+        with contextlib.suppress(ValueError):
+            whole = json.loads(t3(202)).get("answer") or {}
+        check("waiting, given a person, reads the hub's combined list and gives what waits on that login, as `hub.py waiting --person` does",
+              not e3(201) and same(t3(201), hub_cli) and "lock-request-not-merged" in t3(201) and "draft-awaiting-the-steward" not in t3(201)
+              and "hub.py waiting" in json.dumps(got3.get(201, {})))
+        check("waiting, given the hub, gives the whole combined list; a person who is not a login, another hub, and a person on a server with "
+              "no hub are refused",
+              whole.get("counts", {}).get("items") == 3 and e3(203) and "a GitHub login" in t3(203) and e3(204) and err(48) and "without a hub" in text(48))
+        check("started with a hub and no --wiki, the knowledge tool searches the hub's knowledge base",
+              not e3(205) and "the-shared-gauge.md" in t3(205) and not done3.stderr.strip().startswith("factory_server:"))
         check("no entry of the allow list is a forbidden command or carries a forbidden option",
               not {c for _, c in ALLOW} & FORBIDDEN_COMMANDS and not set().union(*(e["options"] | e.get("flags", set()) for e in ALLOW.values())) & FORBIDDEN_OPTIONS)
         refused_lists = [["openings.py", "record", "--registry=/r", "--study=/s", "--by=platform:github"], ["openings.py", "init", "--registry=/r"],

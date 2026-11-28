@@ -8,6 +8,10 @@
 # issue tracks which study or exploration is said by `tracking-issues.yaml` at the top of the repository
 # (`studies/STUDY-1: 12`); a study with no line there has no label to keep. The job's token reads contents and pull
 # requests, so the standings of the acts are asked of GitHub now; it writes issues, for the label, and nothing else.
+#
+# For a hub. When this repository is a member of a group's hub (docs/A-GROUP.md), the job also writes the list as
+# waiting.json (`tools/hub.py member-status`), with the assignees of each tracking issue, on the branch factory-status,
+# where the hub reads it to say whom each item waits on. That push is why this job may write contents; it writes nothing else.
 name: waiting on a person
 
 on:
@@ -24,9 +28,9 @@ jobs:
   waiting:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write           # only to push waiting.json to the branch factory-status, for a hub
       pull-requests: read       # the standings of the locks and signatures, asked of GitHub
-      issues: write             # the label on the tracking issues, and nothing else
+      issues: write             # the label on the tracking issues, and reading their assignees
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,4 +51,41 @@ jobs:
               print(t["number"], "add" if t["waiting"] else "remove")' "$RUNNER_TEMP/waiting.json" |
           while read -r number how; do
             gh issue edit "$number" --repo "${{ github.repository }}" "--$how-label" waiting-on-a-person || echo "issue $number: the label could not be changed"
+          done
+      - name: The list as waiting.json, with each tracking issue's assignees, on the branch factory-status, where a hub reads it
+        # For a hub (tools/hub.py gather): the file goes on a branch of its own, factory-status, which nobody merges. A branch,
+        # not a release asset or a file on main: it is rewritten on every run, a release would pile up assets, and a file on
+        # main would need this workflow to bypass the protected branch each time. The hub reads the file, never the logs.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I -c 'import json, sys
+          for t in json.load(open(sys.argv[1]))["tracking_issues"]:
+              print(t["number"])' "$RUNNER_TEMP/waiting.json" |
+          while read -r number; do
+            gh api "repos/${{ github.repository }}/issues/$number" --jq "{\"$number\": [.assignees[].login]}" || echo "{}"
+          done |
+          python3 -I -c 'import json, sys
+          out = {}
+          for line in sys.stdin:
+              if line.strip():
+                  out.update(json.loads(line))
+          json.dump(out, open(sys.argv[1], "w"))' "$RUNNER_TEMP/assignees.json"
+          uv run tools/hub.py member-status --kind waiting --workspace . --assignees "$RUNNER_TEMP/assignees.json" --out "$RUNNER_TEMP/waiting.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for try in 1 2 3; do
+            rm -rf "$RUNNER_TEMP/status" && git worktree prune
+            if git fetch -q origin factory-status; then
+              git worktree add -q --detach "$RUNNER_TEMP/status" FETCH_HEAD
+            else
+              git worktree add -q --detach "$RUNNER_TEMP/status" HEAD
+              git -C "$RUNNER_TEMP/status" checkout -q --orphan factory-status-first
+              git -C "$RUNNER_TEMP/status" rm -rqf .
+            fi
+            cp "$RUNNER_TEMP/waiting.json" "$RUNNER_TEMP/status/waiting.json"
+            git -C "$RUNNER_TEMP/status" add waiting.json
+            git -C "$RUNNER_TEMP/status" diff --cached --quiet || git -C "$RUNNER_TEMP/status" commit -q -m "waiting.json, made from ${{ github.sha }}"
+            git -C "$RUNNER_TEMP/status" push -q origin HEAD:refs/heads/factory-status && break
+            sleep 5
           done

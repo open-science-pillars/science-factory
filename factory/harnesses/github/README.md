@@ -11,15 +11,17 @@ The lock and the steward's signature are the two acts no agent makes. On one mac
 | File | What it is |
 |---|---|
 | `acts.workflow.yml` | the workflow, as a template: copy it to `.github/workflows/acts.yml` of the repository where the studies live |
-| `waiting.workflow.yml` | keeps the label `waiting-on-a-person` in step on each tracking issue, from `tools/waiting.py` |
+| `waiting.workflow.yml` | keeps the label `waiting-on-a-person` in step on each tracking issue, from `tools/waiting.py`; for a hub it also puts `waiting.json`, with each tracking issue's assignees, on the branch `factory-status` |
 | `update.workflow.yml` | weekly, opens a pull request that updates the factory when its source has moved (`tools/factory_update.py`) |
-| `report.workflow.yml` | weekly and on push, publishes the report (`tools/report.py --html`) as one page on GitHub Pages; on a public repository the page is public, outcomes included |
-| `openings.workflow.yml` | after a verified opening, writes it into the shared registry of openings as a STAC Item and opens a pull request there (`tools/openings.py record`); never run on GitHub |
+| `report.workflow.yml` | weekly and on push, publishes the report (`tools/report.py --html`) as one page on GitHub Pages; on a public repository the page is public, outcomes included. For a hub it also puts `report.json` on the branch `factory-status` |
+| `openings.workflow.yml` | after a verified opening, writes it into the shared registry of openings (in the group's hub) as a STAC Item and opens a pull request there (`tools/openings.py record`); never run on GitHub |
+| `findings.workflow.yml` | for a member of a hub: after the acts workflow, writes each signed finding whose lock and signature GitHub confirms now into the hub's catalog of findings as a STAC Item, and opens a pull request there (`tools/hub.py add-finding`); never run on GitHub |
+| `hub/` | the templates `tools/hub.py init` writes into a group's hub: its page workflow (every member's report and waiting list, gathered onto Pages), its check on pull requests, its CODEOWNERS and its README; never run on GitHub |
 | `factory-check.workflow.yml` | on a pull request touching `factory/`, validates it and posts the summary of the change; fails on invalid and on not validated |
 | `verify_request.py` | the required check on a pull request that touches a study's `lock-request/` or `signature-request/` |
 | `record_act.py` | the job after the merge: writes the act into the study log as a merge found, then has GitHub asked |
 | `verify_acts.py` | what `sf.py verify-acts` runs: asks GitHub about the pull request, its reviews and the branch; holds the one function that calls GitHub |
-| `CODEOWNERS.template` | who must approve a pull request that touches a request, the tools, the definition or the workflows |
+| `CODEOWNERS.template` | who must approve a pull request that touches a request, the queue of drafts, the tools, the definition or the workflows; name two accounts or more on each act's line, since GitHub never counts the author |
 | `fixtures/` | answers in GitHub's shapes, with placeholder logins, for the self-tests |
 | `harness.yaml` | what this harness holds, and the address and token variables of the verification |
 
@@ -41,7 +43,7 @@ The signature goes the same way, with `sf.py request-signature --decision signed
 
 1. Put copies of `tools/`, `factory/` and, for the built-in method, `methods/` and `examples/stand-alone/system-trial/` in the repository where the studies live, by a pull request (`docs/CREATE-A-FACTORY.md`, "Start in five steps").
 2. Copy `acts.workflow.yml` to `.github/workflows/acts.yml`. If the protected branch is not `main`, change `branches:` in the workflow and `protected_branch:` in `factory/factory.yaml` to the same name. Put the repository's owner/name in `repository:` of both acts.
-3. Copy `CODEOWNERS.template` to `.github/CODEOWNERS` with real logins or teams.
+3. Copy `CODEOWNERS.template` to `.github/CODEOWNERS` with real logins or teams, at least two on each act's line: GitHub never counts the pull request's author, so with one person nothing can be locked for real (in a group, the second reader comes from the hub's people; `docs/FIRST-STUDY.md`).
 4. Protect the branch: require a pull request before merging; require at least as many approvals as `approvals:` says; require review from code owners; dismiss stale approvals on new commits; require the status check `request-check`; require branches to be up to date; do not let administrators bypass; restrict who can push; no force pushes. Allow merge commits, and switch squash and rebase merging off (a squash merge is taken only if `merge_methods` lists `squash`; a rebase merge never).
 5. Let the workflow's own identity push the one commit that records an act: allow `github-actions[bot]` to bypass the pull request rule, and nobody else. If that is not acceptable, have the `record` job open a pull request with the log instead.
 6. The token for the verification, with the least it needs. In the workflow it is the job's own token. For a person who opens fresh data or verifies from a clone: a fine-grained token for this one repository, with read access to Contents and Pull requests, given as `GH_TOKEN` (or `SF_PLATFORM_TOKEN`) for that one command, never written into a file. With read access to Administration too, the verification also sees the branch protection in full.
