@@ -64,6 +64,12 @@ The rules, by name (the name is printed with each broken rule):
               never be seen
   automations an automation is marked not wired and starts only a stage
               that agents do before the lock
+  mcp         every MCP server an agent names is declared once in factory.yaml
+              (`mcp_servers`): a command or an https address, not both; a
+              package its launcher runs names an exact version (an image, its
+              digest); `env` lists the names of the environment variables it
+              needs and no value, and no file of the definition holds a value
+              for a declared name; no agent names a server for people
   extensions  every reference (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
               knowledge/<base>.yaml, methods/<ref>.yaml) is of the known form,
               pinned to a full commit (a branch or a tag is refused), with an
@@ -188,6 +194,7 @@ CANNOT_CHECK = (
     "whether a person or an agent read a finding and then changed a prompt by hand: the firewall covers scorers, judges and what feeds a proposal",
     "whether an agent can reach the acceptance set by another road: `must_never_see` is instruction, and a harness's per-call check when a platform calls it",
     "whether the files a harness rendered are up to date: run that harness's own check (factory/harnesses/claude-code/render.py --check)",
+    "what an MCP server from outside this package does with the calls and credentials it is given: the definition declares it, pins it and names who may call it, and nothing here reads its code",
     "whether the protected branch an act names is protected, who may approve there, and whether the workflow that records a merge is installed: the repository's settings on the platform say that (factory/harnesses/github/README.md is the checklist), and `sf.py verify-acts` asks the platform about one act at a time",
 )
 
@@ -513,12 +520,14 @@ FACTORY = {
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
     "knowledge": {"own": TEXT},
+    "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
+                            "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
     "runner_contract!": {"keys!": ("map", TEXT), "rules_for_every_runner": STRINGS},
     "measure": {"scorecard": TEXT, "judges": TEXT, "blind_test_of_the_system": TEXT,
                 "improving_the_procedure": {"rule": TEXT, "change_log": TEXT, "firewall": TEXT, "later": TEXT}},
 }
-AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "may_call!": STRINGS, "must_never_see!": STRINGS,
+AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "may_call!": STRINGS, "must_never_see!": STRINGS,
          "reads!": STRINGS, "writes!": STRINGS, "hands_on!": [{"what!": TEXT, "to!": TEXT}]}
 HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("one", ("built", "built, not exercised", "specified")),
            "holds": STRINGS, "by_instruction_only": STRINGS,
@@ -940,6 +949,10 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         elif so.get("route") == "practice" and any(k in so for k in ("harness", "repository")):
             bad("acts", "factory.yaml: the so what is declared as practice (typed) and still names a harness or a repository: say one or the other")
 
+    # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
+    for q in mcp_problems(root, spec, agents):
+        bad("mcp", q)
+
     # ---- skills: one name, one scope, and the scope is true
     seen = {}
     for rel in rels:
@@ -1202,6 +1215,100 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     return p, nv
 
 
+LAUNCHERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi", "docker": "oci", "podman": "oci"}
+EXACT = re.compile(r"^(?:\d+(?:\.\d+){1,3}(?:[-+.][0-9A-Za-z.-]+)?|sha256:[0-9a-f]{64})$")
+ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,99}$")
+
+
+def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
+    """What is wrong with the MCP servers the definition declares and its agents name, in words."""
+    out = []
+    servers = spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {}
+    secrets = set()
+    for name, sv in servers.items():
+        where = f"factory.yaml: mcp_servers.{name}"
+        if not NAME.match(str(name)):
+            out.append(f"{where}: `{name}` is not a name (lower case words joined by hyphens)")
+        if not isinstance(sv, dict):
+            continue
+        if ("command" in sv) == ("url" in sv):
+            out.append(f"{where}: a server is a `command` or a `url`, one of the two")
+        cmd = [str(w) for w in sv.get("command") or []] if isinstance(sv.get("command"), list) else []
+        if "url" in sv:
+            u = str(sv["url"])
+            if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[^\s?#]*)?", u) or "@" in u:
+                out.append(f"{where}: `url` is an https address with no user name, token, query or fragment in it: credentials come from the environment only")
+            if "env" in sv:
+                out.append(f"{where}: a server reached by address gets no credentials from this harness (it renders environment variables for a "
+                           "command only); run it through a local command that reads them, or leave `env` out")
+        env = sv.get("env", [])
+        if isinstance(env, dict):
+            out.append(f"{where}: `env` is a mapping, which gives values: it lists the names of the environment variables the server needs, "
+                       "never their values, which come from the environment where it runs")
+            names = [str(k) for k in env]
+        elif isinstance(env, list) and all(isinstance(x, str) for x in env):
+            names = list(env)
+        else:
+            out.append(f"{where}: `env` is a list of the names of environment variables")
+            names = []
+        for n in names:
+            if not ENV_NAME.match(n):
+                out.append(f"{where}: `{n}` is not the name of an environment variable (upper case letters, digits and _)")
+            elif "=" in n:
+                out.append(f"{where}: `{n}` carries a value")
+        secrets |= {n for n in names if ENV_NAME.match(n)}
+        for w in cmd:
+            if "=" in w and w.split("=", 1)[0].lstrip("-").upper().replace("-", "_") in secrets:
+                out.append(f"{where}: the command gives `{w.split('=', 1)[0]}` a value; a credential comes from the environment only")
+        launcher = os.path.basename(cmd[0]) if cmd else ""
+        if launcher in LAUNCHERS:
+            pkg = sv.get("package") if isinstance(sv.get("package"), dict) else None
+            if pkg is None:
+                out.append(f"{where}: the command runs a package with `{launcher}`, and the server names no `package` with an exact version: a "
+                           "package fetched at its latest version can change under the definition")
+            else:
+                version, pname = str(pkg.get("version") or ""), str(pkg.get("name") or "")
+                if not EXACT.match(version):
+                    out.append(f"{where}: package.version `{version}` is not an exact version (such as 1.4.2) or an image's digest (sha256:...): "
+                               "a range, a tag or `latest` can change under the definition")
+                if pkg.get("registry") != LAUNCHERS[launcher]:
+                    out.append(f"{where}: `{launcher}` runs a package from {LAUNCHERS[launcher]}, and package.registry says {pkg.get('registry')}")
+                pinned = {"npm": f"{pname}@{version}", "pypi": f"{pname}=={version}", "oci": f"{pname}@{version}"}[LAUNCHERS[launcher]]
+                if pinned not in cmd and not (LAUNCHERS[launcher] == "pypi" and f"{pname}@{version}" in cmd):
+                    out.append(f"{where}: the command does not run `{pinned}`, the package and version it declares")
+        elif "package" in sv:
+            out.append(f"{where}: `package` is for a server a launcher fetches ({', '.join(sorted(LAUNCHERS))}); this command is `{launcher}`")
+        if cmd and launcher == "uv" and not any(re.fullmatch(r"tools/[a-z_]+\.py", w) for w in cmd):
+            out.append(f"{where}: a `uv` command here runs one of this package's tools (tools/<tool>.py), bound by the tools' checksum")
+        for t in sv.get("tools") or []:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(t)):
+                out.append(f"{where}: the tool `{t}` is not a tool's name")
+    for a, fm in agents.items():
+        for n in (fm or {}).get("mcp_servers") or []:
+            if n not in servers:
+                out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which factory.yaml does not declare under `mcp_servers`")
+            elif isinstance(servers[n], dict) and servers[n].get("for_people") is True:
+                out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which is for a person's own session (`for_people`), never an agent's")
+    # a value for a declared secret, anywhere in the definition's own text (the vendored copies apart: they are another's words)
+    if secrets:
+        pattern = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(sorted(map(re.escape, secrets))) + r")[\"']?\s*[:=]\s*[\"']?([^\s\"',}\]]+)")
+        for rel in files_of(root):
+            if rel.startswith("vendor/") or rel == "change-log.jsonl":
+                continue
+            try:
+                text = (root / rel).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            for m in pattern.finditer(text):
+                v = m.group(2)
+                if v in ("...", "\u2026") or v.startswith(("$", "<", "{")) or v.casefold() in ("none", "null", "~", "the", "from", "a", "an"):
+                    continue
+                out.append(f"{rel}: gives `{m.group(1)}`, a credential a server declares, a value: a credential comes from the environment "
+                           "only, and never sits in the definition (remove it, and rotate it if it was real)")
+                break
+    return out
+
+
 def result(root: Path, repository: Path | None = None) -> tuple:
     """(the word, the exit code, the problems, what could not be validated)."""
     try:
@@ -1263,10 +1370,11 @@ def describe(root: Path) -> dict:
             "stage_order": [s.get("id") for s in proc.get("stages") or [] if isinstance(s, dict)],
             "acts": proc.get("acts_by_people") if isinstance(proc.get("acts_by_people"), dict) else {},
             "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")},
-                           **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes")}}
+                           **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes", "mcp_servers")}}
                        for a, fm in agents_of(root).items()},
             "scorers": scorers, "automations": automations, "suites": suites,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
+            "mcp_servers": spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {},
             "extensions": extensions_module().pins(root), "overrides": extensions_module().overrides(root),
             "titles": {rel: extensions_module().titles(root, rel) for rel in extensions_module().pins(root)},
             "checksum": tree_checksum(root)["sha256"]}
@@ -1327,7 +1435,8 @@ def summary(old: Path | None, new: Path) -> list:
     added_removed("TAKE NOTE: the agent", a["agents"], b["agents"], first)
     for name in sorted(set(a["agents"]) & set(b["agents"])):
         x, y = a["agents"][name], b["agents"][name]
-        for key, what in (("may_call", "may now call"), ("must_never_see", "must now never see"), ("writes", "may now write")):
+        for key, what in (("may_call", "may now call"), ("must_never_see", "must now never see"), ("writes", "may now write"),
+                          ("mcp_servers", "may now call the MCP server")):
             gained, lost = sorted(set(y[key]) - set(x[key])), sorted(set(x[key]) - set(y[key]))
             if gained:
                 first.append(f"TAKE NOTE: the agent `{name}` {what}: {'; '.join(gained)}.")
@@ -1336,6 +1445,10 @@ def summary(old: Path | None, new: Path) -> list:
         for key in ("model", "harness", "runner"):
             if x[key] != y[key]:
                 first.append(f"TAKE NOTE: the agent `{name}` declares the {key} {y[key]} (it was {x[key]}).")
+    added_removed("TAKE NOTE: the MCP server", a.get("mcp_servers") or {}, b.get("mcp_servers") or {}, first)
+    for name in sorted(set(a.get("mcp_servers") or {}) & set(b.get("mcp_servers") or {})):
+        if a["mcp_servers"][name] != b["mcp_servers"][name]:
+            first.append(f"TAKE NOTE: the MCP server `{name}` is declared otherwise (its command, address, package, credentials' names or tools).")
     added_removed("The scorer", a["scorers"], b["scorers"], first)
     for name in sorted(set(a["scorers"]) & set(b["scorers"])):
         x, y = a["scorers"][name], b["scorers"][name]
@@ -1732,6 +1845,29 @@ def selftest() -> int:
              "belongs in that agent's own folder")
         case("a skill folder with no SKILL.md", lambda d: (d / "skills/read-what-is-known/SKILL.md").rename(d / "skills/read-what-is-known/skill.txt"),
              "has no SKILL.md")
+        # MCP servers per agent
+        tide = ("mcp_servers:\n  tide-api:\n    description: an outside server\n    command: [npx, -y, tide-mcp@1.2.3]\n"
+                "    package: {name: tide-mcp, version: 1.2.3, registry: npm}\n    env: [TIDE_API_TOKEN]\n")
+        def named_by_analysis(d: Path, block: str = tide) -> None:
+            edit(d, "factory.yaml", "mcp_servers:\n", block)
+            edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]")
+        good_server = copy("mcp-good")
+        named_by_analysis(good_server)
+        results.append(("an outside MCP server, pinned to an exact version, its credential named and named by one agent, is valid",
+                        result(good_server)[0] == "valid" and "TAKE NOTE: the agent `analysis` may now call the MCP server: tide-api." in "\n".join(summary(clean, good_server))
+                        and "TAKE NOTE: the MCP server `tide-api` is added." in "\n".join(summary(clean, good_server))))
+        case("an agent that names an MCP server the definition does not declare",
+             lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, somewhere]"), "which factory.yaml does not declare")
+        case("an agent that names the server for a person's own session", lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [factory]"),
+             "for a person's own session")
+        case("a server run by npx with no exact version", lambda d: named_by_analysis(d, tide.replace("tide-mcp@1.2.3", "tide-mcp").replace("1.2.3, registry", "latest, registry")),
+             "is not an exact version")
+        case("a server whose credentials are given as values", lambda d: named_by_analysis(d, tide.replace("env: [TIDE_API_TOKEN]", "env: {TIDE_API_TOKEN: abc123}")),
+             "which gives values")
+        case("a value for a declared credential anywhere in the definition",
+             lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "To try it, set TIDE_API_TOKEN=tk_live_123 first.\n")), "a credential comes from the environment only")
+        case("a server reached by an address that carries a token",
+             lambda d: named_by_analysis(d, "mcp_servers:\n  tide-api:\n    description: x\n    url: https://tok:abc@tides.example.org/mcp\n"), "no user name, token")
         # extensions by reference (tools/extensions.py tests the fetch, the copies and the overrides)
         case("a skill reference pinned to a branch is refused",
              lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),

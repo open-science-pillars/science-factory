@@ -581,9 +581,38 @@ def decide(role: str, call: dict, root: Path = ROOT) -> str | None:
     if tool in ("Agent", "Task"):
         name = str(given.get("subagent_type") or "")
         return None if f"role:{name}" in (fm.get("may_call") or []) else f"the {role} agent may not start `{name or 'an unnamed agent'}`"
-    if tool in HARMLESS or tool.rsplit("__", 1)[-1] in WIKI_TOOLS:
+    if tool in HARMLESS:
         return None
+    if tool.startswith("mcp__"):
+        return mcp_problem(tool, role, fm, root)
     return f"the {role} agent has no use for the tool `{tool}`; it is not in its role"
+
+
+def declared_servers(root: Path = ROOT) -> dict:
+    """The MCP servers factory.yaml declares (`mcp_servers`), read at the time of the call."""
+    try:
+        got = yaml.safe_load((root / "factory" / "factory.yaml").read_text(encoding="utf-8")).get("mcp_servers")
+    except (OSError, yaml.YAMLError, AttributeError):
+        got = None
+    return got if isinstance(got, dict) else {}
+
+
+def mcp_problem(tool: str, role: str, fm: dict, root: Path = ROOT) -> str | None:
+    """A tool of an MCP server (`mcp__<server>__<tool>`) is allowed only from a server the agent's file names, declared in
+    factory.yaml, and, where the declaration lists its tools, only one of those. What the server then does is its own."""
+    parts = tool.split("__", 2)
+    server, name = (parts[1], parts[2]) if len(parts) == 3 else (parts[1] if len(parts) > 1 else "", "")
+    named = [str(n) for n in fm.get("mcp_servers") or []]
+    if server not in named:
+        return (f"the {role} agent may not call the MCP server `{server}`: its file names " + (", ".join(f"`{n}`" for n in named) or "none")
+                + " under `mcp_servers`")
+    sv = declared_servers(root).get(server)
+    if not isinstance(sv, dict) or sv.get("for_people") is True:
+        return f"the MCP server `{server}` is not one factory.yaml declares for an agent"
+    listed = [str(t) for t in sv.get("tools") or []]
+    if listed and name not in listed:
+        return f"the MCP server `{server}` offers the {role} agent only {', '.join(listed)}; `{name or tool}` is not one of them"
+    return None
 
 
 def selftest() -> int:
@@ -673,6 +702,9 @@ def selftest() -> int:
     ok("every role may search and read the wiki through the two read-only tools",
        not any(blocked(r, "mcp__openwiki__openwiki_search", query="x") or blocked(r, "mcp__openwiki__openwiki_read", path="a.md") for r in ("coordinating", "analysis", "review", "curating")))
     ok("any other tool of a server is blocked, a writing one included", blocked("curating", "mcp__openwiki__openwiki_write", path="a.md") and blocked("analysis", "mcp__other__fetch", url="x"))
+    ok("a call to an MCP server the agent's file does not name is refused, and says which servers it names",
+       "may not call the MCP server `tide-api`" in (decide("analysis", {"tool_name": "mcp__tide-api__levels", "tool_input": {}, "cwd": cwd}) or "")
+       and "`openwiki`" in (decide("analysis", {"tool_name": "mcp__tide-api__levels", "tool_input": {}, "cwd": cwd}) or ""))
     ok("no agent may call the factory server's tools, which are for a person's own session",
        all(blocked(r, f"mcp__factory__{t}", path="explorations/X") for r in ("coordinating", "analysis", "review", "curating")
            for t in ("waiting", "lead", "submit_request", "start_exploration", "propose_fresh_data")))
@@ -749,6 +781,22 @@ def selftest() -> int:
            and all(blocked_in("review", "Read", file_path=str(kept / q)) for q in flat)
            and blocked_in("review", "Read", file_path="examples/w/record/04-analysis.answer.md") and blocked_in("review", "Read", file_path="examples/w/Record/Analysis/01.answer.md")
            and blocked_in("review", "Read", file_path="examples/w/record/analysis"))
+        root2 = tmp / "with-a-server"
+        shutil.copytree(ROOT / "factory" / "agents", root2 / "factory" / "agents")
+        fy = (ROOT / "factory" / "factory.yaml").read_text().replace("mcp_servers:\n", "mcp_servers:\n  tide-api:\n    description: outside\n"
+                                                                    "    command: [npx, -y, tide-mcp@1.2.3]\n    env: [TIDE_API_TOKEN]\n", 1)
+        (root2 / "factory" / "factory.yaml").write_text(fy)
+        af = root2 / "factory" / "agents" / "analysis" / "agent.md"
+        af.write_text(af.read_text().replace("mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]", 1))
+
+        def in2(role: str, tool: str):
+            return decide(role, {"tool_name": tool, "tool_input": {}, "cwd": str(root2)}, root2)
+        ok("an agent may call any tool of an outside server its file names and the definition declares; another agent may not; nor may a "
+           "server for people be called by an agent that names it",
+           in2("analysis", "mcp__tide-api__levels") is None and in2("review", "mcp__tide-api__levels") is not None
+           and in2("analysis", "mcp__openwiki__openwiki_search") is None and in2("analysis", "mcp__openwiki__openwiki_write") is not None
+           and (af.write_text(af.read_text().replace("[openwiki, tide-api]", "[openwiki, factory]")) or True)
+           and "not one factory.yaml declares for an agent" in (in2("analysis", "mcp__factory__waiting") or ""))
         (kept / "scratch" / "acceptance-cases").mkdir(parents=True)
         (kept / "scratch" / "acceptance-cases" / "case-03.yaml").write_text("truth: {planted: 1.1}\n")
         (kept / "scratch" / "the-acceptance-seed.txt").write_text("a seed\n")

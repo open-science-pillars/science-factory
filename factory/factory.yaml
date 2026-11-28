@@ -232,6 +232,22 @@ scripts:
 knowledge:
   own: openwiki
 
+# The MCP servers an agent may call, each defined once here and named in the agent's own file (`mcp_servers`). A server is
+# a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`
+# names the environment variables it needs for credentials, never their values, which come from the environment only and
+# never sit in the definition. `tools`, where given, are the only tools of the server an agent may call. The Claude Code
+# harness renders each agent with its own servers only, and its per-call check refuses a tool of any other. The factory
+# checks the declaration; it cannot check what an outside server does with what it is given.
+mcp_servers:
+  openwiki:
+    description: "This package's read-only wiki server on every knowledge base the definition declares (tools/wiki_server.py)."
+    command: [uv, run, --script, tools/wiki_server.py, --factory, factory]
+    tools: [openwiki_search, openwiki_read]
+  factory:
+    description: "The factory from Claude, for a person's own session (tools/factory_server.py); no agent names it."
+    command: [uv, run, --script, tools/factory_server.py, --workspace, ., --wiki, openwiki]
+    for_people: true
+
 where_it_runs:   # for people: the study tool does not read this block. The tool runs every command on the machine it is
                  # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
   default: local

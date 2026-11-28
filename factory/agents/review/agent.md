@@ -3,6 +3,7 @@ description: "Did none of the work; checks it against the record in a fresh cont
 harness: claude-code
 model: claude-opus-5-5
 runner: local
+mcp_servers: [openwiki]
 may_call:
   - "tools/explore.py status"
   - "tools/explore.py check-log"

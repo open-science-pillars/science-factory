@@ -92,9 +92,46 @@ def load(path: Path) -> tuple:
     return fm, text[end + 5:]
 
 
-def tools_for(fm: dict) -> list:
+def servers(root: Path) -> dict:
+    """The MCP servers the definition declares (`mcp_servers` in factory.yaml), by name."""
+    try:
+        got = yaml.safe_load((root / "factory" / "factory.yaml").read_text(encoding="utf-8")).get("mcp_servers")
+    except (OSError, yaml.YAMLError, AttributeError):
+        got = None
+    return got if isinstance(got, dict) else {}
+
+
+def mcp_json(root: Path) -> dict:
+    """`.mcp.json`: every server the definition declares, as Claude Code starts it. A credential is named, never given: Claude
+    Code puts the variable's value from the environment in place of `${NAME}` when it starts the server."""
+    out = {}
+    for name, sv in servers(root).items():
+        if not isinstance(sv, dict):
+            continue
+        if sv.get("command"):
+            entry = {"command": str(sv["command"][0]), "args": [str(w) for w in sv["command"][1:]]}
+            if sv.get("env"):
+                entry["env"] = {str(n): "${" + str(n) + "}" for n in sv["env"]}
+        else:
+            entry = {"type": "http", "url": str(sv.get("url"))}
+        out[str(name)] = entry
+    return {"mcpServers": out}
+
+
+def server_tools(fm: dict, declared: dict | None) -> list:
+    """The MCP tools an agent may call: each tool its servers list, or the whole server where it lists none."""
+    if declared is None:  # no definition to read (a rendering in isolation): the two read-only wiki tools, as before servers were declared
+        return list(WIKI_TOOLS)
+    out = []
+    for n in fm.get("mcp_servers") or []:
+        sv = declared.get(n) if isinstance(declared.get(n), dict) else {}
+        out += [f"mcp__{n}__{t}" for t in sv.get("tools") or []] or [f"mcp__{n}"]
+    return out
+
+
+def tools_for(fm: dict, declared: dict | None = None) -> list:
     calls = [str(c) for c in fm.get("may_call") or []]
-    tools = ["Read", "Glob", "Grep", *WIKI_TOOLS]
+    tools = ["Read", "Glob", "Grep", *server_tools(fm, declared)]
     if any(not c.startswith(("skill:", "role:")) for c in calls):
         tools.append("Bash")
     if fm.get("writes"):
@@ -117,11 +154,13 @@ def bullets(items) -> str:
     return "\n".join(out) or "- nothing"
 
 
-def render_agent(name: str, fm: dict, body: str, default: dict | None = None) -> str:
+def render_agent(name: str, fm: dict, body: str, default: dict | None = None, declared: dict | None = None) -> str:
     calls = [str(c) for c in fm.get("may_call") or []]
     skills = [c[6:] for c in calls if c.startswith("skill:")]
     model = fm.get("model") or (default or {}).get("model")
-    head = {"name": name, "description": str(fm["description"]), "tools": ", ".join(tools_for(fm))}
+    head = {"name": name, "description": str(fm["description"]), "tools": ", ".join(tools_for(fm, declared))}
+    if declared is not None and fm.get("mcp_servers"):  # the agent's own servers, and no other: the per-call check holds the rest
+        head["mcpServers"] = [str(n) for n in fm["mcp_servers"]]
     if model:  # the model the agent's file declares; Claude Code is asked for it, and nothing here proves which model answered
         head["model"] = str(model)
     if skills:
@@ -139,6 +178,7 @@ def render_agent(name: str, fm: dict, body: str, default: dict | None = None) ->
         "Each tool call you make is checked against your role file before it runs, and what the file does not allow is blocked.", "",
         "**You may call:** " + (", ".join(commands) or "no commands") + ".", "",
         "**Skills:** " + (", ".join(f"`{s}`" for s in skills) or "none") + ".", "",
+        "**MCP servers:** " + (", ".join(f"`{n}`" for n in fm.get("mcp_servers") or []) or "none") + ". A tool of any other server is blocked.", "",
         "**Roles you may start:** " + (", ".join(c[5:] for c in calls if c.startswith("role:")) or "none") + ".", "",
         "**You must never see:**", "", bullets(fm.get("must_never_see")), "",
         "**You read:**", "", bullets(fm.get("reads")), "",
@@ -187,8 +227,8 @@ def rendered(root: Path) -> dict:
     out = {}
     for path in sorted((root / "factory" / "agents").glob("*/agent.md")):
         fm, body = load(path)
-        out[f".claude/agents/{path.parent.name}.md"] = render_agent(path.parent.name, fm, body, defaults(root)).encode()
-    out[".mcp.json"] = (json.dumps(MCP, indent=1) + "\n").encode()
+        out[f".claude/agents/{path.parent.name}.md"] = render_agent(path.parent.name, fm, body, defaults(root), servers(root)).encode()
+    out[".mcp.json"] = (json.dumps(mcp_json(root), indent=1) + "\n").encode()
     for skill in skill_folders(root):
         for f in sorted(q for q in skill.rglob("*") if q.is_file() and "__pycache__" not in q.parts):
             out[f".claude/skills/{skill.name}/{f.relative_to(skill).as_posix()}"] = f.read_bytes()
@@ -268,6 +308,19 @@ def selftest() -> int:
         (tmp / ".claude/skills/extra").mkdir()
         (tmp / ".claude/skills/extra/SKILL.md").write_text("---\nname: extra\ndescription: x\n---\n")
         results.append(("a skill defined only in the platform's files fails the check", any("extra/SKILL.md has no source" in q for q in drift(tmp))))
+        fy = tmp / "factory/factory.yaml"
+        fy.write_text(fy.read_text().replace("mcp_servers:\n", "mcp_servers:\n  tide-api:\n    description: an outside server\n"
+                                              "    command: [npx, -y, tide-mcp@1.2.3]\n    package: {name: tide-mcp, version: 1.2.3, registry: npm}\n"
+                                              "    env: [TIDE_API_TOKEN]\n", 1))
+        role = tmp / "factory/agents/analysis/agent.md"
+        role.write_text(role.read_text().replace("mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]", 1))
+        got = rendered(tmp)
+        mcp = json.loads(got[".mcp.json"])["mcpServers"]
+        results.append(("each agent is rendered with its own MCP servers only, and a credential is named in .mcp.json, never given",
+                        "mcp__tide-api" in got[".claude/agents/analysis.md"].decode().split("\n---\n")[0]
+                        and "mcpServers:\n- openwiki\n- tide-api" in got[".claude/agents/analysis.md"].decode()
+                        and "tide-api" not in got[".claude/agents/review.md"].decode()
+                        and mcp["tide-api"]["env"] == {"TIDE_API_TOKEN": "${TIDE_API_TOKEN}"} and mcp["tide-api"]["args"] == ["-y", "tide-mcp@1.2.3"]))
         write(tmp)
         vend = tmp / "factory/vendor/agents/review/skills/borrowed"
         (vend / "review-work").mkdir(parents=True)

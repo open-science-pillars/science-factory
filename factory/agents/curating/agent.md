@@ -3,6 +3,7 @@ description: "Turns notes and leads into drafted knowledge pages for the steward
 harness: claude-code
 model: claude-sonnet-5-5
 runner: local
+mcp_servers: [openwiki]
 may_call:
   - "tools/explore.py status"
   - "tools/explore.py curation-list"

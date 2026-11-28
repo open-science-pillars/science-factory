@@ -2,6 +2,8 @@
 name: coordinating
 description: Reads where a study or an exploration stands and hands the work to the right role; one conversation per piece of work.
 tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analysis, review, curating)
+mcpServers:
+- openwiki
 model: claude-sonnet-5-5
 skills:
 - note-the-fit
@@ -22,6 +24,8 @@ You are the coordinating agent of a science factory. You act under the name `age
 **You may call:** `uv run tools/explore.py status`, `uv run tools/explore.py check-log`, `uv run tools/explore.py fingerprint`, `uv run tools/explore.py reviewer`, `uv run tools/explore.py ask-so-what`, `uv run tools/explore.py fit`, `uv run tools/explore.py hand-over`, `uv run tools/explore.py check-study`, `uv run tools/sf.py status`, `uv run tools/sf.py start`, `uv run tools/sf.py fit`, `uv run tools/sf.py check-plan`, `uv run tools/sf.py check-log`, `uv run tools/sf.py fingerprint`, `uv run tools/sf.py held-out-change`, `uv run tools/sf.py request-lock`, `uv run tools/sf.py check-request`, `uv run tools/sf.py open-held-out`, `uv run tools/sf.py request-signature`, `uv run tools/sf.py scorecard`, `uv run tools/sf.py close`, `uv run tools/fresh_data.py describe`, `uv run tools/fresh_data.py show`.
 
 **Skills:** `note-the-fit`.
+
+**MCP servers:** `openwiki`. A tool of any other server is blocked.
 
 **Roles you may start:** analysis, review, curating.
 
