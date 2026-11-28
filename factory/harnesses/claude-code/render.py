@@ -22,8 +22,9 @@ What a rendered agent file carries:
   the wiki  the two read-only wiki tools, openwiki_search and openwiki_read,
             from the server named `openwiki` in `.mcp.json`, which this
             script also writes: by default this package's own read-only
-            server on `openwiki/` (the OpenWiki tool's server can be named
-            there in its place)
+            server on every knowledge base the definition declares
+            (`openwiki/` and each referenced base; the OpenWiki tool's
+            server can be named there in its place)
   the factory  `.mcp.json` also names the server `factory`
             (tools/factory_server.py on this repository as its one workspace):
             the read and intake tools a scientist's own Claude session uses. No
@@ -156,12 +157,29 @@ def defaults(root: Path) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def extensions_module():
+    """This package's tools/extensions.py, loaded from its source: where a referenced skill's vendored copy is."""
+    if "extensions" not in sys.modules:
+        import importlib.machinery
+        import importlib.util
+        path = ROOT / "tools" / "extensions.py"
+
+        class _SourceOnly(importlib.machinery.SourceFileLoader):
+            def get_code(self, fullname):
+                return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+        spec = importlib.util.spec_from_file_location("extensions", path, loader=_SourceOnly("extensions", str(path)))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["extensions"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["extensions"]
+
+
 def skill_folders(root: Path) -> list:
-    """Every skill of the definition: the shared ones, then each agent's own. Claude Code keeps them in one flat
+    """Every skill of the definition: the shared ones, each agent's own, and those references include, from their
+    vendored copies (factory/vendor/; one that `replaces` a local skill in its place). Claude Code keeps them in one flat
     folder, so a skill's name is its folder's name whichever scope it sits in (the validator refuses two of one name)."""
-    found = [p for base in [root / "factory" / "skills", *sorted((root / "factory" / "agents").glob("*/skills"))] if base.is_dir()
-             for p in base.iterdir() if (p / "SKILL.md").is_file()]
-    return sorted(found, key=lambda p: p.name)
+    found = [(name, folder) for name, (_scope, folder) in extensions_module().skill_dirs(root / "factory").items() if (folder / "SKILL.md").is_file()]
+    return [folder for _name, folder in sorted(found)]
 
 
 def rendered(root: Path) -> dict:
@@ -250,6 +268,16 @@ def selftest() -> int:
         (tmp / ".claude/skills/extra").mkdir()
         (tmp / ".claude/skills/extra/SKILL.md").write_text("---\nname: extra\ndescription: x\n---\n")
         results.append(("a skill defined only in the platform's files fails the check", any("extra/SKILL.md has no source" in q for q in drift(tmp))))
+        write(tmp)
+        vend = tmp / "factory/vendor/agents/review/skills/borrowed"
+        (vend / "review-work").mkdir(parents=True)
+        (vend / "review-work/SKILL.md").write_text("---\nname: review-work\ndescription: from elsewhere\n---\n\nThe referenced one.\n")
+        (vend / "VENDORED.json").write_text("{}\n")
+        (tmp / "factory/agents/review/skills/borrowed.yaml").write_text("source: {repository: https://github.com/o/r}\ncommit: " + "a" * 40
+                                                                      + "\ninclude: [review-work]\nreplaces: [review-work]\n")
+        results.append(("a skill a reference includes, in place of the local one it replaces, is rendered from its vendored copy",
+                        rendered(tmp)[".claude/skills/review-work/SKILL.md"] == (vend / "review-work/SKILL.md").read_bytes()
+                        and any(".claude/skills/review-work/SKILL.md is not what" in q for q in drift(tmp))))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for n, good in results if not good]

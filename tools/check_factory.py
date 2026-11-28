@@ -64,6 +64,15 @@ The rules, by name (the name is printed with each broken rule):
               never be seen
   automations an automation is marked not wired and starts only a stage
               that agents do before the lock
+  extensions  every reference (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
+              knowledge/<base>.yaml, methods/<ref>.yaml) is of the known form,
+              pinned to a full commit (a branch or a tag is refused), with an
+              address that carries no credentials; its vendored copy under
+              vendor/ is there, was fetched for this pin, and is the bytes it
+              records, file by file, with nothing added; no copy is left that
+              no reference names; a referenced skill's name is used once,
+              unless the reference says it `replaces` a local skill, which the
+              summary names (tools/extensions.py)
 
 What it cannot check is printed with every result: who really merged a
 lock, which model really answered (a model is declared, by the definition
@@ -233,7 +242,7 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 
 
@@ -381,15 +390,21 @@ def links_in(root: Path) -> list:
     return [rel for rel in files_of(root) if (root / rel).is_symlink()]
 
 
+def extensions_module():
+    """tools/extensions.py, from beside this file: how references and their vendored copies are read."""
+    if "extensions" not in sys.modules:
+        spec = _source_spec("extensions", HERE / "extensions.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["extensions"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["extensions"]
+
+
 def skill_dirs(root: Path) -> dict:
-    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. A name used twice keeps
-    the first and is reported by the validator."""
-    out = {}
-    for scope, base in [("shared", root / "skills")] + [(a.name, a / "skills") for a in sorted((root / "agents").glob("*")) if a.is_dir()]:
-        if base.is_dir():
-            for d in sorted(q for q in base.iterdir() if q.is_dir()):
-                out.setdefault(d.name, (scope, d))
-    return out
+    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. The skills references include
+    are among them, from their vendored copies (factory/vendor/), a referenced skill that `replaces` a local one in that
+    one's place. A name used twice otherwise keeps the local one and is reported by the validator."""
+    return extensions_module().skill_dirs(Path(root))
 
 
 def skill_checksums(root: Path) -> dict:
@@ -445,7 +460,9 @@ def stamp(root: Path) -> dict:
     return {"sha256": tree["sha256"], "files": tree["files"], "name": spec.get("name"), "version": spec.get("version"),
             "schemaVersion": spec.get("schemaVersion"),
             "models": {a: {k: m[k] for k in ("harness", "model")} for a, m in models.items()},
-            "skills": {s: sums[s]["sha256"] for s in used if s in sums}}
+            "skills": {s: sums[s]["sha256"] for s in used if s in sums},
+            "extensions": {rel: {k: v for k, v in pin.items() if k in ("kind", "source", "commit", "include", "replaces", "vendored_sha256")}
+                           for rel, pin in extensions_module().pins(root).items()}}
 
 
 # ---------------------------------------------------------------- the schema
@@ -495,6 +512,7 @@ FACTORY = {
                     "answers!": STRINGS, "evidence!": TEXT, "not_held_by_the_tool": TEXT},
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
+    "knowledge": {"own": TEXT},
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
     "runner_contract!": {"keys!": ("map", TEXT), "rules_for_every_runner": STRINGS},
     "measure": {"scorecard": TEXT, "judges": TEXT, "blind_test_of_the_system": TEXT,
@@ -598,6 +616,10 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "skills" and len(parts) >= 3:
         return True
+    if top == "vendor" and len(parts) >= 3:      # a vendored copy: the files a reference names, as fetched (tools/extensions.py)
+        return True
+    if extensions_module().is_reference_path(rel):  # a reference: skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml, knowledge/, methods/
+        return True
     if top == "agents" and len(parts) == 3 and parts[2] == "agent.md":
         return True
     if top == "agents" and len(parts) >= 5 and parts[2] == "skills":
@@ -623,12 +645,14 @@ def names_in(rel: str) -> list:
     if parts[0] in ("agents", "harnesses", "scorers", "automations", "benchmarks") and len(parts) >= 3:
         out = [parts[1]]
         if parts[0] == "agents" and len(parts) >= 4 and parts[2] == "skills":
-            out.append(parts[3])
+            out.append(parts[3].removesuffix(".yaml") if len(parts) == 4 else parts[3])
         if parts[0] == "benchmarks" and len(parts) == 4:
             out.append(parts[3].removesuffix(".yaml"))
         return out
     if parts[0] == "skills" and len(parts) >= 2:
-        return [parts[1]]
+        return [parts[1].removesuffix(".yaml") if len(parts) == 2 else parts[1]]
+    if parts[0] in ("knowledge", "methods") and len(parts) == 2:
+        return [parts[1].removesuffix(".yaml")]
     if parts[0] == "runners" and len(parts) == 2:
         return [parts[1].removesuffix(".yaml")]
     return []
@@ -922,6 +946,13 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         m = re.fullmatch(r"(skills|agents/([^/]+)/skills)/([^/]+)/SKILL\.md", rel)
         if m:
             seen.setdefault(m.group(3), []).append(m.group(2) or "shared")
+    ext = extensions_module()
+    for name, places in ext.referenced_skills(root).items():  # a skill a reference includes is held to the same rules
+        scope, _folder, _ref, replaces = places[0]
+        if name not in seen or replaces:
+            seen[name] = [scope]
+    for q in ext.problems(root):
+        bad("extensions", q)
     for d in sorted({"/".join(rel.split("/")[:2]) for rel in rels if rel.startswith("skills/") and rel.count("/") >= 2}
                     | {"/".join(rel.split("/")[:4]) for rel in rels if re.match(r"agents/[^/]+/skills/[^/]+/", rel)}):
         if d.split("/")[-1] not in seen:
@@ -1236,6 +1267,8 @@ def describe(root: Path) -> dict:
                        for a, fm in agents_of(root).items()},
             "scorers": scorers, "automations": automations, "suites": suites,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
+            "extensions": extensions_module().pins(root), "overrides": extensions_module().overrides(root),
+            "titles": {rel: extensions_module().titles(root, rel) for rel in extensions_module().pins(root)},
             "checksum": tree_checksum(root)["sha256"]}
 
 
@@ -1325,6 +1358,8 @@ def summary(old: Path | None, new: Path) -> list:
                          "advance, and changing it after a run is choosing the answer.")
         elif a["suites"][name] != b["suites"][name]:
             rest.append(f"The benchmark suite `{name}` changed (its cases, configurations or repetitions).")
+    for line in extension_changes(a, b):
+        (first if line.startswith("TAKE NOTE") else rest).append(line)
     new_files = sorted(set(b["files"]) - set(a["files"]))
     gone = sorted(set(a["files"]) - set(b["files"]))
     changed = sorted(k for k in set(a["files"]) & set(b["files"]) if a["files"][k] != b["files"][k])
@@ -1333,6 +1368,45 @@ def summary(old: Path | None, new: Path) -> list:
         if names:
             rest.append(f"  {label}: {', '.join(names[:40])}" + (f", and {len(names) - 40} more" if len(names) > 40 else ""))
     return first + rest
+
+
+def extension_changes(a: dict, b: dict) -> list:
+    """What a change does to the references and their vendored copies, in plain words: a reference added, removed or
+    moved to another commit, an override of a local skill, and, in each vendored copy, the files added, removed and
+    changed with the titles of the skills or pages they are."""
+    out = []
+    x, y = a.get("extensions") or {}, b.get("extensions") or {}
+    for rel in sorted(set(y) - set(x)):
+        r = y[rel]
+        out.append(f"TAKE NOTE: the reference `{rel}` is added: {r['source']} at commit {str(r['commit'])[:12]}"
+                   + (f", taking {', '.join(r['include'])}" if r.get("include") else ", a knowledge base taken whole") + ".")
+    for rel in sorted(set(x) - set(y)):
+        out.append(f"TAKE NOTE: the reference `{rel}` is removed (it was {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]}).")
+    for rel in sorted(set(x) & set(y)):
+        if x[rel]["commit"] != y[rel]["commit"] or x[rel]["source"] != y[rel]["source"]:
+            out.append(f"TAKE NOTE: the reference `{rel}` moves from {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]} to "
+                       f"{y[rel]['source']} at commit {str(y[rel]['commit'])[:12]}.")
+        if x[rel].get("include") != y[rel].get("include"):
+            out.append(f"TAKE NOTE: the reference `{rel}` takes {y[rel].get('include')} (it took {x[rel].get('include')}).")
+    was = {(s, r) for s, r, _ in a.get("overrides") or []}
+    for s, r, scope in b.get("overrides") or []:
+        line = f"the skill `{s}` of the reference `{r}` replaces the local skill `{s}` ({scope}), as the reference says (`replaces`)."
+        out.append(("TAKE NOTE: " + line) if (s, r) not in was else line[0].upper() + line[1:])
+    for rel in sorted(set(x) | set(y)):
+        ta, tb = (a.get("titles") or {}).get(rel) or {}, (b.get("titles") or {}).get(rel) or {}
+        prefix = "vendor/" + rel.removesuffix(".yaml") + "/"
+        fa = {k[len(prefix):]: v for k, v in a["files"].items() if k.startswith(prefix)}
+        fb = {k[len(prefix):]: v for k, v in b["files"].items() if k.startswith(prefix)}
+        if fa == fb:
+            continue
+        added, removed = sorted(set(fb) - set(fa)), sorted(set(fa) - set(fb))
+        changed = sorted(k for k in set(fa) & set(fb) if fa[k] != fb[k] and k != "VENDORED.json")
+        out.append(f"In the vendored copy of `{rel}`: {len(added)} file(s) added, {len(removed)} removed, {len(changed)} changed.")
+        for label, names, titles in (("added", added, tb), ("removed", removed, ta), ("changed", changed, tb)):
+            named = [f"{k} ({titles[k]})" if titles.get(k) else k for k in names if k != "VENDORED.json"]
+            if named:
+                out.append(f"  {label} in `{rel}`: " + "; ".join(named[:20]) + (f"; and {len(named) - 20} more" if len(named) > 20 else ""))
+    return out
 
 
 # ---------------------------------------------------------------- the self-test
@@ -1658,6 +1732,15 @@ def selftest() -> int:
              "belongs in that agent's own folder")
         case("a skill folder with no SKILL.md", lambda d: (d / "skills/read-what-is-known/SKILL.md").rename(d / "skills/read-what-is-known/skill.txt"),
              "has no SKILL.md")
+        # extensions by reference (tools/extensions.py tests the fetch, the copies and the overrides)
+        case("a skill reference pinned to a branch is refused",
+             lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),
+             "is not a full commit")
+        case("a vendored copy that no reference names is refused", lambda d: write(d, "vendor/skills/left-behind/VENDORED.json", "{}\n"),
+             "no reference names")
+        case("a reference whose address carries a token is refused",
+             lambda d: write(d, "knowledge/a-base.yaml", "source: {repository: 'https://x:ghp_secret@github.com/o/r'}\npath: openwiki\ncommit: " + "a" * 40 + "\n"),
+             "carries a user name or a token")
         # the firewall
         case("a scorer that does not say what it reads", lambda d: edit(d, "scorers/notes-curated/scorer.md", "reads: [pre-lock-log, post-opening-log]", "reads: []"),
              "every scorer declares what it reads")

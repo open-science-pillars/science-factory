@@ -1,0 +1,1024 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
+# ///
+"""extensions: skills, knowledge bases and methods added to a factory by reference.
+
+A reference is a small YAML file in the definition naming where something comes
+from, the exact commit, and what to take. This tool resolves every reference
+into a vendored copy: the files themselves, under `factory/vendor/`, with a
+record of the source, the commit and each file's checksum. The vendored copy is
+committed with the study repository (the lock binds bytes a reader can see, and
+an opening months later needs no network and no faith that a remote still serves
+that commit), so the definition's checksum and the lock cover it like any other
+file of the definition, and `check_factory.py` validates it.
+
+Where a reference sits, and what it takes:
+
+  factory/skills/<ref>.yaml                 skills every agent that names them may use (the shared scope)
+  factory/agents/<agent>/skills/<ref>.yaml  skills of that one agent
+  factory/knowledge/<base>.yaml             a knowledge base in the Open Knowledge Format, read-only
+  factory/methods/<ref>.yaml                methods, each a folder with its known-answer tests
+
+Its form (unknown keys are refused):
+
+  source:                        exactly one of
+    repository: https://github.com/OWNER/NAME     another git repository, by URL (https; file:// for a local one)
+    this-repository: true                         this repository's own history, at a commit
+    marketplace: https://github.com/OWNER/NAME    a plugin marketplace, by its repository, with
+    plugin: NAME                                  the plugin whose skills are taken
+  path: skills                   the folder in the source that holds them (skills: `skills`; methods: `methods`;
+                                 knowledge: required, the base's folder, `.` for the top); not with a marketplace
+  commit: 0123...                the full commit (40 or 64 hex digits); a branch or a tag is refused
+  include: [a, b]                the skills or methods to take (not for a knowledge base: it is taken whole)
+  replaces: [a]                  skills: a local skill of the same name this one replaces, named here; the
+                                 validator's summary says so. Without it a name used twice is refused
+  why: "one line"                for people
+
+Where the vendored copy sits: `factory/vendor/` and then the reference's own path
+without `.yaml` (`factory/vendor/skills/<ref>/<skill>/...`,
+`factory/vendor/knowledge/<base>/...`), with `VENDORED.json` beside the files.
+
+Skills give instructions, not access: a referenced skill is held to the same
+checks as a local one (check_roles.py parses every command it shows), and what
+an agent may run is still its own file's `may_call`.
+
+Commands:
+  fetch [--reference REL]       resolve every reference (or one) into its vendored copy, with git and no
+                                credentials: the repository holds none, and the tool hands git no token
+  list [--json]                 every reference, its pin, and whether its vendored copy matches
+  bump REL --to COMMIT          move one reference to another commit, refresh its copy, and write the pull
+                                request's description (--body-out): the validator's summary and what changed,
+                                file by file, with the skills' or pages' titles. Refused while a study is locked
+                                and not closed, unless a person carries it on its old version
+                                (--carry-on-old-version studies/NAME), which the pin records
+  selftest                      the tool tests itself, with local git repositories as sources
+
+Usage:
+  extensions.py fetch [--factory DIR] [--reference REL]
+  extensions.py list  [--factory DIR] [--json]
+  extensions.py bump REL --to COMMIT [--factory DIR] [--body-out FILE] [--carry-on-old-version studies/NAME ...]
+  extensions.py selftest
+"""
+import sys
+
+sys.dont_write_bytecode = True
+if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
+    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
+    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
+    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
+    import os
+    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    if os.name == "posix":
+        os.execv(sys.executable, _again)
+    import subprocess
+    sys.exit(subprocess.call(_again))
+if __name__ == "__main__":
+    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
+    # hand and last: nothing in that folder is run at start-up.
+    import os
+    import sysconfig
+    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
+    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
+             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
+            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
+    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
+if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
+    _own = __file__.replace("\\", "/").rpartition("/")[0]
+    del sys.path[0]
+    sys.path[:] = [p for p in sys.path if p != _own]
+
+import argparse  # noqa: E402
+import contextlib  # noqa: E402
+import hashlib  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import stat  # noqa: E402
+import subprocess  # noqa: E402
+import tarfile  # noqa: E402
+import tempfile  # noqa: E402
+import urllib.parse  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import yaml  # noqa: E402
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+
+
+class _SourceOnly(importlib.machinery.SourceFileLoader):
+    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
+
+    def get_code(self, fullname):
+        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+VENDOR = "vendor"
+MANIFEST = "VENDORED.json"
+SCHEMA = "science-factory/vendored/v1"
+NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+KINDS = {"skills": "skills", "knowledge": "knowledge base", "methods": "methods"}
+DEFAULT_PATH = {"skills": "skills", "methods": "methods"}
+REF_KEYS = {"source", "path", "commit", "include", "replaces", "why"}
+SOURCE_FORMS = ({"repository"}, {"this-repository"}, {"marketplace", "plugin"})
+MOST_FILES, MOST_BYTES = 5000, 50_000_000   # a vendored copy larger than this is refused: a reference names a few skills, a base or a method
+DROPPED_FROM_GIT = ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS")
+METHOD_README = ("**What it computes.**", "**On what inputs.**", "**Known limits.**")
+
+
+class Refused(Exception):
+    pass
+
+
+def sha_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def load_yaml(text: str):
+    """YAML with a key given twice refused, as the validator reads every file of the definition."""
+    class _Once(yaml.SafeLoader):
+        pass
+
+    def _mapping(loader, node, deep=False):
+        seen = set()
+        for k, _ in node.value:
+            key = loader.construct_object(k, deep=deep)
+            if key in seen:
+                raise yaml.YAMLError(f"the key `{key}` is given twice")
+            seen.add(key)
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+    _Once.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+    return yaml.load(text, Loader=_Once)
+
+
+# ---------------------------------------------------------------- where references and copies sit
+def reference_files(factory: Path) -> list:
+    """Every reference file of a definition, as paths from the definition's root: (rel, kind, scope)."""
+    factory = Path(factory)
+    out = []
+    for f in sorted((factory / "skills").glob("*.yaml")) if (factory / "skills").is_dir() else []:
+        out.append((f.relative_to(factory).as_posix(), "skills", "shared"))
+    for f in sorted((factory / "agents").glob("*/skills/*.yaml")) if (factory / "agents").is_dir() else []:
+        out.append((f.relative_to(factory).as_posix(), "skills", f.parent.parent.name))
+    for kind in ("knowledge", "methods"):
+        for f in sorted((factory / kind).glob("*.yaml")) if (factory / kind).is_dir() else []:
+            out.append((f.relative_to(factory).as_posix(), kind, "shared"))
+    return out
+
+
+def is_reference_path(rel: str) -> bool:
+    """Is this a place in the definition where a reference file sits?"""
+    parts = rel.split("/")
+    return rel.endswith(".yaml") and ((len(parts) == 2 and parts[0] in ("skills", "knowledge", "methods"))
+                                      or (len(parts) == 4 and parts[0] == "agents" and parts[2] == "skills"))
+
+
+def vendored_rel(ref_rel: str) -> str:
+    """Where a reference's vendored copy sits, from the definition's root."""
+    return f"{VENDOR}/{ref_rel.removesuffix('.yaml')}"
+
+
+def read_reference(factory: Path, rel: str) -> tuple:
+    """(the reference as a mapping or None, problems in words)."""
+    try:
+        spec = load_yaml((Path(factory) / rel).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as e:
+        return None, [f"{rel} cannot be read ({e})"]
+    except yaml.YAMLError as e:
+        return None, [f"{rel} does not parse ({' '.join(str(e).split())[:160]})"]
+    if not isinstance(spec, dict):
+        return None, [f"{rel} is not a mapping"]
+    return spec, reference_problems(rel, spec)
+
+
+def url_problem(url) -> str | None:
+    """Why a source address is not one this tool fetches from, or None. An address carries no credentials."""
+    u = str(url or "")
+    try:
+        p = urllib.parse.urlsplit(u)
+    except ValueError:
+        return "it is not an address"
+    if p.scheme == "file":
+        return None if p.path.startswith("/") and not p.netloc and ".." not in p.path.split("/") else "a file:// address names an absolute path and nothing else"
+    if p.scheme != "https":
+        return "it is not an https address (or file:// for a repository on this machine): git over ssh or plain http is not used"
+    if p.username or p.password or "@" in p.netloc:
+        return "it carries a user name or a token: a reference holds no credentials, and a public repository needs none"
+    if p.query or p.fragment:
+        return "it carries a query or a fragment, which a repository's address does not need"
+    if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", p.netloc or "") or not p.path.strip("/"):
+        return "it names no host and repository"
+    return None
+
+
+def path_problem(path) -> str | None:
+    p = str(path)
+    if p == ".":
+        return None
+    if not p or p.startswith("/") or "\\" in p or any(part in ("", ".", "..") or part.startswith(".") for part in p.split("/")):
+        return "it is a folder below the source's top, with no `..`, no hidden part and no leading slash"
+    return None
+
+
+def reference_problems(rel: str, spec: dict) -> list:
+    """What is wrong with a reference's form, in words."""
+    out, kind = [], kind_of(rel)
+    for k in spec:
+        if k not in REF_KEYS:
+            out.append(f"{rel}: the key `{k}` is not one a reference has (known: {', '.join(sorted(REF_KEYS))})")
+    for k in ("source", "commit"):
+        if k not in spec:
+            out.append(f"{rel}: the key `{k}` is required")
+    src = spec.get("source")
+    if "source" in spec:
+        if not isinstance(src, dict) or set(src) not in [set(f) for f in SOURCE_FORMS]:
+            out.append(f"{rel}: `source` is one of `repository: URL`, `this-repository: true`, or `marketplace: URL` with `plugin: NAME`")
+        else:
+            for key in ("repository", "marketplace"):
+                if key in src and url_problem(src[key]):
+                    out.append(f"{rel}: source.{key} `{src[key]}`: {url_problem(src[key])}")
+            if "this-repository" in src and src["this-repository"] is not True:
+                out.append(f"{rel}: source.this-repository is `true`")
+            if "plugin" in src and not NAME.match(str(src["plugin"])):
+                out.append(f"{rel}: source.plugin `{src['plugin']}` is not a plugin's name")
+            if "marketplace" in src and kind != "skills":
+                out.append(f"{rel}: a marketplace gives skills, and this reference is for a {KINDS[kind]}")
+            if "marketplace" in src and "path" in spec:
+                out.append(f"{rel}: a marketplace's plugin says where its skills are; a reference to it has no `path`")
+    if "commit" in spec and not isinstance(spec.get("commit"), str):
+        out.append(f"{rel}: `commit` was read as a number, not text: write the commit in quotes")
+    elif "commit" in spec and not COMMIT.match(str(spec.get("commit"))):
+        out.append(f"{rel}: `commit` is `{spec.get('commit')}`, which is not a full commit (40 or 64 hex digits, lower case): a branch "
+                   "or a tag can be moved under the reference, and the lock binds what was fetched, so a reference is pinned to a commit")
+    if "path" in spec and path_problem(spec["path"]):
+        out.append(f"{rel}: `path` {spec['path']}: {path_problem(spec['path'])}")
+    if kind == "knowledge":
+        if "path" not in spec:
+            out.append(f"{rel}: a knowledge base's reference names its folder in the source (`path`, `.` for the top)")
+        for k in ("include", "replaces"):
+            if k in spec:
+                out.append(f"{rel}: a knowledge base is taken whole; its reference has no `{k}`")
+    else:
+        inc = spec.get("include")
+        if not isinstance(inc, list) or not inc or not all(isinstance(x, str) and NAME.match(x) for x in inc) or len(set(inc)) != len(inc):
+            out.append(f"{rel}: `include` lists the {KINDS[kind]} to take, each a name (lower case words joined by hyphens), once")
+        rep = spec.get("replaces", [])
+        if not isinstance(rep, list) or not all(isinstance(x, str) for x in rep):
+            out.append(f"{rel}: `replaces` is a list of names")
+        elif kind != "skills" and rep:
+            out.append(f"{rel}: only a skill may replace a local one; a method's name is used once")
+        elif isinstance(inc, list) and set(rep) - set(inc):
+            out.append(f"{rel}: `replaces` names {', '.join(sorted(set(rep) - set(inc)))}, which it does not include")
+    if "why" in spec and not (isinstance(spec["why"], str) and spec["why"].strip()):
+        out.append(f"{rel}: `why` is one line of text")
+    stem = rel.rsplit("/", 1)[-1].removesuffix(".yaml")
+    if not NAME.match(stem):
+        out.append(f"{rel}: `{stem}` is not a name (lower case words joined by hyphens): the path is the name")
+    return out
+
+
+def kind_of(rel: str) -> str:
+    parts = rel.split("/")
+    return "skills" if parts[0] in ("skills", "agents") else parts[0]
+
+
+def scope_of(rel: str) -> str:
+    parts = rel.split("/")
+    return parts[1] if parts[0] == "agents" else "shared"
+
+
+def manifest_of(factory: Path, rel: str) -> dict | None:
+    f = Path(factory) / vendored_rel(rel) / MANIFEST
+    try:
+        m = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return m if isinstance(m, dict) else None
+
+
+def pin_of(spec: dict) -> dict:
+    """What a reference pins, as its vendored copy records it: the source, the path, the commit and what it takes."""
+    return {"source": spec.get("source"), "path": spec.get("path"), "commit": spec.get("commit"),
+            "include": spec.get("include"), "replaces": spec.get("replaces") or []}
+
+
+def files_below(d: Path) -> dict:
+    """{path: sha256} for every file below a folder but the manifest; a link or a bytecode file is reported by the validator."""
+    out = {}
+    for p in sorted(Path(d).rglob("*")):
+        rel = p.relative_to(d).as_posix()
+        if rel == MANIFEST:
+            continue
+        if p.is_symlink():
+            out[rel] = "a link"
+        elif p.is_file():
+            out[rel] = sha_bytes(p.read_bytes())
+    return out
+
+
+def vendored_problems(factory: Path, rel: str, spec: dict) -> list:
+    """Is the vendored copy of this reference there, of this reference, and the bytes it records? In words."""
+    where = vendored_rel(rel)
+    d = Path(factory) / where
+    m = manifest_of(factory, rel)
+    if m is None:
+        return [f"{rel} has no vendored copy ({where}/{MANIFEST} is missing or does not parse): run `uv run tools/extensions.py fetch`"]
+    out = []
+    if m.get("schema") != SCHEMA or m.get("reference") != rel:
+        out.append(f"{where}/{MANIFEST} is not the record of a vendored copy of {rel}")
+    if m.get("pin") != pin_of(spec):
+        out.append(f"{where} was fetched for another pin than {rel} gives now (it recorded commit {str((m.get('pin') or {}).get('commit'))[:12]}; "
+                   f"the reference says {str(spec.get('commit'))[:12]}): run `uv run tools/extensions.py fetch --reference {rel}`, or "
+                   "`bump` to move it on purpose")
+    listed = m.get("files") if isinstance(m.get("files"), dict) else {}
+    here = files_below(d)
+    for f in sorted(set(listed) - set(here)):
+        out.append(f"{where}/{f} is recorded in the vendored copy and is not there")
+    for f in sorted(set(here) - set(listed)):
+        out.append(f"{where}/{f} is in the vendored copy and was not fetched (the record does not list it)")
+    for f in sorted(set(here) & set(listed)):
+        if here[f] != listed[f]:
+            out.append(f"{where}/{f} is not the file that was fetched: its checksum differs from the one the vendored copy records")
+    kind = kind_of(rel)
+    if kind == "skills":
+        for s in spec.get("include") or []:
+            if not (d / str(s) / "SKILL.md").is_file():
+                out.append(f"{where}: the skill `{s}` the reference includes has no SKILL.md in the vendored copy")
+    elif kind == "methods":
+        for s in spec.get("include") or []:
+            if not (d / str(s) / "known_answer_tests.py").is_file():
+                out.append(f"{where}: the method `{s}` has no known_answer_tests.py: a method is taken with its known-answer tests, "
+                           "which a study runs before it may use the method")
+            try:
+                text = (d / str(s) / "README.md").read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                text = ""
+            for part in METHOD_README:
+                if part not in text:
+                    out.append(f"{where}: the method `{s}`'s README.md does not say {part.strip('*').rstrip('.').lower()}")
+    elif kind == "knowledge" and not any(f.endswith(".md") for f in here):
+        out.append(f"{where}: the knowledge base holds no page (a Markdown file)")
+    return out
+
+
+def stray_copies(factory: Path) -> list:
+    """Folders under vendor/ that no reference names."""
+    factory, out = Path(factory), []
+    names = {vendored_rel(rel) for rel, _, _ in reference_files(factory)}
+    base = factory / VENDOR
+    for m in sorted(base.rglob(MANIFEST)) if base.is_dir() else []:
+        rel = m.parent.relative_to(factory).as_posix()
+        if rel not in names:
+            out.append(f"{rel} is a vendored copy that no reference names: remove it, or add its reference")
+    for f in sorted(base.rglob("*")) if base.is_dir() else []:
+        if f.is_file() and not any(f.relative_to(factory).as_posix().startswith(n + "/") for n in names) and f.name != MANIFEST:
+            out.append(f"{f.relative_to(factory).as_posix()} sits under vendor/ in no vendored copy a reference names")
+    return out
+
+
+# ---------------------------------------------------------------- what the references give
+def references(factory: Path) -> list:
+    """Every reference: {rel, kind, scope, spec, problems}; spec is None when it does not parse."""
+    out = []
+    for rel, kind, scope in reference_files(factory):
+        spec, problems = read_reference(factory, rel)
+        out.append({"rel": rel, "kind": kind, "scope": scope, "spec": spec, "problems": problems})
+    return out
+
+
+def local_skills(factory: Path) -> dict:
+    """{skill: [(scope, folder)]} for the skills that are folders of the definition itself."""
+    factory, out = Path(factory), {}
+    for scope, base in [("shared", factory / "skills")] + [(a.name, a / "skills") for a in sorted((factory / "agents").glob("*")) if a.is_dir()]:
+        for d in sorted(q for q in base.iterdir() if q.is_dir()) if base.is_dir() else []:
+            out.setdefault(d.name, []).append((scope, d))
+    return out
+
+
+def referenced_skills(factory: Path) -> dict:
+    """{skill: [(scope, vendored folder, reference, replaces?)]} for every skill a reference includes."""
+    out = {}
+    for r in references(factory):
+        if r["kind"] != "skills" or not r["spec"]:
+            continue
+        d = Path(factory) / vendored_rel(r["rel"])
+        for s in r["spec"].get("include") or []:
+            if isinstance(s, str):
+                out.setdefault(s, []).append((r["scope"], d / s, r["rel"], s in (r["spec"].get("replaces") or [])))
+    return out
+
+
+def skill_dirs(factory: Path) -> dict:
+    """{skill: (scope, folder)}: every skill of the definition, the referenced ones with them. A referenced skill that
+    `replaces` a local one stands in its place; a name used twice otherwise keeps the local one and the validator
+    reports it."""
+    local, ref = local_skills(factory), referenced_skills(factory)
+    out = {name: places[0] for name, places in local.items()}
+    for name, places in ref.items():
+        scope, folder, _rel, replaces = places[0]
+        if name not in out or replaces:
+            out[name] = (scope, folder)
+    return out
+
+
+def skill_problems(factory: Path) -> list:
+    """Collisions between local and referenced skills, in words."""
+    local, ref, out = local_skills(Path(factory)), referenced_skills(Path(factory)), []
+    for name, places in ref.items():
+        if len(places) > 1:
+            out.append(f"the skill `{name}` is included by {len(places)} references ({', '.join(p[2] for p in places)}): a skill's name is used once")
+        scope, _folder, rel, replaces = places[0]
+        if name in local and not replaces:
+            out.append(f"the skill `{name}` is a local skill ({local[name][0][0]}) and is included by {rel}: a name is used once, unless the "
+                       f"reference says `replaces: [{name}]`, which the summary of the change then names")
+        if replaces and name not in local:
+            out.append(f"{rel} says it replaces the local skill `{name}`, and there is no local skill of that name")
+    return out
+
+
+def overrides(factory: Path) -> list:
+    """(skill, the reference that replaces it, the local scope it replaces) for every override in force."""
+    local = local_skills(Path(factory))
+    return [(name, places[0][2], local[name][0][0]) for name, places in referenced_skills(Path(factory)).items()
+            if places[0][3] and name in local]
+
+
+def pins(factory: Path) -> dict:
+    """{reference: what it pins}, for the lock and the summary: the source, the commit, what it takes, and the checksum
+    of its vendored copy's record."""
+    out = {}
+    for r in references(factory):
+        if not r["spec"]:
+            continue
+        f = Path(factory) / vendored_rel(r["rel"]) / MANIFEST
+        out[r["rel"]] = {"kind": r["kind"], "scope": r["scope"], "source": source_words(r["spec"].get("source")),
+                         "commit": r["spec"].get("commit"), "include": r["spec"].get("include"),
+                         "replaces": r["spec"].get("replaces") or [],
+                         "vendored_sha256": sha_bytes(f.read_bytes()) if f.is_file() else None}
+    return out
+
+
+def titles(factory: Path, rel: str) -> dict:
+    """{file in the vendored copy: its title} for each Markdown file: a skill by its front matter's name and
+    description, a page by its title or first heading."""
+    d, out = Path(factory) / vendored_rel(rel), {}
+    for p in sorted(d.rglob("*.md")) if d.is_dir() else []:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        fm = {}
+        if text.startswith("---\n") and text.find("\n---", 4) > 0:
+            with contextlib.suppress(yaml.YAMLError):
+                got = yaml.safe_load(text[4:text.find("\n---", 4)])
+                fm = got if isinstance(got, dict) else {}
+        if p.name == "SKILL.md":
+            t = f"skill {fm.get('name') or p.parent.name}: {' '.join(str(fm.get('description') or '').split())[:140]}"
+        else:
+            m = re.search(r"(?m)^#\s+(.+?)\s*$", text)
+            t = str(fm.get("title") or (m.group(1) if m else p.stem.replace("-", " ")))
+        out[p.relative_to(d).as_posix()] = " ".join(t.split())[:200]
+    return out
+
+
+def tree_sha(d: Path) -> str | None:
+    """The checksum of a folder's files by path (a vendored copy's record apart), as a knowledge base is bound."""
+    d = Path(d)
+    if not d.is_dir():
+        return None
+    listed = sorted(files_below(d).items())
+    return sha_bytes(json.dumps(listed, separators=(",", ":")).encode())
+
+
+def own_base(factory: Path) -> str | None:
+    """The folder of this repository's own knowledge base, as factory.yaml names it (`knowledge.own`), or None."""
+    try:
+        spec = load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    k = spec.get("knowledge") if isinstance(spec, dict) else None
+    own = k.get("own") if isinstance(k, dict) else None
+    return str(own) if isinstance(own, str) and not path_problem(own) else None
+
+
+def head_of(d: Path) -> str | None:
+    with contextlib.suppress(OSError, subprocess.SubprocessError, Refused):
+        done = git("rev-parse", "HEAD", cwd=Path(d), check=False)
+        if done.returncode == 0:
+            return done.stdout.decode().strip() or None
+    return None
+
+
+def base_info(root: Path, name: str | None = None) -> dict:
+    """Where one knowledge base comes from: a vendored copy of a reference (its source and pinned commit, from its record),
+    or a folder read in place (this repository's own base, at the commit checked out, its files by checksum)."""
+    root = Path(root).resolve()
+    m = None
+    with contextlib.suppress(OSError, ValueError, UnicodeDecodeError):
+        m = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+    if isinstance(m, dict) and m.get("kind") == "knowledge":
+        rel = str(m.get("reference"))
+        return {"name": name or rel.rsplit("/", 1)[-1].removesuffix(".yaml"), "kind": "reference", "reference": rel,
+                "source": source_words((m.get("pin") or {}).get("source")), "commit": (m.get("pin") or {}).get("commit"),
+                "path": str(root), "sha256": tree_sha(root)}
+    return {"name": name or root.name, "kind": "in place", "source": "read in place, from the folder as it stands",
+            "commit": head_of(root) if root.is_dir() else None, "path": str(root), "sha256": tree_sha(root)}
+
+
+def knowledge_bases(factory: Path) -> list:
+    """Every knowledge base a definition declares: this repository's own (`knowledge.own` in factory.yaml), read in place,
+    then each referenced base (factory/knowledge/<name>.yaml), read from its vendored copy. Each says where it came from,
+    its commit and the checksum of its files."""
+    factory, out = Path(factory).resolve(), []
+    own = own_base(factory)
+    if own:
+        d = factory.parent / own
+        info = base_info(d, Path(own).name)
+        info.update(kind="own", source="this repository, read in place", absent=not d.is_dir())
+        out.append(info)
+    for r in references(factory):
+        if r["kind"] == "knowledge" and r["spec"]:
+            d = factory / vendored_rel(r["rel"])
+            info = base_info(d, r["rel"].rsplit("/", 1)[-1].removesuffix(".yaml"))
+            info.update(kind="reference", reference=r["rel"], source=source_words(r["spec"].get("source")), commit=r["spec"].get("commit"))
+            out.append(info)
+    return out
+
+
+def knowledge_problems(factory: Path) -> list:
+    """A base's name is used once, and this repository's own base is a folder below the repository."""
+    out, seen = [], {}
+    try:
+        spec = load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        spec = {}
+    k = spec.get("knowledge") if isinstance(spec, dict) else None
+    if isinstance(k, dict) and "own" in k and path_problem(k.get("own")):
+        out.append(f"factory.yaml: knowledge.own `{k.get('own')}`: {path_problem(k.get('own'))}")
+    for b in knowledge_bases(factory):
+        if b["name"] in seen:
+            out.append(f"the knowledge base `{b['name']}` is named twice ({seen[b['name']]} and {b.get('reference') or 'this repository'}): "
+                       "a page is shown with the base it came from, so a base's name is used once")
+        seen[b["name"]] = b.get("reference") or "this repository's own"
+    return out
+
+
+def source_words(src) -> str:
+    if not isinstance(src, dict):
+        return str(src)
+    if "repository" in src:
+        return str(src["repository"])
+    if "marketplace" in src:
+        return f"{src['marketplace']} (plugin {src.get('plugin')})"
+    return "this repository"
+
+
+def problems(factory: Path) -> list:
+    """Every way the references and their vendored copies are wrong, in words, for the validator's rule `extensions`."""
+    factory, out = Path(factory), []
+    for r in references(factory):
+        out += r["problems"]
+        if r["spec"] and not r["problems"]:
+            out += vendored_problems(factory, r["rel"], r["spec"])
+    out += stray_copies(factory)
+    out += skill_problems(factory)
+    out += knowledge_problems(factory)
+    return out
+
+
+# ---------------------------------------------------------------- fetching
+def git_env() -> dict:
+    """The environment git runs in: nothing of the caller's that would point it at another repository, hand it a
+    token or a helper that asks for one, or let it ask at a prompt."""
+    env = {k: v for k, v in os.environ.items() if k not in DROPPED_FROM_GIT and not (k.startswith("GIT_") and k != "GIT_SSL_CAINFO")}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    return env
+
+
+GIT_SAFE = ["-c", "credential.helper=", "-c", "core.askPass=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+            "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+
+
+def git(*args, cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
+    done = subprocess.run(["git", *GIT_SAFE, *args], cwd=cwd, capture_output=True, env=git_env(), stdin=subprocess.DEVNULL, timeout=600)
+    if check and done.returncode != 0:
+        raise Refused(f"git {' '.join(a for a in args[:2])} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
+    return done
+
+
+def repository_of(factory: Path) -> Path:
+    """The git repository that holds a definition (for `this-repository`)."""
+    done = git("rev-parse", "--show-toplevel", cwd=Path(factory), check=False)
+    if done.returncode != 0 or not done.stdout.strip():
+        raise Refused(f"{factory} is not in a git repository, so `this-repository` names nothing")
+    return Path(done.stdout.decode().strip())
+
+
+def fetched_commit(url: str, commit: str, into: Path) -> Path:
+    """A git repository in `into` holding `commit` from `url`: first that commit alone, as GitHub serves a commit it has;
+    then, where the server will not give a commit by its checksum (a local repository will not), every branch and tag,
+    after which the commit must be among them."""
+    into.mkdir(parents=True, exist_ok=True)
+    git("init", "-q", cwd=into)
+    one = git("fetch", "-q", "--no-tags", "--depth", "1", url, commit, cwd=into, check=False)
+    if one.returncode != 0:
+        git("fetch", "-q", "--no-tags", url, "+refs/heads/*:refs/remotes/src/*", "+refs/tags/*:refs/remotes/src-tags/*", cwd=into)
+    has = git("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=into, check=False)
+    if has.returncode != 0 or has.stdout.decode().strip() != commit:
+        raise Refused(f"{url} has no commit {commit}: the reference names a commit the source does not have (or no longer has)")
+    return into
+
+
+def archive(repo: Path, commit: str, path: str, out: Path) -> Path:
+    """The folder `path` of `repo` at `commit`, taken out of git into `out`. A link, a bytecode file or a tree larger than
+    the tool takes is refused: a definition is files, and source."""
+    done = git("archive", "--format=tar", commit, "--", path, cwd=repo, check=False) if path != "." else git("archive", "--format=tar", commit, cwd=repo, check=False)
+    if done.returncode != 0:
+        raise Refused(f"the commit {commit[:12]} has no folder `{path}`: {done.stderr.decode(errors='replace').strip()[:200]}")
+    total, count = 0, 0
+    with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
+        for m in tar.getmembers():
+            if m.issym() or m.islnk():
+                raise Refused(f"{m.name} at {commit[:12]} is a link: a vendored copy is files, so that its checksum covers what is read")
+            if m.isfile():
+                count, total = count + 1, total + m.size
+                parts = m.name.split("/")
+                if "__pycache__" in parts or m.name.endswith((".pyc", ".pyo")):
+                    raise Refused(f"{m.name} at {commit[:12]} is bytecode: a definition is source")
+                if parts[-1] == MANIFEST:
+                    raise Refused(f"{m.name} at {commit[:12]} carries the name of a vendored copy's record ({MANIFEST})")
+        if count > MOST_FILES or total > MOST_BYTES:
+            raise Refused(f"the folder `{path}` at {commit[:12]} holds {count} files, {total} bytes: more than a reference takes "
+                          f"({MOST_FILES} files, {MOST_BYTES} bytes)")
+        out.mkdir(parents=True, exist_ok=True)
+        tar.extractall(out, filter="data")
+    return out / path if path != "." else out
+
+
+def marketplace_plugin(repo: Path, commit: str, plugin: str, tmp: Path) -> tuple:
+    """(the repository and commit that hold the plugin, its folder there, words for the record). The plugin is read from
+    the marketplace's `.claude-plugin/marketplace.json` at the pinned commit. A plugin kept in the marketplace's own
+    repository is taken at that commit; one kept in another repository is taken only where the marketplace gives its
+    full commit (`sha`); a tag or a branch there is refused, as in a reference."""
+    shown = git("show", f"{commit}:.claude-plugin/marketplace.json", cwd=repo, check=False)
+    if shown.returncode != 0:
+        raise Refused(f"the marketplace has no .claude-plugin/marketplace.json at {commit[:12]}")
+    try:
+        listing = json.loads(shown.stdout.decode())
+    except ValueError:
+        raise Refused("the marketplace's .claude-plugin/marketplace.json is not JSON")
+    entry = next((p for p in listing.get("plugins") or [] if isinstance(p, dict) and p.get("name") == plugin), None)
+    if entry is None:
+        raise Refused(f"the marketplace lists no plugin `{plugin}` at {commit[:12]}")
+    src = entry.get("source")
+    if isinstance(src, str):
+        rel = src.strip().removeprefix("./").rstrip("/") or "."
+        if path_problem(rel):
+            raise Refused(f"the plugin `{plugin}`'s source `{src}`: {path_problem(rel)}")
+        return repo, commit, (rel + "/skills" if rel != "." else "skills"), f"the marketplace's own repository, folder {rel}"
+    if isinstance(src, dict) and src.get("source") in ("github", "url", "git"):
+        url = f"https://github.com/{src['repo']}" if src.get("source") == "github" and src.get("repo") else str(src.get("url") or "")
+        sha = str(src.get("sha") or "")
+        if url_problem(url):
+            raise Refused(f"the plugin `{plugin}` is kept at `{url}`: {url_problem(url)}")
+        if not COMMIT.match(sha):
+            raise Refused(f"the plugin `{plugin}` is kept in another repository ({url}) at `{src.get('ref') or 'its default branch'}`, "
+                          "which is not a commit: reference that repository directly, pinned to a commit")
+        other = fetched_commit(url, sha, tmp / "plugin")
+        return other, sha, str(src.get("path") or ".").strip("/") + "/skills" if src.get("path") else "skills", f"{url} at {sha}"
+    raise Refused(f"the plugin `{plugin}`'s source is not one this tool reads (a folder of the marketplace, or a repository with a `sha`)")
+
+
+def fetch_one(factory: Path, rel: str) -> dict:
+    """Resolve one reference into its vendored copy, replacing what was there. Returns its record."""
+    factory = Path(factory).resolve()
+    spec, why = read_reference(factory, rel)
+    if spec is None or why:
+        raise Refused("; ".join(why))
+    kind, src, commit = kind_of(rel), spec["source"], spec["commit"]
+    with tempfile.TemporaryDirectory(prefix="sf-fetch-") as t:
+        t = Path(t)
+        resolved = {}
+        if "this-repository" in src:
+            repo = repository_of(factory)
+            if git("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=repo, check=False).returncode != 0:
+                raise Refused(f"this repository has no commit {commit}")
+            path = spec.get("path") or DEFAULT_PATH[kind]
+            resolved = {"repository": "this repository", "commit": commit, "path": path}
+        else:
+            url = src.get("repository") or src.get("marketplace")
+            repo = fetched_commit(url, commit, t / "source")
+            path = spec.get("path") or DEFAULT_PATH.get(kind)
+            resolved = {"repository": url, "commit": commit, "path": path}
+            if "marketplace" in src:
+                repo, commit, path, said = marketplace_plugin(repo, commit, src["plugin"], t)
+                resolved = {"repository": url, "commit": spec["commit"], "plugin": src["plugin"], "plugin_from": said,
+                            "plugin_commit": commit, "path": path}
+        got = archive(repo, commit, path, t / "tree")
+        out = t / "out"
+        out.mkdir()
+        if kind == "knowledge":
+            shutil.copytree(got, out, dirs_exist_ok=True)
+        else:
+            for s in spec["include"]:
+                if not (got / s).is_dir():
+                    raise Refused(f"the source has no {KINDS[kind][:-1]} `{s}` in `{path}` at {commit[:12]}")
+                shutil.copytree(got / s, out / s)
+        for p in out.rglob("*"):  # a vendored copy is files: modes as git carries them, nothing else
+            if p.is_file():
+                p.chmod(0o755 if p.stat().st_mode & stat.S_IXUSR else 0o644)
+        record = {"schema": SCHEMA, "reference": rel, "kind": kind, "pin": pin_of(spec), "resolved": resolved,
+                  "files": files_below(out), "fetched_by": "tools/extensions.py fetch"}
+        (out / MANIFEST).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+        dest = factory / vendored_rel(rel)
+        if dest.exists():
+            shutil.rmtree(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(out, dest)
+    return record
+
+
+def fetch(factory: Path, only: str | None = None) -> list:
+    factory = Path(factory).resolve()
+    rels = [rel for rel, _, _ in reference_files(factory)]
+    if only:
+        if only not in rels:
+            raise Refused(f"{only} is not a reference of this definition (they are: {', '.join(rels) or 'none'})")
+        rels = [only]
+    return [fetch_one(factory, rel) for rel in rels]
+
+
+# ---------------------------------------------------------------- listing
+def listing(factory: Path) -> list:
+    factory, out = Path(factory).resolve(), []
+    for r in references(factory):
+        spec = r["spec"] or {}
+        state = "; ".join(r["problems"]) or "; ".join(vendored_problems(factory, r["rel"], spec)) or "fetched, and the bytes match"
+        out.append({"reference": r["rel"], "kind": r["kind"], "scope": r["scope"], "source": source_words(spec.get("source")),
+                    "commit": spec.get("commit"), "include": spec.get("include"), "replaces": spec.get("replaces") or [],
+                    "vendored": vendored_rel(r["rel"]), "state": state, "why": spec.get("why")})
+    return out
+
+
+def listing_words(rows: list) -> str:
+    if not rows:
+        return "no references: every skill, knowledge base and method of this definition is its own"
+    lines = []
+    for x in rows:
+        lines.append(f"{x['reference']} ({x['kind']}, {x['scope']}): {x['source']} at {str(x['commit'])[:12]}"
+                     + (f", taking {', '.join(x['include'])}" if x["include"] else ", taken whole")
+                     + (f"; replaces the local {', '.join(x['replaces'])}" if x["replaces"] else ""))
+        lines.append(f"  vendored in factory/{x['vendored']}: {x['state']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- the command line
+def neighbour(name: str):
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py", loader=_SourceOnly(name, str(HERE / f"{name}.py")))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("fetch", allow_abbrev=False, help="resolve every reference into its vendored copy")
+    p.add_argument("--factory", type=Path, default=REPO / "factory")
+    p.add_argument("--reference", default=None, help="one reference, as a path from the definition's root (skills/NAME.yaml)")
+    p = sub.add_parser("list", allow_abbrev=False, help="every reference, its pin, and whether its copy matches")
+    p.add_argument("--factory", type=Path, default=REPO / "factory")
+    p.add_argument("--json", action="store_true")
+    sub.add_parser("selftest", allow_abbrev=False)
+    return ap
+
+
+def main() -> int:
+    a = build_parser().parse_args()
+    try:
+        if a.cmd == "selftest":
+            return selftest()
+        if a.cmd == "fetch":
+            for rec in fetch(a.factory, a.reference):
+                print(f"fetched {rec['reference']}: {source_words(rec['pin']['source'])} at {rec['pin']['commit'][:12]}, "
+                      f"{len(rec['files'])} file(s) into factory/{vendored_rel(rec['reference'])}")
+            print("now run `uv run tools/check_factory.py`, and commit the reference with its vendored copy")
+            return 0
+        if a.cmd == "list":
+            rows = listing(a.factory)
+            print(json.dumps(rows, indent=1) if a.json else listing_words(rows))
+            return 0
+    except Refused as r:
+        print(f"REFUSED: {r}", file=sys.stderr)
+        return 2
+    return 2
+
+
+# ---------------------------------------------------------------- self-test
+def selftest() -> int:
+    results = []
+
+    def ok(name: str, cond) -> None:
+        results.append((name, bool(cond)))
+        print(("PASS  " if cond else "FAIL  ") + name)
+
+    tmp = Path(tempfile.mkdtemp(prefix="extensions-selftest-")).resolve()
+    try:
+        cf = neighbour("check_factory")
+
+        def run(*args, cwd: Path) -> str:
+            return git(*args, cwd=cwd).stdout.decode().strip()
+
+        def commit_all(repo: Path, msg: str) -> str:
+            run("add", "-A", cwd=repo)
+            run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg, cwd=repo)
+            return run("rev-parse", "HEAD", cwd=repo)
+
+        def skill(d: Path, name: str, extra: str = "") -> None:
+            (d / name).mkdir(parents=True, exist_ok=True)
+            (d / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: \"A skill called {name}.\"\n---\n\n# {name.replace('-', ' ')}\n\nDo it well.{extra}\n")
+
+        source = tmp / "source"
+        source.mkdir()
+        run("init", "-q", cwd=source)
+        skill(source / "skills", "tidy-a-table")
+        skill(source / "skills", "read-a-label")
+        skill(source / "skills", "review-work")
+        first = commit_all(source, "two skills")
+        (source / "skills" / "tidy-a-table" / "SKILL.md").write_text((source / "skills" / "tidy-a-table" / "SKILL.md").read_text() + "\nA second line.\n")
+        second = commit_all(source, "a changed skill")
+        url = source.as_uri()
+
+        def scratch(name: str) -> Path:
+            d = tmp / name
+            shutil.copytree(REPO / "factory", d / "factory", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(REPO / "tools", d / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+            for plan in (REPO / "examples").glob("*/system-trial/analysis-plan.yaml"):
+                (d / plan.parent.relative_to(REPO)).mkdir(parents=True)
+                shutil.copyfile(plan, d / plan.relative_to(REPO))
+            return d / "factory"
+
+        def ref(f: Path, rel: str, text: str) -> None:
+            (f / rel).parent.mkdir(parents=True, exist_ok=True)
+            (f / rel).write_text(text)
+
+        def uses(f: Path, agent: str, skill_name: str) -> None:
+            p = f / "agents" / agent / "agent.md"
+            p.write_text(p.read_text().replace('  - "skill:read-what-is-known"\n', f'  - "skill:read-what-is-known"\n  - "skill:{skill_name}"\n', 1))
+
+        def valid(f: Path) -> tuple:
+            got = cf.result(f)
+            return got[0], got[2] + got[3]
+
+        f = scratch("one")
+        ref(f, "skills/tables.yaml", f"source: {{repository: {url}}}\ncommit: {first}\ninclude: [tidy-a-table]\nwhy: a test\n")
+        word, said = valid(f)
+        ok("a reference with no vendored copy is invalid, and says to fetch", word == "invalid" and any("has no vendored copy" in q and "fetch" in q for q in said))
+        rec = fetch(f)[0]
+        ok("fetch resolves the reference into factory/vendor/skills/tables/ with a record of every file's checksum",
+           (f / "vendor/skills/tables/tidy-a-table/SKILL.md").is_file() and set(rec["files"]) == {"tidy-a-table/SKILL.md"}
+           and rec["pin"]["commit"] == first and not (f / "vendor/skills/tables/read-a-label").exists())
+        word, said = valid(f)
+        ok("a fetched skill no agent names is held to the rule for a shared skill: two agents or more name it",
+           word == "invalid" and any("skills/tidy-a-table/ is shared" in q or "tidy-a-table" in q and "names it" in q for q in said))
+        uses(f, "analysis", "tidy-a-table")
+        uses(f, "review", "tidy-a-table")
+        word, said = valid(f)
+        ok("named by two agents, the referenced skill makes a valid definition", word == "valid")
+        sums = cf.stamp(f)["skills"]
+        ok("the stamp the lock binds carries the referenced skill by checksum, and the tree's checksum covers the vendored copy",
+           "tidy-a-table" in sums and any(rel.startswith("vendor/skills/tables/") for rel in cf.files_of(f)))
+        again = fetch(f)[0]
+        ok("fetching again writes the same bytes, so the checksum does not move", again == rec and cf.result(f)[0] == "valid")
+        p = f / "vendor/skills/tables/tidy-a-table/SKILL.md"
+        p.write_text(p.read_text() + "\nAn edit by hand.\n")
+        word, said = valid(f)
+        ok("a vendored file edited by hand is invalid: its checksum differs from the one recorded", word == "invalid" and any("not the file that was fetched" in q for q in said))
+        fetch(f)
+        (f / "vendor/skills/tables/tidy-a-table/extra.md").write_text("planted\n")
+        word, said = valid(f)
+        ok("a file added to a vendored copy is invalid", word == "invalid" and any("was not fetched" in q for q in said))
+        fetch(f)
+        text = (f / "skills/tables.yaml").read_text()
+        (f / "skills/tables.yaml").write_text(text.replace(first, second))
+        word, said = valid(f)
+        ok("a reference moved without fetching is invalid: the copy was fetched for another pin", word == "invalid" and any("another pin" in q for q in said))
+        (f / "skills/tables.yaml").write_text(text)
+        for bad, expect in ((f"commit: main", "not a full commit"), (f"commit: {first[:12]}", "not a full commit"), (f"commit: v1.0", "not a full commit")):
+            (f / "skills/tables.yaml").write_text(re.sub(r"(?m)^commit: .*$", bad, text))
+            ok(f"a reference pinned to `{bad.split(': ')[1]}` (a branch, a short checksum or a tag) is refused", any(expect in q for q in valid(f)[1]))
+        (f / "skills/tables.yaml").write_text(text.replace(url, "https://someone:ghp_abc123@github.com/owner/repo"))
+        ok("a reference whose address carries a token is refused: the repository holds no credentials", any("carries a user name or a token" in q for q in valid(f)[1]))
+        (f / "skills/tables.yaml").write_text(text.replace(url, "http://github.com/owner/repo"))
+        ok("a reference over plain http is refused", any("not an https address" in q for q in valid(f)[1]))
+        (f / "skills/tables.yaml").write_text(text + "secret: x\n")
+        ok("a reference with an unknown key is refused", any("the key `secret` is not one" in q for q in valid(f)[1]))
+        (f / "skills/tables.yaml").write_text(text)
+        (f / "vendor/skills/orphan").mkdir(parents=True)
+        (f / "vendor/skills/orphan" / MANIFEST).write_text("{}\n")
+        ok("a vendored copy no reference names is refused", any("no reference names" in q for q in valid(f)[1]))
+        shutil.rmtree(f / "vendor/skills/orphan")
+        ok("with the stray copy gone the definition is valid again", valid(f)[0] == "valid")
+
+        # a name used twice, and the explicit override
+        g = scratch("collide")
+        ref(g, "agents/review/skills/borrowed.yaml", f"source: {{repository: {url}}}\ncommit: {first}\ninclude: [review-work]\n")
+        fetch(g)
+        word, said = valid(g)
+        ok("a referenced skill with a local skill's name is refused without an override", word == "invalid" and any("unless the reference says `replaces: [review-work]`" in q for q in said))
+        (g / "agents/review/skills/borrowed.yaml").write_text(f"source: {{repository: {url}}}\ncommit: {first}\ninclude: [review-work]\nreplaces: [review-work]\n")
+        fetch(g)
+        word, said = valid(g)
+        ok("a referenced skill in a local one's place is held to that one's rules: the review agent's paragraph must stand in it",
+           word == "invalid" and any("do not say the same thing under **Where you write.**" in q for q in said))
+        shutil.rmtree(source / "skills" / "review-work")
+        shutil.copytree(REPO / "factory/agents/review/skills/review-work", source / "skills" / "review-work")
+        (source / "skills/review-work/SKILL.md").write_text((source / "skills/review-work/SKILL.md").read_text() + "\nOne more line, from elsewhere.\n")
+        fuller = commit_all(source, "a review skill that keeps the paragraph")
+        (g / "agents/review/skills/borrowed.yaml").write_text(f"source: {{repository: {url}}}\ncommit: {fuller}\ninclude: [review-work]\nreplaces: [review-work]\n")
+        fetch(g)
+        word, said = valid(g)
+        ok("with `replaces`, one agent's referenced skill stands in place of its local one, and the definition is valid", word == "valid")
+        summary = "\n".join(cf.summary(REPO / "factory", g))
+        ok("the summary of the change names the override, marked", "TAKE NOTE" in summary and "replaces the local skill `review-work`" in summary)
+        ok("the stamp binds the referenced skill in the local one's place", skill_dirs(g)["review-work"][1] == g / "vendor/agents/review/skills/borrowed/review-work")
+        (g / "agents/review/skills/borrowed.yaml").write_text(f"source: {{repository: {url}}}\ncommit: {first}\ninclude: [read-a-label]\nreplaces: [read-a-label]\n")
+        fetch(g)
+        ok("an override that replaces no local skill is refused", any("there is no local skill of that name" in q for q in valid(g)[1]))
+
+        # this repository's own history, by path
+        h = scratch("self")
+        repo = h.parent
+        run("init", "-q", cwd=repo)
+        skill(repo / "shelf", "count-the-rows")
+        base = commit_all(repo, "a skill kept elsewhere in this repository")
+        ref(h, "skills/shelf.yaml", f"source: {{this-repository: true}}\npath: shelf\ncommit: {base}\ninclude: [count-the-rows]\n")
+        uses(h, "analysis", "count-the-rows")
+        uses(h, "review", "count-the-rows")
+        fetch(h)
+        ok("a reference to this repository's own history, by path, is fetched at its commit and valid", valid(h)[0] == "valid"
+           and (h / "vendor/skills/shelf/count-the-rows/SKILL.md").is_file())
+
+        # a marketplace: a plugin kept in the marketplace's own repository
+        market = tmp / "market"
+        (market / ".claude-plugin").mkdir(parents=True)
+        run("init", "-q", cwd=market)
+        skill(market / "plugins" / "tables" / "skills", "join-two-tables")
+        (market / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"name": "m", "plugins": [
+            {"name": "tables", "source": "./plugins/tables"}, {"name": "elsewhere", "source": {"source": "github", "repo": "o/r", "ref": "v1"}}]}))
+        mc = commit_all(market, "a marketplace")
+        m = scratch("market")
+        ref(m, "agents/analysis/skills/market.yaml", f"source: {{marketplace: {market.as_uri()}, plugin: tables}}\ncommit: {mc}\ninclude: [join-two-tables]\n")
+        uses(m, "analysis", "join-two-tables")
+        fetch(m)
+        ok("a plugin of a marketplace is fetched from the marketplace's commit, its skills folder vendored", valid(m)[0] == "valid"
+           and (m / "vendor/agents/analysis/skills/market/join-two-tables/SKILL.md").is_file())
+        ref(m, "agents/analysis/skills/market.yaml", f"source: {{marketplace: {market.as_uri()}, plugin: elsewhere}}\ncommit: {mc}\ninclude: [join-two-tables]\n")
+        try:
+            fetch(m)
+            refused = False
+        except Refused as r:
+            refused = "which is not a commit" in str(r)
+        ok("a marketplace plugin kept in another repository at a tag is refused: reference that repository at a commit", refused)
+
+        # a referenced skill is held to the role check: a command it shows must parse
+        k = scratch("roles")
+        skill(source / "skills", "bad-command", "\n\n```\nuv run tools/sf.py status --no-such-option\n```\n")
+        bc = commit_all(source, "a skill that shows a command the tool refuses")
+        ref(k, "agents/analysis/skills/bad.yaml", f"source: {{repository: {url}}}\ncommit: {bc}\ninclude: [bad-command]\n")
+        uses(k, "analysis", "bad-command")
+        fetch(k)
+        word, said = valid(k)
+        ok("a referenced skill showing a command its tool would refuse fails the role check, as a local one does",
+           word == "invalid" and any(q.startswith("roles:") and "vendor/agents/analysis/skills/bad/bad-command/SKILL.md" in q for q in said))
+        try:
+            ref(k, "agents/analysis/skills/bad.yaml", f"source: {{repository: {url}}}\ncommit: '{'0' * 40}'\ninclude: [bad-command]\n")
+            fetch(k)
+            refused = False
+        except Refused as r:
+            refused = "has no commit" in str(r)
+        ok("a commit the source does not have is refused at the fetch", refused)
+        ok("the fetch hands git no token and no helper that asks for one", all(k_ not in git_env() for k_ in DROPPED_FROM_GIT)
+           and "credential.helper=" in GIT_SAFE and git_env()["GIT_TERMINAL_PROMPT"] == "0")
+        ok("listing says each reference's pin and whether its copy matches", "fetched, and the bytes match" in listing_words(listing(f))
+           and f"at {first[:12]}" in listing_words(listing(f)))
+        ok("the self-test leaves no bytecode beside the tools", not (HERE / "__pycache__").exists())
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    failed = [n for n, good in results if not good]
+    for n in failed:
+        print("FAIL:", n)
+    print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
