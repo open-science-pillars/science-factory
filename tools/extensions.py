@@ -1223,7 +1223,14 @@ def selftest() -> int:
         sf.cmd_test(study, sf.A(what="known-answers", by="agent:analysis"))
         sf.cmd_test(study, sf.A(what="working-data", by="agent:analysis"))
         with contextlib.redirect_stdout(io.StringIO()):
-            sf.cmd_lock(study, sf.A(by="human:throwaway-placeholder", evidence=sf.URL, local_practice=True))
+            sf.cmd_request_lock(study, sf.A(by="agent:coordinating", factory=str(r)))
+        (repo / "openwiki" / "accepted-while-waiting.md").write_text("# a page accepted while the request waits\n")
+        ok("a page accepted into this repository's own base while a lock request waits leaves the request matching: the request binds "
+           "the referenced bases, and the own one is recorded by the lock", sf.request_problems(study, "lock", r) == [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            sf.cmd_lock(study, sf.A(by="human:throwaway-placeholder", evidence=sf.URL, local_practice=True, factory=str(r)))
+        ok("the lock records this repository's own base by checksum beside the referenced ones",
+           any(b["kind"] == "own" and b["sha256"] for b in study.last("lock.recorded")["data"]["definition"]["knowledge"]))
         commit_all(repo, "a study, locked")
         try:
             bump(r, "skills/tables.yaml", first)

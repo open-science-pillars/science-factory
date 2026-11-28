@@ -2865,8 +2865,11 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
     out = {"schema": "science-factory/act-request/v1", "act": act, "study": study.d.name,
            "plan_sha": study.plan_sha(), "code": study.code_hashes(plan),
            "request": {"file": request["file"], "sha": sha_file(study.d / request["file"])} if request else None,
-           "definition": {k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
-                                                     "opening_without_verification")},
+           # the referenced bases only: this repository's own base is read in place and accepts pages while a request waits, so the
+           # lock records it (cmd_lock) and a request does not bind it
+           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools",
+                                                        "opening_without_verification")},
+                          "knowledge": [b for b in definition["knowledge"] if b.get("kind") != "own"]},
            "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
     if fresh is not None:  # the proposal and, for a random set aside, its seed: a change to either after the request shows
