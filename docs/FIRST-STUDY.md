@@ -11,6 +11,11 @@ A confirming study tests one claim, stated in advance, once, on fresh data. Make
 - **A tracking issue** there, for the two log fingerprints.
 - **A read token**: fine-grained, this repository only, read access to Contents and Pull requests, given as `GH_TOKEN` only to the commands below that carry it.
 - `git`, `uv`, and bash or zsh.
+- **A second person.** GitHub never counts a pull request's author, so whoever opens the lock or signature request cannot approve it (below).
+
+## The second person
+
+Each act needs an approval by somebody other than the person who opened its pull request, so a repository with one person can lock nothing for real (practice still works). Name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, and the group's rule says who answers. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. `uv run tools/hub.py check` warns of a member that names only one person.
 
 ## Set up, once
 

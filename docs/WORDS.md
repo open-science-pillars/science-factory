@@ -41,6 +41,12 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **subject** (`pair` in a plan): what the data is about, as key and value; the records match on it.
 - **window**: the period a study holds out, from one date to another.
 
+## A group
+
+- **hub**: a repository a group keeps when it shares one factory across several study repositories: `hub.yaml`, the group's knowledge base, registry of openings and catalog of findings, and one combined page (`tools/hub.py`); it keeps no studies.
+- **member**: a study repository a hub lists, public or private, with the GitHub logins of the people who work in it; it puts its report and waiting list on its branch `factory-status` for the hub to read.
+- **catalog of findings**: a static STAC catalog in a hub, one Item for each signed finding whose lock and signature GitHub confirmed, with its provenance and the finding by checksum; nothing practice or unverified enters it.
+
 ## A study
 
 - **study**: one question taken from request to signed finding or recorded no; one folder.

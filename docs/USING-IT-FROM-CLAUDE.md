@@ -1,6 +1,6 @@
 # Using it from Claude
 
-`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Nine tools read (what waits on you, where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, the definition's version and validity); three take in work (your request, the fresh data proposed from metadata, the start of an exploration). What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
+`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Ten tools read (what waits on you, here or across a group's hub, where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, the definition's version and validity, what the registry of openings says); three take in work (your request, the fresh data proposed from metadata, the start of an exploration). What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
 
 ## In Claude Code
 
@@ -26,7 +26,7 @@ Add the server to Claude Desktop's configuration file (Settings, Developer, Edit
 
 If `uv` is not found, give its full path as `command`. A workspace is named by its folder. One with its own `factory/` is served with it only when every file there a tool could run is the server's own; otherwise the server does not start, and you start one from that workspace's own tools.
 
-## Five things you might type
+## Six things you might type
 
 **"What is waiting on me?"** The agent calls `waiting`: each item, since when, and the exact step or the GitHub page to open.
 
@@ -37,6 +37,8 @@ If `uv` is not found, give its full path as `command`. A workspace is named by i
 **"Does the second gauge drift in summer? We have only looked at 2023 and 2024."** It writes your request in your words (`submit_request`), describes the data from its date column and proposes a later period as the fresh data (`propose_fresh_data`), and shows you what would make it unfair. When you agree, it starts the exploration with that set aside (`start_exploration`).
 
 **"Is our definition valid, and what has the factory done?"** It calls `factory_summary` and `report`.
+
+**"What is waiting on me across the group?"** Started with `--hub` (a clone of the group's hub, [A-GROUP.md](A-GROUP.md)), it calls `waiting` with your GitHub login as `person`, which reads the hub's combined list as `tools/hub.py gather` last wrote it and keeps what waits on you; the knowledge tool then searches the hub's knowledge base unless `--wiki` says otherwise.
 
 Standings come in the tools' words: with a read token in the server's environment an act is asked of GitHub now; without one the answer says what git shows and that an earlier answer is not re-checked now.
 
