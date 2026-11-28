@@ -589,6 +589,24 @@ def problems(factory: Path) -> list:
     out += stray_copies(factory)
     out += skill_problems(factory)
     out += knowledge_problems(factory)
+    out += method_problems(factory)
+    return out
+
+
+def method_problems(factory: Path) -> list:
+    """A referenced method's name is used once: not twice by references, and not by a method of this repository's methods/."""
+    out, seen = [], {}
+    local = Path(factory).parent / "methods"
+    for r in references(factory):
+        if r["kind"] != "methods" or not r["spec"]:
+            continue
+        for m in r["spec"].get("include") or []:
+            if m in seen:
+                out.append(f"the method `{m}` is included by {seen[m]} and by {r['rel']}: a method's name is used once")
+            seen[m] = r["rel"]
+            if (local / str(m)).exists():
+                out.append(f"the method `{m}` of {r['rel']} has the name of this repository's methods/{m}: a method's name is used once, and a "
+                           "referenced method never stands in place of a local one")
     return out
 
 
@@ -1224,6 +1242,54 @@ def selftest() -> int:
            got["check"] == "valid" and pin["carried_on_old_version"][0]["study"] == "studies/S1"
            and pin["carried_on_old_version"][0]["commit_before_update"] == before_bump and "skills/tables.yaml from" in pin["carried_on_old_version"][0]["moved"]
            and "`studies/S1`" in got["body"])
+        # ---- a method by reference: used by a study only once its own known-answer tests pass there
+        msrc = tmp / "method-source"
+        md = msrc / "methods" / "rows-counted"
+        md.mkdir(parents=True)
+        run("init", "-q", cwd=msrc)
+        (md / "rows.py").write_text("import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n")
+        (md / "known_answer_tests.py").write_text("print('the cases of rows-counted: PASS (1 of 1)')\n")
+        (md / "README.md").write_text("# rows-counted\n\n**What it computes.** How many rows a record holds.\n\n**On what inputs.** One JSON file.\n\n"
+                                      "**Known limits.** It checks no row.\n")
+        mc = commit_all(msrc, "a method with its known-answer tests")
+        mf = scratch("methods")
+        ref(mf, "methods/counting.yaml", f"source: {{repository: {msrc.as_uri()}}}\ncommit: {mc}\ninclude: [rows-counted]\n")
+        fetch(mf)
+        ok("a method by reference is vendored with its known-answer tests and the definition is valid",
+           valid(mf)[0] == "valid" and (mf / "vendor/methods/counting/rows-counted/known_answer_tests.py").is_file())
+        (mf / "vendor/methods/counting/rows-counted/known_answer_tests.py").unlink()
+        rec = json.loads((mf / "vendor/methods/counting" / MANIFEST).read_text())
+        rec["files"].pop("rows-counted/known_answer_tests.py")
+        (mf / "vendor/methods/counting" / MANIFEST).write_text(json.dumps(rec, indent=1, sort_keys=True) + "\n")
+        ok("a referenced method without its known-answer tests is refused", any("has no known_answer_tests.py" in x for x in valid(mf)[1]))
+        fetch(mf)
+        (mf.parent / "methods" / "rows-counted").mkdir(parents=True, exist_ok=True)
+        ok("a referenced method with the name of one of this repository's methods is refused", any("a referenced method never stands in place" in x for x in valid(mf)[1]))
+        shutil.rmtree(mf.parent / "methods" / "rows-counted")
+        vm = mf / "vendor/methods/counting/rows-counted"
+        plan = json.loads(json.dumps(sf.PLAN))
+        plan["code"] = plan["code"] + [str(vm / "rows.py")]
+        plan["data"]["held_out"]["pair"] = "uses-a-referenced-method"
+        ps = sf._fresh(tmp / "work" / "studies", "STUDY-USES-REFERENCE", plan=plan, start=sf.A(id="STUDY-USES-REFERENCE", question=sf.PLAN["question"], by="agent:coordinating"))
+        ok("a plan that uses a referenced method without running its known-answer tests as a rehearsal fails the plan check",
+           sf.promoted_method_of(vm / "rows.py") == vm and any("referenced method `rows-counted`" in x for x in sf.check_plan(ps.plan(), ps)))
+        plan["rehearsals"] = [{"id": "method-rows-counted", "why": "the referenced method's own known-answer tests, in this study",
+                               "steps": [["{python}", str(vm / "known_answer_tests.py")]]}]
+        ps.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+
+        def said_by(fn, *args) -> str:
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    fn(*args)
+            except Exception as e:
+                return str(e)
+            return ""
+        ok("with the rehearsal declared, the study's tests are refused until the method's own tests have passed in this study",
+           sf.check_plan(ps.plan(), ps) == [] and "have not passed in this study" in said_by(sf.cmd_test, ps, sf.A(what="known-answers", by="agent:analysis")))
+        said_by(sf.cmd_rehearse, ps, sf.A(id="method-rows-counted", by="agent:analysis"))
+        ok("once its tests pass as a rehearsal of this study, the study's tests run",
+           (ps.last("rehearsal.run", id="method-rows-counted") or {}).get("data", {}).get("exit") == 0
+           and said_by(sf.cmd_test, ps, sf.A(what="known-answers", by="agent:analysis")) == "")
         ok("the self-test leaves no bytecode beside the tools", not (HERE / "__pycache__").exists())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
