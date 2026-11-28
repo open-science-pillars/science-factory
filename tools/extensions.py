@@ -788,6 +788,84 @@ def neighbour(name: str):
     return sys.modules[name]
 
 
+def bump(factory: Path, rel: str, to: str, carry: list | None = None) -> dict:
+    """Move one reference to another commit and refresh its vendored copy, in the study repository's work tree, and say
+    what changed for the pull request that carries it. Refused while a study is locked and not closed, because the lock
+    binds the definition and a moved reference blocks that study's opening, unless a person carries the study on its old
+    version, which the pin (factory-pin.yaml) records with the commit before the bump, as an update of the factory does."""
+    factory = Path(factory).resolve()
+    repo = factory.parent
+    if rel not in [r for r, _, _ in reference_files(factory)]:
+        raise Refused(f"{rel} is not a reference of this definition")
+    if not COMMIT.match(str(to or "")):
+        raise Refused(f"--to `{to}` is not a full commit (40 or 64 hex digits): a reference moves to a commit, never a branch or a tag")
+    spec, why = read_reference(factory, rel)
+    if spec is None or why:
+        raise Refused("; ".join(why))
+    if spec["commit"] == to:
+        raise Refused(f"{rel} is already at {to[:12]}")
+    fu = neighbour("factory_update")
+    locked = fu.locked_studies(repo)
+    carried = {str(c).strip("/") for c in carry or []}
+    unknown = sorted(carried - {x["study"] for x in locked})
+    if unknown:
+        raise Refused(f"--carry-on-old-version names {', '.join(unknown)}, which is not a locked study that is still open here")
+    left = [x for x in locked if x["study"] not in carried]
+    if left:
+        raise Refused(f"{', '.join(x['study'] for x in left)} is locked and not closed. A locked study is bound to its definition, the "
+                      "references and their vendored copies included, and moving a reference would block its opening. Close it first, or "
+                      f"carry it on its old version (`--carry-on-old-version {left[0]['study']}`) and open it from a checkout of the commit "
+                      "before the bump")
+    pin = None
+    if carried:
+        pin = fu.read_pin(repo)  # a carried study is recorded where an update records one
+    before_commit = head_of(repo)
+    if carried and not before_commit:
+        raise Refused(f"{repo} has no commit to carry a study on: commit first")
+    cf = neighbour("check_factory")
+    with tempfile.TemporaryDirectory(prefix="sf-bump-") as t:
+        old = Path(t) / "factory"
+        shutil.copytree(factory, old)
+        text = (factory / rel).read_text(encoding="utf-8")
+        moved = re.sub(r"(?m)^commit:.*$", f'commit: "{to}"', text, count=1)
+        (factory / rel).write_text(moved)
+        try:
+            record = fetch_one(factory, rel)
+        except Refused:
+            (factory / rel).write_text(text)
+            raise
+        summary = [str(x) for x in cf.summary(old, factory)]
+        word, code, problems_, nv = cf.result(factory)
+    if carried:
+        pin["carried_on_old_version"] = list(pin.get("carried_on_old_version") or []) + [
+            {"study": x["study"], "version": x["version"], "definition_sha256": x["definition_sha256"], "commit_before_update": before_commit,
+             "moved": f"{rel} from {spec['commit']} to {to}"} for x in locked if x["study"] in carried]
+        (repo / fu.PIN).write_text(fu.pin_text(pin))
+    out = {"reference": rel, "from": spec["commit"], "to": to, "source": source_words(spec.get("source")), "summary": summary,
+           "check": word, "problems": problems_ + nv, "carried": sorted(carried), "files": len(record["files"])}
+    out["body"] = bump_body(out)
+    return out
+
+
+def bump_body(b: dict) -> str:
+    lines = [f"# Move the reference {b['reference']} to {b['to'][:12]}", "",
+             f"This pull request moves `factory/{b['reference']}` from commit {b['from'][:12]} to {b['to'][:12]} of {b['source']}, and replaces its "
+             f"vendored copy (`factory/{vendored_rel(b['reference'])}`, {b['files']} file(s)) with the files at that commit, each by checksum. "
+             "Merging it changes the definition every new study is locked to; it is reviewed like any change to `factory/`. Nothing in it opens, "
+             "locks or signs anything.", "", "## What this change does to the definition", "",
+             "From `check_factory.py --summary` of the definition before the move against the one this pull request writes:", ""]
+    lines += [("" if x.startswith("  ") else "- ") + x for x in b["summary"]]
+    lines += ["", "## Studies", ""]
+    lines.append("No study here is locked and still open." if not b["carried"] else
+                 "Carried on the old version by a person's choice, each opened from a checkout of the commit before this move (the pin records it): "
+                 + ", ".join(f"`{s}`" for s in b["carried"]) + ". A locked study is bound to its definition, its references included.")
+    lines += ["", "## The check", "", f"`check_factory.py` on the definition this pull request writes: **{b['check']}**."]
+    lines += [f"- {q}" for q in b["problems"][:20]]
+    lines += ["", "Before merging, give the definition a new version and record the move with `uv run tools/sf.py log-change` (its prediction; "
+              "what it did after the merge).", ""]
+    return "\n".join(lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -797,6 +875,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("list", allow_abbrev=False, help="every reference, its pin, and whether its copy matches")
     p.add_argument("--factory", type=Path, default=REPO / "factory")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("bump", allow_abbrev=False, help="move one reference to another commit and refresh its vendored copy")
+    p.add_argument("reference", help="the reference, as a path from the definition's root (skills/NAME.yaml)")
+    p.add_argument("--to", required=True, help="the full commit to move it to")
+    p.add_argument("--factory", type=Path, default=REPO / "factory")
+    p.add_argument("--body-out", dest="body_out", default=None, help="write the pull request's description here")
+    p.add_argument("--carry-on-old-version", dest="carry", action="append", default=None,
+                   help="a locked study (studies/NAME) a person keeps on the definition it was locked to; repeatable")
     sub.add_parser("selftest", allow_abbrev=False)
     return ap
 
@@ -806,17 +891,31 @@ def main() -> int:
     try:
         if a.cmd == "selftest":
             return selftest()
+        sf = neighbour("sf")
+        why = sf.started_from_a_look()
+        if why:  # a script the tools run works on data; it does not change the definition or read it for an agent
+            raise Refused(f"this command was started from inside a look or a step of a plan ({why})")
+        sf.refuse_dirty_environment()
         if a.cmd == "fetch":
             for rec in fetch(a.factory, a.reference):
                 print(f"fetched {rec['reference']}: {source_words(rec['pin']['source'])} at {rec['pin']['commit'][:12]}, "
                       f"{len(rec['files'])} file(s) into factory/{vendored_rel(rec['reference'])}")
             print("now run `uv run tools/check_factory.py`, and commit the reference with its vendored copy")
             return 0
+        if a.cmd == "bump":
+            got = bump(a.factory, a.reference, a.to, a.carry)
+            if a.body_out:
+                Path(a.body_out).write_text(got["body"])
+            print(got["body"] if not a.body_out else f"moved {got['reference']} to {got['to'][:12]}; check_factory: {got['check']}; "
+                  f"the pull request's description is in {a.body_out}")
+            return 0 if got["check"] == "valid" else 1
         if a.cmd == "list":
             rows = listing(a.factory)
             print(json.dumps(rows, indent=1) if a.json else listing_words(rows))
             return 0
-    except Refused as r:
+    except Exception as r:  # this tool's refusal, or the study tool's (a dirty environment, a look)
+        if type(r).__name__ != "Refused":
+            raise
         print(f"REFUSED: {r}", file=sys.stderr)
         return 2
     return 2
@@ -1076,6 +1175,55 @@ def selftest() -> int:
         later = sf.definition_stamp(q, {"data": {"definition": now_}})
         ok("this repository's own base changed after the lock is named by status and does not change the definition's checksum",
            later["sha256"] == now_["sha256"] and any("own knowledge base `openwiki` changed since the lock" in r for r in later["remarks"]))
+        # ---- moving a reference: the bump, refused while a study is locked unless carried
+        r = scratch("bump")
+        repo = r.parent
+        shutil.copytree(REPO / "openwiki", repo / "openwiki")
+        ref(r, "skills/tables.yaml", f"source: {{repository: {url}}}\ncommit: {first}\ninclude: [tidy-a-table]\n")
+        uses(r, "analysis", "tidy-a-table")
+        uses(r, "review", "tidy-a-table")
+        fetch(r)
+        run("init", "-q", cwd=repo)
+        commit_all(repo, "a study repository with a reference")
+        try:
+            bump(r, "skills/tables.yaml", "main")
+            refused = False
+        except Refused as e:
+            refused = "not a full commit" in str(e)
+        ok("a bump to a branch is refused", refused)
+        got = bump(r, "skills/tables.yaml", second)
+        ok("a bump moves the reference, refreshes the vendored copy, and the definition is valid",
+           got["check"] == "valid" and f'commit: "{second}"' in (r / "skills/tables.yaml").read_text()
+           and "A second line." in (r / "vendor/skills/tables/tidy-a-table/SKILL.md").read_text())
+        ok("its pull request's description carries the validator's summary: the reference moved, and the file changed, with the skill's title",
+           f"moves from {url} at commit {first[:12]} to {url} at commit {second[:12]}" in got["body"]
+           and "changed in `skills/tables.yaml`: tidy-a-table/SKILL.md (skill tidy-a-table: A skill called tidy-a-table.)" in got["body"]
+           and "No study here is locked" in got["body"])
+        commit_all(repo, "the bump, merged")
+        sf.Study.default_model, sf.Study.default_route, sf.PLATFORM_CALL = "selftest-model", sf.PRACTICE, sf._dead_platform
+        study = sf._fresh(repo / "studies", "S1", start=sf.A(id="S1", question=sf.PLAN["question"], by="agent:coordinating"))
+        sf.cmd_test(study, sf.A(what="known-answers", by="agent:analysis"))
+        sf.cmd_test(study, sf.A(what="working-data", by="agent:analysis"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            sf.cmd_lock(study, sf.A(by="human:throwaway-placeholder", evidence=sf.URL, local_practice=True))
+        commit_all(repo, "a study, locked")
+        try:
+            bump(r, "skills/tables.yaml", first)
+            refused = False
+        except Refused as e:
+            refused = "studies/S1 is locked and not closed" in str(e) and "bound to its definition" in str(e)
+        ok("a bump is refused while a study is locked and not closed, and says why", refused and f'commit: "{second}"' in (r / "skills/tables.yaml").read_text())
+        fu = neighbour("factory_update")
+        (repo / fu.PIN).write_text(fu.pin_text({"source": "https://github.com/o/science-factory", "version": "0.24.0", "commit": "b" * 40,
+                                                "definition_sha256": "c" * 64, "tools_sha256": "d" * 64, "carried_on_old_version": []}))
+        commit_all(repo, "a pin")
+        before_bump = run("rev-parse", "HEAD", cwd=repo)
+        got = bump(r, "skills/tables.yaml", first, ["studies/S1"])
+        pin = yaml.safe_load((repo / fu.PIN).read_text())
+        ok("carried on its old version by a person, the bump goes through and the pin names the study, the commit before and the move",
+           got["check"] == "valid" and pin["carried_on_old_version"][0]["study"] == "studies/S1"
+           and pin["carried_on_old_version"][0]["commit_before_update"] == before_bump and "skills/tables.yaml from" in pin["carried_on_old_version"][0]["moved"]
+           and "`studies/S1`" in got["body"])
         ok("the self-test leaves no bytecode beside the tools", not (HERE / "__pycache__").exists())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

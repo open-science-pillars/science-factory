@@ -30,7 +30,11 @@ to carry on its old definition. This tool writes it; nobody edits it by hand.
 How an update merges, file by file, against the definition at the pinned
 commit (the base): a file changed only upstream is taken; a file changed only
 here is kept; a file changed on both sides is merged line by line and refused
-if the lines meet. `factory.yaml` is merged field by field: a field changed on
+if the lines meet. References (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
+knowledge/<base>.yaml, methods/<ref>.yaml) and their vendored copies under vendor/
+are this repository's own: an update keeps them as they are and never moves one
+(tools/extensions.py bump does), and lists upstream's, which it does not take.
+`factory.yaml` is merged field by field: a field changed on
 both sides to different values is refused, by name, with the three values,
 and the merged text must say exactly what the merged fields say. The field
 `version` is the tool's: the update gives the definition upstream's version,
@@ -66,7 +70,7 @@ The JSON (`--json`), schema `science-factory/factory-update/v1`:
   {"schema", "repository", "pin", "from": {"version", "commit", "definition_sha256"},
    "to": {"version", "commit", "definition_sha256"}, "moved", "update_needed",
    "factory": {"from_upstream": [path], "kept_here": [path], "merged": [path],
-               "fields_kept_here": [{"field", "value"}],
+               "fields_kept_here": [{"field", "value"}], "references_kept": [path], "upstream_references_not_taken": [path],
                "conflicts": [{"file", "field"?, "base", "here", "upstream", "why"}]},
    "tools": {"from_upstream": [path], "kept_here": [path], "conflicts": [...]},
    "change_log": {"upstream_records": [{"version", "change", "predicted", "observed", "at"}]},
@@ -473,7 +477,19 @@ def plan_update(a, t: Path) -> dict:
     lb, lh, lu = (log_lines((x.get(LOG) or (b"", False))[0]) for x in (fb, fh, fu))
     for x in (fb, fh, fu):
         x.pop(LOG, None)
+    # References and their vendored copies are this repository's own: an update never moves one (extensions.py bump does,
+    # in a pull request of its own), and upstream's are listed, not taken.
+    ext = cf.extensions_module()
+    own = lambda rel: ext.is_reference_path(rel) or rel.startswith(ext.VENDOR + "/")  # noqa: E731
+    refs_kept = sorted(r for r in fh if own(r) and r.endswith(".yaml") and not r.startswith(ext.VENDOR + "/"))
+    refs_not_taken = sorted(r for r in fu if own(r) and not r.startswith(ext.VENDOR + "/") and fu.get(r) != fh.get(r))
+    for x in (fb, fu):
+        for r in [k for k in x if own(k)]:
+            del x[r]
+    for r in [k for k in fh if own(k)]:
+        fb[r] = fu[r] = fh[r]
     fac = merge_tree(fb, fh, fu, "factory.yaml", True)
+    fac["references_kept"], fac["upstream_references_not_taken"] = refs_kept, refs_not_taken
     tools = merge_tree(files(base_tree / "tools"), files(repo / "tools"), files(up_tree / "tools"), None, False)
     if lh[:len(lb)] != lb:
         refused.append("the change log here does not begin with the change log at the pinned commit: a change log is only added to")
@@ -507,7 +523,8 @@ def plan_update(a, t: Path) -> dict:
     moved = pin["commit"] != up_commit
     return {"schema": SCHEMA, "repository": str(repo), "pin": pin, "from": frm, "to": to, "moved": moved,
             "update_needed": moved and (sums["definition_sha256"] != to["definition_sha256"] or sums["tools_sha256"] != to["tools_sha256"] or bool(new_up)),
-            "factory": {k: fac[k] for k in ("from_upstream", "kept_here", "merged", "fields_kept_here", "conflicts")},
+            "factory": {k: fac[k] for k in ("from_upstream", "kept_here", "merged", "fields_kept_here", "conflicts", "references_kept",
+                                            "upstream_references_not_taken")},
             "tools": {k: tools[k] for k in ("from_upstream", "kept_here", "conflicts")},
             "change_log": {"upstream_records": records}, "locked_studies": locked, "refused": refused, "version_after": after,
             "branch": None, "commit": None, "check": None, "body": None, "says": SAYS, "_merged": (fac["files"], tools["files"], lh, new_up, up_tree)}
@@ -549,6 +566,13 @@ def body_of(p: dict, summary: str, check: dict) -> str:
     lines += [f"- `tools/{f}`: edited here, unchanged upstream, kept. TAKE NOTE: a tool is not meant to be edited here." for f in p["tools"]["kept_here"]]
     if not (kept or p["factory"]["kept_here"] or p["tools"]["kept_here"]):
         lines.append("Nothing: this repository had not edited its copy.")
+    lines += ["", "## References", ""]
+    lines += [f"- `factory/{r}` and its vendored copy are this repository's own and stay where they are: an update never moves a reference "
+              "(`tools/extensions.py bump` does, in a pull request of its own)." for r in p["factory"].get("references_kept") or []]
+    lines += [f"- `factory/{r}` is upstream's reference and is not taken; to use it, copy it here and run `tools/extensions.py fetch`."
+              for r in p["factory"].get("upstream_references_not_taken") or []]
+    if not (p["factory"].get("references_kept") or p["factory"].get("upstream_references_not_taken")):
+        lines.append("Neither side takes anything by reference.")
     lines += ["", "## Tools", "", (f"{len(p['tools']['from_upstream'])} file(s) of `tools/` come from upstream: "
                                     + ", ".join(p["tools"]["from_upstream"][:12]) + ".") if p["tools"]["from_upstream"] else "No tool changes.",
               "", "## Studies", ""]
@@ -833,6 +857,35 @@ def selftest() -> int:
                                                                         "commit_before_update": before}]
               and "a person carried it on that version" in done["body"] and done["to"]["commit"] == v4)
         check("an unknown study cannot be carried", any("not a locked study" in r for r in cmd_status(args(locked_repo, carry_on_old_version=["studies/NOPE"]))["refused"]))
+
+        # 4b. references are this repository's own: an update keeps them and takes none of upstream's
+        src = t / "skill-source"
+        (src / "skills" / "tidy-a-table").mkdir(parents=True)
+        (src / "skills" / "tidy-a-table" / "SKILL.md").write_text("---\nname: tidy-a-table\ndescription: \"Tidy a table.\"\n---\n\n# Tidy a table\n")
+        g(src, "init", "-q", "-b", "main")
+        pinned = commit(src, "a skill")
+        refs_repo = study_repo("references")
+        ext = cf.extensions_module()
+        (refs_repo / "factory" / "agents" / "analysis" / "skills" / "borrowed.yaml").write_text(
+            f"source: {{repository: {src.as_uri()}}}\ncommit: {pinned}\ninclude: [tidy-a-table]\n")
+        af = refs_repo / "factory" / "agents" / "analysis" / "agent.md"
+        edit(af, '  - "skill:write-up-a-lead"\n', '  - "skill:write-up-a-lead"\n  - "skill:tidy-a-table"\n')
+        ext.fetch(refs_repo / "factory")
+        commit(refs_repo, "a skill by reference, vendored")
+        kept = {q.relative_to(refs_repo).as_posix(): q.read_bytes() for q in (refs_repo / "factory").rglob("*")
+                if q.is_file() and ("vendor" in q.parts or q.name == "borrowed.yaml")}
+        (src / "skills" / "tidy-a-table" / "SKILL.md").write_text("---\nname: tidy-a-table\ndescription: \"Tidy it better.\"\n---\n")
+        newer = commit(src, "the skill moves on")
+        up_ref = up / "factory" / "skills" / "upstream-pick.yaml"
+        v5 = upstream_moves("0.93.5", lambda: up_ref.write_text(f"source: {{repository: {src.as_uri()}}}\ncommit: {newer}\ninclude: [tidy-a-table]\n"))
+        done = cmd_update(args(refs_repo))
+        after = {q.relative_to(refs_repo).as_posix(): q.read_bytes() for q in (refs_repo / "factory").rglob("*")
+                 if q.is_file() and ("vendor" in q.parts or q.name == "borrowed.yaml")}
+        check("an update keeps this repository's references and vendored copies byte for byte, takes none of upstream's, and says both",
+              not done["refused"] and done["to"]["commit"] == v5 and after == kept and not (refs_repo / "factory" / "skills" / "upstream-pick.yaml").exists()
+              and done["factory"]["references_kept"] == ["agents/analysis/skills/borrowed.yaml"]
+              and done["factory"]["upstream_references_not_taken"] == ["skills/upstream-pick.yaml"]
+              and "an update never moves a reference" in done["body"] and done["check"]["result"] == "valid")
 
         # 5. what the description says, and a tool edited here
         tool_repo = study_repo("tools")
