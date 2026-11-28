@@ -1010,6 +1010,72 @@ def selftest() -> int:
            and "credential.helper=" in GIT_SAFE and git_env()["GIT_TERMINAL_PROMPT"] == "0")
         ok("listing says each reference's pin and whether its copy matches", "fetched, and the bytes match" in listing_words(listing(f))
            and f"at {first[:12]}" in listing_words(listing(f)))
+        # ---- knowledge bases: two outside bases by reference, beside this repository's own
+        sf = neighbour("sf")
+        kn = neighbour("knowledge")
+        bases = {}
+        for name, signer in (("river-base", "human:river-steward"), ("hub-base", None)):
+            b = tmp / name
+            (b / "kb" / "gotchas").mkdir(parents=True)
+            run("init", "-q", cwd=b)
+            verified = f"verified: {{ by: {signer}, at: 2026-03-01T00:00:00Z }}\n" if signer else ""
+            (b / "kb" / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# index\n')
+            (b / "kb" / "gotchas" / "stage-gauge-datum.md").write_text(
+                f"---\ntype: dataset-gotcha\ntitle: The stage gauge datum moved in 2019\n{verified}status: stable\n---\n\n# The stage gauge datum moved in 2019\n\nCompare changes.\n")
+            bases[name] = (b, commit_all(b, "a base"))
+        q = scratch("knowledge")
+        shutil.copytree(REPO / "openwiki", q.parent / "openwiki")
+        for name, (b, c) in bases.items():
+            ref(q, f"knowledge/{name}.yaml", f"source: {{repository: {b.as_uri()}}}\npath: kb\ncommit: {c}\nwhy: a base of the group\n")
+        word, said = valid(q)
+        ok("a knowledge base by reference with no vendored copy is invalid", word == "invalid" and any("knowledge/river-base.yaml has no vendored copy" in x for x in said))
+        fetch(q)
+        ok("fetched, both bases are vendored under factory/vendor/knowledge/ and the definition is valid",
+           valid(q)[0] == "valid" and (q / "vendor/knowledge/river-base/gotchas/stage-gauge-datum.md").is_file())
+        declared = knowledge_bases(q)
+        ok("the definition declares this repository's own base, read in place, and the two referenced ones, each with its commit",
+           [b["name"] for b in declared] == ["openwiki", "hub-base", "river-base"] and declared[0]["kind"] == "own"
+           and {b["name"]: b["commit"] for b in declared[1:]} == {n: c for n, (_b, c) in bases.items()})
+        found = kn.about("did the stage gauge datum move", kn.bases_of(q))
+        by = {c["base"]: c for c in found if "stage-gauge-datum" in c["file"]}
+        ok("the search reads every base and names, for each page, its base, its commit and who signed it there; the page signed in one base is "
+           "not shown as signed in the other", set(by) == {"river-base", "hub-base"} and by["river-base"]["signed"] and not by["hub-base"]["signed"]
+           and by["river-base"]["base_commit"] == bases["river-base"][1] and by["hub-base"]["base_commit"] == bases["hub-base"][1])
+        ws = neighbour("wiki_server")
+        text = ws.search(kn.bases_of(q), "did the stage gauge datum move")
+        ok("the wiki server's search says the same, base by base",
+           any("signed by human:river-steward in the base river-base" in ln and bases["river-base"][1][:12] in ln for ln in text.splitlines())
+           and any("NOT SIGNED in the base hub-base" in ln for ln in text.splitlines()))
+        (q / "knowledge/river-base.yaml").write_text(f"source: {{repository: {bases['river-base'][0].as_uri()}}}\npath: kb\ncommit: {bases['river-base'][1]}\n")
+        (q / "knowledge/openwiki.yaml").write_text(f"source: {{repository: {bases['hub-base'][0].as_uri()}}}\npath: kb\ncommit: {bases['hub-base'][1]}\n")
+        fetch(q, "knowledge/openwiki.yaml")
+        ok("a referenced base with the own base's name is refused: a page is shown with its base, so a name is used once",
+           any("the knowledge base `openwiki` is named twice" in x for x in valid(q)[1]))
+        (q / "knowledge/openwiki.yaml").unlink()
+        shutil.rmtree(q / "vendor/knowledge/openwiki")
+        fetch(q)
+        locked = sf.definition_stamp(q)
+        ok("the lock's stamp of the definition records every base with its commit and checksum, and every reference with its pin",
+           {b["name"] for b in locked["knowledge"]} == {"openwiki", "river-base", "hub-base"}
+           and locked["extensions"]["knowledge/river-base.yaml"]["commit"] == bases["river-base"][1])
+        b, _c = bases["river-base"]
+        p = b / "kb" / "gotchas" / "stage-gauge-datum.md"
+        p.write_text(p.read_text() + "\nA second paragraph, later.\n")
+        moved = commit_all(b, "the base moves on")
+        (q / "knowledge/river-base.yaml").write_text((q / "knowledge/river-base.yaml").read_text().replace(bases["river-base"][1], moved))
+        fetch(q, "knowledge/river-base.yaml")
+        now_ = sf.definition_stamp(q, {"data": {"definition": locked}})
+        ok("a base moved after the lock changes the definition's checksum, which blocks the opening, and status names the move",
+           now_["sha256"] != locked["sha256"] and now_["same_as_locked"] is False
+           and any("the reference knowledge/river-base.yaml moved from commit " + bases["river-base"][1][:12] in r for r in now_["remarks"]))
+        said = "\n".join(cf.summary(scratch("before-move"), q))
+        ok("the validator's summary of the move names the reference, both commits and the changed page by its title",
+           "the reference `knowledge/hub-base.yaml` is added" in said and "gotchas/stage-gauge-datum.md (The stage gauge datum moved in 2019)" in said)
+        own = q.parent / "openwiki"
+        (own / "a-new-page.md").write_text("# accepted after the lock\n")
+        later = sf.definition_stamp(q, {"data": {"definition": now_}})
+        ok("this repository's own base changed after the lock is named by status and does not change the definition's checksum",
+           later["sha256"] == now_["sha256"] and any("own knowledge base `openwiki` changed since the lock" in r for r in later["remarks"]))
         ok("the self-test leaves no bytecode beside the tools", not (HERE / "__pycache__").exists())
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

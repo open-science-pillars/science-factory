@@ -2098,7 +2098,7 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
         was_bases = {b.get("name"): b for b in locked.get("knowledge") or [] if isinstance(b, dict)}
         for b in bases:
             w = was_bases.get(b["name"])
-            if w and b["kind"] == "own" and w.get("sha256") != b["sha256"]:
+            if w and b["kind"] == "own" and None not in (w.get("sha256"), b["sha256"]) and w.get("sha256") != b["sha256"]:
                 out["remarks"].append(f"this repository's own knowledge base `{b['name']}` changed since the lock (it is read in place, so the lock "
                                       "records it and does not block on it: pages are accepted into it while a study waits)")
     return out

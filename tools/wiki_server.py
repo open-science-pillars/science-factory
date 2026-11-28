@@ -14,8 +14,14 @@ model:
   openwiki_read     a page in full, or one section of it by heading
 
 There is no tool that writes, and the server opens no file outside the
-wiki directory it was started on. The search is knowledge.py's `about`,
+wiki directories it was started on. The search is knowledge.py's `about`,
 so the server and the command line give the same answer.
+
+Several bases (`--factory DIR`): every knowledge base the definition declares,
+this repository's own and each referenced one from its vendored copy
+(tools/extensions.py). Every result names the base it came from and its
+commit, and who signed the page in that base; `openwiki_read` takes the base
+by name (`base`), and says the same of the page it returns.
 
 Why it exists. The OpenWiki tool is described (its repository's README,
 as relayed to this project) as serving a wiki through two read-only tools
@@ -25,7 +31,8 @@ one. What is this project's guess: the arguments (`query` and `limit`;
 `path` and `section`) and the shape of the results. The real tool's may
 differ; this was not run against it.
 
-Usage: wiki_server.py --wiki DIR      serve (newline-delimited JSON-RPC 2.0 on stdin and stdout)
+Usage: wiki_server.py --wiki DIR      serve one base (newline-delimited JSON-RPC 2.0 on stdin and stdout)
+       wiki_server.py --factory DIR   serve every base a definition declares
        wiki_server.py --selftest
 """
 import sys
@@ -88,7 +95,8 @@ TOOLS = [
     {"name": "openwiki_read",
      "description": "Read one wiki page in full, or one section of it. Read-only.",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "the page's path below the wiki, as search returns it"},
-                                                     "section": {"type": "string", "description": "a heading of the page; omit for the whole page"}},
+                                                     "section": {"type": "string", "description": "a heading of the page; omit for the whole page"},
+                                                     "base": {"type": "string", "description": "the base the page is in, as search names it; omit for the first"}},
                      "required": ["path"]}},
 ]
 
@@ -101,24 +109,56 @@ def knowledge():
     return mod
 
 
-def search(wiki: Path, query: str, limit: int = 8) -> str:
-    k = knowledge()
+def bases_of(wikis) -> list:
+    return [Path(w).resolve() for w in (wikis if isinstance(wikis, (list, tuple)) else [wikis])]
+
+
+def search(wikis, query: str, limit: int = 8) -> str:
+    k, bases = knowledge(), bases_of(wikis)
     try:
-        found = k.about(query, [wiki], limit=max(1, min(int(limit or 8), 25)))
+        found = k.about(query, bases, limit=max(1, min(int(limit or 8), 25)))
     except k.Refused as r:
         return f"no search: {r}"
     if not found:
         return "nothing in the wiki bears on this query. That is a result: say so."
     lines = []
     for c in found:
-        rel = Path(c["file"]).relative_to(wiki.resolve()).as_posix()
-        signed = "signed by " + ", ".join(c["signed_by"]) if c["signed"] else "NOT SIGNED: working memory"
-        lines.append(f"{rel} | {c['title']} | status {c['status'] or 'not stated'} | {signed} | {c['why']}")
+        root = next(b for b in bases if Path(c["file"]).is_relative_to(b))
+        rel = Path(c["file"]).relative_to(root).as_posix()
+        signed = (f"signed by {', '.join(c['signed_by'])} in the base {c['base']}" if c["signed"] else f"NOT SIGNED in the base {c['base']}: working memory")
+        lines.append(f"{rel} | {c['title']} | status {c['status'] or 'not stated'} | {signed} | {c['why']} | base {c['base']} at commit "
+                     f"{str(c['base_commit'] or 'none')[:12]} ({c['base_source']})")
     return "\n".join(lines)
 
 
-def read(wiki: Path, path: str, section: str | None = None) -> str:
-    root = wiki.resolve()
+def provenance(wikis, path: str, base: str | None = None) -> str:
+    """Which base a page is read from, at which commit, and who signed it there."""
+    root = pick(wikis, base)
+    if root is None:
+        return f"no base named {base}"
+    k = knowledge()
+    info = k.extensions_module().base_info(root)
+    f = (root / str(path)).resolve()
+    signed, people = (False, [])
+    if f.is_file() and f.is_relative_to(root):
+        fm, body = k.front_matter(f)
+        signed, people = k.signed_by(fm or {}, body)
+    return (f"from the base {info['name']} ({info['source']}), commit {str(info.get('commit') or 'none')[:12]}; "
+            + (f"signed in this base by {', '.join(people)}" if signed else "NOT SIGNED in this base: working memory"))
+
+
+def pick(wikis, base: str | None):
+    bases = bases_of(wikis)
+    if not base:
+        return bases[0]
+    k = knowledge()
+    return next((b for b in bases if k.extensions_module().base_info(b)["name"] == str(base)), None)
+
+
+def read(wikis, path: str, section: str | None = None, base: str | None = None) -> str:
+    root = pick(wikis, base)
+    if root is None:
+        return f"no base named {base} is served here"
     f = (root / str(path)).resolve()
     if not f.is_relative_to(root) or not f.is_file() or f.suffix != ".md" or any(part.startswith(".") for part in f.relative_to(root).parts):
         return f"no such page in the wiki: {path}"
@@ -155,7 +195,10 @@ def answer(wiki: Path, msg: dict) -> dict | None:
         if name == "openwiki_search":
             text = search(wiki, str(args.get("query") or ""), args.get("limit") or 8)
         elif name == "openwiki_read":
-            text = read(wiki, str(args.get("path") or ""), args.get("section"))
+            text = read(wiki, str(args.get("path") or ""), args.get("section"), args.get("base"))
+            return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text},
+                                                                         {"type": "text", "text": provenance(wiki, str(args.get("path") or ""), args.get("base"))}],
+                                                             "isError": False}}
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"no such tool: {name}. This server has openwiki_search and openwiki_read, and nothing that writes"}}
         result = {"content": [{"type": "text", "text": text}], "isError": False}
@@ -226,6 +269,22 @@ def selftest() -> int:
         results.append(("the server's search and knowledge.py give the same pages in the same order",
                         [ln.split(" | ")[0] for ln in text(3).splitlines()]
                         == [Path(c["file"]).name for c in k.about("Does the harbour tide gauge drift in warm months?", [wiki], limit=8)]))
+        other = tmp / "another-base"
+        other.mkdir()
+        (other / "sensor.md").write_text("---\ntype: dataset\nstatus: stable\n---\n\n# The harbour pressure sensor\n\nA copy nobody signed here.\n")
+        both = [wiki, other]
+        found = answer(both, {"id": 1, "method": "tools/call", "params": {"name": "openwiki_search", "arguments": {"query": "the harbour pressure sensor"}}})
+        lines = found["result"]["content"][0]["text"].splitlines()
+        mine = [ln for ln in lines if ln.startswith("sensor.md") and "base openwiki at commit" in ln]
+        theirs = [ln for ln in lines if ln.startswith("sensor.md") and "base another-base at commit" in ln]
+        results.append(("served together, the same page in two bases is listed twice, each with its base, and signed only where its own lines sign it",
+                        len(mine) == 1 and len(theirs) == 1 and "signed by human:toy-steward in the base openwiki" in mine[0]
+                        and "NOT SIGNED in the base another-base" in theirs[0]))
+        got2 = answer(both, {"id": 2, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "sensor.md", "base": "another-base"}}})
+        results.append(("read takes the base by name and says which base the page came from and that it is not signed there",
+                        "A copy nobody signed here." in got2["result"]["content"][0]["text"]
+                        and "from the base another-base" in got2["result"]["content"][1]["text"]
+                        and "NOT SIGNED in this base" in got2["result"]["content"][1]["text"]))
         results.append(("loading the knowledge helpers leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         import shutil
@@ -239,15 +298,25 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    ap.add_argument("--wiki", type=Path, default=HERE.parent / "openwiki")
+    ap.add_argument("--wiki", type=Path, default=None)
+    ap.add_argument("--factory", type=Path, default=None, help="serve every knowledge base this definition declares")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    if not a.wiki.is_dir():
-        print(f"{a.wiki} is not a directory", file=sys.stderr)
-        return 2
-    return serve(a.wiki)
+    if a.factory:
+        try:
+            wikis = knowledge().bases_of(a.factory)
+        except Exception as e:  # a base that is declared and not there: said, and nothing is served
+            print(f"{e}", file=sys.stderr)
+            return 2
+    else:
+        wikis = [a.wiki or HERE.parent / "openwiki"]
+    for w in wikis:
+        if not Path(w).is_dir():
+            print(f"{w} is not a directory", file=sys.stderr)
+            return 2
+    return serve(wikis)
 
 
 if __name__ == "__main__":

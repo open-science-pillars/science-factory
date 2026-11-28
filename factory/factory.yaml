@@ -225,6 +225,13 @@ scripts:
   python: "3.13"
   package_index: https://pypi.org/simple
 
+# The knowledge bases agents read before work (tools/knowledge.py, tools/wiki_server.py): this repository's own, read in place,
+# and any other base in the Open Knowledge Format, each by a reference in knowledge/<name>.yaml pinned to a commit and vendored
+# under vendor/knowledge/<name>/ (tools/extensions.py fetch), read-only. Every page is shown with the base it came from, its
+# commit and who signed it in that base. The lock binds the referenced bases with the definition and records the own one.
+knowledge:
+  own: openwiki
+
 where_it_runs:   # for people: the study tool does not read this block. The tool runs every command on the machine it is
                  # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
   default: local

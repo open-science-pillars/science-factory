@@ -6,8 +6,8 @@
     "run",
     "--script",
     "tools/wiki_server.py",
-    "--wiki",
-    "openwiki"
+    "--factory",
+    "factory"
    ]
   },
   "factory": {
