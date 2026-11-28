@@ -42,7 +42,8 @@ branch is read: a pull request still open is not yet the record.
 
 Commands.
 
-  init      make a registry: a git repository with catalog.json
+  init      make a registry: a git repository with catalog.json, or a folder of a
+            repository that exists, such as a hub's (tools/hub.py)
   record    write a study's opening as an Item, into a branch of the registry
   check     what the registry says about a proposal's Items or query
   index     write the stac-geoparquet index of the registry (never the record)
@@ -132,28 +133,64 @@ def git(repo: Path, *args, check: bool = True) -> subprocess.CompletedProcess:
 
 
 # ---- the registry ---------------------------------------------------------------------------------------------
-def init(registry: Path) -> Path:
+README = ("# The registry of openings\n\nA static STAC catalog: `catalog.json`, one folder for each dataset with its "
+          "`collection.json`, and an Item for each opening under `items/`. Added to by pull request only, by the "
+          "workflow after a verified opening, never by an agent. Written and read by `tools/openings.py` of the "
+          "science factory.\n")
+
+
+def empty_catalog() -> dict:
+    """The registry's root catalog, with no dataset in it yet."""
+    return {"type": "Catalog", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": ROOT_ID,
+            "description": "The shared registry of openings of the science factory: one Collection for each dataset, one Item for each "
+                           "opening of fresh data, added by pull request after a verified opening. This STAC JSON in git is the record.",
+            "links": [{"rel": "root", "href": "./catalog.json", "type": "application/json"}]}
+
+
+def write_empty(registry: Path) -> Path:
+    """The files of an empty registry (catalog.json and README.md), written and nothing committed: a hub writes them into a folder
+    of its own repository (tools/hub.py init), which people commit."""
     registry = Path(os.path.abspath(registry))
     if (registry / "catalog.json").exists():
         raise Refused(f"{registry} already holds a registry (catalog.json)")
-    registry.mkdir(parents=True, exist_ok=True)
-    if not (registry / ".git").exists():
-        git(registry, "init", "-q", "-b", "main")
-    cat = {"type": "Catalog", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": ROOT_ID,
-           "description": "The shared registry of openings of the science factory: one Collection for each dataset, one Item for each "
-                          "opening of fresh data, added by pull request after a verified opening. This STAC JSON in git is the record.",
-           "links": [{"rel": "root", "href": "./catalog.json", "type": "application/json"}]}
+    cat = empty_catalog()
     problems = st.validate_objects([cat])["problems"]
     if problems:
         raise Refused("the registry's catalog is not valid STAC: " + "; ".join(problems))
+    registry.mkdir(parents=True, exist_ok=True)
     (registry / "catalog.json").write_text(json.dumps(cat, indent=1) + "\n")
-    (registry / "README.md").write_text("# The registry of openings\n\nA static STAC catalog: `catalog.json`, one folder for each dataset with its "
-                                        "`collection.json`, and an Item for each opening under `items/`. Added to by pull request only, by the "
-                                        "workflow after a verified opening, never by an agent. Written and read by `tools/openings.py` of the "
-                                        "science factory.\n")
-    git(registry, "add", "-A")
+    (registry / "README.md").write_text(README)
+    return registry
+
+
+def inside_a_repository(folder: Path) -> bool:
+    """Is this folder inside a git work tree that begins above it (a hub's repository, say)?"""
+    probe = folder if folder.is_dir() else folder.parent
+    while not probe.is_dir():
+        probe = probe.parent
+    done = git(probe, "rev-parse", "--show-toplevel", check=False)
+    return done.returncode == 0 and Path(done.stdout.strip()).resolve() != folder.resolve()
+
+
+def init(registry: Path) -> Path:
+    """A registry: a git repository of its own holding catalog.json, or, inside a repository that already exists (a hub's), a
+    folder of it, committed there."""
+    registry = Path(os.path.abspath(registry))
+    if (registry / "catalog.json").exists():
+        raise Refused(f"{registry} already holds a registry (catalog.json)")
+    nested = inside_a_repository(registry)
+    registry.mkdir(parents=True, exist_ok=True)
+    if not nested and not (registry / ".git").exists():
+        git(registry, "init", "-q", "-b", "main")
+    write_empty(registry)
+    git(registry, "add", "-A", "--", ".")
     git(registry, "commit", "-q", "-m", "A registry of openings, empty")
     return registry
+
+
+def prefix_of(registry: Path) -> str:
+    """Where the registry sits in its repository: empty for a repository of its own, `openings/` for a folder of a hub."""
+    return git(Path(registry), "rev-parse", "--show-prefix").stdout.strip()
 
 
 def openings_in(registry: Path) -> list:
@@ -335,8 +372,9 @@ def record(registry, study_dir, by: str, practice: bool, branch: str | None = No
     tree = Path(tempfile.mkdtemp(prefix="sf-openings-"))
     shutil.rmtree(tree)
     git(registry, "worktree", "add", "-q", "-b", name, str(tree), base)
+    top = tree / prefix_of(registry)  # the registry's own folder in the new worktree: the top, or a hub's folder
     try:
-        cdir = tree / cid
+        cdir = top / cid
         if not (cdir / "collection.json").is_file():
             cdir.mkdir(parents=True, exist_ok=True)
             col = {"type": "Collection", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": cid,
@@ -344,9 +382,9 @@ def record(registry, study_dir, by: str, practice: bool, branch: str | None = No
                    "license": "other", "extent": {"spatial": {"bbox": [list(st.GLOBAL)]}, "temporal": {"interval": [[item["properties"]["datetime"], None]]}},
                    "links": [{"rel": "root", "href": "../catalog.json", "type": "application/json"},
                              {"rel": "parent", "href": "../catalog.json", "type": "application/json"}]}
-            cat = json.loads((tree / "catalog.json").read_text())
+            cat = json.loads((top / "catalog.json").read_text())
             cat["links"].append({"rel": "child", "href": f"./{cid}/collection.json", "type": "application/json"})
-            (tree / "catalog.json").write_text(json.dumps(cat, indent=1) + "\n")
+            (top / "catalog.json").write_text(json.dumps(cat, indent=1) + "\n")
         else:
             col = json.loads((cdir / "collection.json").read_text())
         col["links"].append({"rel": "item", "href": f"./items/{item['id']}.json", "type": "application/geo+json"})
@@ -498,6 +536,20 @@ def selftest() -> int:
                and [(ln["sf:item"], ln["file:checksum"]) for ln in item["links"] if ln["rel"] == "derived_from"] == [("gauge-2025", "1220" + st.sha_file(files[2025]))]
                and git(reg, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main" and openings_in(reg) == []
                and st.validate_objects([item])["problems"] == [])
+            hub = tmp / "a-hub"
+            hub.mkdir()
+            git(hub, "init", "-q", "-b", "main")
+            (hub / "hub.yaml").write_text("name: a hub\n")
+            git(hub, "add", "-A")
+            git(hub, "commit", "-q", "-m", "a hub")
+            hreg = init(hub / "openings")
+            hgot = record(hreg, sa.d, person, True)
+            listed = git(hub, "ls-tree", "-r", "--name-only", hgot["branch"]).stdout.split()
+            git(hub, "merge", "-q", "--no-ff", "-m", "Merge the opening", hgot["branch"])
+            ok("a registry may be a folder of a hub's repository: made there without a repository of its own, an opening is written "
+               "under that folder on a branch of the hub, and read from there once merged",
+               not (hreg / ".git").exists() and f"openings/river-gauge/items/{hgot['item']}.json" in listed
+               and not any(n.startswith("river-gauge/") for n in listed) and [o["id"] for o in openings_in(hreg)] == [hgot["item"]])
             ok("an opening not yet merged is not yet the record: factory B may still propose the same set aside", refusal(
                 proposal, b_ws, "later-b0", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)) == "")
             merge(got["branch"])

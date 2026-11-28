@@ -1,0 +1,41 @@
+# The hub's check on every pull request. A template: `tools/hub.py init` writes it as .github/workflows/hub-check.yml of
+# the hub; make `hub-check` a required status check on the hub's protected branch, beside "Require review from Code Owners".
+# This workflow has never run on GitHub; `tools/hub.py selftest` tests what it runs.
+#
+# It validates hub.yaml (unknown keys refused), reads every member's pin and lists the versions side by side, naming a
+# member behind the shared version and a member that names only one person (`hub.py check`: invalid fails, and so does
+# not validated, which is never a pass), and checks the catalog of findings (`hub.py findings check`: every Item valid
+# STAC, of a member, not practice, both acts verified when its member's workflow wrote it, and its finding there with the
+# checksum the Item gives). It cannot ask GitHub again about a member's acts, because it holds no clone of the member: the
+# member's workflow asked when it wrote the Item, and a steward approves the pull request.
+name: hub check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hub-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - uses: astral-sh/setup-uv@v5
+      # The tools come from the protected branch, never from the pull request, so a pull request cannot bring its own check.
+      - name: hub.yaml, the members' pins, and the catalog of findings
+        shell: bash                 # with pipefail: the check's own exit is the step's, through tee
+        env:
+          SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
+        run: |
+          uv run base/tools/hub.py check --hub head | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run base/tools/hub.py findings check --hub head | tee -a "$GITHUB_STEP_SUMMARY"

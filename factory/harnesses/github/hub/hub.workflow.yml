@@ -1,0 +1,70 @@
+# The hub's page: every member's report and waiting list, gathered into one page on GitHub Pages. A template: `tools/hub.py
+# init` writes it as .github/workflows/hub.yml of the hub, with tools/ and factory/ of the science factory beside it. Turn on
+# Pages for the hub with "GitHub Actions" as the source. This workflow has never run on GitHub; `tools/hub.py selftest`
+# tests what it runs, with members as local git repositories and a stand-in for GitHub on the loopback address.
+#
+# How the members are read. A public member is read with no token, from GitHub's raw files. A private member is read
+# through GitHub's contents API with the token in SF_HUB_TOKEN: a fine-grained token, or a GitHub App installation token,
+# with read access to Contents (and Pull requests, which hub.py does not use today) of the member repositories and nothing
+# else. It is given to the one step that needs it, never written into a file, and never sent to a public member's files.
+# Each member's own workflows write report.json and waiting.json on its branch factory-status (hub.py member-status); the
+# hub reads those files, never a member's logs. A member that cannot be read is listed on the page with why.
+#
+# Who can see the page. On a public repository the page is public. It names every public member's studies and
+# explorations, their stages, the time each spent waiting on a person, the models used, and, once fresh data has been
+# opened, the outcome (supported, refuted, inconclusive). If an outcome must not be public before its people choose to
+# say it, keep this workflow off, keep the hub private, or use Pages with access control where your plan offers it.
+# With `page: public` in hub.yaml a private member is read and listed and nothing it holds is shown; with `page: private`
+# every member is shown, so publish only where every reader may see them all. The job summary is visible to whoever can
+# see the hub's Actions.
+name: hub page
+
+on:
+  schedule:
+    - cron: "23 7 * * *"        # once a day
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hub-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      # With a GitHub App instead of a token, make its installation token here (actions/create-github-app-token, with the
+      # App's id and private key as secrets, the member repositories as its repositories, Contents read) and pass its
+      # output as SF_HUB_TOKEN below.
+      - name: Every member's report and waiting list, gathered into one page
+        shell: bash                 # with pipefail: the check's own exit is the step's, through tee
+        env:
+          SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          uv run tools/hub.py gather --hub . --out "$RUNNER_TEMP/site" --html "$RUNNER_TEMP/site/index.html" | tee -a "$GITHUB_STEP_SUMMARY"
+          touch "$RUNNER_TEMP/site/.nojekyll"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write              # to publish the page, and nothing else
+      id-token: write           # Pages proves the publishing job's identity this way
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
