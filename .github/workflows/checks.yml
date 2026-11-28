@@ -65,7 +65,7 @@ jobs:
       # optional demo (demo-with-hydrology.yml), never here.
       # check_roles.py also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The exploring tool, the fresh-data tool, STAC and the registry of openings, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, and the checks
+      - name: The exploring tool, the fresh-data tool, STAC and the registry of openings, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, and the checks
         run: |
           uv run tools/explore.py selftest
           uv run tools/knowledge.py selftest
@@ -74,6 +74,7 @@ jobs:
           uv run tools/fresh_data.py selftest
           uv run tools/stac.py selftest
           uv run tools/openings.py selftest
+          uv run tools/hub.py selftest
           uv run tools/waiting.py --selftest
           uv run tools/factory_update.py selftest
           uv run tools/report.py --selftest
@@ -104,6 +105,15 @@ jobs:
       # look promoted to a method in a scratch copy of the definition, and a contribution statement.
       - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder
         run: uv run examples/stand-alone/run.py
+      # The hub (definition 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
+      # the loopback address, and builds a finding verified by a stand-in inside its own process; the hub example runs the members' own
+      # workflow steps with bash against local bare repositories, and asks GitHub nothing.
+      - name: The hub example (two members and a hub, in a scratch folder)
+        run: uv run examples/hub/run.py --remove
+      - name: The hub example again, with the setting that makes the launcher warn on standard error
+        env:
+          UV_NATIVE_TLS: "true"
+        run: uv run examples/hub/run.py --remove
       - name: The example left nothing in the repository, and nothing anywhere wrote bytecode beside the tools or the definition
         run: |
           test -z "$(git status --porcelain)"

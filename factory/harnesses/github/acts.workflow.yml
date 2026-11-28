@@ -10,6 +10,11 @@
 # record: after the merge, writes the lock or the signature into the study log, citing the merge commit; then asks
 #   the platform itself who approved (`sf.py verify-acts`) and records its answer; then commits the log under the
 #   repository's name. Until the platform has answered, the act stands as `merge found, people not verified`.
+#   The second reader: GitHub does not count the pull request's author, so the approval comes from somebody else, one
+#   of the code owners CODEOWNERS names for the request's folder, whom GitHub asks to review when the pull request opens.
+#   In a group with a hub, the group's rule says who answers (CODEOWNERS.template beside this file, docs/FIRST-STUDY.md):
+#   for a lock, a person who did not write the request and did not do the exploration; for a signature, a steward who is
+#   not the scientist who asked. A repository that names one person can lock nothing for real.
 # so-what: on a new comment on an issue that begins with `so-what:`, records a person's so what on a reviewed lead
 #   into the exploration's log under the platform's name, then asks the platform about the comment
 #   (`explore.py verify-so-what`) and records its answer, then commits the log. It is lighter than the two acts: no

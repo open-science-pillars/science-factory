@@ -3,10 +3,20 @@
 # the names in capitals. With "Require review from Code Owners" switched on for the protected branch, a pull
 # request that touches one of these paths cannot be merged without an approval from one of the people named.
 #
-# A lock: the scientist who asked and the steward of the knowledge the study belongs to.
-studies/*/lock-request/          @THE-STEWARD @THE-SCIENTIST
-# A signature: the steward, and nobody else.
-studies/*/signature-request/     @THE-STEWARD
+# The second reader. GitHub never counts the pull request's author, so whoever opens a lock or signature request
+# cannot approve it: somebody else must, and a repository that names one person can lock nothing for real. Name at
+# least two accounts on each act's line. In a group with a hub (docs/A-GROUP.md), name the people of this repository
+# and the group's stewards; GitHub asks every code owner to review when the request opens, and the group's rule says
+# who answers: for a lock, one person who did not write the request and did not do the exploration; for a signature,
+# a steward who is not the scientist who asked. `tools/hub.py check` warns of a member that names only one person, or
+# a line here with fewer than two accounts.
+#
+# A lock: the scientist who asked, the steward of the knowledge the study belongs to, and the group's second reader.
+studies/*/lock-request/          @THE-STEWARD @THE-SCIENTIST @THE-SECOND-READER
+# A signature: the steward, and the group's other stewards, never only the scientist who asked.
+studies/*/signature-request/     @THE-STEWARD @THE-OTHER-STEWARD
+# Drafted knowledge waiting in the queue: the stewards, who accept a page into the wiki (or the hub's) by a pull request.
+knowledge-queue/                 @THE-STEWARD @THE-OTHER-STEWARD
 # What the acts rest on. A change to any of these is reviewed by the same people, in a pull request of its own:
 # the required check refuses a pull request that carries a request and also changes one of them.
 /tools/                          @THE-STEWARD
