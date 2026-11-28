@@ -224,29 +224,55 @@ def wants_of(proposal: dict) -> dict:
             "query": stx.get("query") or {}}
 
 
-def touches(opening: dict, want: dict) -> list:
-    """How one opening in the registry touches what a proposal wants: the same Item, a file by its checksum, or an overlapping
-    query on the same collection. Empty when it does not."""
-    pr = opening.get("properties") or {}
-    if opening.get("collection") != want["collection"] and pr.get("sf:collection") != want["collection"]:
-        return []
-    out = []
+def opened_sums(opening: dict) -> dict:
+    """{sha256: what it is} of every file an opening names: each data Item's asset by its File Info checksum, an asset of the
+    opening Item itself, and the data the opening fetched (`sf:data_sha256`)."""
+    out = {}
     for ln in opening.get("links") or []:
-        if ln.get("rel") != "derived_from":
-            continue
-        if ln.get("sf:item") in want["ids"]:
-            out.append(f"the Item {ln['sf:item']}")
-        elif st.sha_of(ln.get("file:checksum")) in want["sums"]:
-            out.append(f"a file of {ln.get('sf:item')}, by its checksum")
+        if ln.get("rel") == "derived_from" and st.sha_of(ln.get("file:checksum")):
+            out.setdefault(st.sha_of(ln.get("file:checksum")), f"a file of {ln.get('sf:item')}")
+    for name, a_ in (opening.get("assets") or {}).items():
+        if isinstance(a_, dict) and st.sha_of(a_.get("file:checksum")):
+            out.setdefault(st.sha_of(a_.get("file:checksum")), f"the opening's asset {name}")
+    data = (opening.get("properties") or {}).get("sf:data_sha256")
+    if isinstance(data, str) and re.fullmatch(r"[0-9a-f]{64}", data):
+        out.setdefault(data, "the data that opening fetched")
+    return out
+
+
+def touches(opening: dict, want: dict) -> tuple:
+    """How one opening in the registry touches what a proposal wants: (what counts, what is only named). A file is the file
+    whatever its collection is called, so a checksum counts across every collection (A5-04); the same Item ID and an
+    overlapping query count within the same collection; an overlapping query on another collection is named, not counted
+    (it may be the same data described under another name, or other data of the same time)."""
+    pr = opening.get("properties") or {}
+    same = opening.get("collection") == want["collection"] or pr.get("sf:collection") == want["collection"]
+    out = [f"{what}, by its checksum" + ("" if same else f" (in the collection `{opening.get('collection') or pr.get('sf:collection')}`)")
+           for sha, what in sorted(opened_sums(opening).items()) if sha in want["sums"]]
+    if same:
+        for ln in opening.get("links") or []:
+            if ln.get("rel") == "derived_from" and ln.get("sf:item") in want["ids"] and f"the Item {ln['sf:item']}" not in out:
+                out.append(f"the Item {ln['sf:item']}")
     q, theirs = want["query"], pr.get("sf:query") or {}
+    named = []
     if not out and q.get("datetime") and theirs.get("datetime"):
         a0, a1 = st.interval_of(q)
         b0, b1 = st.interval_of(theirs)
         lo = max([d for d in (a0, b0) if d] or [dt.date.min])
         hi = min([d for d in (a1, b1) if d] or [dt.date.max])
         if lo <= hi and st.bbox_meets(q.get("bbox"), theirs.get("bbox")):
-            out.append(f"the query {theirs['datetime']}, which overlaps {q['datetime']}")
-    return out
+            text = f"the query {theirs['datetime']}, which overlaps {q['datetime']}"
+            (out if same else named).append(text if same else f"{text}, in the collection `{opening.get('collection') or pr.get('sf:collection')}`")
+    return out, named
+
+
+def moment(text) -> dt.datetime | None:
+    """A time as the registry and the log write it (ISO 8601, with an offset or Z), read as a moment, or None."""
+    try:
+        m = dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return m if m.tzinfo else m.replace(tzinfo=dt.timezone.utc)
 
 
 def check(registry, proposal: dict, lock_at: str | None = None, study: str | None = None) -> dict:
@@ -255,17 +281,24 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
     An opening of this same study is left out."""
     want = wants_of(proposal)
     all_ = openings_in(Path(registry))
-    before, after = [], []
+    before, after, elsewhere = [], [], []
+    lock_moment = moment(lock_at) if lock_at else None
+    if lock_at and lock_moment is None:
+        raise Refused(f"the lock's time `{lock_at}` cannot be read as a moment, so nothing can be said to come before or after it")
     for o in all_:
         pr = o.get("properties") or {}
         if study and pr.get("sf:study") == study:
             continue
-        how = touches(o, want)
-        if not how:
-            continue
+        how, named = touches(o, want)
         rec = {"id": o.get("id"), "study": pr.get("sf:study"), "factory": pr.get("sf:factory"), "at": pr.get("datetime"),
-               "practice": bool(pr.get("sf:practice")), "how": how, "locked_at": (pr.get("sf:lock") or {}).get("at")}
-        (after if lock_at and str(rec["at"]) > str(lock_at) else before).append(rec)  # the same second counts as before
+               "practice": bool(pr.get("sf:practice")), "how": how or named, "locked_at": (pr.get("sf:lock") or {}).get("at")}
+        if not how:
+            if named:
+                elsewhere.append(rec)
+            continue
+        at = moment(rec["at"])
+        # compared as moments, not as text; an opening whose time cannot be read counts as before (the strict side)
+        (after if lock_moment and at is not None and at > lock_moment else before).append(rec)  # the same second counts as before
 
     def said(r):
         return (f"{r['study']} of the factory {(r['factory'] or {}).get('alias') or (r['factory'] or {}).get('name')} opened "
@@ -279,8 +312,12 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
                  "studies were locked before either opened, so both openings stand; each finding says the other exists.")
     else:
         words = (f"The registry of openings ({len(all_)} opening(s) merged there) records no opening of these Items or of this query "
-                 f"in the collection `{want['collection']}`.")
-    return {"before": before, "after": after, "words": words, "openings_read": len(all_), "registry": str(Path(registry).resolve())}
+                 f"in the collection `{want['collection']}`, and no opening of these files by their checksums in any collection.")
+    if elsewhere:
+        words += (" Named, not counted: " + "; ".join(said(r) for r in elsewhere) + ". Another collection's opening of the same time may be "
+                  "this data under another name; the registry can tell only by the files' checksums, which do not match.")
+    return {"before": before, "after": after, "elsewhere": elsewhere, "words": words, "openings_read": len(all_),
+            "registry": str(Path(registry).resolve())}
 
 
 # ---- an opening, written as an Item ----------------------------------------------------------------------------
@@ -557,8 +594,52 @@ def selftest() -> int:
                "NOT FRESH" in (r := refusal(proposal, b_ws, "later-b", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
                and "STUDY-A of the factory" in r and "the Item gauge-2025" in r)
             ok("the same file under another Item id is caught by its checksum", any("by its checksum" in h for o in openings_in(reg) for h in touches(o, {
-                "collection": "river-gauge", "ids": {"other-id"}, "sums": {st.sha_file(files[2025])}, "query": {}})))
+                "collection": "river-gauge", "ids": {"other-id"}, "sums": {st.sha_file(files[2025])}, "query": {}})[0]))
+            # A5-04: the same file described under another collection name (as the attack did with river-a and river-b)
+            moved = [touches(o, {"collection": "another-name", "ids": {"gauge-2025"}, "sums": {st.sha_file(files[2025])}, "query": {}})
+                     for o in openings_in(reg)]
+            ok("A5-04: the same file under another collection's name is caught by its checksum, and the other collection is named",
+               any(any("by its checksum" in h and "in the collection `river-gauge`" in h for h in how) for how, _n in moved)
+               and not any(any(h.startswith("the Item") for h in how) for how, _n in moved))
+            q25 = {"collections": ["another-name"], "datetime": "2025-01-01T00:00:00Z/2025-12-31T23:59:59Z", "bbox": None}
+            unseen = [touches(o, {"collection": "another-name", "ids": set(), "sums": set(), "query": q25}) for o in openings_in(reg)]
+            ok("A5-04: an overlapping query on another collection, with no file in common, is named and not counted",
+               all(not how for how, _n in unseen) and any("in the collection `river-gauge`" in n_ for _h, named in unseen for n_ in named))
+            cat_b = tmp / "dataset-renamed"  # the same files, described again by another factory under its own collection name
+            st.write_description(cat_b, {**col, "id": "river-b"}, [st.make_item(f"b-{y}", "river-b", dt.date(y, 1, 1), dt.date(y, 12, 1), files[y],
+                                                                             cat_b / "items", [-91.2, 30.5, -91.2, 30.5], "none", {"sf:count": 12})
+                                                                for y in (2024, 2025)])
+            out_b = b_ws / "proposals" / "renamed.yaml"
+            said_b = refusal(fd.cmd_propose, fd.A(metadata=str(cat_b / "collection.json"), what="w", why="y", unfair="u", studies=str(b_ws / "studies"),
+                                                  out=str(out_b), kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
+            ok("A5-04: the attack: the same file described again under another collection name is refused as not fresh at the proposal, "
+               "by its checksum", "NOT FRESH" in said_b and "by its checksum" in said_b and "river-gauge" in said_b and not out_b.exists())
+
             ok("recording the same opening twice is refused", "already records" in refusal(record, reg, sa.d, person, True))
+            # A5-10: the opening asks the catalog again for the Items the lock bound, and compares their files by checksum
+            cat_c, c_ws = tmp / "dataset-c", workspace("factory-c")
+            st.write_description(cat_c, col, items)
+            pc = c_ws / "proposals" / "later-c.yaml"
+            fd.cmd_propose(fd.A(metadata=str(cat_c / "collection.json"), what="w", why="y", unfair="u", studies=str(c_ws / "studies"), out=str(pc),
+                                kind="later-period", from_="2025-01-01", until="2025-12-31"))
+            sc = study(c_ws, "STUDY-C", pc)
+            lock(sc)
+            it_file = next(q for q in (cat_c / "items").glob("*.json") if json.loads(q.read_text())["id"] == "gauge-2025")
+            kept_item = it_file.read_text()
+            swapped = json.loads(kept_item)
+            for a_ in swapped["assets"].values():
+                a_["file:checksum"] = st.multihash("0" * 64)
+            it_file.write_text(json.dumps(swapped))
+            said_c = refusal(opening, sc)
+            ok("A5-10: an Item the lock bound, republished in the catalog with another file after the lock, refuses the opening, unused",
+               "republished after the lock" in said_c and "gauge-2025" in said_c and not sc.last("opening.started"))
+            it_file.unlink()
+            said_gone = refusal(opening, sc)
+            it_file.write_text(kept_item)
+            ok("A5-10: an Item the lock bound that the catalog no longer lists refuses the opening too; listed again as bound, it opens",
+               "is not listed by the catalog now" in said_gone and not sc.last("opening.started")
+               and refusal(opening, sc) == "" and sc.last("opening.finished"))
+
             # the next release, not yet published: two studies, one in each factory, locked before it; then a third locked after an opening
             sf.TODAY = "2026-06-01"
             pc, pd_ = proposal(a_ws, "next-c", kind="next-release", release="2026"), proposal(b_ws, "next-d", kind="next-release", release="2026")

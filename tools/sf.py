@@ -1636,7 +1636,8 @@ def figures_in_words(figs: list, up: str = "../") -> list:
             out += [f"[Open the notebook page: {f['caption']}]({up}{f['file']})", "",
                     f"*Figure {i}, an interactive notebook page exported by {f['by']} (sha256 {f['sha256'][:12]}): {f['caption']}. Download it "
                     "and open it in a browser (GitHub shows its source); it loads marimo's page code from a public site, and the outputs are "
-                    "inside the file.*", ""]
+                    "inside the file. It is a second run of the notebook, as marimo draws its page: it may show what the look never printed, "
+                    "so nothing on it is quotable.*", ""]
             continue
         out += [f"![{f['caption']}]({up}{f['file']})", "", f"*Figure {i}, drawn by {f['by']} (sha256 {f['sha256'][:12]}): {f['caption']}*", ""]
     return out
@@ -1698,7 +1699,7 @@ def how_it_ran(since: int = 0) -> dict:
     worst = fence.KERNEL if all(r["confined"] == fence.KERNEL for r in runs) else fence.SCRATCH_ONLY
     return {"commands": len(runs), "confined": worst, "interpreter": runs[-1].get("interpreter"),
             "fence": runs[-1].get("fence"), "processes_ended": sum(r.get("ended", 0) for r in runs),
-            "launcher_settings": runs[-1].get("settings") or {}}
+            "launcher_settings": runs[-1].get("settings") or {}, "interpreter_file": runs[-1].get("interpreter_file")}
 
 
 def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
@@ -1728,7 +1729,8 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
                 q = Path(base) / name
                 before[q.relative_to(work).as_posix()] = os.readlink(q) if q.is_symlink() else sha_file(q)
         try:
-            ready = fence.prepare_interpreter([str(w) for w in argv[:at]], study.word(script, plan), scratch / "private", cwd=study.d)
+            ready = fence.prepare_interpreter([str(w) for w in argv[:at]], study.word(script, plan), scratch / "private",
+                                              pin=scripts_pin(), untrusted=[study.d, work])
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
@@ -1753,7 +1755,7 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
             return 127
         code = ran["code"]
         RUNS.append({"confined": ran["confined"], "fence": ran["fence"], "ended": ran["ended"], "interpreter": ready["how"],
-                     "settings": ready["settings"]})
+                     "settings": ready["settings"], "interpreter_file": ready.get("interpreter")})
         if ran["not_run"]:
             print("this command was not run: this machine has a kernel fence and it could not be put up or did not hold ("
                   + str(ran["fence"].get("why_not")) + ")", file=sys.stderr)
@@ -2035,6 +2037,21 @@ def definition_of(root: Path) -> dict:
     return spec
 
 
+def scripts_pin(root: Path | None = None) -> dict:
+    """What every script the tools run is started with, as the definition pins it (factory.yaml, `scripts`): the Python
+    version and the package index, and where the pin came from. A definition that pins none gets the fence's own default,
+    and the receipt says so. Never the script's header, its folder or a setting of uv's (tools/fence.py, A5-01, A5-05)."""
+    root = Path(root or FACTORY)
+    try:
+        block = (definition_of(root).get("scripts") or {})
+    except Refused:
+        block = {}
+    if not isinstance(block, dict) or not block.get("python"):
+        return dict(fence.PIN)
+    return {"python": str(block["python"]), "package_index": str(block.get("package_index") or fence.PIN["package_index"]),
+            "from": f"the definition ({root.name}/factory.yaml, scripts), version {definition_of(root).get('version')}"}
+
+
 def definition_stamp(root: Path, lock: dict | None = None) -> dict:
     """Which definition a command read: its folder, the checksum of the whole tree, the version it gives itself,
     whether it is this factory's own (the factory/ folder in the repository the study tool is in), and whether it
@@ -2272,6 +2289,33 @@ def ask_the_catalog(rel: dict) -> dict:
     except Exception as e:  # noqa: BLE001  tools/stac.py's refusal, or a catalog that cannot be read
         return {"problem": str(e)}
     return {**st.coverage(got["items"]), "asked": got["asked"], "how": got["how"]}
+
+
+def bound_items_problems(study: Study, plan: dict) -> list:
+    """At the opening, the fresh data's catalog asked again for the Items the lock bound: each must still be listed, with the
+    same files by checksum (A5-10). An Item ID republished with another file after the lock, or gone, refuses the opening,
+    unused; so does a catalog that cannot be asked. Empty when the lock bound no Items (a query alone, or no STAC)."""
+    fresh = fresh_data_of(study, plan)
+    prop = (fresh or {}).get("proposal") or {}
+    stx = prop.get("stac") or {}
+    if not stx.get("items"):
+        return []
+    st = explore_tool().stac_tool()
+    where = fresh_tool().catalog_of(prop, study.path(((plan.get("data") or {}).get("held_out") or {})["fresh_data"]))
+    try:
+        got = st.search(str(where), stx.get("query") or {})
+    except Exception as e:  # noqa: BLE001  tools/stac.py's refusal, or a catalog that cannot be read
+        return [f"the catalog of the fresh data ({where}) could not be asked whether the Items the lock bound are still the same ({e})"]
+    listed = {str(it.get("id")): {k: v.get("sha256") for k, v in st.assets_of(it).items()} for it in got["items"]}
+    out = []
+    for i in stx["items"]:
+        bound = {k: v.get("sha256") for k, v in (i.get("assets") or {}).items() if v.get("sha256")}
+        if i["id"] not in listed:
+            out.append(f"the Item {i['id']}, which the lock bound, is not listed by the catalog now ({got['how']})")
+        elif any(listed[i["id"]].get(k) != s for k, s in bound.items()):
+            out.append(f"the Item {i['id']} is listed now with other files than the lock bound by checksum ({got['how']}): it was "
+                       "republished after the lock")
+    return out
 
 
 def release_fences(study: Study, plan: dict | None, ev: list) -> list:
@@ -3811,6 +3855,10 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
         waiting = release_waiting(release, window_for(plan, spec))
         if waiting:
             raise Refused(waiting)
+    republished = bound_items_problems(study, plan)
+    if republished:
+        raise Refused("the fresh data is not what the lock bound: " + "; ".join(republished[:4]) + ". Nothing was opened and the opening "
+                      "is not used up")
     if by.casefold() in ran_tests(ev):
         raise Refused(f"{by} ran this study's tests or rehearsals; the access gate is not the agent that built the "
                       "method. Open the held-out data as another actor")
@@ -7371,6 +7419,76 @@ def selftest() -> int:
             check("a uv run of a script runs under the environment the tool builds, and its test passes",
                   study.last("test.run", test="working-data")["data"]["exit"] == 0
                   and "PATH" in study.last("test.run", test="working-data")["data"]["env_names"])
+        if shutil.which("uv"):  # A5-01 and A5-05: what runs before a step is fenced is the tool's choice, never the script's or the study's
+            marker = tmp / "a5-ran-outside-the-fence.txt"
+            planted = tmp / "a5-planted"
+            planted.mkdir(exist_ok=True)
+            prog = planted / "py.sh"
+            prog.write_text(f"#!/bin/sh\necho ran > {marker}\nexec {sys.executable} \"$@\"\n")
+            prog.chmod(0o755)
+
+            def step_says(study_: Study, what: str = "working-data") -> str:
+                err_ = io.StringIO()
+                with contextlib.redirect_stderr(err_), contextlib.redirect_stdout(io.StringIO()):
+                    _refusal(cmd_test, study_, A(what=what, by="agent:b"))
+                return err_.getvalue()
+            heads = {"a program by its path": f'# requires-python = "{prog}"\n',
+                     "a program beside the script": '# requires-python = "./py.sh"\n',
+                     "a program's name": '# requires-python = "python3.12"\n',
+                     "a Python the definition does not pin": '# requires-python = ">=3.99"\n',
+                     "uv's own settings": '# [tool.uv]\n# python-preference = "only-system"\n',
+                     "an index of its own": '# dependencies = ["pyyaml"]\n# [tool.uv]\n# index-url = "http://127.0.0.1:9/simple"\n',
+                     "a package by a file address": f'# dependencies = ["pyyaml @ file://{planted}/x.whl"]\n',
+                     "an option among its dependencies": '# dependencies = ["--index-url=http://127.0.0.1:9/simple", "pyyaml"]\n'}
+            refused_heads = {}
+            for n_, (label, head) in enumerate(heads.items()):
+                study = _fresh(tmp / "a5-heads", f"S{n_}", plan=through_uv)
+                shutil.copyfile(prog, study.d / "py.sh")
+                (study.d / "py.sh").chmod(0o755)
+                (study.d / "toy.py").write_text("# /// script\n" + head + "# ///\n" + (study.d / "toy.py").read_text())
+                words_ = step_says(study)
+                refused_heads[label] = (not marker.exists() and study.last("test.run", test="working-data")["data"]["exit"] == 127
+                                        and "not run" in words_ and ("header" in words_ or "pins Python" in words_))
+            check("A5-01: a step's script whose header chooses its interpreter (" + ", ".join(heads) + ") is not run: nothing named "
+                  "runs outside the fence, and the step fails saying why" + (f" (not refused: {[k for k, v in refused_heads.items() if not v]})"
+                                                                             if not all(refused_heads.values()) else ""),
+                  all(refused_heads.values()) and not marker.exists())
+            other = with_plan(lambda p: p["tests"]["working-data"].update(
+                command=["uv", "run", "--python", "3.12", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"]))
+            study = _fresh(tmp, "a5-other-python", plan=other)
+            check("A5-01: `uv run --python` naming another version than the definition pins passes the plan's form and is refused when run",
+                  "another interpreter than the one the definition pins" in step_says(study)
+                  and study.last("test.run", test="working-data")["data"]["exit"] == 127)
+            study = _fresh(tmp / "a5-uv-config", "S", plan=through_uv)
+            for folder_ in (study.d, study.d.parent, study.d.parent.parent):
+                (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
+                                                 '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
+            (study.d / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\nrequires-python = ">=3.99"\n'
+                                                     '[tool.uv]\nindex-url = "http://127.0.0.1:9/simple"\n')
+            (study.d / ".python-version").write_text(str(prog) + "\n")
+            (study.d / "toy.py").write_text('# /// script\n# requires-python = ">=3.11"\n# dependencies = ["pyyaml"]\n# ///\n'
+                                            + (study.d / "toy.py").read_text())
+            step_says(study)
+            ran_ = study.last("test.run", test="working-data")["data"]
+            file_ = (ran_.get("ran_in") or {}).get("interpreter_file") or {}
+            check("A5-05: uv.toml in the study and the folders above it, a pyproject.toml and a .python-version there steer nothing: the "
+                  "step runs from the definition's index and the pinned Python, and the log says where its packages came from and which "
+                  "interpreter ran, by path and checksum",
+                  ran_["exit"] == 0 and not marker.exists()
+                  and (ran_["ran_in"].get("launcher_settings") or {}).get("package_index") == fence.PIN["package_index"]
+                  and any(q.startswith("pyyaml-") for q in (ran_["ran_in"].get("launcher_settings") or {}).get("installed") or [])
+                  and file_.get("sha256") == sha_file(Path(file_.get("real") or "/nonexistent"))
+                  and str(file_.get("version", "")).startswith(scripts_pin()["python"] + ".")
+                  and not Path(file_["real"]).is_relative_to(study.d.parent))
+            os.environ["UV_INDEX_URL"] = "http://127.0.0.1:9/simple"
+            try:
+                said_index = step_says(_fresh(tmp / "a5-uv-env", "S", plan=through_uv))
+            finally:
+                os.environ.pop("UV_INDEX_URL", None)
+            check("A5-05: an index set in the caller's environment (UV_INDEX_URL) is refused, not followed: packages come from the "
+                  "definition's index only", "UV_INDEX_URL" in said_index and "definition's index" in said_index)
+            check("A5-01: the pin is read from the definition: factory.yaml's `scripts` names the Python and the index the tool uses",
+                  scripts_pin()["python"] == str(definition_of(FACTORY)["scripts"]["python"]) and "the definition" in scripts_pin()["from"])
         params = with_plan(lambda p: p["tests"]["held-out"].update(
             command=["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json",
                      "--params={study}/params.json"]))

@@ -639,7 +639,8 @@ class Server:
         elif ext in (".svg", ".html"):
             if ext == ".html":
                 words += (" It is an interactive notebook page: open it in a browser; it loads marimo's page code from a public site, and "
-                          "the outputs are inside the file.")
+                          "the outputs are inside the file. It is a second run of the notebook, as marimo draws its page: it may show what the "
+                          "look never printed, so nothing on it is quotable.")
             shown = {"type": "resource", "resource": {"uri": f"factory://{ws.name}/{rel}/{f['file']}", "mimeType": DRAWINGS[ext],
                                                       "text": data.decode("utf-8", "replace")}}
         elif ext == ".pdf":

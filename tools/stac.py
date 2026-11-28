@@ -80,6 +80,7 @@ import re  # noqa: E402
 import shutil  # noqa: E402
 import struct  # noqa: E402
 import tempfile  # noqa: E402
+import urllib.error  # noqa: E402
 import urllib.parse  # noqa: E402
 import urllib.request  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -168,6 +169,8 @@ def duck(allowed: list):
         con.execute("SET allowed_directories = " + "[" + ", ".join(sql_text(d) for d in dirs) + "]")
     if files:
         con.execute("SET allowed_paths = " + "[" + ", ".join(sql_text(f) for f in files) + "]")
+    with contextlib.suppress(Exception):  # times with an offset are read and written in UTC, the window's own (A5-02)
+        con.execute("SET TimeZone = 'UTC'")
     con.execute("SET enable_external_access = false")
     con.execute("SET lock_configuration = true")
     return con
@@ -495,6 +498,21 @@ def duck_search(p: Path, q: dict) -> list:
     return [it for it in rows if matches(it, q)]
 
 
+class SameOrigin(urllib.request.HTTPRedirectHandler):
+    """A redirect is followed only to the same scheme, host and port the catalog was asked at (A5-10)."""
+
+    def __init__(self, origin: tuple):
+        super().__init__()
+        self.origin = origin
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        there = urllib.parse.urlparse(urllib.parse.urljoin(req.full_url, newurl))
+        if (there.scheme.lower(), (there.hostname or "").lower(), there.port) != self.origin:
+            raise urllib.error.HTTPError(req.full_url, code, f"a redirect to {there.scheme}://{there.hostname} is not followed: it leaves "
+                                         "the catalog's own scheme, host and port", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def api_search(url: str, q: dict, opener=None, pages: int = 50) -> dict:
     """A STAC API's item search, asked with POST and its `next` links followed (at most `pages`). Only the search is asked;
     nothing it returns is run or followed elsewhere."""
@@ -503,9 +521,12 @@ def api_search(url: str, q: dict, opener=None, pages: int = 50) -> dict:
     body = {"collections": q.get("collections"), "datetime": q.get("datetime"), "limit": 100}
     if q.get("bbox"):
         body["bbox"] = q["bbox"]
-    host = urllib.parse.urlparse(target).hostname or ""
+    home = urllib.parse.urlparse(target)
+    host = home.hostname or ""
+    origin = (home.scheme.lower(), host.lower(), home.port)
     if opener is None:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if host in ("127.0.0.1", "localhost", "::1") else urllib.request.build_opener()
+        opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if host in ("127.0.0.1", "localhost", "::1") else []),
+                                             SameOrigin(origin))
     items, asked = [], []
     method, data = "POST", body
     for _ in range(pages):
@@ -522,8 +543,9 @@ def api_search(url: str, q: dict, opener=None, pages: int = 50) -> dict:
         nxt = next((ln for ln in page.get("links") or [] if isinstance(ln, dict) and ln.get("rel") == "next"), None)
         if not nxt:
             break
-        if urllib.parse.urlparse(str(nxt.get("href"))).hostname != host:
-            raise Refused("the STAC API's `next` link leaves its own host; it is not followed")
+        there = urllib.parse.urlparse(str(nxt.get("href")))
+        if (there.scheme.lower(), (there.hostname or "").lower(), there.port) != origin:
+            raise Refused("the STAC API's `next` link leaves its own scheme, host or port; it is not followed")
         target, method = str(nxt["href"]), str(nxt.get("method") or "GET").upper()
         data = nxt.get("body") if nxt.get("merge") is False else {**data, **(nxt.get("body") or {})}
     return {"items": [it for it in items if matches(it, q)], "asked": asked, "how": "a STAC API's item search"}
@@ -824,6 +846,34 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
         for n, t in names:
             if t.startswith("VARCHAR") and n not in timey:
                 text[n] = [r[0] for r in con.execute(f'SELECT DISTINCT "{n}" FROM {src} WHERE "{n}" IS NOT NULL LIMIT 100000').fetchall()]
+        # Everything else, read as strictly as text (A5-02): every column at every depth (a list, a struct, a map, its keys and
+        # values) rendered as JSON text, every whole number found at any depth, the column names, and the footer's key-value
+        # metadata and its writer. A date in any of them is read by the fence like a date in a text file.
+        texts, integers = [" ".join(str(n) for n, _t in names)], {}
+
+        def walk(o, col):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    texts.append(str(k))
+                    walk(v, col)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v, col)
+            elif isinstance(o, str):
+                texts.append(o)
+            elif isinstance(o, int) and not isinstance(o, bool):
+                integers.setdefault(col, set()).add(o)
+        for n, t in names:
+            if re.fullmatch(r"(FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\s*\d+\))?|BOOLEAN)", t):
+                continue  # a measured value: never a date, as in a text file's column not named like a time
+            for (j,) in con.execute(f'SELECT DISTINCT to_json("{n}") FROM {src} WHERE "{n}" IS NOT NULL').fetchall():
+                with contextlib.suppress(ValueError, TypeError):
+                    walk(json.loads(j), n)
+        with contextlib.suppress(Exception):
+            for k, v in con.execute(f"SELECT key, value FROM parquet_kv_metadata({sql_text(str(f))})").fetchall():
+                texts += [x.decode("utf-8", "replace") if isinstance(x, (bytes, bytearray)) else str(x) for x in (k, v)]
+        with contextlib.suppress(Exception):
+            texts += [str(r[0]) for r in con.execute(f"SELECT created_by FROM parquet_file_metadata({sql_text(str(f))})").fetchall() if r[0]]
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
@@ -833,7 +883,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
     if sha_file(f) != sha:
         raise Refused(f"{f.name} changed while the fence read it")
     return {"rows": rows, "columns": names, "date_columns": timey, "row_groups": groups, "dated": dated, "undated": undated,
-            "text": text, "sha256": sha}
+            "text": text, "texts": texts, "integers": {k: sorted(v) for k, v in integers.items()}, "sha256": sha}
 
 
 # ---- commands -----------------------------------------------------------------------------------------------------
@@ -969,7 +1019,37 @@ def selftest() -> int:
               coverage(api["items"])["ids"] == ["toy-2025-02", "toy-2025-03"] and fake.asked[0][0] == "POST"
               and fake.asked[0][2]["collections"] == ["toy-gauges"] and fake.asked[1][0] == "GET")
         away = Fake([{"features": [], "links": [{"rel": "next", "href": "https://elsewhere.invalid/search"}]}])
-        check("a next link that leaves the API's host is not followed", "leaves its own host" in refused(api_search, "https://stac.example.invalid", q, away))
+        check("a next link that leaves the API's host is not followed", "leaves its own" in refused(api_search, "https://stac.example.invalid", q, away))
+        hops = {"another scheme": "http://stac.example.invalid/search?page=2", "another port": "https://stac.example.invalid:8443/search?page=2"}
+        check("A5-10: a next link to the same host by another scheme or port is not followed either (" + ", ".join(hops) + ")",
+              all("leaves its own scheme, host or port" in refused(api_search, "https://stac.example.invalid", q,
+                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}])) for h in hops.values()))
+        same = SameOrigin(("https", "stac.example.invalid", None))
+        asked_at = urllib.request.Request("https://stac.example.invalid/search")
+        moved = {}
+        for label, where in (("another host", "https://elsewhere.invalid/x"), ("another scheme", "http://stac.example.invalid/x"),
+                             ("another port", "https://stac.example.invalid:9/x")):
+            try:
+                same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {}, where)
+                moved[label] = "followed"
+            except urllib.error.HTTPError as e:
+                moved[label] = "refused" if "is not followed" in str(e.msg) else "other"
+        check("A5-10: an HTTP redirect from the catalog to another host, scheme or port is not followed; one on its own origin is",
+              set(moved.values()) == {"refused"} and same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {},
+                                                                          "https://stac.example.invalid/search?b=1") is not None)
+        nest = tmp / "nested.parquet"  # A5-02: what the attack hid in a Parquet file, each where the top-level date column did not see it
+        con = duck([tmp])
+        con.execute(f"COPY (SELECT DATE '2024-06-01' AS day, [DATE '2025-03-01'] AS obs_list, {{'t': DATE '2025-05-01', 'v': 4242.4242}} AS reading, "
+                    f"'2025-07-04' AS label, 20200 AS k, MAP {{'2025-08-01': 7.7}} AS m, 1.5 AS v FROM range(2)) TO {sql_text(str(nest))} "
+                    "(FORMAT parquet, KV_METADATA {note: 'SITEB 2025-09-09 value 4242.4242'})")
+        con.close()
+        tab = parquet_table(nest, lambda n: n == "day", lambda v, c=None: None)
+        said_text = "\n".join(tab["texts"])
+        check("A5-02: the fence's reading of a Parquet file holds every column at every depth as text (a list, a struct, a map's keys, a "
+              "text column), the footer's key-value metadata, and every whole number at any depth",
+              all(d in said_text for d in ("2025-03-01", "2025-05-01", "2025-07-04", "2025-08-01", "2025-09-09", "SITEB"))
+              and tab["integers"].get("k") == [20200] and "v" not in tab["integers"])
+
         check("a static description that links to the network is refused, not followed", "is local" in refused(_local, tmp / "c.json", "https://x.invalid/i.json"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
