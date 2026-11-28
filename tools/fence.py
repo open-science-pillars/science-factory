@@ -575,6 +575,9 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
         run("python", "install", "--no-config", str(pin["python"]), downloads=True)
         found = run("python", "find", "--no-config", "--no-project", str(pin["python"]))
     found = found.splitlines()[-1].strip() if found else ""
+    shown = ""
+    with contextlib.suppress(Cannot):  # the version as uv reads it (a venv of uv's own Python may say only 3.13 in its pyvenv.cfg)
+        shown = (run("python", "find", "--no-config", "--no-project", "--show-version", str(pin["python"])).splitlines() or [""])[-1].strip()
     uv_pythons = None
     with contextlib.suppress(Cannot):
         uv_pythons = run("python", "dir", "--no-config") or None
@@ -591,6 +594,8 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
             if k.strip() in ("version_info", "version"):
                 have = have or v.strip()
     have = re.match(r"\d+(\.\d+)*", have).group(0) if re.match(r"\d+(\.\d+)*", have) else ""
+    if re.fullmatch(r"\d+(\.\d+)+", shown) and (not have or shown.split(".")[:len(have.split("."))] == have.split(".")):
+        have = shown
     if os.path.realpath(python) != rec["real"] or interpreter_record(str(python))["sha256"] != rec["sha256"] or not have:
         raise Cannot("the environment uv made does not run the interpreter the tool chose (by path and checksum); nothing was run")
     if have.split(".")[:len(str(pin["python"]).split("."))] != str(pin["python"]).split("."):
