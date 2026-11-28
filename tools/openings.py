@@ -198,17 +198,19 @@ def openings_in(registry: Path) -> list:
     registry = Path(os.path.abspath(registry))
     if not (registry / "catalog.json").is_file():
         raise Refused(f"{registry} is not a registry of openings (no catalog.json): `openings.py init` makes one")
-    if not any(registry.glob("*/items/*.json")):
+    if not any(q for q in registry.rglob("*.json") if ".git" not in q.relative_to(registry).parts and q.name != "catalog.json"):
         return []
     con = st.duck([registry])
-    try:
-        rows = con.execute(f"SELECT json FROM read_json({st.sql_text(str(registry / '*' / 'items' / '*.json'))}, "
+    try:  # every JSON file of the tree, in any layout a merge left (A5-04); only the Items among them are openings
+        rows = con.execute(f"SELECT json FROM read_json({st.sql_text(str(registry / '**' / '*.json'))}, "
                            "format='unstructured', records=false, columns={'json': 'JSON'})").fetchall()
     except Exception as e:  # noqa: BLE001  DuckDB's errors
         raise Refused(f"the registry's Items could not be read ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:
         con.close()
-    return [json.loads(r[0]) for r in rows]
+    found = [json.loads(r[0]) for r in rows]
+    return [o for o in found if isinstance(o, dict) and o.get("type") == "Feature" and isinstance(o.get("properties"), dict)
+            and o["properties"].get("sf:study")]
 
 
 def wants_of(proposal: dict) -> dict:
@@ -616,6 +618,13 @@ def selftest() -> int:
                "by its checksum", "NOT FRESH" in said_b and "by its checksum" in said_b and "river-gauge" in said_b and not out_b.exists())
 
             ok("recording the same opening twice is refused", "already records" in refusal(record, reg, sa.d, person, True))
+            held_now = openings_in(reg)
+            (reg / "merged-by-hand" / "deep").mkdir(parents=True)
+            (reg / "merged-by-hand" / "deep" / "op.json").write_text(json.dumps({**held_now[0], "id": "moved-by-hand"}))
+            moved_ids = [o["id"] for o in openings_in(reg)]
+            shutil.rmtree(reg / "merged-by-hand")
+            ok("A5-04: an opening merged in another layout of the registry's tree is read too; the catalog and collections are not openings",
+               "moved-by-hand" in moved_ids and len(moved_ids) == len(held_now) + 1 and all(o.get("type") == "Feature" for o in held_now))
             # A5-10: the opening asks the catalog again for the Items the lock bound, and compares their files by checksum
             cat_c, c_ws = tmp / "dataset-c", workspace("factory-c")
             st.write_description(cat_c, col, items)
