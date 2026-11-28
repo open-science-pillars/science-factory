@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
       # The definition first: if the tree under factory/ is not valid, nothing below means what it says. The
       # validator has three results, and `not validated` (exit 2) fails this step like `invalid` does.
       - name: The factory's definition is valid
