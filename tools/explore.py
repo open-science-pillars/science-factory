@@ -5958,7 +5958,7 @@ def selftest() -> int:
            and "does not name a Python version" in look(a5, ["uv", "run", "--python", str(prog), "looks/p.py"]) and not marker.exists())
         nb_bad = script(a5, "bad_nb.py", nb_head.replace('# requires-python = ">=3.11"', f'# requires-python = "{prog}"') + reads_rows + nb_tail)
         ok("A5-01: a notebook session whose notebook names a program as its interpreter is not opened, and the program never runs",
-           "the session was not opened" in said(cmd_session, a5, A(by=PERSON, notebook=nb_bad, data=[str(data)])) and not marker.exists())
+           "the session was not opened" in said(cmd_session, a5, A(by=PERSON, notebook=nb_bad, data=[str(data)], idle_minutes=1)) and not marker.exists())
         for folder_ in (a5.d, a5.d / "looks", a5.d.parent):  # A5-05: uv's own configuration beside the look and in every folder above it
             (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
                                              '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
@@ -6068,7 +6068,7 @@ def selftest() -> int:
         ok("A5-07: a notebook's exported page is marked as a second run, not quotable, in its receipt; a number shown only on the page is "
            "refused in a lead that cites the look, and the look's printed number is taken" + (f" (the look said: {said_two[:300]})" if said_two else ""),
            said_two == "" and pg is not None and "8.539721" in (a5.d / pg["file"]).read_text() and "8.539721" not in e["out_head"]
-           and pg["quotable"] is False and "second run" in pg["page"] and e["ran_in"]["notebook"]["page"]["quotable"] is False
+           and pg.get("quotable") is False and "second run" in str(pg.get("page")) and e["ran_in"]["notebook"]["page"].get("quotable") is False
            and unbacked_numbers(a5, {"what_looks_true": "the gain is 8.539721", "evidence": [e["id"]]}, a5.events()) == ["8.539721"]
            and unbacked_numbers(a5, {"what_looks_true": "the gain is 1.5", "evidence": [e["id"]]}, a5.events()) == []
            and "second run" in "\n".join(figures_for_the_question({"figures": [], "evidence": [e["id"]]}, a5)))

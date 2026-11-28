@@ -45,6 +45,7 @@ The work (`studies/`, `explorations/`, `record/`, `knowledge-queue/`) lives in y
 | `version` | this definition's content; bump it with every change and record it with `sf.py log-change` |
 | `procedure.stages[].id`, `done_by`, `done_when`, `does` | each stage's name; who does it (agents, or `people`); the checks that end it; one sentence shown at it |
 | `procedure.acts_by_people.lock.opening_without_verification` | `refused` (default) or `allowed-with-a-reason`: may a person open fresh data on a lock GitHub could not be asked about; changing it needs a change-log record under a new version |
+| `scripts.python`, `scripts.package_index` | the Python every script the tools run starts with (a version such as 3.13, found by uv among its own installs or the system's, never a path) and the https index its inline dependencies come from; a script's header asking for another is refused, and the explore tool reads them too |
 
 The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `rehearsals-pass`, `locked`, `openings-complete`, `finding-attached`, `reviewed`, `steward-decided`, `notes-resolved`, `closed`.
 

@@ -1023,7 +1023,7 @@ def selftest() -> int:
         hops = {"another scheme": "http://stac.example.invalid/search?page=2", "another port": "https://stac.example.invalid:8443/search?page=2"}
         check("A5-10: a next link to the same host by another scheme or port is not followed either (" + ", ".join(hops) + ")",
               all("leaves its own scheme, host or port" in refused(api_search, "https://stac.example.invalid", q,
-                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}])) for h in hops.values()))
+                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}, {"features": [], "links": []}])) for h in hops.values()))
         same = SameOrigin(("https", "stac.example.invalid", None))
         asked_at = urllib.request.Request("https://stac.example.invalid/search")
         moved = {}

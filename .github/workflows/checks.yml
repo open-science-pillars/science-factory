@@ -57,7 +57,7 @@ jobs:
       - name: The conformance test fails every deliberately wrong runner
         run: uv run compute/adapter.py conformance --self-check
       # The self-tests below include every attack an independent reviewer made on these tools (docs/reviews/README.md, R1 to
-      # R4). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
+      # R5). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
       # this machine's loopback address, where verify_acts.py --selftest also builds the fourth attack's stand-in for GitHub
       # (a throwaway certificate authority made with openssl) and checks that the verifier, in its own process, refuses it. The exploring tool's tests of the kernel fence run with it where the runner's kernel
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
@@ -97,6 +97,10 @@ jobs:
       # From definition 0.16.0 (R4): the checks named "A4-" in sf.py, explore.py, fresh_data.py, check_factory.py, scorers.py and
       # verify_acts.py: a standing asked of GitHub where it is used, no bytecode read or bound, the random draw at the lock, the
       # so what for every study from an exploration, and dates read row by row.
+      # From definition 0.23.0 (R5): the checks named "A5-" in explore.py, sf.py, stac.py, openings.py, hub.py and check_factory.py: the
+      # interpreter of every script chosen by the tool from the definition's pin, never by its header or folder; uv run with --no-config
+      # and a configuration the tool writes; Parquet read as strictly as text; the registry matching files by checksum across
+      # collections; the catalog asked again at the opening; and the minor fixes. On a runner without Python 3.13, uv installs it.
       # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page, a Jupyter notebook
       # stripped and converted, a notebook session driven over the loopback address as a browser drives it, a cell in it kept out of
       # set-aside data by the kernel fence), sf.py's notebook page at the lock, factory_server.py's page as a figure and check_roles's
