@@ -533,8 +533,11 @@ def gather(hub, reader: Reader, show_private: bool = False) -> dict:
             said["pin"]["relation"] = relation(said["pin"]["version"], m["factory"]["version"])
         if not said["read"]:
             not_read.append({"member": mem["repository"], "visibility": mem["visibility"], "how": said["how"], "why": said["why"]})
-        else:
+        elif said["shown"]:
             read.append({k: v for k, v in said.items() if k not in ("why", "read")})
+        else:  # read, and withheld from a public page: its name, that it was read, its pin beside the shared one, and nothing of its work
+            read.append({**{k: v for k, v in said.items() if k not in ("why", "read")}, "from_commit": None, "report_made_at": None,
+                         "waiting_asked_at": None})
         if not said["read"] or not said["shown"]:
             members.append({"member": mem["repository"], "visibility": mem["visibility"], "shown": False if said["read"] else None,
                             **({"withheld": "a private member on a public page: read, and not shown"} if said["read"] else {})})
@@ -1602,6 +1605,7 @@ def selftest() -> int:
                [x["member"] for x in rep["read"]] == [PUB, PRIV] and not rep["not_read"]
                and [(x["member"], x["shown"]) for x in rep["members"]] == [(PUB, True), (PRIV, False)]
                and rep["totals"]["members_shown"] == 1 and {gr["member"] for gr in w["groups"]} == {PUB}
+               and next(x for x in rep["read"] if x["member"] == PRIV)["from_commit"] is None
                and "read, not shown" in markdown(rep, w) and "B1" not in markdown(rep, w))
             g0 = gather(hub, Reader(at=url, environ={}))
             md0 = markdown(g0["report"], g0["waiting"])
