@@ -74,8 +74,8 @@ def uv_env() -> dict:
 
 
 def git(repo: Path, *words, text: bool = True):
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
-    return subprocess.run(["git", "-C", str(repo), *words], capture_output=True, text=text, env=env, stdin=subprocess.DEVNULL)
+    return neighbour("common").git("-C", str(repo), *words, policy="names", names=("PATH", "HOME", "LANG", "LC_ALL"), text=text,
+                                   stdin=subprocess.DEVNULL)
 
 
 def flat(reviews) -> list:

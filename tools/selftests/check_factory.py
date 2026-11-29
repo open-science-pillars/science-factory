@@ -539,7 +539,7 @@ def selftest() -> int:
         # comes before the restart (os.execv) for every one of them.
         start_ = (HERE / "_start.py").read_text()
         every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
-                 if f.name not in ("_start.py", "fence.py")]
+                 if f.name not in ("_start.py", "common.py", "fence.py")]
 
         def stubbed(f):
             body = f.read_text().split('\nimport sys\n\n', 1)

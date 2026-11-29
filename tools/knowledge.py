@@ -102,6 +102,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
+common = neighbour("common")  # what the tools share: checksums, the words of a refusal inside a look
 CHECKERS = HERE.parent / "factory" / "checkers.yaml"  # the checkers check-drafts will run, each pinned by checksum
 ADDRESS = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")  # a source that is written as an address and not as a path
 HTTPS = re.compile(r"https://(?=[^/]{4,253}(?:/|$))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}(?::\d+)?(?:[/?#]\S*)?", re.I)
@@ -131,8 +132,7 @@ class Refused(Exception):
     pass
 
 
-def sha_file(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+sha_file = common.sha_file
 
 
 def front_matter(path: Path) -> tuple:
@@ -637,10 +637,9 @@ def refuse_inside_a_look() -> None:
     sf = importlib.util.module_from_spec(spec)
     sys.modules.setdefault("sf", sf)
     spec.loader.exec_module(sf)
-    why = sf.started_from_a_look()
+    why = common.inside_a_look(sf.fence, ". A script the tools run works on data; it does not call the tools of this package")
     if why:
-        raise Refused(f"this command was started from inside a look or a step of a plan ({why}). A script the tools run works on "
-                      "data; it does not call the tools of this package")
+        raise Refused(why)
     sf.refuse_dirty_environment()  # the same clean start as the study tool: a PYTHON variable that adds code is refused here too
 
 

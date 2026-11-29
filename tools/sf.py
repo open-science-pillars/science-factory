@@ -213,6 +213,7 @@ import importlib.util  # noqa: E402
 
 
 fence = neighbour("fence")  # how a script the tool does not trust is run: a plan's commands here, a look in explore.py
+common = neighbour("common")  # what the tools share: checksums, the time, YAML read once a key, records, git by policy
 
 
 def fresh_tool():
@@ -330,16 +331,7 @@ class Refused(Exception):
     pass
 
 
-def now() -> str:
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha_text(s: str) -> str:
-    return hashlib.sha256(s.encode()).hexdigest()
-
-
-def sha_file(p: Path) -> str | None:
-    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+now, sha_text, sha_file = common.now, common.sha_text, common.sha_file
 
 
 def dig(obj, path: str):
@@ -369,10 +361,8 @@ def git(*args) -> subprocess.CompletedProcess | None:
     """Run git with the short list of variables every child of the tool gets (see PASSED_ON), so no GIT_
     variable and nothing else inherited can point it at another repository or at none. `--no-optional-locks`
     keeps a status query from writing to the repository."""
-    env = {k: os.environ[k] for k in passed_names()}
     try:
-        return subprocess.run(["git", "--no-optional-locks", *args], capture_output=True, text=True, env=env,
-                              stdin=subprocess.DEVNULL)
+        return common.git("--no-optional-locks", *args, policy="names", names=passed_names(), text=True, stdin=subprocess.DEVNULL)
     except OSError:
         return None
 
@@ -428,26 +418,11 @@ def window_of(w) -> dict | None:
     return {"start": a.isoformat(), "end": b.isoformat()} if a and b and a <= b else None
 
 
-class _NoDuplicateKeys(yaml.SafeLoader):
-    """YAML keeps the last of two equal keys and says nothing. A plan must say one thing, so a repeat is refused."""
-
-
-def _mapping(loader, node, deep=False):
-    seen = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        try:
-            repeated = key in seen
-            seen.add(key)
-        except TypeError:
-            raise Refused(f"analysis-plan.yaml uses something other than a word or a number as a key (line {key_node.start_mark.line + 1})")
-        if repeated:
-            raise Refused(f"analysis-plan.yaml gives the key `{key}` twice (the second time on line {key_node.start_mark.line + 1}); "
-                          "YAML would keep only the last one, so say it once")
-    return loader.construct_mapping(node, deep=True)
-
-
-_NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+# YAML keeps the last of two equal keys and says nothing. A plan must say one thing, so a repeat is refused.
+_NoDuplicateKeys = common.loader_refusing_repeats(
+    lambda key, line: Refused(f"analysis-plan.yaml gives the key `{key}` twice (the second time on line {line}); "
+                              "YAML would keep only the last one, so say it once"),
+    lambda line: Refused(f"analysis-plan.yaml uses something other than a word or a number as a key (line {line})"), deep=True)
 
 
 def load_plan_text(text: str) -> dict:
@@ -1390,11 +1365,10 @@ def started_from_a_look() -> str | None:
 
 
 def refuse_inside_a_look() -> None:
-    why = started_from_a_look()
+    why = common.inside_a_look(fence, ". A script the tools run works on data; it does not call the tools of this package, and nothing it "
+                               "leaves running does either. Each tool is called by a role, under its own name, outside any look and any step")
     if why:
-        raise Refused(f"this command was started from inside a look or a step of a plan ({why}). A script the tools run works on "
-                      "data; it does not call the tools of this package, and nothing it leaves running does either. Each tool is "
-                      "called by a role, under its own name, outside any look and any step")
+        raise Refused(why)
 
 
 DESCRIBE = {'start': 'a study exists; with --request, the request it answers is bound to it by checksum',

@@ -107,6 +107,7 @@ HERE = Path(__file__).resolve().parent
 
 
 sf = neighbour("sf")
+common = sf.common  # what the tools share: git by policy
 cf = sf.definition_tool()  # check_factory.py: how a tree's checksum is made
 Refused = sf.Refused
 SCHEMA = "science-factory/factory-update/v1"
@@ -121,14 +122,13 @@ SAYS = ("A locked study is bound to its definition: the lock binds the definitio
 # ---------------------------------------------------------------- git and trees
 def run_git(*args, cwd: Path, identity: str | None = None, check: bool = True, data: bytes | None = None) -> subprocess.CompletedProcess:
     """git, with nothing of the caller's environment that would point it at another repository."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not (k.startswith("PYTHON") and k not in sf.KEPT_PYTHON)}
     pre = []
     if identity:
         m = re.fullmatch(r"\s*(.+?)\s*<([^<>\s]+)>\s*", identity)
         if not m:
             raise Refused("--git-identity is `NAME <EMAIL>`")
         pre = ["-c", f"user.name={m.group(1)}", "-c", f"user.email={m.group(2)}"]
-    done = subprocess.run(["git", "-c", "commit.gpgsign=false", *pre, *args], cwd=cwd, capture_output=True, env=env, input=data)
+    done = common.git("-c", "commit.gpgsign=false", *pre, *args, policy="no-git-variables", keep_python=sf.KEPT_PYTHON, cwd=cwd, input=data)
     if check and done.returncode != 0:
         raise Refused(f"git {' '.join(args[:3])} in {cwd} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
     return done

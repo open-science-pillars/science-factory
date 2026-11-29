@@ -289,6 +289,7 @@ def _load(name: str, path: Path):
 
 
 sf = _load("sf", HERE / "sf.py")  # the log chain, the record of what has been opened, the launcher rule
+common = sf.common  # what the tools share, the study tool's one copy
 Refused = sf.Refused
 
 WAY = "exploring"

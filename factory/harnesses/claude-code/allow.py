@@ -904,7 +904,7 @@ def selftest() -> int:
             (tmp / "factory" / "agents" / role_ / "agent.md").write_text((ROOT / "factory" / "agents" / role_ / "agent.md").read_text())
         (tmp / "factory" / "factory.yaml").write_text((ROOT / "factory" / "factory.yaml").read_text())
         (tmp / "tools").mkdir(exist_ok=True)
-        for tool_ in ("_start.py", "sf.py", "fence.py", "check_factory.py", "check_roles.py", "explore.py"):
+        for tool_ in ("_start.py", "common.py", "sf.py", "fence.py", "check_factory.py", "check_roles.py", "explore.py"):
             (tmp / "tools" / tool_).write_text((ROOT / "tools" / tool_).read_text())
         for part_ in (ROOT / "tools" / "parts").glob("*/*.py"):  # the parts of the study and exploring tools, beside them
             (tmp / "tools" / "parts" / part_.parent.name).mkdir(parents=True, exist_ok=True)

@@ -569,18 +569,7 @@ def openings_path(study: Study) -> Path:
 
 def record_lines(study: Study) -> list:
     """The record of what has been opened, one mapping per line; a line that does not parse is kept as unreadable."""
-    rp, out = openings_path(study), []
-    if not rp.is_file():
-        return out
-    for ln in rp.read_text().splitlines():
-        if not ln.strip():
-            continue
-        try:
-            e = json.loads(ln)
-            out.append(e if isinstance(e, dict) else {"unreadable": ln[:200]})
-        except ValueError:
-            out.append({"unreadable": ln[:200]})
-    return out
+    return common.json_lines(openings_path(study))
 
 
 def own_line(ev: list, line: dict) -> bool:

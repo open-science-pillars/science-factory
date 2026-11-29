@@ -95,15 +95,11 @@ FACTORY = HERE.parent / "factory"
 
 sf = neighbour("sf")
 fd = neighbour("check_factory")
+common = neighbour("common")  # what the tools share: checksums, the time
 Refused = sf.Refused
 
 
-def sha(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def now() -> str:
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+sha, now = common.sha_bytes, common.now
 
 
 # ---------------------------------------------------------------- the definition's scorers

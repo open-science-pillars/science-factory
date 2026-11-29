@@ -74,7 +74,6 @@ exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit
 
 import argparse  # noqa: E402
 import base64  # noqa: E402
-import datetime as dt  # noqa: E402
 import hashlib  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
@@ -211,19 +210,6 @@ def run_tool(argv: list, cwd: Path) -> dict:
     return {"command": as_typed(argv), "exit": done.returncode, "stdout": done.stdout, "stderr": stderr.strip()}
 
 
-def code_of(tree: Path) -> dict:
-    """Every file of a definition tree that a tool could run or load (a .py file, a shell script, bytecode, anything
-    executable), by path, with its checksum; a link counts, as a link."""
-    out = {}
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
-    return out
-
-
 class Workspace:
     """A folder the server reaches. Its own definition (factory/) is used when it has one, and only when every file of it a
     tool could run or load is this server's own, byte for byte: the tools load a definition's harness code (the verifier),
@@ -237,8 +223,7 @@ class Workspace:
                             and (own / "factory.yaml").is_file())
         self.factory = own if self.own_factory else (PACKAGE / "factory").resolve()
         if self.own_factory and self.factory.resolve() != (PACKAGE / "factory").resolve():
-            mine, theirs = code_of((PACKAGE / "factory").resolve()), code_of(self.factory)
-            differ = sorted(k for k in set(mine) | set(theirs) if mine.get(k) != theirs.get(k))
+            differ = common.code_differing((PACKAGE / "factory").resolve(), self.factory)  # the validator's reading of code
             if differ:
                 raise Refusal(f"the workspace {self.name} has its own definition whose code is not this server's ({', '.join(differ[:4])}"
                               f"{' and more' if len(differ) > 4 else ''}): this server would run that code in its name. Start a server from "
@@ -301,6 +286,9 @@ def _source_module(name: str, path: Path):
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+common = _source_module("factory_server_common", HERE / "common.py")  # what the tools share: the code of a tree, the words inside a look
 
 
 # ---------------------------------------------------------------- the tools' schemas
@@ -748,7 +736,7 @@ class Server:
                 out.append(ln)
         if seen != set(REQUEST_FIELDS):
             raise Refusal("the template does not have the fields this server knows; nothing is written")
-        when = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        when = common.now()
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip() + (
             f"\n\n*Written at {when} by tools/factory_server.py from the template, in the words a person gave {by} (model {model}, as "
             "declared). Nothing is started: a study or an exploration binds this file by checksum when it starts.*\n")
@@ -943,10 +931,9 @@ class Server:
 
 def refuse_inside_a_look() -> None:
     fence = _source_module("factory_server_fence", HERE / "fence.py")
-    why = fence.started_under()
+    why = common.inside_a_look(fence, "; a script the tools run does not start this server", start="factory_server:")
     if why:
-        raise SystemExit(f"factory_server: started from inside a look or a step of a plan ({why}); a script the tools run does not "
-                         "start this server")
+        raise SystemExit(why)
 
 
 def hub_places(hub: Path) -> tuple:

@@ -85,18 +85,19 @@ HERE = Path(__file__).resolve().parent
 sf = neighbour("sf")
 Refused = sf.Refused
 st = neighbour("stac")  # loaded after the study tool: its refusals are the study tool's
+common = neighbour("common")  # what the tools share: git by policy, the words of a refusal inside a look
 ROOT_ID = "science-factory-openings"
 ACTOR = re.compile(r"(human|platform):[A-Za-z0-9_.@/-]+")
 
 
 def git(repo: Path, *args, check: bool = True) -> subprocess.CompletedProcess:
     """git in the registry, with an environment that holds no setting of the caller's that runs code or names a hook."""
-    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_NAME="science-factory openings",
-               GIT_AUTHOR_EMAIL="openings@example.invalid", GIT_COMMITTER_NAME="science-factory openings",
-               GIT_COMMITTER_EMAIL="openings@example.invalid")
-    done = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args], cwd=str(repo), env=env,
-                          capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    done = common.git("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args, policy="names",
+                      names=("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR"),
+                      set_env=dict(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_NAME="science-factory openings",
+                                   GIT_AUTHOR_EMAIL="openings@example.invalid", GIT_COMMITTER_NAME="science-factory openings",
+                                   GIT_COMMITTER_EMAIL="openings@example.invalid"),
+                      cwd=str(repo), text=True, stdin=subprocess.DEVNULL)
     if check and done.returncode != 0:
         raise Refused(f"git {' '.join(args[:2])} in the registry failed: {(done.stderr or done.stdout).strip()[:300]}")
     return done
@@ -364,8 +365,9 @@ def opening_item(study: "sf.Study", by: str, practice: bool) -> tuple:
 def record(registry, study_dir, by: str, practice: bool, branch: str | None = None) -> dict:
     """Write the study's latest opening into a new branch of the registry, for a person or the workflow to merge by pull request.
     The checked-out branch is not changed: the branch is made in a worktree of its own and removed after."""
-    if sf.fence.started_under():
-        raise Refused("this command was started from inside a look or a step of a plan; a script the tools run does not call them")
+    why = common.inside_a_look(sf.fence, "; a script the tools run does not call them", why=False)
+    if why:
+        raise Refused(why)
     if str(by).startswith("agent:"):
         raise Refused("an opening is written into the registry by the workflow after a verified opening, or typed by a person in practice; "
                       "never by an agent")

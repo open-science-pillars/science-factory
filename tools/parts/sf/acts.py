@@ -288,8 +288,8 @@ def definition_change_summary(locked: dict, factory: Path) -> list:
         for commit in (log.stdout.split() if log is not None and log.returncode == 0 else []):
             tmp = Path(tempfile.mkdtemp(prefix="sf-definition-"))
             try:
-                done = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", commit, rel], capture_output=True,
-                                      env={k: os.environ[k] for k in passed_names()}, stdin=subprocess.DEVNULL)
+                done = common.git("-C", str(repo), "archive", "--format=tar", commit, rel, policy="names", names=passed_names(),
+                                  stdin=subprocess.DEVNULL)
                 if done.returncode != 0:
                     continue
                 import io

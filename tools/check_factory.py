@@ -132,6 +132,7 @@ import importlib.util  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+common = neighbour("common")  # what the tools share: checksums, YAML read once a key, the code of a tree, git by policy
 SCHEMAS = ("science-factory/v1alpha1",)
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/-]{1,99}$")
@@ -182,25 +183,7 @@ class NotValidated(Exception):
 
 
 # ---------------------------------------------------------------- reading
-class _NoDuplicateKeys(yaml.SafeLoader):
-    pass
-
-
-def _mapping(loader, node, deep=False):
-    seen = set()
-    for k, _ in node.value:
-        key = loader.construct_object(k, deep=deep)
-        if key in seen:
-            raise yaml.YAMLError(f"the key `{key}` is given twice")
-        seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep)
-
-
-_NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
-
-
-def load_yaml(text: str):
-    return yaml.load(text, Loader=_NoDuplicateKeys)
+load_yaml = common.load_yaml  # a key given twice is a YAML error
 
 
 def front_matter(text: str) -> tuple:
@@ -214,8 +197,7 @@ def front_matter(text: str) -> tuple:
     return fm, text[end + 5:]
 
 
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
+sha_bytes = common.sha_bytes
 
 
 def files_of(root: Path) -> list:
@@ -227,10 +209,10 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "common.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
-TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "fence.py"))
+TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
 TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared")) + tuple(
     f"parts/explore/{p}.py" for p in ("dates", "looks", "lead", "so_what"))
@@ -279,19 +261,7 @@ USE_ITS_CODE_HELP = ("run the code of a definition or of tools that are not this
                      "you trust; the output then says so in capitals")
 
 
-def code_of(tree: Path) -> dict:
-    """Every file of a tree that a tool could run or load (a .py file, a shell script, bytecode, anything executable), by
-    path, with its checksum; a link counts, as a link."""
-    out, tree = {}, Path(tree)
-    if not tree.is_dir():
-        return out
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc", ".pyo") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = sha_bytes(f.read_bytes())
-    return out
+code_of = common.code_of  # every file a tool could run or load, by path, with its checksum; a link as a link
 
 
 def foreign_code(definition: Path | None, repository: Path | None = None) -> list:
@@ -299,13 +269,11 @@ def foreign_code(definition: Path | None, repository: Path | None = None) -> lis
     is not this package's own, that differ from this package's own, by path. Empty when there are none."""
     out = []
     if definition is not None and Path(definition).resolve() != (REPO / "factory").resolve():
-        mine, theirs = code_of((REPO / "factory").resolve()), code_of(Path(definition).resolve())
-        out += [f"factory/{k}" for k in sorted(set(mine) | set(theirs)) if mine.get(k) != theirs.get(k)]
+        out += [f"factory/{k}" for k in common.code_differing((REPO / "factory").resolve(), Path(definition).resolve())]
         if Path(definition).is_symlink():
             out.append("factory/: a link")
     if repository is not None and Path(repository).resolve() != REPO.resolve() and (Path(repository) / "tools").exists():
-        mine, theirs = code_of(HERE), code_of((Path(repository) / "tools").resolve())
-        out += [f"tools/{k}" for k in sorted(set(mine) | set(theirs)) if mine.get(k) != theirs.get(k)]
+        out += [f"tools/{k}" for k in common.code_differing(HERE, (Path(repository) / "tools").resolve())]
     return out
 
 
@@ -579,9 +547,7 @@ def conforms(obj, spec, where: str) -> list:
     return p
 
 
-def sha_of(f: Path) -> str | None:
-    """The sha256 of a plain file, or None when there is none."""
-    return hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() and not f.is_symlink() else None
+sha_of = common.sha_plain_file  # the sha256 of a plain file, or None when there is none
 
 
 def model_problem(model) -> str | None:
@@ -658,12 +624,12 @@ def check_roles_module():
 def git_has(ref: str, cwd: Path) -> bool | None:
     """Does this commit exist? None when git cannot say here."""
     try:
-        done = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=cwd, capture_output=True, text=True)
+        done = common.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", policy="inherited", cwd=cwd, text=True)
     except OSError:
         return None
     if done.returncode == 0:
         return True
-    inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=cwd, capture_output=True, text=True)
+    inside = common.git("rev-parse", "--is-inside-work-tree", policy="inherited", cwd=cwd, text=True)
     return False if inside.returncode == 0 and inside.stdout.strip() == "true" else None
 
 
@@ -1009,7 +975,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                     bad("references", f"{where}: `phrases` names {s['phrases']}, which is not a phrases.yaml in a scorer's folder")
                 else:
                     try:
-                        listed = yaml.load(listing.read_text(encoding="utf-8"), Loader=_NoDuplicateKeys)
+                        listed = load_yaml(listing.read_text(encoding="utf-8"))
                     except (yaml.YAMLError, UnicodeDecodeError) as e:
                         listed = None
                         bad("form", f"scorers/{s['phrases']}: does not parse ({type(e).__name__})")
@@ -1393,7 +1359,7 @@ def materialise(name: str, tmp: Path) -> Path | None:
     if not name.startswith("git:"):
         return Path(name)
     _, ref, sub = (name.split(":", 2) + ["factory"])[:3]
-    done = subprocess.run(["git", "archive", "--format=tar", ref, sub], capture_output=True)
+    done = common.git("archive", "--format=tar", ref, sub, policy="inherited")
     if done.returncode != 0:
         return None
     out = tmp / re.sub(r"[^A-Za-z0-9]+", "-", ref)

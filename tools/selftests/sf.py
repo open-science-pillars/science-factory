@@ -2362,7 +2362,7 @@ def selftest() -> int:
         beside = tmp / "tool-copy"
         beside.mkdir()
         shutil.copyfile(TOOL, beside / "sf.py")
-        for kept_ in ("_start.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
+        for kept_ in ("_start.py", "common.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
             shutil.copyfile(TOOL.parent / kept_, beside / kept_)
         shutil.copytree(TOOL.parent / "parts" / "sf", beside / "parts" / "sf")  # and its parts, run where they stood
         for name in ("json", "argparse", "hashlib", "ctypes", "signal"):

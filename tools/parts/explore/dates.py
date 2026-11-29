@@ -607,17 +607,7 @@ def set_aside_present(sa: dict) -> list:
     return [str(p) for p in sa.get("paths") or [] if Path(p).exists()]
 
 
-def record_lines(path: Path) -> list:
-    out = []
-    if path.is_file():
-        for ln in path.read_text().splitlines():
-            if ln.strip():
-                try:
-                    e = json.loads(ln)
-                    out.append(e if isinstance(e, dict) else {"unreadable": ln[:200]})
-                except ValueError:
-                    out.append({"unreadable": ln[:200]})
-    return out
+record_lines = common.json_lines  # one mapping per line; a line that does not parse is kept as unreadable
 
 
 def did_the_work(ev: list) -> set:

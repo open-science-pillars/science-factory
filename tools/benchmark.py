@@ -119,6 +119,7 @@ def load(name: str, path: Path):
 
 sf = neighbour("sf")
 fd = neighbour("check_factory")
+common = sf.common  # what the tools share: git by policy
 Refused = sf.Refused
 
 
@@ -260,11 +261,11 @@ def configuration(c: dict, root: Path, scratch: Path) -> tuple:
     if "path" in d:
         target = (root / str(d["path"])).resolve()
         return target, target.parent
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root, capture_output=True, text=True)
+    top = common.git("rev-parse", "--show-toplevel", policy="inherited", cwd=root, text=True)
     if top.returncode != 0:
         raise NotComparable(f"configuration `{c['name']}` names the git ref `{d['ref']}`, and {root} is not in a git work tree")
     top_dir = Path(top.stdout.strip()).resolve()
-    done = subprocess.run(["git", "archive", "--format=tar", str(d["ref"])], cwd=top_dir, capture_output=True)
+    done = common.git("archive", "--format=tar", str(d["ref"]), policy="inherited", cwd=top_dir)
     if done.returncode != 0:
         raise NotComparable(f"configuration `{c['name']}`: git has no commit `{d['ref']}` here ({done.stderr.decode(errors='replace').strip()[:160]})")
     out = scratch / f"configuration-{c['name']}"

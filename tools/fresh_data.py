@@ -95,6 +95,7 @@ import importlib.util  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TOOL = Path(__file__).resolve()
+common = neighbour("common")  # what the tools share: checksums, the time, records one mapping to a line
 
 
 class Refused(Exception):
@@ -176,17 +177,7 @@ VARIABILITY = (". Nor does it use the record's own variability: that is a measur
                "proposal never reads. Take it from the working data in the method's known-answer tests, at the size counted here")
 
 
-def now() -> str:
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def sha_file(p: Path) -> str | None:
-    p = Path(p)
-    return sha_bytes(p.read_bytes()) if p.is_file() else None
+now, sha_bytes, sha_file = common.now, common.sha_bytes, common.sha_file
 
 
 def subject_key(subject) -> str:
@@ -712,16 +703,7 @@ def seed_path(proposal_path: Path) -> Path:
 
 
 def record_lines(studies: Path) -> list:
-    out, f = [], Path(studies) / RECORD
-    if f.is_file():
-        for ln in f.read_text().splitlines():
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(e, dict):
-                out.append(e)
-    return out
+    return common.json_lines(Path(studies) / RECORD, keep_unreadable=False)
 
 
 def cmd_propose(a) -> None:
@@ -1012,9 +994,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     a = build_parser().parse_args()
     try:
-        why = _fence().started_under()
+        why = common.inside_a_look(_fence(), "; a script the tools run does not call them")
         if why:
-            raise Refused(f"this command was started from inside a look or a step of a plan ({why}); a script the tools run does not call them")
+            raise Refused(why)
         if a.cmd == "selftest":
             return selftest()
         a.fn(a)

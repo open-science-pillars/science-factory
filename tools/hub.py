@@ -135,6 +135,7 @@ waiting_tool = neighbour("waiting")  # it loads the exploring tool, which loads 
 explore, sf = waiting_tool.explore, waiting_tool.sf
 report_tool = neighbour("report")
 openings = neighbour("openings")
+common = neighbour("common")  # what the tools share: the time, git by policy, the words of a refusal inside a look
 st = openings.st
 Refused = sf.Refused
 
@@ -166,8 +167,7 @@ SAYS = ("Gathered from each member's own report and waiting list, as its workflo
         "A standing is what the member's workflow was told when it ran, and is not asked of GitHub again here.")
 
 
-def now() -> str:
-    return sf.now()
+now = common.now
 
 
 # ---------------------------------------------------------------- the manifest
@@ -347,8 +347,8 @@ class Reader:
         clone = self.clones.get(repo.lower())
         if clone is not None:
             for r in (ref, f"origin/{ref}"):
-                done = subprocess.run(["git", "-C", str(clone), "show", f"{r}:{path}"], capture_output=True, stdin=subprocess.DEVNULL,
-                                      env={k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TZ")} | {"GIT_CONFIG_NOSYSTEM": "1"})
+                done = common.git("-C", str(clone), "show", f"{r}:{path}", policy="names", names=("PATH", "HOME", "LANG", "TZ"),
+                                  set_env={"GIT_CONFIG_NOSYSTEM": "1"}, stdin=subprocess.DEVNULL)
                 if done.returncode == 0:
                     return done.stdout
             raise Unreadable(f"not in the clone at {ref}")
@@ -941,7 +941,7 @@ def member_status(kind: str, ws, repository: str | None = None, assignees=None, 
     if not REPO.fullmatch(str(repo or "")):
         raise Refused("the member's repository (owner/name) is needed: --repository, or GITHUB_REPOSITORY in a workflow")
     body = report_tool.report(ws, factory) if kind == "report" else waiting_tool.waiting([ws], factory)
-    done = subprocess.run(["git", "-C", str(ws), "rev-parse", "HEAD"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    done = common.git("-C", str(ws), "rev-parse", "HEAD", policy="inherited", text=True, stdin=subprocess.DEVNULL)
     stamp = sf.definition_stamp(factory)
     out = {"schema": STATUS_SCHEMA, "kind": kind, "made_at": now(), "repository": repo,
            "from_commit": done.stdout.strip() if done.returncode == 0 else None,
@@ -1008,8 +1008,9 @@ def finding_item(hub: Path, m: dict, member: str, study_dir, by: str) -> tuple:
     """(the Item, the Collection id, the finding's bytes, words) of a member's signed finding whose lock and signature GitHub
     confirms now. Refused for a practice study, an act GitHub does not confirm now, a log that does not check out, a finding changed
     since the signature, and, where the fresh data was described as STAC, an opening the hub's registry does not hold."""
-    if sf.fence.started_under():
-        raise Refused("this command was started from inside a look or a step of a plan; a script the tools run does not call them")
+    why = common.inside_a_look(sf.fence, "; a script the tools run does not call them", why=False)
+    if why:
+        raise Refused(why)
     if str(by).startswith("agent:"):
         raise Refused("an agent never writes into the catalog of findings: a member's workflow does, after GitHub confirms the signature")
     if not re.fullmatch(r"platform:[a-z0-9.-]+", str(by or "")):

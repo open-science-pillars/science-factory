@@ -70,6 +70,8 @@ else:
     class Refused(Exception):
         pass
 
+common = neighbour("common")  # what the tools share: checksums
+
 STAC_VERSION = "1.1.0"
 FILE_EXT = "https://stac-extensions.github.io/file/v2.1.0/schema.json"
 MULTIHASH_SHA256 = "1220"  # sha2-256, 32 bytes: the multihash prefix the File Info extension's file:checksum carries
@@ -87,19 +89,7 @@ MEDIA = {".csv": "text/csv", ".tsv": "text/tab-separated-values", ".json": "appl
          ".parquet": "application/vnd.apache.parquet", ".nc": "application/netcdf", ".txt": "text/plain"}
 
 
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def sha_file(p) -> str | None:
-    p = Path(p)
-    if not p.is_file():
-        return None
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+sha_bytes, sha_file = common.sha_bytes, common.sha_file  # a file's read in blocks
 
 
 def multihash(sha_hex: str) -> str:

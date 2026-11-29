@@ -33,7 +33,6 @@ _start = __file__.replace("\\", "/").rpartition("/")[0] + "/../../../tools/_star
 exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse
-import datetime as dt
 import hashlib
 import importlib.util
 import json
@@ -45,6 +44,7 @@ import importlib.util  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent  # the repository: this file is in factory/harnesses/<harness>/
+common = neighbour("common")  # what the tools share: the time
 sys.dont_write_bytecode = True  # the decision is loaded from allow.py beside the other harness; no bytecode folder is left there
 
 
@@ -102,7 +102,7 @@ def main() -> int:
     a = ap.parse_args()
     decide = decision()
     argv = a.argv[1:] if a.argv and a.argv[0] == "--" else a.argv
-    line = {"at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "harness": "by-hand", "role": a.role}
+    line = {"at": common.now(), "harness": "by-hand", "role": a.role}
     if a.write:
         why = decide(a.role, {"tool_name": "Write", "tool_input": {"file_path": a.write}, "cwd": str(ROOT)})
         line.update(write=a.write, allowed=why is None, blocked_because=why)
