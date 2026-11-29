@@ -61,7 +61,7 @@ jobs:
       - name: The conformance test fails every deliberately wrong runner
         run: uv run --no-config compute/adapter.py conformance --self-check
       # The self-tests below include every attack an independent reviewer made on these tools (docs/reviews/README.md, R1 to
-      # R5). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
+      # R6). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
       # this machine's loopback address, where verify_acts.py --selftest also builds the fourth attack's stand-in for GitHub
       # (a throwaway certificate authority made with openssl) and checks that the verifier, in its own process, refuses it. The exploring tool's tests of the kernel fence run with it where the runner's kernel
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
@@ -106,6 +106,11 @@ jobs:
       # interpreter of every script chosen by the tool from the definition's pin, never by its header or folder; uv run --no-config with --no-config
       # and a configuration the tool writes; Parquet read as strictly as text; the registry matching files by checksum across
       # collections; the catalog asked again at the opening; and the minor fixes. On a runner without Python 3.13, uv installs it.
+      # From definition 0.25.0 (R6): the checks named "A6-" in stac.py, explore.py, extensions.py, check_factory.py, allow.py, wiki_server.py,
+      # knowledge.py, openings.py, hub.py and factory_update.py: the fence's Parquet reading by position, vendored copies fetched again and
+      # compared, the own knowledge base a folder of pages and the wiki server under the per-call check, credentials and uv in MCP commands,
+      # the tools refusing a uv configuration uv read for them (every uv here runs with --no-config), signatures outside code only, the
+      # registry's own openings by factory, the hub's public page, and the minor fixes. No new self-test command: each is in a tool's own.
       # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page, a Jupyter notebook
       # stripped and converted, a notebook session driven over the loopback address as a browser drives it, a cell in it kept out of
       # set-aside data by the kernel fence), sf.py's notebook page at the lock, factory_server.py's page as a figure and check_roles's

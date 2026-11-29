@@ -15,7 +15,9 @@ three results. It runs no language model and it edits nothing.
   not validated  exit 2   the tool could not tell: the folder or a file in
                           it cannot be read, the schema version is one this
                           tool does not know, a git ref a benchmark names
-                          cannot be looked up here. This is never a pass.
+                          cannot be looked up here, a vendored copy's source
+                          cannot be reached to re-check it. This is never a
+                          pass.
 
 The tree it reads (the path is the name: a resource is called what its
 folder or file is called, and nothing inside a file can rename it):
@@ -69,16 +71,24 @@ The rules, by name (the name is printed with each broken rule):
               package its launcher runs names an exact version (an image, its
               digest); `env` lists the names of the environment variables it
               needs and no value, and no file of the definition holds a value
-              for a declared name; no agent names a server for people
+              for a declared name; no word of a command or part of an address
+              looks like a credential written out; a `uv` command is exactly
+              `uv run [--no-config] --script tools/<tool>.py` and its options;
+              no agent names a server for people, and a command that runs the
+              factory server is for people whatever its name
   extensions  every reference (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
               knowledge/<base>.yaml, methods/<ref>.yaml) is of the known form,
               pinned to a full commit (a branch or a tag is refused), with an
               address that carries no credentials; its vendored copy under
               vendor/ is there, was fetched for this pin, and is the bytes it
-              records, file by file, with nothing added; no copy is left that
-              no reference names; a referenced skill's name is used once,
-              unless the reference says it `replaces` a local skill, which the
-              summary names (tools/extensions.py)
+              records, file by file, with nothing added; fetched again from its
+              source at that commit, it is the same bytes (a source that cannot
+              be reached here leaves the definition not validated); no copy is
+              left that no reference names; a referenced skill's name is used
+              once, unless the reference says it `replaces` a local skill, which
+              the summary names; a skill's front-matter `name` is its folder's;
+              the own knowledge base is a folder of pages of its own
+              (tools/extensions.py)
 
 What it cannot check is printed with every result: who really merged a
 lock, which model really answered (a model is declared, by the definition
