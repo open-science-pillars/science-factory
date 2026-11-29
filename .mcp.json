@@ -4,6 +4,7 @@
    "command": "uv",
    "args": [
     "run",
+    "--no-config",
     "--script",
     "tools/wiki_server.py",
     "--factory",
@@ -14,6 +15,7 @@
    "command": "uv",
    "args": [
     "run",
+    "--no-config",
     "--script",
     "tools/factory_server.py",
     "--workspace",

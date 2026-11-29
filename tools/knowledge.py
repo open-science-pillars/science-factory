@@ -91,6 +91,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -193,18 +231,44 @@ def events_of(fm: dict) -> list:
     return [e for e in (v if isinstance(v, list) else [v] if v else []) if isinstance(e, dict)]
 
 
+FENCE = re.compile(r"^(`{3,}|~{3,})")
+NO_STEWARD_LIST = "not checked against any steward list"  # said beside a signer wherever no list of stewards is read (A6-11)
+
+
+def signature_text(body: str) -> str:
+    """The part of a page's body where a signature line may stand: outside every fenced code block (``` or ~~~, closed by
+    the same run or a longer one, or by the page's end) and every HTML comment. A line quoted in a code block or a comment is
+    an example of the format, never a signature (A6-11). A `Signed-by:` line stands at the start of its line, unindented."""
+    body = re.sub(r"(?s)<!--.*?(-->|$)", "", body or "")
+    out, fence = [], None
+    for ln in body.split("\n"):
+        m = FENCE.match(ln.lstrip(" ")) if len(ln) - len(ln.lstrip(" ")) <= 3 else None
+        if fence is None and m:
+            fence = m.group(1)
+            continue
+        if fence is not None:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not ln.strip()[len(m.group(1)):].strip():
+                fence = None
+            continue
+        out.append(ln)
+    return "\n".join(out)
+
+
 def signed_by(fm: dict, body: str = "") -> tuple:
-    """(signed?, the people who signed). Signed means the page's own signature lines name a person: a
-    `verified` event by a person in its front matter, or a `Signed-by: human:<id>` line in the page."""
+    """(signed?, the people who signed). Signed means the page's own signature lines name a person: a `verified` event by a
+    person in its front matter, or a `Signed-by: human:<id>` line at the start of a line of the page outside any code block
+    or comment. A page whose status is `draft` is never signed, whatever it carries (a draft carries no signature, A6-11)."""
+    if str(status_of(fm or {}, signature_text(body)) or "").strip().casefold() == "draft":
+        return False, []
     people = [str(e["by"]) for e in events_of(fm or {}) if str(e.get("by", "")).startswith("human:")]
-    people += [m.group(1) for m in SIGNED_LINE.finditer(body or "")]
+    people += [m.group(1) for m in SIGNED_LINE.finditer(signature_text(body))]
     return bool(people), people
 
 
 def status_of(fm: dict, body: str = ""):
     if (fm or {}).get("status"):
         return fm["status"]
-    m = STATUS_LINE.search(body or "")
+    m = STATUS_LINE.search(signature_text(body))
     return m.group(1) if m else None
 
 
@@ -272,7 +336,16 @@ def extensions_module():
 
 def bases_of(factory: Path) -> list:
     """The folders of every knowledge base a definition declares, this repository's own first (tools/extensions.py)."""
-    found = extensions_module().knowledge_bases(Path(factory))
+    ext = extensions_module()
+    try:
+        spec = ext.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001  the validator says what is wrong with an unreadable definition
+        spec = {}
+    own = (spec.get("knowledge") or {}).get("own") if isinstance(spec, dict) and isinstance(spec.get("knowledge"), dict) else None
+    why = ext.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
+    if why:  # A6-03: never served, never searched
+        raise Refused(f"factory.yaml's knowledge.own `{own}` is not a knowledge base: {why}")
+    found = ext.knowledge_bases(Path(factory))
     missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
     if missing:
         raise Refused(f"the definition declares the knowledge base(s) {', '.join(missing)}, and there is no folder for them here: "
@@ -340,7 +413,8 @@ def trust(c: dict) -> str:
         return f"DRAFT IN THE QUEUE, NOT SIGNED (status {c['status']}; drafted by {c['generated_by']}): use it as a draft and say so"
     where = f" in the base {c.get('base')}" if c.get("base") else ""
     if c["signed"]:
-        return f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where}; status {c['status']}"
+        return (f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where} ({NO_STEWARD_LIST}); "
+                f"status {c['status']}")
     return f"NOT SIGNED{where}: working memory (status {c['status'] or 'not stated'}; written by {c['generated_by'] or 'not stated'})"
 
 
@@ -927,6 +1001,30 @@ def selftest(checker: Path | None) -> int:
            and "SIGNED by human:steward-of-one" in trust(by_base["base-one"]) and "in the base base-one" in trust(by_base["base-one"]))
         ok("a base read in place outside git says it has no commit, and its files' checksum", by_base["base-two"]["base_commit"] is None
            and by_base["base-two"]["base_kind"] == "in place" and "from the base base-two" in render(both))
+
+        # A6-11: a draft that quotes the signature format inside a code block was shown as SIGNED
+        three = tmp / "base-three"
+        three.mkdir()
+        fmt = "Signed-by: human:throwaway-placeholder 2026-01-01"
+        pages = {"how-to-sign-a-page.md": f"---\ntype: recipe\nstatus: draft\n---\n\n# How to sign a page about the second sensor gauge\n\n```\n{fmt}\n```\n",
+                 "quoted-tilde.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, quoted in tildes\n\n~~~~\n{fmt}\n~~~~\n",
+                 "quoted-comment.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, in a comment\n\n<!--\n{fmt}\n-->\n",
+                 "quoted-indented.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, indented\n\n    {fmt}\n",
+                 "a-draft-signed-outside.md": f"---\ntype: recipe\nstatus: draft\n---\n\n# The second sensor gauge, a draft\n\n{fmt}\n",
+                 "unclosed.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, unclosed\n\n```\n{fmt}\n",
+                 "signed-for-real.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge steward\n\n```\nan example\n```\n\n{fmt}\n"}
+        for n_, t_ in pages.items():
+            (three / n_).write_text(t_)
+        sig3 = {n_: signed_by(*front_matter(three / n_)) for n_ in pages}
+        drafted = {Path(c["file"]).name: c for c in about("how to sign a page about the second sensor gauge", [three], limit=25)}
+        ok("A6-11: a Signed-by line quoted in a fenced code block (backticks or tildes, closed or not), an HTML comment or an indented block "
+           "is no signature, and a page at status draft is never shown as signed, whatever it carries",
+           not any(sig3[n_][0] for n_ in pages if n_ != "signed-for-real.md")
+           and "how-to-sign-a-page.md" in drafted and "NOT SIGNED" in trust(drafted["how-to-sign-a-page.md"]))
+        real3 = {Path(c["file"]).name: c for c in about("second sensor gauge steward", [three], limit=25)}
+        ok("A6-11: a Signed-by line at the start of a line outside any block still signs a stable page, and the signer is shown as not "
+           "checked against any steward list", sig3["signed-for-real.md"] == (True, ["human:throwaway-placeholder"])
+           and "signed-for-real.md" in real3 and NO_STEWARD_LIST in trust(real3["signed-for-real.md"]))
 
         def parses(words: list) -> bool:
             try:

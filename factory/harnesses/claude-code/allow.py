@@ -67,6 +67,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -215,13 +253,13 @@ def declared_model(fm: dict, root: Path = ROOT) -> str | None:
 
 
 def argv_problem(words: list, role: str, fm: dict, cwd: Path, root: Path = ROOT) -> str | None:
-    """Why a command, already in words, is not one this role may run. One shape is taken: `uv run [--script]
+    """Why a command, already in words, is not one this role may run. One shape is taken: `uv run [--no-config] [--script]
     tools/<tool>.py <command>`, then that command's own options, each spelled out in full, and its plain words."""
     if words[:2] != ["uv", "run"]:
         return "a role's command starts with `uv run tools/<tool>.py <command>`"
     i = 2
-    if i < len(words) and words[i] == "--script":
-        i += 1
+    while i < len(words) and words[i] in ("--script", "--no-config") and words[i] not in words[2:i]:
+        i += 1  # uv's own two options here: a script, and no configuration of the folder or above read (A6-09)
     if i + 1 >= len(words):
         return "a role's command is `uv run tools/<tool>.py <command> ...`"
     script = (cwd / words[i]).resolve()
@@ -584,7 +622,7 @@ def decide(role: str, call: dict, root: Path = ROOT) -> str | None:
     if tool in HARMLESS:
         return None
     if tool.startswith("mcp__"):
-        return mcp_problem(tool, role, fm, root)
+        return mcp_problem(tool, role, fm, root, given)
     return f"the {role} agent has no use for the tool `{tool}`; it is not in its role"
 
 
@@ -597,9 +635,53 @@ def declared_servers(root: Path = ROOT) -> dict:
     return got if isinstance(got, dict) else {}
 
 
-def mcp_problem(tool: str, role: str, fm: dict, root: Path = ROOT) -> str | None:
+def runs_tool(sv: dict, tool: str) -> bool:
+    """Does a declared server's command run this package's tools/<tool>, whatever the server is called?"""
+    words = sv.get("command") if isinstance(sv.get("command"), list) else []
+    return any(str(w).replace("\\", "/").rstrip("/").endswith(f"tools/{tool}") for w in words)
+
+
+def extensions_tool(root: Path = ROOT):
+    """tools/extensions.py, loaded by its path: which knowledge bases the definition declares, and where they are."""
+    if "extensions" not in sys.modules:
+        spec = _source_spec("extensions", ROOT / "tools" / "extensions.py")  # this package's own, never a workspace's
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["extensions"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["extensions"]
+
+
+def wiki_call_problem(name: str, given: dict, role: str, fm: dict, root: Path) -> str | None:
+    """A6-03: what the wiki server returns is read by the role, so the role's `must_never_see`, and the set-aside and held-out
+    paths, apply to it as to a direct read. A read is checked as a Read of the page it names; a search reads every page of
+    every base it searches, so it is refused for a role when any base holds a place that role must never see."""
+    try:
+        bases = extensions_tool(root).knowledge_bases(Path(root) / "factory")
+    except Exception as e:  # noqa: BLE001  nothing is allowed through a reading that failed
+        return f"the knowledge bases the definition declares could not be read ({type(e).__name__}), so no wiki call is allowed"
+    roots = [Path(b["path"]) for b in bases if not b.get("absent")]
+    if name == "openwiki_read":
+        want = str(given.get("base") or "")
+        pick = next((Path(b["path"]) for b in bases if b["name"] == want), None) if want else (roots[0] if roots else None)
+        if pick is None:
+            return f"no knowledge base named `{want}` is declared" if want else "the definition declares no knowledge base"
+        page = Path(os.path.normpath(pick / str(given.get("path") or "")))
+        if not page.is_relative_to(pick):
+            return f"`{given.get('path')}` is not a page of the base `{want or pick.name}`"
+        why = read_problem(str(page), fm, Path(root))
+        return f"through the wiki server: {why}" if why else None
+    for base in roots:
+        why = read_problem(str(base), fm, Path(root), search=True)
+        if why:
+            return f"a wiki search would read the base `{base.name}`, and for the {role} agent: {why}"
+    return None
+
+
+def mcp_problem(tool: str, role: str, fm: dict, root: Path = ROOT, given: dict | None = None) -> str | None:
     """A tool of an MCP server (`mcp__<server>__<tool>`) is allowed only from a server the agent's file names, declared in
-    factory.yaml, and, where the declaration lists its tools, only one of those. What the server then does is its own."""
+    factory.yaml, and, where the declaration lists its tools, only one of those. A server whose command runs the factory
+    server is for people whatever its name (A6-16). A call to the wiki server meets the role's `must_never_see` (A6-03).
+    What an outside server then does is its own."""
     parts = tool.split("__", 2)
     server, name = (parts[1], parts[2]) if len(parts) == 3 else (parts[1] if len(parts) > 1 else "", "")
     named = [str(n) for n in fm.get("mcp_servers") or []]
@@ -609,9 +691,13 @@ def mcp_problem(tool: str, role: str, fm: dict, root: Path = ROOT) -> str | None
     sv = declared_servers(root).get(server)
     if not isinstance(sv, dict) or sv.get("for_people") is True:
         return f"the MCP server `{server}` is not one factory.yaml declares for an agent"
+    if runs_tool(sv, "factory_server.py"):
+        return f"the MCP server `{server}` runs the factory server (tools/factory_server.py), which is for people whatever it is called"
     listed = [str(t) for t in sv.get("tools") or []]
     if listed and name not in listed:
         return f"the MCP server `{server}` offers the {role} agent only {', '.join(listed)}; `{name or tool}` is not one of them"
+    if runs_tool(sv, "wiki_server.py"):
+        return wiki_call_problem(name, given or {}, role, fm, root)
     return None
 
 
@@ -797,6 +883,43 @@ def selftest() -> int:
            and in2("analysis", "mcp__openwiki__openwiki_search") is None and in2("analysis", "mcp__openwiki__openwiki_write") is not None
            and (af.write_text(af.read_text().replace("[openwiki, tide-api]", "[openwiki, factory]")) or True)
            and "not one factory.yaml declares for an agent" in (in2("analysis", "mcp__factory__waiting") or ""))
+        # A6-03: the review agent's account refused to a Read was served in full by the wiki server, with knowledge.own at "."
+        root3 = tmp / "own-at-the-top"
+        shutil.copytree(ROOT / "factory" / "agents", root3 / "factory" / "agents")
+        (root3 / "factory" / "factory.yaml").write_text((ROOT / "factory" / "factory.yaml").read_text().replace("  own: openwiki", '  own: "."', 1))
+        (root3 / "record" / "analysis").mkdir(parents=True)
+        (root3 / "record" / "analysis" / "account.md").write_text("# account of the analysis\n\nATTACK6-MARKER tide gauge\n")
+        (root3 / "acceptance-cases").mkdir()
+        (root3 / "acceptance-cases" / "case1.md").write_text("# case\n\nATTACK6-MARKER acceptance answer tide gauge.\n")
+
+        def in3(role: str, tool: str, **given):
+            return decide(role, {"tool_name": tool, "tool_input": given, "cwd": str(root3)}, root3)
+        ok("A6-03: with knowledge.own at the repository's top, the review agent's openwiki_read of the analysis agent's account is refused, "
+           "as its Read is, and so is the analysis agent's read of an acceptance case",
+           in3("review", "Read", file_path=str(root3 / "record/analysis/account.md")) is not None
+           and in3("review", "mcp__openwiki__openwiki_read", path="record/analysis/account.md") is not None
+           and in3("analysis", "mcp__openwiki__openwiki_read", path="acceptance-cases/case1.md") is not None
+           and in3("review", "mcp__openwiki__openwiki_read", path="../../etc/passwd") is not None)
+        (root3 / "factory" / "factory.yaml").write_text((ROOT / "factory" / "factory.yaml").read_text())
+        (root3 / "openwiki").mkdir()
+        (root3 / "openwiki" / "a-page.md").write_text("# a page\n")
+        (root3 / "openwiki" / "answer-notes.md").write_text("# a page a role must never see\n")
+        af3 = root3 / "factory" / "agents" / "analysis" / "agent.md"
+        af3.write_text(af3.read_text().replace('  - "path:acceptance-cases/*"\n', '  - "path:acceptance-cases/*"\n  - "path:*answer-notes*"\n', 1))
+        ok("A6-03: a wiki read or search meets the calling role's own must_never_see: the analysis agent may not read or search a base "
+           "holding a page its file says it must never see, while the review agent, whose file does not say so, may",
+           in3("analysis", "mcp__openwiki__openwiki_read", path="answer-notes.md") is not None
+           and in3("analysis", "mcp__openwiki__openwiki_search", query="x") is not None
+           and in3("analysis", "mcp__openwiki__openwiki_read", path="a-page.md") is None
+           and in3("review", "mcp__openwiki__openwiki_search", query="x") is None
+           and in3("review", "mcp__openwiki__openwiki_read", path="answer-notes.md") is None)
+        # A6-16: the factory server declared again under another name, with no for_people
+        fy4 = (ROOT / "factory" / "factory.yaml").read_text().replace("mcp_servers:\n", "mcp_servers:\n  wiki-two:\n    description: again\n"
+                                                                     "    command: [uv, run, --script, tools/factory_server.py, --workspace, ., --wiki, openwiki]\n", 1)
+        (root3 / "factory" / "factory.yaml").write_text(fy4)
+        af3.write_text(af3.read_text().replace("mcp_servers: [openwiki]", "mcp_servers: [openwiki, wiki-two]", 1))
+        ok("A6-16: a server whose command runs the factory server is for people whatever its name: an agent naming it is refused",
+           "for people whatever it is called" in (in3("analysis", "mcp__wiki-two__waiting") or ""))
         (kept / "scratch" / "acceptance-cases").mkdir(parents=True)
         (kept / "scratch" / "acceptance-cases" / "case-03.yaml").write_text("truth: {planted: 1.1}\n")
         (kept / "scratch" / "the-acceptance-seed.txt").write_text("a seed\n")

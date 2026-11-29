@@ -42,8 +42,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv run tools/waiting.py --workspace . | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run tools/waiting.py --workspace . --json > "$RUNNER_TEMP/waiting.json"
+          uv run --no-config tools/waiting.py --workspace . | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-config tools/waiting.py --workspace . --json > "$RUNNER_TEMP/waiting.json"
       - name: Keep the label in step on each tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -73,7 +73,7 @@ jobs:
               if line.strip():
                   out.update(json.loads(line))
           json.dump(out, open(sys.argv[1], "w"))' "$RUNNER_TEMP/assignees.json"
-          uv run tools/hub.py member-status --kind waiting --workspace . --assignees "$RUNNER_TEMP/assignees.json" --out "$RUNNER_TEMP/waiting.json"
+          uv run --no-config tools/hub.py member-status --kind waiting --workspace . --assignees "$RUNNER_TEMP/assignees.json" --out "$RUNNER_TEMP/waiting.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for try in 1 2 3; do

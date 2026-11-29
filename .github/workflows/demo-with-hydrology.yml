@@ -38,12 +38,12 @@ jobs:
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: The demo's system trial plan, which pairs with the hydrology script, is complete
-        run: uv run science-factory/tools/sf.py check-plan --study science-factory/examples/baton-rouge/system-trial
+        run: uv run --no-config science-factory/tools/sf.py check-plan --study science-factory/examples/baton-rouge/system-trial
       - name: A short blind test of the system, on the hydrology pairing script
-        run: uv run science-factory/methods/gain/system_trial.py blind-test --template science-factory/examples/baton-rouge/system-trial --n 20
+        run: uv run --no-config science-factory/methods/gain/system_trial.py blind-test --template science-factory/examples/baton-rouge/system-trial --n 20
       - name: On ten test cases the built-in pairing step and the hydrology script give the same pairs and scores
-        run: uv run science-factory/methods/built-in-pairing/pair_records.py --selftest --compare-with hydrology/skills/swot-hydro/scripts/load_swot_confrontation.py
+        run: uv run --no-config science-factory/methods/built-in-pairing/pair_records.py --selftest --compare-with hydrology/skills/swot-hydro/scripts/load_swot_confrontation.py
       - name: The knowledge helpers test themselves, with the checker pinned in factory/checkers.yaml
-        run: uv run science-factory/tools/knowledge.py selftest --checker nasa-daac-knowledge/tools/check_okf_v02.py
+        run: uv run --no-config science-factory/tools/knowledge.py selftest --checker nasa-daac-knowledge/tools/check_okf_v02.py
       - name: The first step of the demo, reading what the hydrology knowledge says about the first request
-        run: uv run science-factory/tools/knowledge.py about --question "How well does SWOT river height follow the Baton Rouge gauge, and where does it not?" --wiki hydrology/knowledge
+        run: uv run --no-config science-factory/tools/knowledge.py about --question "How well does SWOT river height follow the Baton Rouge gauge, and where does it not?" --wiki hydrology/knowledge

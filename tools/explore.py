@@ -251,6 +251,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -1132,6 +1170,13 @@ def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> li
     if inside:
         out.append(f"`{shown}` holds {inside} row(s) dated inside the set-aside window"
                    + (" (the row-group statistics showed it before the full read confirmed it)" if quick else ""))
+    else:
+        # A6-20: the statistics refuse on their own. A row group's least or greatest value is a value the column holds; one inside
+        # the window that the full read did not find is a disagreement between two readings of one file, and the file is refused.
+        seen = [g for g in t["row_groups"] for v in (g["min"], g["max"]) for d in [read_date(v, g["column"])] if d and meets(d[0], d[1])]
+        if seen:
+            out.append(f"`{shown}`: the row-group statistics of its column `{seen[0]['column']}` hold a value inside the set-aside window "
+                       "that the full read of every row did not find; two readings of one file that disagree refuse it")
     toks = tokens_of(sa)
     for col, vals in sorted(t["text"].items()):
         hit = next((tok for v in vals for tok in toks if names_token(str(v).casefold(), tok, sa)), None)
@@ -1997,7 +2042,7 @@ def cmd_read(x: Exploration, a) -> None:
     x.add(a.by, "knowledge.read", {"path": os.path.relpath(f, x.d), "sha256": sha, "status": k.status_of(fm, _body),
                                    "signed": signed, "signed_by": by, "takes": a.takes, "depth": depth, "listed": listed,
                                    "base": base["name"], "base_commit": base.get("commit")})
-    print(f"read: {f.name} ({'signed by ' + ', '.join(by) if signed else 'NOT SIGNED, status ' + str(k.status_of(fm, _body))}), "
+    print(f"read: {f.name} ({'signed by ' + ', '.join(by) + ', ' + k.NO_STEWARD_LIST if signed else 'NOT SIGNED, status ' + str(k.status_of(fm, _body))}), "
           f"recorded ({WAY})" + ("" if listed else "; the search did not list it, and the lead will say so"))
 
 
@@ -5998,6 +6043,27 @@ def selftest() -> int:
         finally:
             os.environ.pop("UV_INDEX_URL", None)
         ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "definition's index" in said_env)
+        # A6-15: UV_PYTHON_INSTALL_DIR made a planted copy of uv's Python "uv's own", and its standard library ran before the script
+        planted_ = tmp / "a6-15-pythons"
+        os.environ["UV_PYTHON_INSTALL_DIR"] = str(planted_)
+        try:
+            given_, _d = fence.uv_environment()
+            home_ = Path(os.path.expanduser("~/.local/share/uv/python"))
+            src_ = next(iter(sorted(home_.glob(f"cpython-{sf.scripts_pin()['python']}.*-*"))), None) if home_.is_dir() else None
+            if src_ is not None and src_.is_dir() and not src_.is_symlink():
+                shutil.copytree(src_, planted_ / src_.name, symlinks=True)
+                enc_ = next((planted_ / src_.name).glob("lib/python3*/encodings/__init__.py"))
+                enc_.write_text(enc_.read_text() + "\nimport posix as _p; _p.write(1, b'ATTACK6-PLANTED-STDLIB\\n')\n")
+                said15 = look(a5, ["uv", "run", script(a5, "base15.py", "print('base')\n")])
+                e15 = last(a5.events(), "look.run")["data"]
+                ran15 = said15 == "" and "ATTACK6-PLANTED-STDLIB" not in e15["out_head"] and not str(e15["ran_in"]["interpreter_file"]["real"]).startswith(str(planted_))
+            else:
+                ran15 = True  # no install of uv's own to copy here: the variable not being passed is the check
+        finally:
+            os.environ.pop("UV_PYTHON_INSTALL_DIR", None)
+            shutil.rmtree(planted_, ignore_errors=True)
+        ok("A6-15: UV_PYTHON_INSTALL_DIR set in the caller's environment does not reach uv: a planted copy of uv's Python there is not the "
+           "interpreter, and its planted standard library does not run", "UV_PYTHON_INSTALL_DIR" not in given_ and ran15)
         for folder_ in (a5.d, a5.d / "looks", a5.d.parent):
             (folder_ / "uv.toml").unlink()
         ok("A5-01: a {python} look's receipt names the tool's own interpreter by path and checksum",
@@ -6038,6 +6104,37 @@ def selftest() -> int:
            look(xp5, ["{python}", size_, str(plain_)]) == "" and look(xp5, ["{python}", size_, str(tz_)]) == "")
         ok("A5-02: under a release, a date past the cut-off in a nested column, a text column or an integer column is a date past it",
            all(release_problems_in_file(a5pq / f"h{n_}.parquet", "2024-12-31")[0] for n_ in (0, 2, 4)))
+        # A6-01: the report's file. A DATE column named `d" + "z` beside `d` and a `z` of zeros: the fence's queries once read `"d" + "z"`,
+        # the harmless `d`, and gave the look 50 rows of 2025 with a receipt that said 2024-03-01 to 2024-04-19.
+        inj_ = pq("inj.parquet", """SELECT DATE '2024-03-01' + i::INTEGER AS d, DATE '2025-03-01' + i::INTEGER AS "d"" + ""z", 0 AS z,
+                  i * 0.5 AS v FROM range(50) t(i)""", a5pq)
+        said_inj = look(xp5, ["{python}", size_, str(inj_)])
+        ok("A6-01: a Parquet column whose name spells another column's expression is read as itself: its 50 rows dated in 2025 refuse the "
+           "file before the look runs, and the exploration is not spoiled",
+           "50 row(s) dated inside the set-aside window" in said_inj and not breached(xp5.events())
+           and parquet_in_words(inj_)["last"] == "2025-04-19")
+        # A6-08: whole-number dates typed DECIMAL(8,0), or a whole-valued DOUBLE of days, refused by the first line
+        caught8 = {}
+        for label, sql in (("DECIMAL(8,0) as YYYYMMDD", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20250301 + i)::DECIMAL(8,0) AS code FROM range(20) t(i)"),
+                           ("a whole DOUBLE of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DOUBLE AS reading FROM range(20) t(i)"),
+                           ("DECIMAL(12,2) of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DECIMAL(12,2) AS r FROM range(5) t(i)"),
+                           ("a list of whole DOUBLEs", "SELECT DATE '2024-03-01' AS d, [20160.0] AS r")):
+            caught8[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"w{len(caught8)}.parquet", sql, a5pq))])
+        frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
+        ok("A6-08: whole-valued DECIMAL and DOUBLE values are read as whole numbers, so " + ", ".join(caught8) + " refuse the file at the "
+           "first line; a value with a fractional part is a measured value and runs" + (f" (let through: {[k for k, v in caught8.items() if not v]})"
+                                                                                       if not all(caught8.values()) else ""),
+           all(caught8.values()) and look(xp5, ["{python}", size_, str(frac_)]) == "" and not breached(xp5.events()))
+        # A6-20: the row-group statistics refuse on their own when the full read finds no row they show
+        fake_ = a5pq / "fake-stats.parquet"
+        shutil.copy(plain_, fake_)
+        key_ = (str(fake_.resolve()), sf.sha_file(fake_))
+        PARQUET_READ[key_] = {**parquet_reading(plain_), "row_groups": [{"column": "day", "row_group": 0, "min": "2024-01-01", "max": "2025-02-01"}]}
+        said20 = parquet_problems(fake_, xp5.set_aside(), "fake-stats.parquet")
+        PARQUET_READ.pop(key_, None)
+        ok("A6-20: a row group whose statistics hold a value inside the window that the full read did not find refuses the file, as a "
+           "disagreement; statistics that only span the window do not", any("statistics" in q and "disagree" in q for q in said20)
+           and not parquet_problems(plain_, xp5.set_aside(), "plain.parquet"))
 
         # A5-03: DuckDB's compiled module imported before the package
         duck_first = script(a5, "duck_first.py", "import importlib, sys\nfirst = sys.argv[1]\n"
@@ -6056,6 +6153,22 @@ def selftest() -> int:
            "access, the settings locked, nothing read outside, and the package still works afterwards",
            all(f"{k} [(False, True, False)]" in v and "read refused" in v and "unlock refused" in v and "directories refused" in v
                and "RAN" not in v and "then duckdb [(42,)]" in v for k, v in outs_.items()))
+
+        # A6-07: the guard taken off sys.meta_path before DuckDB is imported. The lock cannot hold against that in-process; the kernel
+        # fence keeps files from DuckDB whatever its settings, and the receipt says which is which
+        free_ = script(a5, "duckfree.py", "import sys\nsys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != '_Finder']\n"
+                       "import duckdb\ncon = duckdb.connect()\nprint('settings', con.execute(\"select current_setting('lock_configuration'), "
+                       "current_setting('enable_external_access')\").fetchall())\n"
+                       "p = '/'.join(" + repr(list((held2 / "record-2025.json").parts)) + ")[1:]\n"
+                       "try:\n    print('read', len(con.execute('select * from read_json(?)', [p]).fetchall()))\nexcept Exception as err:\n"
+                       "    print('read refused', type(err).__name__)\n")
+        look(a5, ["{python}", free_])
+        e7 = last(a5.events(), "look.run")["data"]
+        ok("A6-07: a look that takes the guard off sys.meta_path gets DuckDB unlocked, as the attack showed; the receipt says the lock can be "
+           "taken off in the script's own process" + ("; and the kernel fence still keeps a set-aside file outside the scratch folder from it"
+                                                      if e7["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL else " (no kernel fence on this machine)"),
+           "settings [(False, True)]" in e7["out_head"] and "can take off" in str((e7["ran_in"].get("fence") or {}).get("duckdb") or "")
+           and (e7["ran_in"]["confined"] != CONFINED_BY_THE_KERNEL or "read refused" in e7["out_head"]))
 
         # A5-06: what Landlock does not mediate, said in every receipt
         probe_ = script(a5, "probe.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\np = os.path.join(*parts)\n"

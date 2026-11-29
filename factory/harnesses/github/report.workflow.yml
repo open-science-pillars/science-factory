@@ -49,15 +49,15 @@ jobs:
       - name: The report, in plain words, to the job summary, and as one page
         run: |
           mkdir -p "$RUNNER_TEMP/site"
-          uv run tools/report.py --workspace . | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run tools/report.py --workspace . --html "$RUNNER_TEMP/site/index.html"
+          uv run --no-config tools/report.py --workspace . | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-config tools/report.py --workspace . --html "$RUNNER_TEMP/site/index.html"
           touch "$RUNNER_TEMP/site/.nojekyll"
       - name: The report as report.json, on the branch factory-status, where a hub reads it
         # For a hub (tools/hub.py gather): the file goes on a branch of its own, factory-status, which nobody merges. A branch,
         # not a release asset or a file on main: it is rewritten on every run, a release would pile up assets, and a file on
         # main would need this workflow to bypass the protected branch each time. The hub reads the file, never the logs.
         run: |
-          uv run tools/hub.py member-status --kind report --workspace . --out "$RUNNER_TEMP/report.json"
+          uv run --no-config tools/hub.py member-status --kind report --workspace . --out "$RUNNER_TEMP/report.json"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for try in 1 2 3; do

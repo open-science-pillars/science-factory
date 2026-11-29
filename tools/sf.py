@@ -194,6 +194,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -3300,6 +3338,17 @@ def lock_evidence(study: Study, a) -> dict:
         say(f"  {remark}")
     for remark in definition["remarks"]:
         say(f"  {remark}")
+    # A6-02: each vendored copy fetched again from its source at its pinned commit and compared; a copy that is not its source's
+    # bytes refuses the request, and one whose source could not be reached is said in capitals, with when it was asked
+    rechecked = definition_tool().extensions_module().verify(Path(getattr(a, "factory", None) or FACTORY))
+    differs = [r for r in rechecked if r["state"] == "differs"]
+    if differs:
+        raise Refused(f"the vendored copy of {differs[0]['reference']} is not its source's bytes at commit {str(differs[0]['commit'])[:12]} "
+                      f"(fetched again at {differs[0]['at']}): " + "; ".join(differs[0]["why"][:3]) + ". Fetch it again (`uv run tools/extensions.py fetch`)")
+    for r in rechecked:
+        say(f"the vendored copy of {r['reference']}: " + ("re-checked against its source" if r["state"] == "matches" else
+                                                          "NOT RE-CHECKED AGAINST ITS SOURCE") + f" at {r['at']}")
+    definition["rechecked"] = [{k: r[k] for k in ("reference", "commit", "source", "state", "at")} | {"why": r["why"][:3]} for r in rechecked]
     say(f"bound files ({len(code)}), each by sha256; a change to any of them, or anything new that Python could import "
           "beside them, blocks the opening:")
     for k in sorted(code):
@@ -3371,7 +3420,7 @@ def lock_evidence(study: Study, a) -> dict:
     data = {"plan_sha": psha, "code": code, "receipts": bound, "after_opening": after_opening, "request": request,
             "uv_environments": environments,
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
-                                                      "opening_without_verification")},
+                                                      "opening_without_verification", "rechecked")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
             "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
@@ -3452,6 +3501,10 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
             "Taken by reference, each vendored under factory/vendor/ and bound by the checksum above: "
             + ("; ".join(f"{rel} ({x['kind']}), {x['source']} at commit {str(x['commit'])[:12]}" + (f", taking {', '.join(x['include'])}" if x.get("include") else "")
                          for rel, x in sorted((d["definition"].get("extensions") or {}).items())) or "nothing") + ".",
+            *(["Each vendored copy, fetched again from its source at that commit when this request was written and compared file by file: "
+               + "; ".join(f"{r['reference']} " + ("matched its source" if r["state"] == "matches" else
+                                                   "**WAS NOT RE-CHECKED AGAINST ITS SOURCE** (" + "; ".join(r["why"])[:200] + ")") + f" at {r['at']}"
+                           for r in d["definition"].get("rechecked") or []) + "."] if d["definition"].get("rechecked") else []),
             "Knowledge bases (a referenced base moved after the lock blocks the opening, as a changed definition does; this repository's own "
             "is read in place, and its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
                                                                         f"{str(b['sha256'] or 'absent')[:16]})" for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",

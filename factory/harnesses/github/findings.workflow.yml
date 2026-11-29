@@ -55,7 +55,7 @@ jobs:
           for log in studies/*/study-log.jsonl; do
             study=$(dirname "$log")
             grep -q '"kind": "signature.recorded"' "$log" || continue
-            uv run tools/hub.py add-finding --hub "$RUNNER_TEMP/hub" --member "${{ github.repository }}" --study "$study" --by platform:github \
+            uv run --no-config tools/hub.py add-finding --hub "$RUNNER_TEMP/hub" --member "${{ github.repository }}" --study "$study" --by platform:github \
               | tee -a "$GITHUB_STEP_SUMMARY" || echo "$study: not written into the catalog (the tool said why above)"
           done
       - name: A pull request in the hub for each branch written

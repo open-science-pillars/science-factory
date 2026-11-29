@@ -52,7 +52,7 @@ jobs:
           SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/site"
-          uv run tools/hub.py gather --hub . --out "$RUNNER_TEMP/site" --html "$RUNNER_TEMP/site/index.html" | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-config tools/hub.py gather --hub . --out "$RUNNER_TEMP/site" --html "$RUNNER_TEMP/site/index.html" | tee -a "$GITHUB_STEP_SUMMARY"
           touch "$RUNNER_TEMP/site/.nojekyll"
       - uses: actions/upload-pages-artifact@v3
         with:

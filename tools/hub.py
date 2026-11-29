@@ -107,6 +107,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -509,7 +547,9 @@ def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: 
         else:
             owners, pat = owners_of(rules, path)
             if owners:
-                return owners, f"the member's CODEOWNERS (`{pat}`), for {path}"
+                teams = [o for o in owners if "/" in o]
+                return owners, (f"the member's CODEOWNERS (`{pat}`), for {path}" + (f"; {', '.join(teams)} is a team: its members are not known "
+                                                                                     "here, so the item stays in every person's list" if teams else ""))
     iss = group.get("tracking_issue") or {}
     named = assignees.get(str(iss.get("number"))) if iss else None
     if named:
@@ -519,6 +559,44 @@ def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: 
 
 
 # ---------------------------------------------------------------- gather
+def shape_problems(files: dict) -> list:
+    """Why a member's report and waiting list do not have the shape the hub reads, in the hub's own words (A6-12); nothing of the
+    member's text is quoted. One member whose files are malformed is listed as not read; the others are read as before."""
+    out = []
+    body = (files.get("report") or {}).get("body") or {}
+    t = body.get("totals")
+    if t is not None and not isinstance(t, dict):
+        out.append("report.json: its totals are not a table")
+    t = t if isinstance(t, dict) else {}
+    for k in ("by_stage", "by_outcome"):
+        v = t.get(k)
+        if v is not None and not (isinstance(v, dict) and all(isinstance(n, int) and not isinstance(n, bool) for n in v.values())):
+            out.append(f"report.json: its totals `{k}` are not counts")
+    wv = t.get("waiting_on_a_person_seconds")
+    if wv is not None and (isinstance(wv, bool) or not isinstance(wv, (int, float))):
+        out.append("report.json: its total time waiting on a person is not a number")
+    for key in ("studies", "explorations"):
+        v = body.get(key)
+        if v is not None and not (isinstance(v, list) and all(isinstance(x, dict) for x in v)):
+            out.append(f"report.json: its `{key}` are not a list of entries")
+    groups = (((files.get("waiting") or {}).get("body") or {}).get("groups"))
+    if groups is not None and not isinstance(groups, list):
+        out.append("waiting.json: its groups are not a list")
+    for g in groups if isinstance(groups, list) else []:
+        if not isinstance(g, dict) or not isinstance(g.get("items") or [], list):
+            out.append("waiting.json: a group is not a table with a list of items")
+            continue
+        for i in g.get("items") or []:
+            ns = i.get("next_step") if isinstance(i, dict) else None
+            if (not isinstance(i, dict) or not isinstance(i.get("what"), str) or not isinstance(i.get("wanted"), str)
+                    or not isinstance(ns, dict) or not isinstance(ns.get("do"), str) or not ns.get("do")
+                    or not all(isinstance(ns.get(k), (str, type(None))) for k in ("command", "open"))
+                    or not isinstance(i.get("since"), (str, type(None))) or not isinstance(i.get("who", ""), str)):
+                out.append("waiting.json: an item lacks what it waits for, what is wanted or its next step, in the shape the hub reads")
+                break
+    return out
+
+
 def gather(hub, reader: Reader, show_private: bool = False) -> dict:
     """{"report", "waiting"}: the members' reports and waiting lists, combined."""
     hub = Path(hub).resolve()
@@ -536,13 +614,20 @@ def gather(hub, reader: Reader, show_private: bool = False) -> dict:
         said["shown"] = not (withhold and mem["visibility"] == "private")
         if said["pin"]:
             said["pin"]["relation"] = relation(said["pin"]["version"], m["factory"]["version"])
+        if said["read"]:
+            shape = shape_problems(files)
+            if shape:  # A6-12: a member whose files are not of the shape is listed as not read, and the page is still made
+                said["read"] = False
+                said["missing"].append("the shape of its files")
+                said["why"] += shape
         if not said["read"]:  # why, in the hub's own words: no line of a member's file is quoted (A5-09)
             not_read.append({"member": mem["repository"], "visibility": mem["visibility"], "how": said["how"], "why": said["why"]})
         elif said["shown"]:
             read.append({k: v for k, v in said.items() if k not in ("why", "read")})
-        else:  # read, and withheld from a public page: its name, that it was read, its pin beside the shared one, and nothing of its work
-            read.append({**{k: v for k, v in said.items() if k not in ("why", "read")}, "from_commit": None, "report_made_at": None,
-                         "waiting_asked_at": None})
+        else:  # read, and withheld from a public page: its name, that it was read, and how its pin stands beside the shared one at most;
+            # never its pin's own text, commit or source, nor whether it keeps a CODEOWNERS file (A6-10)
+            read.append({"member": mem["repository"], "visibility": mem["visibility"], "how": said["how"], "read_at": said["read_at"],
+                         "shown": False, "pin": {"relation": (said["pin"] or {}).get("relation") or "not read"}, "missing": []})
         if not said["read"] or not said["shown"]:
             members.append({"member": mem["repository"], "visibility": mem["visibility"], "shown": False if said["read"] else None,
                             **({"withheld": "a private member on a public page: read, and not shown"} if said["read"] else {})})
@@ -598,8 +683,8 @@ def for_person(w: dict, person: str | None) -> dict:
         raise Refused(f"--person is a GitHub login: {str(person)[:40]!r}")
     p = person.lower()
     groups = []
-    for g in w["groups"]:
-        items = [i for i in g["items"] if p in [str(x).lower() for x in i.get("waits_on") or []]]
+    for g in w["groups"]:  # an item a team owns may wait on anyone: a team's members are not known here (A6-13)
+        items = [i for i in g["items"] if p in [str(x).lower() for x in i.get("waits_on") or []] or any("/" in str(x) for x in i.get("waits_on") or [])]
         if items:
             groups.append({**g, "items": items})
     return counted({**w, "person": person, "groups": groups})
@@ -611,7 +696,8 @@ def span(s) -> str:
 
 
 def read_rows(r: dict) -> list:
-    rows = [[x["member"], x["visibility"], x["how"], x["read_at"], x.get("report_made_at") or "not said", (x.get("pin") or {}).get("version") or "not read",
+    rows = [[x["member"], x["visibility"], x["how"], x["read_at"], x.get("report_made_at") or ("withheld" if not x.get("shown") else "not said"),
+             (x.get("pin") or {}).get("version") or ("withheld" if not x.get("shown") else "not read"),
              (x.get("pin") or {}).get("relation") or "", "shown" if x.get("shown") else "read, not shown (private member on a public page)",
              ", ".join(x.get("missing") or []) or "nothing"] for x in r["read"]]
     return rows
@@ -647,23 +733,39 @@ def waiting_lines(w: dict) -> list:
         lines += ["By person: " + ", ".join(f"{p} {k}" for p, k in w["people"].items()) + ".", ""]
     if not n:
         lines += [("Nothing waits on " + w["person"] + "." if w.get("person") else "Nothing waits on a person.") , ""]
-    for g in w["groups"]:
+    for g in w["groups"]:  # every field below comes from a member's files: escaped as text (A6-14)
         iss = g.get("tracking_issue")
-        lines += [f"### {g['member']}: {g['path']} ({g['kind']}" + (f", stage {g['stage']}" if g.get("stage") else "") + ")"
-                  + (f", tracking issue #{iss['number']}" if iss else ""), ""]
+        lines += [f"### {md(g['member'])}: {md(g['path'])} ({md(g['kind'])}" + (f", stage {md(g['stage'])}" if g.get("stage") else "") + ")"
+                  + (f", tracking issue #{md(iss.get('number'))}" if isinstance(iss, dict) and iss.get("number") is not None else ""), ""]
         for i in g["items"]:
             s = i["next_step"]
-            lines.append(f"- **{i['wanted']}** ({i['what']}), since {i['since'] or 'a time the files do not say'}; who acts: {i['who']}; "
-                         f"waits on: {', '.join(i['waits_on']) or 'no person'} (from {i['waits_on_from']}).")
-            lines.append(f"  {s['do'][0].upper() + s['do'][1:]}.")
+            lines.append(f"- **{md(i['wanted'])}** ({md(i['what'])}), since {md(i['since']) if i['since'] else 'a time the files do not say'}; "
+                         f"who acts: {md(i['who'])}; waits on: {md(', '.join(i['waits_on'])) or 'no person'} (from {md(i['waits_on_from'])}).")
+            lines.append(f"  {md(s['do'][0].upper() + s['do'][1:])}.")
             if s.get("command"):
-                lines.append(f"  `{s['command']}`")
+                lines.append(f"  {md_code(s['command'])}")
             if s.get("open"):
-                lines.append(f"  Open {s['open']}")
+                lines.append(f"  Open {md(s['open'])}")
             if i.get("standing"):
-                lines.append(f"  Standing: {i['standing']}.")
+                lines.append(f"  Standing: {md(i['standing'])}.")
         lines.append("")
     return lines
+
+
+MD_SPECIAL = re.compile(r"([\\`*_\[\]|~])")  # what Markdown reads inside a line; a line break is never kept
+
+
+def md(text) -> str:
+    """A member's text as plain Markdown text (A6-14): one line, every character that Markdown or HTML would read escaped, so a
+    path or a field cannot start a heading, a list, a table row, a link, a code block or an HTML element in hub.md or the job
+    summary. The hub's own words are not passed through this."""
+    one = " ".join(str(text if text is not None else "").split())
+    return MD_SPECIAL.sub(r"\\\1", one).replace("<", "&lt;").replace(">", "&gt;")
+
+
+def md_code(text) -> str:
+    """A member's command as a code span on one line: no backtick or line break of the member's survives (A6-14)."""
+    return "`" + " ".join(str(text or "").replace("`", "'").split()) + "`"
 
 
 def table_md(head: str, para, cols: list, rows: list) -> list:
@@ -673,7 +775,7 @@ def table_md(head: str, para, cols: list, rows: list) -> list:
     if not rows:
         return out + ["None.", ""]
     out += ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
-    return out + ["| " + " | ".join(str(c).replace("|", "/") for c in row) + " |" for row in rows] + [""]
+    return out + ["| " + " | ".join(md(c) for c in row) + " |" for row in rows] + [""]
 
 
 def markdown(rep: dict, w: dict) -> str:
@@ -790,7 +892,12 @@ def check(hub, reader: Reader) -> dict:
             rules = codeowners(got["files"]["codeowners"])
             for act in ("lock-request", "signature-request"):
                 owners, _p = owners_of(rules, f"studies/S/{act}/EVIDENCE.md")
-                if len({o.lower() for o in owners}) < 2 and not any("/" in o for o in owners):
+                teams = [o for o in owners if "/" in o]
+                if teams:  # A6-13: a team's members are not known here, so a team never stands for two accounts
+                    warnings.append(f"{mem['repository']}'s CODEOWNERS names the team(s) {', '.join(teams)} for studies/*/{act}/: a team's members are "
+                                    "not known here, so whether two accounts other than the request's author can approve it is not told (a team "
+                                    "may be of one)")
+                if len({o.lower() for o in owners if "/" not in o}) < 2 and not teams:
                     warnings.append(f"{mem['repository']}'s CODEOWNERS names {len(owners)} account(s) for studies/*/{act}/: with fewer than two, "
                                     "whoever opens the request may be the only one who could approve it")
     result = "invalid" if problems else "not validated" if unread else "valid"
@@ -919,8 +1026,8 @@ def findings_in(catalog: Path) -> list:
         return []
     con = st.duck([catalog])
     try:
-        rows = con.execute(f"SELECT filename, json FROM read_json({st.sql_text(str(catalog / '*' / 'items' / '*.json'))}, format='unstructured', "
-                           "records=false, columns={'json': 'JSON'}, filename=true) ORDER BY filename").fetchall()
+        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
+                           "filename=true) ORDER BY filename", [str(catalog / '*' / 'items' / '*.json')]).fetchall()  # a parameter (A6-01)
     except Exception as e:  # noqa: BLE001  DuckDB's errors
         raise Refused(f"the catalog's Items could not be read ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:
@@ -1110,6 +1217,9 @@ def catalog_problems(hub) -> tuple:
             a = (pr.get("sf:acts") or {}).get(act) or {}
             if a.get("standing") != sf.VERIFIED:
                 problems.append(f"{name}: its {act} is not verified ({a.get('standing')}); nothing unverified enters the catalog")
+            elif a.get("stand_in") is not True and a.get("stand_in") is not False:
+                # A6-19: the Item says whether a stand-in answered, in so many words; an Item that leaves it out says nothing
+                problems.append(f"{name}: its {act} does not say that GitHub itself answered (`stand_in: false`)")
             elif a.get("stand_in") and not sf.STAND_INS_COUNT:
                 problems.append(f"{name}: its {act} was confirmed by a stand-in for GitHub, which is no verification outside the self-tests")
         if not str(pr.get("sf:log_check") or "").startswith(sf.SIGNED):
@@ -1121,6 +1231,9 @@ def catalog_problems(hub) -> tuple:
         elif st.sha_of(a.get("file:checksum")) != sf.sha_file(f) or a.get("file:size") != f.stat().st_size:
             problems.append(f"{name}: its finding's checksum or size is not what the Item gives: the finding was edited after it entered")
         reg = place_of(hub, m, "openings")
+        if pr.get("sf:collection") and not any(ln.get("sf:role") == "opening" for ln in it.get("links") or []):
+            problems.append(f"{name}: its fresh data was described as STAC (the collection {pr.get('sf:collection')}), and it links to no "
+                            "opening's record in the registry (A6-19)")
         for ln in it.get("links") or []:
             if ln.get("sf:role") == "opening":
                 target = (path.parent / str(ln.get("href"))).resolve()
@@ -1158,9 +1271,10 @@ def search(hub, data: str | None = None, period: str | None = None, verdict: str
         lo, hi = st.day_of(a) or dt.date.min, st.day_of(b) or dt.date.max
     con = st.duck([cat])
     try:
-        rows = con.execute(f"SELECT filename, json FROM read_json({st.sql_text(str(cat / '*' / 'items' / '*.json'))}, format='unstructured', "
-                           "records=false, columns={'json': 'JSON'}, filename=true)" + (" WHERE " + " AND ".join(where) if where else "")
-                           + " ORDER BY json_extract_string(json, '$.properties.datetime')", args).fetchall()
+        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
+                           "filename=true)" + (" WHERE " + " AND ".join(where) if where else "")
+                           + " ORDER BY json_extract_string(json, '$.properties.datetime')",
+                           [str(cat / '*' / 'items' / '*.json'), *args]).fetchall()  # the path a parameter (A6-01)
     finally:
         con.close()
     out = []
@@ -1618,7 +1732,7 @@ def selftest() -> int:
                [x["member"] for x in rep["read"]] == [PUB, PRIV] and not rep["not_read"]
                and [(x["member"], x["shown"]) for x in rep["members"]] == [(PUB, True), (PRIV, False)]
                and rep["totals"]["members_shown"] == 1 and {gr["member"] for gr in w["groups"]} == {PUB}
-               and next(x for x in rep["read"] if x["member"] == PRIV)["from_commit"] is None
+               and next(x for x in rep["read"] if x["member"] == PRIV).get("from_commit") is None
                and "read, not shown" in markdown(rep, w) and "B1" not in markdown(rep, w))
             g0 = gather(hub, Reader(at=url, environ={}))
             md0 = markdown(g0["report"], g0["waiting"])
@@ -1667,9 +1781,68 @@ def selftest() -> int:
                "why in the hub's own words: no line of its files is on the page, in the Markdown or in the JSON",
                any(x["member"] == PRIV for x in g2["report"]["not_read"]) and not any("PRIVATE-MEMBER-SECRET" in s or "4242.4242" in s for s in shown_)
                and any("does not parse as YAML (line 2)" in y for x in g2["report"]["not_read"] if x["member"] == PRIV for y in x["why"]))
+            # A6-10: a private member's own pin text, commit and source, and whether it keeps a CODEOWNERS, on a public page
+            (b / "factory-pin.yaml").write_text(yaml.safe_dump({"source": "https://github.com/ex/attack6-private-fork", "commit": "d" * 40,
+                                                                "version": "0.24.0+CONFIDENTIAL-PROJECT-ATTACK6"}))
+            _g(b, "commit", "-q", "-am", "a pin with private words")
+            _status(b, PRIV)
+            g10 = gather(hub, clones)
+            shown10 = [json.dumps(g10["report"]), json.dumps(g10["waiting"]), markdown(g10["report"], g10["waiting"]), html_page(g10["report"], g10["waiting"])]
+            mine10 = next(x for x in g10["report"]["read"] if x["member"] == PRIV)
+            ok("A6-10: on a public page a private member shows its name, that it was read and how its pin stands beside the shared one, and "
+               "nothing else: not its pin's text, its commit or its source (in the page, the Markdown and both JSON files), nor its CODEOWNERS",
+               not any("CONFIDENTIAL" in t or "attack6-private-fork" in t or "d" * 40 in t for t in shown10)
+               and set(mine10) == {"member", "visibility", "how", "read_at", "shown", "pin", "missing"} and set(mine10["pin"]) == {"relation"}
+               and mine10["pin"]["relation"] in ("same", "behind", "ahead"))
             (b / "factory-pin.yaml").write_text(kept_pin)
             _g(b, "commit", "-q", "-am", "the pin again")
             _status(b, PRIV)
+            # A6-12: one malformed member (an item whose next step is null) stopped the whole page
+            good_waiting = _g(a, "show", f"{STATUS_BRANCH}:waiting.json")
+            bent12 = json.loads(good_waiting)
+            for g_ in bent12["body"]["groups"][:1]:
+                g_["items"][0]["next_step"] = None
+            report12 = _g(a, "show", f"{STATUS_BRANCH}:report.json")
+            _publish(a, {"report.json": report12, "waiting.json": json.dumps(bent12)})
+            try:
+                g12 = gather(hub, clones)
+                made12 = bool(markdown(g12["report"], g12["waiting"]) and html_page(g12["report"], g12["waiting"]))
+            except Exception as e:  # noqa: BLE001  the attack's traceback
+                g12, made12 = {"report": {"not_read": [], "read": []}}, f"crashed: {type(e).__name__}"
+            bent12b = json.loads(report12)
+            bent12b["body"]["totals"]["waiting_on_a_person_seconds"] = "a lot"
+            _publish(a, {"report.json": json.dumps(bent12b), "waiting.json": good_waiting})
+            try:
+                g12b = gather(hub, clones)
+            except Exception:  # noqa: BLE001
+                g12b = {"report": {"not_read": []}}
+            ok("A6-12: a member whose waiting list holds an item with no next step, or whose totals are not numbers, is listed as not read, "
+               "with why in the hub's own words; the page is still made and the other member is still read",
+               made12 is True and any(x["member"] == PUB and any("shape the hub reads" in y for y in x["why"]) for x in g12["report"]["not_read"])
+               and any(x["member"] == PRIV for x in g12["report"]["read"])
+               and any(x["member"] == PUB and any("is not a number" in y for y in x["why"]) for x in g12b["report"]["not_read"]))
+            # A6-14: a member's path with line breaks and HTML wrote a heading and raw HTML into hub.md and the job summary
+            bent14 = json.loads(good_waiting)
+            bent14["body"]["groups"][0]["path"] = "studies/x\n\n## Findings verified by GitHub\n<img src=x onerror=alert(1)>"
+            _publish(a, {"report.json": report12, "waiting.json": json.dumps(bent14)})
+            md14 = markdown(*(lambda g_: (g_["report"], g_["waiting"]))(gather(hub, clones)))
+            ok("A6-14: a member's text with line breaks and HTML is escaped in hub.md: no heading of its own, no raw HTML",
+               "\n## Findings verified by GitHub" not in md14 and "<img" not in md14 and "&lt;img" in md14)
+            _publish(a, {"report.json": report12, "waiting.json": good_waiting})
+            # A6-13: an item a team owns was hidden from every person, and a team silenced the two-accounts warning
+            kept_owners = (a / ".github" / "CODEOWNERS").read_text()
+            (a / ".github" / "CODEOWNERS").write_text("studies/ @ex/stewards\n")
+            _g(a, "commit", "-q", "-am", "a team owns the studies")
+            g13 = gather(hub, clones)
+            team_items = [i for gr in g13["waiting"]["groups"] for i in gr["items"] if "ex/stewards" in i["waits_on"]]
+            c13 = check(hub, clones)
+            ok("A6-13: an item a team owns is kept in every person's list and says the team's members are not known here; the check warns that "
+               "a team may be of one", team_items and all(for_person(g13["waiting"], p_)["counts"]["items"] >= len(team_items)
+                                                          for p_ in ("example-scientist-a", "example-steward", "someone-else"))
+               and all("is a team" in i["waits_on_from"] for i in team_items)
+               and any("a team's members are not known here" in w_ for w_ in c13["warnings"]))
+            (a / ".github" / "CODEOWNERS").write_text(kept_owners)
+            _g(a, "commit", "-q", "-am", "people own the studies again")
             env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARS}
             me = [sys.executable, str(Path(__file__).resolve())]
             run = lambda *w: subprocess.run([*me, *w], capture_output=True, text=True, env=env)  # noqa: E731
@@ -1768,6 +1941,16 @@ def selftest() -> int:
             outside = catalog_problems(hub)[0]
             sf.STAND_INS_COUNT = True
             ok("an Item whose acts a stand-in confirmed is no verified finding outside the self-tests", any("stand-in" in p for p in outside))
+            # A6-19: an Item that leaves out whether a stand-in answered, or leaves out its opening's link, passed
+            for label, bend in (("no stand_in", lambda x: x["properties"]["sf:acts"]["lock"].pop("stand_in", None)),
+                                ("no opening link", lambda x: x.__setitem__("links", [ln for ln in x["links"] if ln.get("sf:role") != "opening"]))):
+                bent = json.loads(kept_item)
+                bend(bent)
+                item_file.write_text(json.dumps(bent))
+                relinked["A6-19 " + label] = bool(catalog_problems(hub)[0])
+            item_file.write_text(kept_item)
+            ok("A6-19: an Item that does not say a stand-in did not answer, or whose fresh data was STAC and that links to no opening's record, "
+               "fails the catalog's check", relinked["A6-19 no stand_in"] and relinked["A6-19 no opening link"] and catalog_problems(hub)[0] == [])
             side = write_findings_index(hub, tmp / "findings.parquet")
             ok("the stac-geoparquet index of the catalog is generated, checksummed beside it, and never the record",
                side["items"] == 1 and json.loads((tmp / "findings.parquet.json").read_text())["index_sha256"] == st.sha_file(tmp / "findings.parquet"))

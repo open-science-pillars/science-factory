@@ -87,6 +87,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -422,9 +460,20 @@ def plain(rec: dict) -> dict:
             "observed": rec.get("observed"), "at": rec.get("at")}
 
 
+def study_logs(repo: Path) -> list:
+    """Every study log in the repository, wherever it is kept (A6-21): studies/NAME, a folder deeper (studies/group/NAME), or
+    elsewhere. Git's own folder and hidden folders are not walked."""
+    out = []
+    for base, dirs, files in os.walk(repo):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        if "study-log.jsonl" in files:
+            out.append(Path(base) / "study-log.jsonl")
+    return sorted(out)
+
+
 def locked_studies(repo: Path) -> list:
     out = []
-    for log in sorted((repo / "studies").glob("*/study-log.jsonl")) if (repo / "studies").is_dir() else []:
+    for log in study_logs(Path(repo)):
         try:
             ev = sf.Study(log.parent).events()
         except Refused:
@@ -857,6 +906,15 @@ def selftest() -> int:
                                                                         "commit_before_update": before}]
               and "a person carried it on that version" in done["body"] and done["to"]["commit"] == v4)
         check("an unknown study cannot be carried", any("not a locked study" in r for r in cmd_status(args(locked_repo, carry_on_old_version=["studies/NOPE"]))["refused"]))
+        # A6-21: a study kept deeper than studies/NAME, or outside studies/, was not seen, and an update or a bump went through
+        deep_repo = study_repo("deep")
+        for where_ in ("studies/group/S2", "elsewhere/S3"):
+            (deep_repo / where_).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(study.d, deep_repo / where_)
+        found_ = {x["study"] for x in locked_studies(deep_repo)}
+        check("A6-21: a locked study is found wherever its log is kept: studies/group/S2 and elsewhere/S3 both block an update",
+              found_ == {"studies/group/S2", "elsewhere/S3"}
+              and {"studies/group/S2", "elsewhere/S3"} <= {r.split(" is locked")[0] for r in cmd_status(args(deep_repo))["refused"]})
 
         # 4b. references are this repository's own: an update keeps them and takes none of upstream's
         src = t / "skill-source"
