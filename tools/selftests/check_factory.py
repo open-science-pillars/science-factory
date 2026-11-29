@@ -625,8 +625,8 @@ def selftest() -> int:
         results.append(("A6-09: every tool and harness script that starts itself again runs tools/_start.py first, which holds the guard before the "
                         f"restart and before any package is imported ({len(every)} files)",
                         len(every) >= 24 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
-                        and start_.index("_SF_OS.execv(sys.executable, _again)") < start_.index("_uv_set = _uv_choosing(os.environ)")
-                        < start_.index("_cfg = _uv_config_refusal()") < start_.index("import importlib")))
+                        and -1 < start_.find("_SF_OS.execv(sys.executable, _again)") < start_.find("_uv_set = _uv_choosing(os.environ)")
+                        < start_.find("_cfg = _uv_config_refusal()") < start_.find("import importlib")))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
