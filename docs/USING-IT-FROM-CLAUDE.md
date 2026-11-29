@@ -1,6 +1,6 @@
 # Using it from Claude
 
-`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Twelve tools read (what waits on you, here or across a group's hub, where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, the definition's version and validity, what the registry of openings says, and a dataset's timeline: each period working, fresh, set aside, held out or spent, and by whom); three take in work (your request, the fresh data proposed from metadata, the start of an exploration). What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
+`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Twelve tools read: what waits on you (here or across a group's hub), where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, the definition's version and validity, what it takes by reference, what the registry of openings says, and a dataset's timeline. Three take in work: your request, the fresh data proposed from metadata, the start of an exploration. What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
 
 ## In Claude Code
 
@@ -44,4 +44,4 @@ Standings come in the tools' words: with a read token in the server's environmen
 
 ## Why your acts are not tools
 
-The so what, the lock and the signature each say that a person decided, and they are worth something because GitHub, not a typed name, says who decided. A tool the agent could call would let a conversation make them, and the agent would be typing your name. So no tool records, prepares or verifies one, opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.
+The so what, the lock and the signature each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool records, prepares or verifies one, opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.

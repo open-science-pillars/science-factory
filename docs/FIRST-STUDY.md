@@ -11,11 +11,11 @@ A confirming study tests one claim, stated in advance, once, on fresh data. Make
 - **A tracking issue** there, for the two log fingerprints.
 - **A read token**: fine-grained, this repository only, read access to Contents and Pull requests, given as `GH_TOKEN` only to the commands below that carry it.
 - `git`, `uv`, and bash or zsh.
-- **A second person.** GitHub never counts a pull request's author, so whoever opens the lock or signature request cannot approve it (below).
+- **A second person**, below.
 
 ## The second person
 
-Each act needs an approval by somebody other than the person who opened its pull request, so a repository with one person can lock nothing for real (practice still works). Name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, and the group's rule says who answers. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. `uv run tools/hub.py check` warns of a member that names only one person.
+GitHub never counts a pull request's author, so each act needs an approval by somebody other than whoever opened it, and a repository with one person can lock nothing for real (practice still works). Name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, the group's rule says who answers, and `uv run tools/hub.py check` warns of a member that names only one person.
 
 ## Set up, once
 
@@ -26,19 +26,19 @@ cp -r science-factory/tools science-factory/factory science-factory/methods my-s
 mkdir -p my-science/examples/stand-alone
 cp -r science-factory/examples/stand-alone/system-trial my-science/examples/stand-alone/
 cd my-science
-sed -e 's|example-org/example-studies|OWNER/REPO|' -e 's|^version: 0\.34\.0 |version: 0.34.0+local.1 |' \
+sed -e 's|example-org/example-studies|OWNER/REPO|' -e 's|^version: \([0-9.]*\) |version: \1+local.1 |' \
   factory/factory.yaml > factory.yaml.new
 mv factory.yaml.new factory/factory.yaml
 uv run tools/sf.py log-change --study studies/SETUP --by human:YOUR-ID --log factory/change-log.jsonl \
   --problem "the definition names the example repository" \
-  --change "repository: the platform the acts share (procedure.platform) names OWNER/REPO, as version 0.34.0+local.1" \
+  --change "repository: the platform the acts share (procedure.platform) names OWNER/REPO, under a +local.1 version" \
   --rationale "the acts are verified on the repository where the studies live" \
   --predicted "check_factory.py says VALID"
 uv run tools/check_factory.py
 uv run tools/factory_update.py pin --repo . --source ../science-factory
 ```
 
-Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID` (the trial's plan is copied because the shipped benchmarks name it). Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`; the pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
+Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID`. The trial's plan is copied because the shipped benchmarks name it. Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`. The pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
 
 In every shell you use for the study:
 
@@ -89,6 +89,8 @@ git push -u origin trial-1
 ## 2. You: read, approve, merge. That is the lock.
 
 Read the evidence summary the check posts (also `$W/lock-request/EVIDENCE.md`): the question, each rule with its criteria and measured rates, the fresh data (here a blind case made at the opening), what is held out and every change to it, every figure with its caption, the code by checksum, the definition and its models, the open notes. Look at each figure yourself: a table can agree with a claim a picture shows is wrong. Approve and merge; nothing is typed.
+
+![The first part of a lock request's evidence summary, from the stand-alone example's study: the question, the fit note, each rule with its criteria and measured rates, the fresh data (a blind case sealed at the opening, and no registry asked), what is held out, the receipts by checksum, and the rehearsal's figure with its caption.](screenshots/lock-request-evidence.png)
 
 The workflow's `record` job writes the lock into the log on `main`, asks GitHub, and prints a fingerprint `SEQ:HASH`: post it on the tracking issue. `GH_TOKEN=YOUR-READ-TOKEN sf status --study $W` asks GitHub for the lock's standing (without the token it can say no more than `merge found, people not verified`); it must be `verified` before the opening.
 
@@ -160,7 +162,7 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## A study of your own: the fresh data proposed
 
-A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data, which the analysis agent proposes from a STAC description of the data before the first test (skill `propose-fresh-data`; `fresh_data.py describe --stac DIR` writes one from a file's date column):
+A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data. The analysis agent proposes it from a STAC description of the data before the first test (skill `propose-fresh-data`; `fresh_data.py describe --stac DIR` writes one from a file's date column):
 
 ```
 uv run tools/fresh_data.py propose --metadata YOUR-STAC/collection.json --kind later-period --from 2025-01-01 \
@@ -168,6 +170,10 @@ uv run tools/fresh_data.py propose --metadata YOUR-STAC/collection.json --kind l
   --by agent:analysis --model $M --out studies/STUDY-1-fresh-data.yaml --studies studies
 ```
 
-The plan names it under `data.held_out` as `fresh_data: ../STUDY-1-fresh-data.yaml`; a study from an exploration names the hand-over's copy ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md)) and needs the person's `worth-confirming` at the lock request, the lock and the opening. Other kinds: `--kind next-release --release NAME`, `--kind another-site --sites A,B`, `--kind random --fraction 0.2` (the tool draws nothing yet: the opening draws the members from the lock's merge commit). A next release is proposed before the start and given to it with the data as it stands, `sf start ... --fresh-data studies/STUDY-1-fresh-data.yaml --working-data <the file>`, binding the cut-off and the file's checksum from the first event (a hand-over brings both from the exploration's start). The opening then refuses a working file changed since the lock, says `waiting` with the cut-off and the periods the plan needs until the release can be out, and does not analyse data dated on or before the cut-off. Rehearse the fetch to keep only the release's own rows: an opening refused for an old date is used up. The evidence summary shows the proposal under "The fresh data that will check the idea, and why it was chosen" (a random draw is said to be made at the opening); the review agent checks it is fair first, and approving the pull request approves it.
+The plan names it under `data.held_out` as `fresh_data: ../STUDY-1-fresh-data.yaml`. A study from an exploration names the hand-over's copy ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md)), and needs the person's `worth-confirming` at the lock request, the lock and the opening. Other kinds: `--kind next-release --release NAME`, `--kind another-site --sites A,B`, `--kind random --fraction 0.2` (nothing is drawn yet: the opening draws the members from the lock's merge commit).
 
-![One dataset over three releases: working data explored freely, a release set aside and held out, spent at the opening and working data from then on, the next release fresh, and the registry of openings refusing the same data as fresh twice.](diagrams/life-of-a-dataset.svg)
+A next release is proposed before the start, and given to it with the data as it stands: `sf start ... --fresh-data studies/STUDY-1-fresh-data.yaml --working-data <the file>` binds the cut-off and the file's checksum from the first event (a hand-over brings both from the exploration's start). The opening then refuses a working file changed since the lock. Until the release can be out it says `waiting`, with the cut-off and the periods the plan needs. It does not analyse data dated on or before the cut-off, and an opening refused for an old date is used up, so rehearse the fetch to keep only the release's own rows.
+
+The evidence summary shows the proposal under "The fresh data that will check the idea, and why it was chosen" (a random draw is said to be made at the opening). The review agent checks it is fair first, and approving the pull request approves it. At any point, `openings.py timeline` shows what each period of the dataset is, and why ([WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md), row 1.47):
+
+![openings.py timeline of a gauge record described as STAC, two Items: 2024 working, explored by EXPLORATION-G; 2025 set aside by that exploration and by its proposal of the fresh data. It says it is a view, never the record, and which registry it asked.](screenshots/terminal-timeline.png)
