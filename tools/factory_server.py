@@ -123,6 +123,7 @@ ALLOW = {
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
                                                "--drop-properties", "--bbox", "--catalog", "--registry"}},
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
+    ("openings.py", "timeline"): {"options": {"--catalog", "--studies", "--registry"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
     ("extensions.py", "list"): {"options": {"--factory"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
@@ -366,6 +367,11 @@ TOOLS = [
           "(tools/openings.py check). It records nothing. Read-only.",
           {"workspace": WS, "proposal": _s("the proposal below the workspace, made from a STAC description"),
            "study": _s("the study below the workspace (studies/NAME), for when its lock was")}, ["proposal"]),
+    _tool("timeline", "The timeline of one dataset described as STAC (tools/openings.py timeline): each period, and whether it is "
+          "working, fresh, set aside, held out or spent, by which study or exploration of which factory, from the description's IDs, "
+          "datetimes and checksums, the workspace's records and the registry of openings (the server's --registry). It reads no "
+          "measured value and records nothing. Read-only.",
+          {"workspace": WS, "catalog": _s("the dataset's STAC description below the workspace (a Collection's JSON)")}, ["catalog"]),
     _tool("submit_request", "Write a request, in the person's own words, from factory/templates/request.md into requests/NAME.md of a "
           "workspace. Refuses to write over a file. It starts nothing.",
           {"workspace": WS, "name": _s("the file's name, letters, digits, - and _ (requests/NAME.md)"), "by": BY, "model": MODEL,
@@ -760,6 +766,13 @@ class Server:
         if a.get("study"):
             argv.append(f"--study={inside(ws.root, a['study'], 'study')}")
         return [run_tool(argv, ws.root)], {"says": "read only: what is merged into the registry is the record; a pull request still open is not"}
+
+    def t_timeline(self, a):
+        ws = self.ws(a)
+        argv = ["openings.py", "timeline", f"--catalog={inside(ws.root, a.get('catalog'), 'catalog')}", f"--studies={ws.root / 'studies'}", "--json"]
+        if self.registry is not None:
+            argv.append(f"--registry={self.registry}")
+        return [run_tool(argv, ws.root)], {"says": "a view of what the records say, never the record; without a registry, fresh means fresh here only"}
 
     def t_propose_fresh_data(self, a):
         ws = self.ws(a)

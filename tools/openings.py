@@ -47,6 +47,10 @@ Commands.
   record    write a study's opening as an Item, into a branch of the registry
   check     what the registry says about a proposal's Items or query
   index     write the stac-geoparquet index of the registry (never the record)
+  timeline  for one dataset described as STAC, each period: working, fresh, set
+            aside, held out or spent, and by which study or exploration and
+            factory, from the description, the local records, the study logs
+            and the registry; a view that writes nothing (Markdown, --json, --html)
   selftest  the tool tests itself, in throwaway git repositories
 
 Usage: openings.py <command> [...]; openings.py selftest
@@ -464,6 +468,210 @@ def cmd_index(a) -> None:
     print(f"index written: {a.out}, {side['items']} opening(s), sha256 {side['index_sha256'][:16]}; it is generated and never the record")
 
 
+# ---- the timeline of one dataset: each period, and what touched it ------------------------------------------------
+STATES = ("spent", "held out", "set aside", "working", "fresh")  # the strongest first: a period takes the strongest state on it
+
+
+def _jsonl(path: Path) -> list:
+    """The lines of a local record that parse as mappings; the timeline reads, and never writes, the record."""
+    out = []
+    for ln in (path.read_text(errors="replace").splitlines() if path.is_file() else []):
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def _overlaps(a0, a1, b0, b1) -> bool:
+    return (a0 or dt.date.min) <= (b1 or dt.date.max) and (b0 or dt.date.min) <= (a1 or dt.date.max)
+
+
+def _day(text):
+    return st.day_of(text) if text and str(text) not in ("..", "") else None
+
+
+def timeline(description, studies: list | None = None, registry=None, registry_from: str | None = None) -> dict:
+    """For one dataset described as STAC: each Item's period, in order, with every record that touches it and the strongest
+    state they give it (spent, held out, set aside, working, fresh), and who did it (study or exploration, and factory). It
+    reads the description (Item IDs, datetimes and file checksums only, never another property), the local record of each
+    folder of studies (openings.jsonl and fresh-data.jsonl, and each study's log for its lock and openings) and the registry
+    of openings; it writes nothing. Whether a registry opening touches a period is decided by `touches`, the rule the lock,
+    the opening and the proposal use, given the period as one Item and its own time."""
+    desc = st.read_description(description)
+    col = desc.get("collection") or {}
+    cid = col.get("id") or next((i.get("collection") for i in desc["items"] if i.get("collection")), None)
+    key = sf.subject_key({}, {"pair": col.get("sf:subject") if isinstance(col.get("sf:subject"), dict) else {"collection": cid}})
+    periods = []
+    for it in sorted(desc["items"], key=lambda i: (st.item_span(i) or (dt.date.max, dt.date.max), i.get("id"))):
+        span = st.item_span(it)
+        sums = {s for a_ in (it.get("assets") or {}).values() if isinstance(a_, dict) for s in [st.sha_of(a_.get("file:checksum"))] if s}
+        periods.append({"item": it.get("id"), "start": span[0].isoformat() if span else None, "end": span[1].isoformat() if span else None,
+                        "files": sorted(sums), "records": []})
+
+    def mark(state, who, what, at, test=lambda p_: False):
+        for p_ in periods:
+            if test(p_):
+                p_["records"].append({"state": state, "by": who, "what": what, "at": at})
+
+    def in_window(w):
+        a0, a1 = _day((w or {}).get("start")), _day((w or {}).get("end"))
+        return lambda p_: p_["start"] and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1)
+
+    def ours(ln) -> bool:  # a local line is of this dataset by the collection it names, or, with none, by its subject
+        return ln.get("collection") == cid if ln.get("collection") else (ln.get("key") or ln.get("subject")) == key
+
+    read_studies = []
+    for folder in [Path(os.path.abspath(s_)) for s_ in studies or []]:
+        read_studies.append(str(folder))
+        for ln in _jsonl(folder / "openings.jsonl"):
+            if not ours(ln):
+                continue
+            if ln.get("kind") == "explored":
+                mark("working", f"exploration {ln.get('study')}", "explored", ln.get("at"), in_window(ln.get("window")))
+            elif ln.get("kind") == "set-aside":
+                sa = ln.get("set_aside") or {}
+                who = f"exploration {ln.get('exploration')}"
+                if sa.get("window"):
+                    mark("set aside", who, f"set aside ({sa.get('how')})", ln.get("at"), in_window(sa["window"]))
+                if sa.get("cut_off"):
+                    mark("set aside", who, f"set aside after the cut-off {sa['cut_off']}", ln.get("at"),
+                         lambda p_, c=_day(sa["cut_off"]): p_["end"] and _day(p_["end"]) > c)
+            elif ln.get("test") and ln.get("study"):
+                mark("spent", f"study {ln.get('study')} (this factory)", f"opened ({ln.get('test')})", ln.get("at"), in_window(ln.get("window")))
+        for ln in _jsonl(folder / "fresh-data.jsonl"):
+            f_ = folder / str(ln.get("file") or "")
+            try:
+                prop = sf.fresh_tool().load(f_) if f_.is_file() else None
+            except Exception:  # noqa: BLE001  a proposal that cannot be read says nothing here
+                prop = None
+            stx = (prop or {}).get("stac") or {}
+            if stx.get("collection") != cid:
+                continue
+            ids = {i["id"] for i in stx.get("items") or []}
+            mark("set aside", f"proposal {f_.name} ({ln.get('fresh_kind')})", "proposed as fresh data", ln.get("at"), lambda p_, s=ids: p_["item"] in s)
+            if not ids and stx.get("query"):
+                a0, a1 = st.interval_of(stx["query"])
+                mark("set aside", f"proposal {f_.name} ({ln.get('fresh_kind')})", "proposed as fresh data, as a query", ln.get("at"),
+                     lambda p_, a0=a0, a1=a1: p_["start"] and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1))
+        for log in sorted(folder.glob("*/study-log.jsonl")):
+            ev = _jsonl(log)
+            lock = next((e for e in reversed(ev) if e.get("kind") == "lock.recorded"), None)
+            if not lock:
+                continue
+            opened = any(e.get("kind") == "opening.finished" and e.get("seq", 0) > lock.get("seq", 0) for e in ev)
+            plan_f = log.parent / "analysis-plan.yaml"
+            try:
+                held = ((yaml.safe_load(plan_f.read_text()) or {}).get("data") or {}).get("held_out") or {} if plan_f.is_file() else {}
+                prop = sf.fresh_tool().load(log.parent / str(held.get("fresh_data"))) if held.get("fresh_data") else None
+            except Exception:  # noqa: BLE001
+                held, prop = {}, None
+            stx = (prop or {}).get("stac") or {}
+            if stx.get("collection") != cid:
+                continue
+            ids = {i["id"] for i in stx.get("items") or []}
+            route = (lock.get("data") or {}).get("route") or sf.PRACTICE
+            how = "practice" if route == sf.PRACTICE else "a pull request; its standing is GitHub's, not asked here"
+            if not opened:
+                mark("held out", f"study {log.parent.name} (locked, {how})", "in the locked plan, not yet opened", lock.get("at"), lambda p_, s=ids: p_["item"] in s)
+    registry_words, read_registry = None, None
+    if registry:
+        read_registry = str(Path(os.path.abspath(registry)))
+        for o in openings_in(Path(registry)):
+            pr = o.get("properties") or {}
+            fac = pr.get("sf:factory") or {}
+            who = f"study {pr.get('sf:study')} of {fac.get('alias') or fac.get('name') or 'a factory'}"
+            for p_ in periods:
+                want = {"collection": cid, "ids": {p_["item"]}, "sums": set(p_["files"]),
+                        "query": {"datetime": f"{p_['start']}/{p_['end']}" if p_["start"] else None, "bbox": None}}
+                how, _named = touches(o, want)
+                if how:
+                    p_["records"].append({"state": "spent", "by": who, "what": "opened: " + "; ".join(how) + (" (in practice)" if pr.get("sf:practice") else
+                                          ", as the registry records it (its standing is the registry's words; GitHub is not asked here)"),
+                                          "at": pr.get("datetime")})
+        registry_words = f"the registry of openings at {read_registry}" + (f" ({registry_from})" if registry_from else "")
+    for p_ in periods:
+        states = [r["state"] for r in p_["records"]]
+        p_["state"] = next((s_ for s_ in STATES if s_ in states), "fresh")
+        if p_["state"] == "fresh":
+            p_["fresh_how"] = "fresh: no record read here touches it" + ("" if registry else "; no shared registry was asked, so fresh here only")
+        p_["records"].sort(key=lambda r: (STATES.index(r["state"]), str(r["at"])))
+    return {"collection": cid, "subject_key": key, "description": str(Path(os.path.abspath(description))), "description_sha256": desc["sha256"],
+            "studies_read": read_studies, "registry": registry_words or "none asked: what is fresh here is fresh only in the records read",
+            "periods": periods, "says": "a view, never the record: it writes nothing, and reads no measured value"}
+
+
+def registry_timelines(registry, withheld_repositories=()) -> list:
+    """The timeline of each dataset a registry of openings holds, with no description beside it (a hub's): each Item an opening
+    names (its `derived_from` links, or the query where none), with every opening of it, spent, and who opened it. A study of
+    a repository in `withheld_repositories` (a private member, on a public page) is named only as such."""
+    by_col = {}
+    for o in openings_in(Path(registry)):
+        pr = o.get("properties") or {}
+        cid = o.get("collection") or pr.get("sf:collection") or "unnamed"
+        fac = pr.get("sf:factory") or {}
+        who = ("a study of a private member" if fac.get("repository") in set(withheld_repositories)
+               else f"study {pr.get('sf:study')} of {fac.get('alias') or fac.get('name') or 'a factory'}")
+        names = [ln.get("sf:item") for ln in o.get("links") or [] if ln.get("rel") == "derived_from" and ln.get("sf:item")]
+        q = (pr.get("sf:query") or {}).get("datetime")
+        for name in names or [f"the query {q}" if q else "what it opened"]:
+            row = by_col.setdefault(cid, {}).setdefault(name, {"item": name, "start": None, "end": None, "files": [], "records": [], "state": "spent"})
+            row["records"].append({"state": "spent", "by": who, "what": "opened" + (" (in practice)" if pr.get("sf:practice") else ""),
+                                   "at": pr.get("datetime")})
+    return [{"collection": cid, "description": None, "studies_read": [], "registry": f"the registry of openings at {Path(registry).resolve()}",
+             "periods": [rows[k] for k in sorted(rows)], "says": "a view of the registry alone, never the record: an Item no opening names "
+             "is not listed, and nothing here says it is fresh"} for cid, rows in sorted(by_col.items())]
+
+
+def timeline_markdown(tl: dict) -> str:
+    rows = [f"## The timeline of `{tl['collection']}`", "",
+            f"Read: the description ({len(tl['periods'])} Items), the records of {len(tl['studies_read'])} folder(s) of studies, and "
+            f"{tl['registry']}. {tl['says'].capitalize()}.", "", "| Period | Item | State | By whom, and how |", "|---|---|---|---|"]
+    esc = lambda s: str(s).replace("|", "\\|").replace("\n", " ")  # noqa: E731
+    for p_ in tl["periods"]:
+        who = "; ".join(f"{r['state']}: {r['by']}, {r['what']}" + (f" ({r['at']})" if r.get("at") else "") for r in p_["records"]) or p_.get("fresh_how", "")
+        rows.append(f"| {p_['start']} to {p_['end']} | {esc(p_['item'])} | {p_['state']} | {esc(who)} |")
+    return "\n".join(rows) + "\n"
+
+
+def timeline_html(tl: dict) -> str:
+    import html as h
+    cells = "".join(f"<tr class='{h.escape(p_['state'].replace(' ', '-'))}'><td>{h.escape(str(p_['start']))} to {h.escape(str(p_['end']))}</td>"
+                    f"<td>{h.escape(str(p_['item']))}</td><td>{h.escape(p_['state'])}</td><td>"
+                    + "<br>".join(h.escape(f"{r['state']}: {r['by']}, {r['what']}") for r in p_["records"]) + (h.escape(p_.get("fresh_how", "")))
+                    + "</td></tr>" for p_ in tl["periods"])
+    return (f"<section class='timeline'><h2>The timeline of {h.escape(str(tl['collection']))}</h2><p>{h.escape(tl['registry'])}. "
+            f"{h.escape(tl['says'])}.</p><table><tr><th>Period</th><th>Item</th><th>State</th><th>By whom, and how</th></tr>{cells}</table></section>")
+
+
+def cmd_timeline(a) -> None:
+    reg, said = a.registry, "given with --registry"
+    if not reg:
+        reg = registry_of_definition()
+        said = "the registry the definition names" if reg else None
+    tl = timeline(a.catalog, a.studies or [], reg, said)
+    if a.json:
+        print(json.dumps(tl, indent=1))
+    elif a.html:
+        print("<!DOCTYPE html><html><head><meta charset='utf-8'><title>timeline</title></head><body>" + timeline_html(tl) + "</body></html>")
+    else:
+        print(timeline_markdown(tl), end="")
+
+
+def registry_of_definition(factory: Path | None = None):
+    """The registry of openings the definition names (`home.registry` in factory.yaml: a path from the repository's top, or
+    none), or None. A command asks it whenever it is declared; `--registry` stays, to name another."""
+    f = Path(factory or sf.FACTORY)
+    try:
+        spec = yaml.safe_load((f / "factory.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    reg = ((spec.get("home") or {}).get("registry")) if isinstance(spec.get("home"), dict) else None
+    return str((f.parent / reg).resolve()) if reg else None
+
+
 # ---- self-test ----------------------------------------------------------------------------------------------------
 def selftest(*args, **kwargs) -> int:
     """The tool tests itself: tools/selftests/openings.py, run from its source text in this tool's own globals."""
@@ -493,6 +701,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--registry", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_index)
+    p = sub.add_parser("timeline", allow_abbrev=False, help="each period of one dataset: working, fresh, set aside or spent, and by whom")
+    p.add_argument("--catalog", required=True, help="the dataset's STAC description (a Collection's JSON, a Catalog, NDJSON of Items)")
+    p.add_argument("--studies", action="append", default=None, help="a folder of studies whose records are read; repeatable")
+    p.add_argument("--registry", default=None, help="a clone of the registry of openings (default: the one the definition names, if any)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--html", action="store_true")
+    p.set_defaults(fn=cmd_timeline)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")
     return ap
 

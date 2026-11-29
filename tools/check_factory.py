@@ -482,7 +482,7 @@ STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
     "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "stewards": TEXT, "holds": ("map", TEXT),
-                   "shared_across_factories": STRINGS, "not_yet_shared": TEXT},
+                   "shared_across_factories": STRINGS, "registry": TEXT},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
         "coordinator!": TEXT, "study_kinds": ("map", TEXT),

@@ -113,6 +113,39 @@ def selftest() -> int:
             ok("once merged, a set aside opened by one factory is refused as fresh by the other, in plain words",
                "NOT FRESH" in (r := refusal(proposal, b_ws, "later-b", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
                and "STUDY-A of the factory" in r and "the Item gauge-2025" in r)
+            # the timeline of the dataset: each period, through the same rule (`touches`) the check uses
+            def tree_state(*roots):
+                return {str(q): q.stat().st_mtime_ns for r_ in roots for q in sorted(Path(r_).rglob("*")) if q.is_file() and ".git" not in q.parts}
+            before_tl = tree_state(reg, a_ws / "studies", b_ws / "studies")
+            tl = timeline(cat / "collection.json", [a_ws / "studies", b_ws / "studies"], reg)
+            by_item = {p_["item"]: p_ for p_ in tl["periods"]}
+            told = check(reg, fd.load(b_ws / "proposals" / "later-b0.yaml"))
+            ok("the timeline says spent exactly where the registry's check says not fresh, by whom, and fresh where nothing touches a period",
+               [p_["item"] for p_ in tl["periods"]] == ["gauge-2024", "gauge-2025"] and by_item["gauge-2025"]["state"] == "spent"
+               and any(r["state"] == "spent" and "STUDY-A" in r["by"] and "the Item gauge-2025" in r["what"] for r in by_item["gauge-2025"]["records"])
+               and bool(told["before"]) and by_item["gauge-2024"]["state"] == "fresh")
+            ok("it lists every record on a period, the local ones too: the opening on factory A's record (by its collection) and factory B's "
+               "proposal of the same year",
+               any(r["state"] == "spent" and "(this factory)" in r["by"] for r in by_item["gauge-2025"]["records"])
+               and any(r["state"] == "set aside" and "later-b0.yaml" in r["by"] for r in by_item["gauge-2025"]["records"])
+               and any(ln.get("collection") == "river-gauge" for ln in sf.record_lines(sa) if ln.get("test")))
+            alone = timeline(cat / "collection.json", [b_ws / "studies"], None)
+            ok("with no registry asked it never says fresh by omission: a period is fresh here only, and says so; without factory A's record "
+               "factory B's view of 2025 is its own proposal",
+               {p_["item"]: p_["state"] for p_ in alone["periods"]} == {"gauge-2024": "fresh", "gauge-2025": "set aside"}
+               and "no shared registry was asked" in alone["periods"][0]["fresh_how"] and alone["registry"].startswith("none asked"))
+            md, page = timeline_markdown(tl), timeline_html(tl)
+            ok("the timeline writes nothing, and its Markdown and HTML name the periods, states and studies and no measured value",
+               tree_state(reg, a_ws / "studies", b_ws / "studies") == before_tl and "| 2025-01-01 to 2025-12-01 | gauge-2025 | spent |" in md
+               and "<td>spent</td>" in page and "sf:count" not in md + page and "stage" not in md + page)
+            rt = registry_timelines(reg)
+            fac_repo = (openings_in(reg)[0]["properties"].get("sf:factory") or {}).get("repository")
+            hidden = registry_timelines(reg, [fac_repo])
+            ok("a hub's timeline, from its registry alone, lists each Item an opening names and who opened it; on a public page a private "
+               "member's study is named only as a private member's (R6-10), and nothing is called fresh",
+               [tl_["collection"] for tl_ in rt] == ["river-gauge"] and [p_["item"] for p_ in rt[0]["periods"]] == ["gauge-2025"]
+               and "STUDY-A" in rt[0]["periods"][0]["records"][0]["by"] and hidden[0]["periods"][0]["records"][0]["by"] == "a study of a private member"
+               and "STUDY-A" not in json.dumps(hidden) and "fresh" not in json.dumps([p_["state"] for p_ in rt[0]["periods"]]))
             # A6-06: an opening by a study with this study's ID in another factory was left out as this study's own
             reg6 = init(tmp / "reg-a6-06")
             (reg6 / "other-factory-STUDY-1.json").write_text(json.dumps({

@@ -49,6 +49,20 @@ def openings_tool():
     return neighbour("openings")
 
 
+def registry_named(a, proposal: dict | None) -> tuple:
+    """(the registry of openings to ask, where it was named): `--registry`, or else the one the definition names
+    (`home.registry`), which is asked whenever it is named and the fresh data was described as STAC; (None, why) otherwise."""
+    if getattr(a, "registry", None):
+        return a.registry, "given with --registry"
+    named = openings_tool().registry_of_definition(Path(getattr(a, "factory", None) or FACTORY))
+    if not named:
+        return None, "No registry of openings was named (`--registry`, or `home.registry` in the definition)"
+    if not (proposal or {}).get("stac"):
+        return None, (f"The definition names a registry of openings ({named}), which matches data described as STAC; this plan's fresh "
+                      "data was not, so it was not asked")
+    return named, "the registry the definition names"
+
+
 def ask_registry(registry, proposal: dict | None, lock_at: str | None, study_id: str) -> dict:
     """The registry of openings, asked about a plan's fresh data (tools/openings.py `check`); a refusal there is one here."""
     if not proposal or not proposal.get("stac"):

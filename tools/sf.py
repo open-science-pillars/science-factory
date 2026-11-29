@@ -1469,7 +1469,7 @@ def build_parser() -> argparse.ArgumentParser:
     platform_rec = (["--platform-record"], {"default": None, "dest": "platform_record",
                                             "help": "the JSON file the recording job wrote from the platform's record of the pull request. "
                                                     "The names in it are recorded as handed to the tool and verify nothing"})
-    registry = (["--registry"], {"default": None, "help": "a clone of the shared registry of openings (tools/openings.py): asked whether "
+    registry = (["--registry"], {"default": None, "help": "an override: by default the registry the definition names (`home.registry`), if any. A clone of the shared registry of openings (tools/openings.py): asked whether "
                                                           "another study opened this fresh data; its answer is in the request in words"})
     add("request-lock", cmd_request_lock, by, proc, registry)
     add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}))

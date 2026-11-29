@@ -712,14 +712,19 @@ def lock_evidence(study: Study, a) -> dict:
                "request and the proposal's checksum: nobody can choose them" if fresh.get("to_be_drawn_at_the_lock") else ""))
     else:
         say("the fresh data: the plan names no proposal (`data.held_out.fresh_data`), so nothing records who chose it or why")
-    if getattr(a, "registry", None):
-        said = ask_registry(a.registry, (fresh or {}).get("proposal"), None, plan["study"])
+    reg_, reg_from = registry_named(a, (fresh or {}).get("proposal"))
+    if reg_:
+        said = ask_registry(reg_, (fresh or {}).get("proposal"), None, plan["study"])
         if said["before"]:
             raise Refused("the lock is refused, and nothing was written: " + said["words"])
         registry = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"]}
-    else:
+        if reg_from != "given with --registry":
+            registry["words"] += f" (asked because {reg_from}.)"
+    elif reg_from.startswith("No registry"):
         registry = {"asked": None, "words": "No registry of openings was named (`--registry`): whether another factory has opened this "
                                             "data was not checked."}
+    else:
+        registry = {"asked": None, "words": reg_from + "."}
     say("the registry of openings: " + registry["words"])
     say("what is held out, and every change to it this study's log knows:")
     for line in held_out_in_words(held_out_block(plan)["block"]):
@@ -1376,6 +1381,12 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     key = subject_key(plan, spec)
     line = {"study": plan["study"], "dir": study.d.name, "test": test, "key": key, "window": window_for(plan, spec),
             "at": started_ev["at"], "started": f"{started_ev['seq']}:{started_ev['hash']}"}
+    try:  # the dataset, where the fresh data was described as STAC: the timeline matches the local record by it (openings.py)
+        cid_ = ((fresh_data_of(study, plan) or {}).get("proposal") or {}).get("stac", {}).get("collection")
+    except Refused:
+        cid_ = None
+    if cid_:
+        line["collection"] = cid_
     if is_system_trial(plan):  # a blind test case is made at its own opening: each trial is its own subject
         line["study_kind"] = "system_trial"
         line["key"] = json.dumps({"pair": json.loads(key), "sealed at the opening": line["started"]}, sort_keys=True)
@@ -1395,9 +1406,10 @@ def cmd_open_held_out(study: Study, a) -> None:
     if not spec:
         raise Refused(f"{a.test} is not in the plan")
     registry_said = None
-    if getattr(a, "registry", None):  # asked before anything is started: a refusal here uses nothing up
+    reg_, _reg_from = registry_named(a, (fresh_data_of(study, plan) or {}).get("proposal"))
+    if reg_:  # asked before anything is started: a refusal here uses nothing up
         lock_ = study.last("lock.recorded")
-        registry_said = ask_registry(a.registry, (fresh_data_of(study, plan) or {}).get("proposal"), lock_["at"] if lock_ else None, plan["study"])
+        registry_said = ask_registry(reg_, (fresh_data_of(study, plan) or {}).get("proposal"), lock_["at"] if lock_ else None, plan["study"])
         if registry_said["before"]:
             raise Refused("the opening is refused, and nothing is used up: " + registry_said["words"])
     with study.held() as f:

@@ -44,7 +44,9 @@ The JSON (`--json`), schema `science-factory/report/v1`:
    "explorations": [the same, with "checks" holding the lead's overclaiming check],
    "totals": {"by_stage", "by_outcome", "seconds_by_stage", "waiting_on_a_person_seconds",
               "models_by_stage", "models_declared", "cost_by_stage" or null, "cost_note",
-              "overclaiming": {"studies", "explorations"}, "checks": {check: {result: n}}}}
+              "overclaiming": {"studies", "explorations"}, "checks": {check: {result: n}}},
+   "timelines": [the timeline of each dataset the workspace's proposals described as STAC, as `openings.py timeline
+                 --json` gives it: {"collection", "periods": [{"item", "start", "end", "state", "records"}], "registry", ...}]}
 """
 import sys
 
@@ -241,7 +243,32 @@ def report(ws: Path, factory: Path) -> dict:
                                                                  "stage; declared by whoever called the tools, like the model, and proven by nothing. "
                                                                  "An event with none adds nothing, so a sum covers only the events that carried one.")
     return {"schema": SCHEMA, "made_at": made_at, "workspace": str(ws), "definition": {"version": stamp.get("version"), "sha256": stamp.get("sha256")},
-            "why_no_score": WHY_NO_SCORE, "studies": st, "explorations": ex, "totals": tot}
+            "why_no_score": WHY_NO_SCORE, "studies": st, "explorations": ex, "totals": tot, "timelines": timelines(ws, factory)}
+
+
+def timelines(ws: Path, factory: Path) -> list:
+    """The timeline of each dataset this workspace's proposals described as STAC (tools/openings.py timeline), one for each
+    description, read from the workspace's records and the registry the definition names, if any."""
+    openings = neighbour("openings")
+    studies = ws / "studies"
+    descs = []
+    for ln in waiting.explore.record_lines(studies / "fresh-data.jsonl") if (studies / "fresh-data.jsonl").is_file() else []:
+        f = studies / str(ln.get("file") or "")
+        try:
+            cat = ((sf.fresh_tool().load(f).get("stac") or {}).get("catalog")) if f.is_file() else None
+        except Exception:  # noqa: BLE001  a proposal that cannot be read names no dataset here
+            cat = None
+        if cat and not str(cat).startswith(("http://", "https://")):
+            d = (f.parent / str(cat)).resolve()
+            if d.is_file() and d not in descs:
+                descs.append(d)
+    out = []
+    for d in descs:
+        try:
+            out.append(openings.timeline(d, [studies], openings.registry_of_definition(factory), "the registry the definition names"))
+        except Exception as e:  # noqa: BLE001  a description or registry that cannot be read is said, not left out
+            out.append({"collection": None, "description": str(d), "periods": [], "registry": "", "says": f"not read: {type(e).__name__}"})
+    return out
 
 
 # ---------------------------------------------------------------- rendering
@@ -269,6 +296,11 @@ def tables(r: dict) -> list:
     out.append(("Each study and exploration", None, ["path", "kind", "stage", "outcome", "time so far or in all", "waiting on a person"],
                 [[x["path"], x["kind"], x["stage"], x["outcome"], span(sum(p["seconds"] for p in x["periods"])) + (" so far" if any(p["so_far"] for p in x["periods"]) else ""),
                   span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"]]))
+    for tl in r.get("timelines") or []:
+        out.append((f"The timeline of {tl.get('collection') or tl['description']}", f"Each period of the dataset, from {tl['registry'] or 'its description'}; "
+                    f"{tl['says']}.", ["period", "Item", "state", "by whom, and how"],
+                    [[f"{p_['start']} to {p_['end']}", p_["item"], p_["state"],
+                      "; ".join(f"{x['state']}: {x['by']}, {x['what']}" for x in p_["records"]) or p_.get("fresh_how", "")] for p_ in tl["periods"]]))
     return out
 
 

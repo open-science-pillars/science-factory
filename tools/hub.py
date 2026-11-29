@@ -585,10 +585,23 @@ def gather(hub, reader: Reader, show_private: bool = False) -> dict:
                            "items": items})
     groups.sort(key=lambda g: waiting_tool.at_key(g["items"][0]["since"] if g["items"] else None))
     rep = {"schema": REPORT_SCHEMA, "made_at": made_at, "hub": head, "why_no_score": report_tool.WHY_NO_SCORE, "privacy": privacy,
-           "read": read, "not_read": not_read, "members": members, "totals": tot}
+           "read": read, "not_read": not_read, "members": members, "totals": tot, "timelines": hub_timelines(hub, m, withhold)}
     wait = {"schema": WAITING_SCHEMA, "made_at": made_at, "hub": head, "privacy": privacy, "read": read, "not_read": not_read, "person": None,
             "groups": groups, "people": {}, "counts": {}, "says": SAYS}
     return {"report": rep, "waiting": counted(wait)}
+
+
+def hub_timelines(hub: Path, m: dict, withhold: bool) -> list:
+    """One timeline for each dataset in the hub's registry of openings (tools/openings.py), where the registry is a folder of
+    the hub; a private member's studies are named only as a private member's on a public page (R6-10)."""
+    place = place_of(hub, m, "openings")
+    if not place["inside"] or not (Path(place["path"]) / "catalog.json").is_file():
+        return []
+    private = [mem["repository"] for mem in m["members"] if withhold and mem["visibility"] == "private"]
+    try:
+        return openings.registry_timelines(place["path"], private)
+    except Refused as r:
+        return [{"collection": None, "periods": [], "registry": str(place["as_written"]), "says": f"the registry could not be read: {r}"}]
 
 
 def counted(w: dict) -> dict:
@@ -638,6 +651,9 @@ def report_tables(rep: dict) -> list:
                                                      "against the shared one", "on this page", "not read of it"], read_rows(rep)),
            ("Members not read", "A member that could not be read is listed here with why, and nothing of it is counted below.",
             ["member", "visibility", "read how", "why"], [[x["member"], x["visibility"], x["how"], "; ".join(x["why"])] for x in rep["not_read"]]),
+           *[(f"The timeline of {tl.get('collection')}", f"{tl['registry']}: {tl['says']}.", ["Item opened", "by whom, and how"],
+              [[p_["item"], "; ".join(f"{x['by']}, {x['what']} ({x['at']})" for x in p_["records"])] for p_ in tl["periods"]])
+             for tl in rep.get("timelines") or []],
            ("What there is, by stage", f"Over the {t['members_shown']} member(s) shown.", ["kind: stage", "how many"], [[k, n] for k, n in sorted(t["by_stage"].items())]),
            ("By outcome", "Counted, and graded by nothing.", ["outcome", "how many"], [[o, n] for o, n in t["by_outcome"].items()]),
            ("Waiting on a person, in all", None, ["", "time"], [["all members shown", span(t["waiting_on_a_person_seconds"])]])]

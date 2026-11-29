@@ -88,7 +88,7 @@ def selftest() -> int:
                                 env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN")})
         got = json.loads(cli.stdout) if cli.returncode == 0 else {}
         check("the command prints the JSON its docstring documents", got.get("schema") == SCHEMA
-              and set(got) == {"schema", "made_at", "workspace", "definition", "why_no_score", "studies", "explorations", "totals"})
+              and set(got) == {"schema", "made_at", "workspace", "definition", "why_no_score", "studies", "explorations", "totals", "timelines"})
         out, page_file = t / "report.md", t / "report.html"
         cli = sf.subprocess.run([sys.executable, str(Path(__file__).resolve()), "--workspace", str(ws), "--out", str(out), "--html", str(page_file)],
                                 capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")})

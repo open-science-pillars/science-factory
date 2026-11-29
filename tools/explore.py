@@ -731,9 +731,10 @@ def cmd_start(x: Exploration, a) -> None:
         lines.append({"way": WAY, "kind": "set-aside", "exploration": a.id, "exploration_dir": x.d.name, "subject": key,
                       "set_aside": {"how": how, "window": window, "sites": sites, "releases": releases, **({"cut_off": cut} if cut else {})},
                       **({"working_files": sorted(str(Path(os.path.normpath(x.d.resolve() / b["path"]))) for b in bound)} if cut else {}),
+                      **({"collection": stac_bound["collection"]} if stac_bound and stac_bound.get("collection") else {}),
                       "at": e["at"], "started": mark})
     explored = {"way": WAY, "kind": "explored", "study": a.id, "dir": x.d.name, "test": WAY, "key": key,
-                "at": e["at"], "started": mark}
+                "at": e["at"], "started": mark, **({"collection": stac_bound["collection"]} if stac_bound and stac_bound.get("collection") else {})}
     if working:
         explored["window"] = {"start": working["start"], "end": working["end"]}
     elif cut:  # what is explored is the data as it stands, up to the cut-off (A4-14): the release after it was not explored

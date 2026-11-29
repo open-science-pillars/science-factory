@@ -31,6 +31,8 @@ After a member's signature is recorded, its findings workflow runs `hub.py add-f
 
 ## Who can read the page
 
+The page also has, for each dataset in the hub's registry of openings, its timeline: each Item an opening names, and which study of which factory opened it, practice or not, as the registry records it (`tools/openings.py timeline` gives the same view for one workspace, with every period of the dataset, from its STAC description). It is a view, never the record.
+
 `hub.yaml` says `page: public` or `page: private`. A public page shows anyone every public member's studies and explorations, their stages, the time each waited on a person and, once fresh data was opened, the outcome; a private member is listed and nothing it holds is shown. With `page: private` everything is shown, so publish it only where every reader may see every member, or not at all. The page's JSON goes with it. The catalog, the registry and the knowledge base are as public as the hub.
 
 ## What has never run

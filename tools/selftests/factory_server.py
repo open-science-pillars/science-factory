@@ -200,6 +200,7 @@ def selftest() -> int:
                        **{"from": "2025-01-01"}, what="2025", why="only 2024 has been looked at", unfair="a change at the new year",
                        by="agent:analysis-s", model="selftest-model", out="proposals/X5-fresh-data.yaml", registry=True),
                   call(77, "registry_check", workspace="alpha", proposal="proposals/X5-fresh-data.yaml"),
+                  call(78, "timeline", workspace="alpha", catalog="stac/series/collection.json"),
                   call(80, "start_exploration", workspace="alpha", id="X2", question="Does y follow x over 2024?", request="requests/R1.md",
                        subject="record=toy,case=X2", fresh_data="proposals/X2-fresh-data.yaml",
                        working="the 2024 record --by=" + people + " --local-practice", working_data=["data/X2"], working_window="2024-01-01:2024-12-31",
@@ -296,7 +297,7 @@ def selftest() -> int:
         check("it answers the handshake, stays silent on a notification, and answers every request of both sessions",
               got.get(1, {}).get("result", {}).get("protocolVersion") == PROTOCOL and len(got) == len([m for m in reads + intake if "id" in m]))
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
-        check("it offers exactly the eleven read tools and three intake tools", names == TOOL_NAMES and len(names) == 14)
+        check("it offers exactly the twelve read tools and three intake tools", names == TOOL_NAMES and len(names) == 15)
         bad_words = ("lock", "sign", "so_what", "verify", "open", "promote", "change", "approve", "merge", "run", "shell", "exec", "look")
         check("no tool's name is a person's act, an opening, a promotion, a change to the definition or a command",
               not [n for n in names if any(w in n for w in bad_words)])
@@ -304,10 +305,10 @@ def selftest() -> int:
               all("error" in got.get(100 + n, {}) and "no such tool" in got[100 + n]["error"]["message"] for n in range(11)))
         check("every tool takes only the arguments it lists", all(t["inputSchema"].get("additionalProperties") is False for t in TOOLS))
         # the allow list
-        check("the allow list is exactly the thirteen commands the tools wrap",
+        check("the allow list is exactly the fourteen commands the tools wrap",
               set(ALLOW) == {("waiting.py", None), ("report.py", None), ("check_factory.py", None), ("sf.py", "status"), ("sf.py", "contribution"),
                              ("explore.py", "status"), ("explore.py", "contribution"), ("fresh_data.py", "describe"), ("fresh_data.py", "propose"),
-                             ("explore.py", "start"), ("openings.py", "check"), ("hub.py", "waiting"), ("extensions.py", "list")})
+                             ("explore.py", "start"), ("openings.py", "check"), ("openings.py", "timeline"), ("hub.py", "waiting"), ("extensions.py", "list")})
         ext_reply = Server([PACKAGE], None).call("extensions", {"workspace": PACKAGE.name})
         ext_doc = json.loads(ext_reply["content"][0]["text"])
         check("the extensions tool lists what the definition takes by reference, as `extensions.py list --json` says, and runs nothing else",
@@ -459,6 +460,10 @@ def selftest() -> int:
         check("registry_check answers as `openings.py check` does on the command line",
               not err(77) and doc(77).get("answer") == json.loads(cli("openings.py", "check", f"--registry={registry}",
                                                                      f"--proposal={alpha / 'proposals' / 'X5-fresh-data.yaml'}", "--json")))
+        check("timeline answers as `openings.py timeline` does on the command line, from the workspace's records and the server's registry",
+              not err(78) and doc(78).get("answer") == json.loads(cli("openings.py", "timeline", f"--catalog={alpha / 'stac' / 'series' / 'collection.json'}",
+                                                                       f"--studies={alpha / 'studies'}", f"--registry={registry}", "--json"))
+              and doc(78)["answer"]["periods"] and all(p_["state"] in ("set aside", "fresh", "working") for p_ in doc(78)["answer"]["periods"]))
         check("propose_fresh_data refuses a person, a file outside the workspace, and a proposal written twice",
               err(72) and err(73) and err(74) and "already exists" in text(74))
         x2 = alpha / "explorations" / "X2" / "exploration-log.jsonl"
