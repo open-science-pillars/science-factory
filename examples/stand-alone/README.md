@@ -23,7 +23,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 | `judging/` | two judging packets: what a model judge would be given for the review of the lead and for STUDY-B's plan. No model was asked |
 | `data/`, `request.md`, `review.md` | the record, the request the exploration began with, and the review of its lead |
 
-**What it has.** `record-2024.json`, a synthetic two-sensor record, a row a week, made by `make_record.py` from a fixed seed with a gain of 1.03 put in; `metadata.yaml`, what it and 2025 hold, as metadata only; `looks/gain.py`; `system-trial/analysis-plan.yaml`; and `run.py`. It reads the wiki `openwiki/`.
+**What it has.** `record-2024.json`, a synthetic two-sensor record, a row a week, made by `make_record.py` from a fixed seed with a gain of 1.03 put in; `stac/`, a STAC Collection of what it and 2025 hold, month by month, as metadata only (each 2024 Item names `record-2024.json` by checksum; 2025 has no file yet); `looks/gain.py`; `system-trial/analysis-plan.yaml`; and `run.py`. It reads the wiki `openwiki/`.
 
 **What the run does, in order.**
 

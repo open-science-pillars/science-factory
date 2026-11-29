@@ -368,10 +368,9 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
     global PLATFORM_CALL
     fd = fresh_tool()
     studies, proposals = tmp / "studies", tmp / "proposals"
-    meta = tmp / "metadata.json"
-    meta.write_text(json.dumps({"subject": {"record": "toy"}, "items": [
+    meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
         {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
-        for i in range(1, 11) for y in (2030, 2031)]}))
+        for i in range(1, 11) for y in (2030, 2031)]})
 
     def propose(name: str, **k) -> Path:
         out = proposals / f"{name}.yaml"
@@ -511,14 +510,17 @@ def _selftest_release(tmp: Path, check) -> None:
     csv = source / "monthly.csv"
     csv.write_text(as_stood)
     appended = as_stood + "A,2026-08,0.9100\nA,2026-09,0.9200\nA,2026-10,0.9300\n"  # the provider's update, in place
-    meta = tmp / "metadata.yaml"
-    fd.cmd_describe(fd.A(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
-                         what="a made-up monthly series", release="next-update", cadence="monthly", out=str(meta)))
+    meta = fd.describe_here(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
+                            what="a made-up monthly series", release="next-update", cadence="monthly", stac=str(tmp / "described"), place="global")
+    # the provider's catalog, which the opening asks once the dates say the release can be out: it lists the release's months
+    published = neighbour("stac").as_stac(tmp / "published", {"subject": {"record": "toy-monthly"}, "items": [
+        {"id": "A-2026-08-to-10", "series": "A", "start": "2026-08-01", "end": "2026-10-31", "count": 3}]})
 
     def propose(name: str, **k) -> Path:
         out = tmp / "proposals" / f"{name}.yaml"
         fd.cmd_propose(fd.A(metadata=str(meta), what="the next monthly updates", why="they come after every month explored",
-                            unfair="a reprocessing of the old months would make it unfair", studies=str(studies), out=str(out), **k))
+                            unfair="a reprocessing of the old months would make it unfair", studies=str(studies), out=str(out),
+                            catalog=str(published), **k))
         return out
 
     prop = propose("next-update", kind="next-release", release="next-update", periods=3)

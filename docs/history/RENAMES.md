@@ -60,7 +60,7 @@ The factory changed its words three times on 2026-11-25 and 2026-11-26: once to 
 | plan key `claim_class` | removed |
 | request line "What could be held out" | "Data I have not looked at" |
 
-## Removed in the simplification (definitions 0.26.0 to 0.31.0)
+## Removed in the simplification (definitions 0.26.0 to 0.32.0)
 
 Commands, options and words that the simplification of November 2026 took out, each with what to use now. Nothing a person or an agent needs went with them; a check that answered a finding stayed, or moved with the code it checks.
 
@@ -77,6 +77,9 @@ Commands, options and words that the simplification of November 2026 took out, e
 | `home.not_yet_shared` in `factory.yaml` (stale: the registry of openings is that shared record) | 0.30.0 | `home.registry`, the registry the factory shares, which the lock request, the opening and a proposal then ask without `--registry` |
 | `factory/runners/batch-scheduler.yaml`, `cloud-batch.yaml`, `maap.yaml` (written down, never built) | 0.31.0 | a proposal, `docs/proposals/runners-not-built.md`; the runner concept, its contract and the `local` runner stay |
 | the factory server's `start_exploration` arguments `how`, `set_aside_window`, `set_aside_sites`, `set_aside_release`, `release_cut_off`, `why` | 0.29.0 | `fresh_data`, required |
+| the factory's own metadata form as a file (`subject`, `items`, `files`, `releases` in JSON or YAML), read by `fresh_data.py propose --metadata` | 0.32.0 | a STAC description: a Collection with `sf:subject` and `sf:releases`, and Items with `sf:site`, `sf:region`, `sf:series`, `sf:release` and `sf:count` (the skill `propose-fresh-data`); the form stays only as the shape the tool reads STAC into |
+| `fresh_data.py describe --out FILE.yaml` (and the factory server's `out` for the describe step) | 0.32.0 | `fresh_data.py describe --stac DIR`, now required |
+| `examples/stand-alone/metadata.yaml` | 0.32.0 | `examples/stand-alone/stac/` (a Collection and its Items as NDJSON) |
 
 ## The records that were here
 

@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.31.0                           # the content of this definition; every change to it is in the change log
+version: 0.32.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -94,8 +94,8 @@ procedure:
       not_held_by_the_tool: "public data can be read elsewhere, and where the opening runs does not change that (no clean machine for the opening is built); until the analysis agent works where it has no route to the withheld values, the barrier is instruction and evidence"
     fresh_data_chosen_from_metadata:
       rule: "the fresh data is proposed from metadata only, with its reasons in words, before any look; a random set aside is drawn by the tool, never chosen; people approve the choice at the lock"
-      held_by: "tools/fresh_data.py (reads one description of the data and refuses any field that is not metadata; a random set aside draws nothing when proposed, and the opening draws it once from the lock request's merge commit and the proposal's checksum; keeps a record of every proposal beside the studies); explore.py start (sets aside a proposal, all of it, and nothing typed beside it, and never a random one); sf.py request-lock (refuses a proposal not on the record byte for byte, a random set aside drawn when proposed, or a window outside a proposed period, and shows the proposal in words). docs/WHAT-IS-ENFORCED.md rows 1.8 and 1.9 are the statement"
-      not_held_by_the_tool: "that the metadata file holds no values under the names it allows, that the agent opened no data file before proposing, that the reasons are true, and that a plan names a proposal at all: the review agent checks these, and the lock request says so when a plan names none"
+      held_by: "tools/fresh_data.py (reads one STAC description of the data, and nothing that is not STAC, and refuses any field that is not metadata; a random set aside draws nothing when proposed, and the opening draws it once from the lock request's merge commit and the proposal's checksum; keeps a record of every proposal beside the studies); explore.py start (sets aside a proposal, all of it, and nothing typed beside it, and never a random one); sf.py request-lock (refuses a proposal not on the record byte for byte, a random set aside drawn when proposed, or a window outside a proposed period, and shows the proposal in words). docs/WHAT-IS-ENFORCED.md rows 1.8 and 1.9 are the statement"
+      not_held_by_the_tool: "that the STAC description holds no values under the names it allows, that the agent opened no data file before proposing, that the reasons are true, and that a plan names a proposal at all: the review agent checks these, and the lock request says so when a plan names none"
     independent_review:
       rule: "the review agent did none of the study and shares no working context with the analysis agent"
       held_by: "sf.py review (refuses anyone who started the study, ran a test, a rehearsal or an opening, attached the finding, locked or signed, by name without regard to case); a fresh context by practice"

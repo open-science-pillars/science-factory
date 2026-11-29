@@ -2,6 +2,43 @@
 # selftest` (or the first use of one of the names below by another tool's self-test or an example) runs this file from
 # its source text in stac.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
+def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
+    """The self-tests' way to write a STAC description from the shape the fresh-data tool reads one into (subject, items with
+    id, start and end or time or date, site, region, series, release, count, lat and lon; files by name and sha256; releases):
+    a Collection and one Item file each. Each Item's assets are the files `assets` gives for its id (`"*"` for every Item), by
+    checksum, and the `files` the shape lists, by the sha256 written there. Not validated: what `fresh_data.py describe`
+    writes is validated where it is written, and a self-test run without pystac reads STAC all the same. Not part of the tool;
+    returns the Collection's path."""
+    out_dir = Path(out_dir)
+    item_dir = out_dir / "items"
+    cid = re.sub(r"[^A-Za-z0-9_.-]+", "-", "-".join(str(v) for v in (meta.get("subject") or {}).values())).strip("-").lower() or "data"
+    items, days = [], []
+    for it in meta["items"]:
+        first = it.get("start") or it.get("time") or it.get("date")
+        last = it.get("end") or it.get("time") or it.get("date")
+        props = {"datetime": None, "start_datetime": iso(dt.date.fromisoformat(str(first))), "end_datetime": iso(dt.date.fromisoformat(str(last)), True)}
+        days += [str(first), str(last)]
+        for k in ("site", "region", "series", "release", "count"):
+            if k in it:
+                props[f"sf:{k}"] = it[k]
+        box = [it["lon"], it["lat"], it["lon"], it["lat"]] if "lat" in it and "lon" in it else None
+        geom, box = geometry_of(box, "none")
+        sx = {"type": "Feature", "stac_version": STAC_VERSION, "stac_extensions": [FILE_EXT], "id": it["id"], "geometry": geom,
+              **({"bbox": box} if box else {}), "properties": props, "links": [], "collection": cid, "assets": {}}
+        for n, f in enumerate([Path(x) for x in (assets or {}).get(it["id"], (assets or {}).get("*", []))]):
+            sx["assets"][f"data-{n}" if n else "data"] = {"href": os.path.relpath(f, item_dir), "roles": ["data"],
+                                                          "file:checksum": multihash(sha_file(f)), "file:size": f.stat().st_size}
+        for n, fl in enumerate(meta.get("files") or []):
+            sx["assets"][f"file-{n}"] = {"href": fl["name"], "roles": ["data"], "file:checksum": MULTIHASH_SHA256 + str(fl["sha256"])}
+        items.append(sx)
+    col = {"type": "Collection", "stac_version": STAC_VERSION, "stac_extensions": [], "id": cid, "description": meta.get("what") or "a self-test's data",
+           "license": "other", "extent": {"spatial": {"bbox": [list(GLOBAL)]}, "temporal": {"interval": [[f"{min(days)}T00:00:00Z", f"{max(days)}T23:59:59Z"]]}},
+           "sf:subject": meta.get("subject") or {}}
+    if meta.get("releases"):
+        col["sf:releases"] = meta["releases"]
+    return write_description(out_dir, col, items, ndjson=False, validate=False)["collection"]
+
+
 def selftest() -> int:
     results = []
 

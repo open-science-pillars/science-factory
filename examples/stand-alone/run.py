@@ -119,7 +119,7 @@ def main() -> int:
                    "--by", me, "--studies", studies)
         step("the fresh data is proposed from metadata only: the record's own data file, offered as metadata, is refused",
              "this looks like data" in tool(*propose, "--metadata", data, "--out", work / "refused.yaml", expect=2))
-        said = tool(*propose, "--metadata", HERE / "metadata.yaml", "--out", proposal)
+        said = tool(*propose, "--metadata", HERE / "stac" / "collection.json", "--out", proposal)
         step("the proposal says in words which data, why, what would make it unfair and how large a test it allows, from the metadata",
              all(w in said for w in ("A later period.", "**Why it suits the question.**", "**What would make it unfair.**",
                                      "Fresh: 12 items, 52 observations", "Not computed here")))

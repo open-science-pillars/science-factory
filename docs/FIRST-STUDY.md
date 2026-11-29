@@ -160,10 +160,10 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## A study of your own: the fresh data proposed
 
-A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data, which the analysis agent proposes from metadata before the first test (skill `propose-fresh-data`):
+A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data, which the analysis agent proposes from a STAC description of the data before the first test (skill `propose-fresh-data`; `fresh_data.py describe --stac DIR` writes one from a file's date column):
 
 ```
-uv run tools/fresh_data.py propose --metadata YOUR-METADATA.yaml --kind later-period --from 2025-01-01 \
+uv run tools/fresh_data.py propose --metadata YOUR-STAC/collection.json --kind later-period --from 2025-01-01 \
   --what "WHICH DATA" --why "WHY IT SUITS THE QUESTION" --unfair "WHAT WOULD MAKE IT UNFAIR" \
   --by agent:analysis --model $M --out studies/STUDY-1-fresh-data.yaml --studies studies
 ```

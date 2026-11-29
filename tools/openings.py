@@ -188,8 +188,8 @@ def wants_of(proposal: dict) -> dict:
     files, and the query (the time interval and the box)."""
     stx = (proposal or {}).get("stac")
     if not stx:
-        raise Refused("the registry of openings matches data described as STAC: this proposal was made from the factory's own metadata "
-                      "form, so it cannot be checked against the registry")
+        raise Refused("the registry of openings matches data described as STAC: this proposal names no STAC description (the "
+                      "fresh-data tool writes every proposal from one), so it cannot be checked against the registry")
     items = stx.get("items") or []
     return {"collection": stx.get("collection"), "ids": {i["id"] for i in items},
             "sums": {v["sha256"] for i in items for v in (i.get("assets") or {}).values() if v.get("sha256")},

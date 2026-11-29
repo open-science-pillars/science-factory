@@ -117,7 +117,7 @@ ALLOW = {
     ("explore.py", "status"): {"options": {"--exploration"}, "reads": True},
     ("explore.py", "contribution"): {"options": {"--exploration"}, "flags": {"--print-only"}, "required_flags": {"--print-only"}, "reads": True},
     ("fresh_data.py", "describe"): {"options": {"--csv", "--date-column", "--series-column", "--period", "--subject", "--what", "--release",
-                                                "--cadence", "--out", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
+                                                "--cadence", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
                                                 "--license"}, "flags": {"--ndjson"}},
     ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
@@ -378,15 +378,15 @@ TOOLS = [
            **{k: _s(f"the person's words for: {v}") for k, v in REQUEST_FIELDS.items() if k != "what_i_will_do"},
            **{k: _s(f"the person's words for: What I will do with each answer, {v}") for k, v in LIST_FIELDS.items()}},
           ["name", "what_i_want_to_know", "by", "model"]),
-    _tool("propose_fresh_data", "From metadata only: describe a CSV file by its date column (step describe), as a STAC Collection and Items "
-          "(give stac, a new folder) or in the factory's own form (give out), or propose the fresh data that will check an idea from a "
-          "description (step propose, from a STAC description or a metadata file: the next release, a later period, another site, or a "
-          "random set aside, drawn at the lock). Wraps tools/fresh_data.py; never opens fresh data.",
+    _tool("propose_fresh_data", "From metadata only: describe a CSV file by its date column as a STAC Collection and Items (step "
+          "describe; give stac, a new folder), or propose the fresh data that will check an idea from a STAC description (step propose: "
+          "the next release, a later period, another site, or a random set aside, drawn at the lock). Wraps tools/fresh_data.py; never "
+          "opens fresh data.",
           {"workspace": WS, "step": {"type": "string", "enum": ["describe", "propose"]}, "by": BY, "model": MODEL,
            "csv": _s("describe: the data file below the workspace; only its date and series columns are read"),
            "date_column": _s("describe"), "series_column": _s("describe"), "period": _s("describe: year or month"),
            "subject": _s("describe: key=value,key=value"), "cadence": _s("describe: the release's cadence"),
-           "metadata": _s("propose: the metadata file below the workspace"),
+           "metadata": _s("propose: the STAC description below the workspace (its collection.json)"),
            "kind": _s("propose: one of the kinds of tools/fresh_data.py (next-release, later-period, contrasting-conditions, another-site, "
                        "another-record, forecasts-scored-later, random)"), "from": _s("propose, a period's first day: YYYY-MM-DD"),
            "until": _s("propose, the end of that period"), "sites": _s("propose, another-site"), "regions": _s("propose, another-site"),
@@ -394,7 +394,7 @@ TOOLS = [
            "release": _s("the release's name"), "periods": {"type": "integer", "description": "propose, next-release"},
            "fraction": {"type": "number", "description": "propose, random"}, "draw_over": _s("propose, random: site or id"),
            "what": _s("exactly what data, in words"), "why": _s("propose: why it suits the question"),
-           "unfair": _s("propose: what would make it unfair"), "out": _s("the .yaml file to write, below the workspace"),
+           "unfair": _s("propose: what would make it unfair"), "out": _s("propose: the .yaml file to write, below the workspace"),
            "stac": _s("describe: a new folder below the workspace for the STAC Collection and Items"),
            "lat_column": _s("describe, stac"), "lon_column": _s("describe, stac"), "place": _s("describe, stac, with no position: global or none"),
            "collection": _s("describe, stac: the Collection's id"), "license": _s("describe, stac"),
@@ -778,16 +778,16 @@ class Server:
         ws = self.ws(a)
         step = a.get("step")
         out = str(a.get("out") or "")
-        if step == "describe" and a.get("stac"):
-            if out:
-                raise Refusal("describe writes STAC (stac) or the factory's own form (out), not both")
+        if step == "describe":
+            if out or not a.get("stac"):
+                raise Refusal("describe writes a STAC description into a new folder below the workspace: give stac, and no out")
             if inside(ws.root, a["stac"], "stac").exists():
                 raise Refusal(f"{a['stac']} already exists: a description is written into a new folder, never over one")
         else:
             if not out.endswith((".yaml", ".yml")):
                 raise Refusal("out is a .yaml file below the workspace")
             if inside(ws.root, out, "out").exists():
-                raise Refusal(f"{out} already exists: a proposal or metadata file is written once, never over")
+                raise Refusal(f"{out} already exists: a proposal is written once, never over")
         argv = []
         if step == "describe":
             for k in ("csv", "date_column", "subject"):
@@ -795,7 +795,7 @@ class Server:
                     raise Refusal(f"describe needs {k}")
             argv = ["fresh_data.py", "describe", f"--csv={inside(ws.root, a['csv'], 'csv')}", f"--date-column={a['date_column']}",
                     f"--subject={a['subject']}", f"--what={a['what']}"]
-            argv += [f"--stac={inside(ws.root, a['stac'], 'stac')}"] if a.get("stac") else [f"--out={inside(ws.root, out, 'out')}"]
+            argv += [f"--stac={inside(ws.root, a['stac'], 'stac')}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("series_column", "period", "release", "cadence", "lat_column", "lon_column",
                                                                   "place", "collection", "license") if a.get(k) not in (None, "")]
             argv += ["--ndjson"] if a.get("ndjson") is True else []
@@ -817,8 +817,8 @@ class Server:
                 argv += [f"--registry={self.registry}"]
         else:
             raise Refusal("step is describe or propose")
-        return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one metadata file (or, to describe, one CSV file's "
-                                                   "date and series columns) and opens no fresh data"}
+        return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one STAC description (or, to describe, one CSV file's "
+                                                   "date, series and position columns) and opens no fresh data"}
 
     def t_start_exploration(self, a):
         ws = self.ws(a)

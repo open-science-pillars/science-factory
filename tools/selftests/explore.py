@@ -18,9 +18,10 @@ class A:
 
 
 # The self-tests' way to start an exploration from what they name in words (a later period's window, sites, a release and
-# its cut-off), now that a start sets aside only a proposal: the metadata that says it is written here, the proposal is
-# made from it by tools/fresh_data.py and recorded beside the workspace's studies, and the start is given the proposal.
-# A start that names a proposal or nothing set aside is passed on as it is. Not part of the tool.
+# its cut-off), now that a start sets aside only a proposal: a STAC description that says it is written here (the working
+# Item's files are the working data the start declares, by checksum), the proposal is made from it by tools/fresh_data.py
+# and recorded beside the workspace's studies, and the start is given the proposal. A start that names a proposal or
+# nothing set aside is passed on as it is. Not part of the tool.
 TYPED_KINDS = {"a later period": "later-period", "sites never opened": "another-site", "a new release": "next-release",
                "a random set aside": "random", "a period of contrasting conditions": "contrasting-conditions",
                "a different instrument or record": "another-record", "forecasts scored later": "forecasts-scored-later"}
@@ -62,7 +63,8 @@ def _start_typed(x, a) -> None:
     elif kind == "next-release":
         name = (typed["set_aside_release"] or ["next"])[0]
         cut = typed["release_cut_off"]
-        items = [{"id": "working", "start": "2000-01-01", "end": cut} if cut else {"id": "working", "count": 10}]
+        # with no cut-off named, a description the cut-off cannot be fixed from: no Item outside the release, and no `after`
+        items = [{"id": "working", "start": "2000-01-01", "end": cut} if cut else {"id": "release", "release": name, "start": "2025-01-01", "end": "2025-01-31"}]
         releases = [{"name": name, **({"after": cut} if cut else {}), "cadence": "monthly"}]
         extra = {"release": name}
     elif kind == "another-record":
@@ -73,11 +75,16 @@ def _start_typed(x, a) -> None:
     else:  # random, and a way that is no kind: the proposal's own refusal, or the start's
         items = [{"id": f"i{n}", "site": f"S{n}", "start": "2024-01-01", "end": "2024-12-31"} for n in range(10)]
     ws = x.d.parent.parent
-    meta = ws / "metadata-for-the-self-test" / f"{x.d.name}-{len(list((ws / 'metadata-for-the-self-test').glob('*.json'))) if (ws / 'metadata-for-the-self-test').is_dir() else 0}.json"
-    meta.parent.mkdir(parents=True, exist_ok=True)
-    meta.write_text(json.dumps({"what": "metadata the self-test writes for one start", "subject": subject, "items": items,
-                                **({"releases": releases} if releases else {})}))
-    out = meta.with_suffix(".yaml")
+    here = ws / "metadata-for-the-self-test"
+    name_ = f"{x.d.name}-{len([d for d in here.iterdir() if d.is_dir()]) if here.is_dir() else 0}"
+    files = []
+    for w_ in getattr(a, "working_data", None) or []:
+        w_ = Path(w_)
+        files += sorted(f for f in w_.rglob("*") if f.is_file()) if w_.is_dir() else ([w_] if w_.is_file() else [])
+    working_ids = [it["id"] for it in items if it["id"] in ("working", "working-site")]
+    meta = stac_tool().as_stac(here / name_, {"what": "metadata the self-test writes for one start", "subject": subject, "items": items,
+                                               **({"releases": releases} if releases else {})}, assets={i: files for i in working_ids})
+    out = here / f"{name_}.yaml"
     fd = fresh_tool()
     with contextlib.redirect_stdout(io.StringIO()), _as_refused(fd.Refused):
         fd.cmd_propose(fd.A(metadata=str(meta), kind=kind, what="what the start names", why=typed["why"] if typed["why"] is not None else "the next period, never read",
@@ -217,10 +224,9 @@ def selftest() -> int:
         fdt = fresh_tool()
         fwork = tmp / "work-fresh"  # a record of its own, so these starts touch nothing the checks below read
         (fwork / "explorations").mkdir(parents=True)
-        meta = tmp / "fd-metadata.json"
-        meta.write_text(json.dumps({"subject": {"reach_id": "R9", "gauge": "G9"}, "items": [
+        meta = stac_tool().as_stac(tmp / "fd-metadata", {"subject": {"reach_id": "R9", "gauge": "G9"}, "items": [
             {"id": f"USGS-0{n}-{y}", "site": f"USGS-0{n}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 10}
-            for n in range(1000001, 1000011) for y in (2025, 2026)]}))
+            for n in range(1000001, 1000011) for y in (2025, 2026)]})
 
         def proposal(name: str, **k) -> Path:
             out = tmp / "proposals" / f"{name}.yaml"
@@ -358,7 +364,7 @@ def selftest() -> int:
         ok("a look that names a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, "--gauge", "G7"]))
         ok("a look on a data file that holds a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, str(site_file)]))
         ok("a new release set aside without a cut-off is refused: a release that arrives as rows of the same file carries no mark, and a "
-           "proposal whose metadata cannot fix the cut-off is not made",
+           "proposal whose STAC description cannot fix the cut-off (no Item outside the release, and no `after`) is not made",
            "the metadata cannot fix it" in said(_start_typed, Exploration(work / "explorations" / "E-REL-0"), A(
                request=str(req), id="E-REL-0", how="a new release", set_aside_window=None, set_aside_release=["PRODUCT_v3"], working_window=None,
                subject="reach_id=R3,gauge=G3", working_data=[str(data)])) and not (work / "explorations" / "E-REL-0").exists())
@@ -464,10 +470,10 @@ def selftest() -> int:
         explored = [ln for ln in record_lines(work / "studies" / "openings.jsonl") if ln.get("kind") == "explored" and ln.get("study") == "E-CUT"]
         ok("A4-14: an exploration that set a release aside, with no working window, is on the record as having explored the data up to the "
            "cut-off, and not the release after it", explored and explored[-1]["window"] == {"start": "0001-01-01", "end": "2024-12-31"})
-        rmeta = tmp / "fd-release.json"
-        rmeta.write_text(json.dumps({"subject": {"reach_id": "R71", "gauge": "G71"}, "files": [{"name": "monthly.csv", "sha256": sf.sha_file(monthly / "monthly.csv")}],
-                                     "items": [{"id": "A-2024", "series": "A", "start": "2024-01-01", "end": "2024-12-31", "count": 12}],
-                                     "releases": [{"name": "next-update", "cadence": "monthly"}]}))
+        rmeta = stac_tool().as_stac(tmp / "fd-release", {"subject": {"reach_id": "R71", "gauge": "G71"},
+                                                         "items": [{"id": "A-2024", "series": "A", "start": "2024-01-01", "end": "2024-12-31", "count": 12}],
+                                                         "releases": [{"name": "next-update", "cadence": "monthly"}]},
+                                    assets={"A-2024": [monthly / "monthly.csv"]})
         rp_ = tmp / "proposals" / "release.yaml"
         quiet(fdt.cmd_propose, fdt.A(metadata=str(rmeta), kind="next-release", release="next-update", what="w", why="y", unfair="u",
                                      studies=str(fwork / "studies"), out=str(rp_)))
@@ -1380,9 +1386,8 @@ def selftest() -> int:
            last(no.events(), "exploration.ended")["data"]["outcome"] == "lead-noted" and "shared source" in last(no.events(), "exploration.ended")["data"]["summary"]
            and "has not ended as a lead" in said(cmd_hand_over, no, A(by="agent:tester-coordinating", study_id="STUDY-NO", local_practice=True)))
         # A4-05: a study started with no hand-over, whose plan names a proposal in the folder of an exploration the person called not interesting
-        a4meta = tmp / "a4-05-metadata.json"
-        a4meta.write_text(json.dumps({"subject": {"record": "a4-05"}, "items": [
-            {"id": f"S{i}-{y}", "site": f"S{i}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for i in range(1, 5) for y in (2024, 2025)]}))
+        a4meta = stac_tool().as_stac(tmp / "a4-05-metadata", {"subject": {"record": "a4-05"}, "items": [
+            {"id": f"S{i}-{y}", "site": f"S{i}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for i in range(1, 5) for y in (2024, 2025)]})
         quiet(fdt.cmd_propose, fdt.A(metadata=str(a4meta), what="the year 2025", why="it comes after", unfair="a change in 2025",
                                      studies=str(work / "studies"), out=str(no.d / "fresh-data.yaml"), kind="later-period", from_="2025-01-01"))
         a405 = json.loads(json.dumps(sf.PLAN))
@@ -2008,6 +2013,11 @@ def selftest() -> int:
         # A5-02: dates in a Parquet file anywhere but a top-level date column, and the same row in CSV
         a5pq = tmp / "a5-parquet"
         a5pq.mkdir()
+        # the files that are to run are working data when the exploration starts, so that the description binds them as working Items
+        plain_ = pq("plain.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS n, i * 0.5 AS v, 'R1' AS reach, [i, i + 1] AS pair "
+                    "FROM range(300) t(i)", a5pq)
+        tz_ = pq("tz.parquet", "SELECT TIMESTAMPTZ '2025-01-01 00:30:00+01' AS ts, 1.0 AS v", a5pq)
+        frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
         xp5 = fresh("E-A5-PQ", subject="reach_id=R51,gauge=G51", set_aside_window="2025-01-01:2025-12-31", working_data=[str(a5pq)])
         known(xp5)
         size_ = script(xp5, "size.py", "import sys\nprint('bytes', len(open(sys.argv[1], 'rb').read()))\n")
@@ -2031,9 +2041,6 @@ def selftest() -> int:
         ok("A5-02: Parquet is read at least as strictly as text: a window date in " + ", ".join(caught) + " refuses the file, as the same "
            "date in CSV does" + (f" (let through: {[k for k, v in caught.items() if not v]})" if not all(caught.values()) else ""),
            all(caught.values()) and "set-aside window" in look(xp5, ["{python}", size_, str(a5pq / "same.csv")]) and not breached(xp5.events()))
-        plain_ = pq("plain.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS n, i * 0.5 AS v, 'R1' AS reach, [i, i + 1] AS pair "
-                    "FROM range(300) t(i)", a5pq)
-        tz_ = pq("tz.parquet", "SELECT TIMESTAMPTZ '2025-01-01 00:30:00+01' AS ts, 1.0 AS v", a5pq)
         ok("A5-02: a Parquet file of 2024 with counts, measured values, text and a nested list still runs; a time with an offset is "
            "read in UTC (00:30 on 2025-01-01 at +01 is 2024-12-31)",
            look(xp5, ["{python}", size_, str(plain_)]) == "" and look(xp5, ["{python}", size_, str(tz_)]) == "")
@@ -2055,7 +2062,6 @@ def selftest() -> int:
                            ("DECIMAL(12,2) of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DECIMAL(12,2) AS r FROM range(5) t(i)"),
                            ("a list of whole DOUBLEs", "SELECT DATE '2024-03-01' AS d, [20160.0] AS r")):
             caught8[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"w{len(caught8)}.parquet", sql, a5pq))])
-        frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
         ok("A6-08: whole-valued DECIMAL and DOUBLE values are read as whole numbers, so " + ", ".join(caught8) + " refuse the file at the "
            "first line; a value with a fractional part is a measured value and runs" + (f" (let through: {[k for k, v in caught8.items() if not v]})"
                                                                                        if not all(caught8.values()) else ""),

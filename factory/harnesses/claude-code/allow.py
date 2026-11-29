@@ -708,7 +708,7 @@ def selftest() -> int:
        blocked("coordinating", "Write", file_path=f"{x}/looks/a.py") and blocked("coordinating", "Write", file_path="notes.md")
        and blocked("coordinating", "Write", file_path=f"{x}/review/r.md") and blocked("coordinating", "Write", file_path=f"{x}/request.md")
        and blocked("coordinating", "Write", file_path=f"{x}/lead.yaml")
-       and not any(blocked("coordinating", "Write", file_path=f"examples/w/{n}") for n in ("request.md", "fit.yaml", "so-what-question.yaml", "data/metadata.yaml")))
+       and not any(blocked("coordinating", "Write", file_path=f"examples/w/{n}") for n in ("request.md", "fit.yaml", "so-what-question.yaml", "data/stac/collection.json", "data/stac/items.ndjson")))
     ok("analysis may correct the wording of its lead, and no other role may",
        not blocked("analysis", "Bash", command=f"uv run tools/explore.py correct --exploration {x} --by agent:analysis --old a --new b --why c")
        and blocked("review", "Bash", command=f"uv run tools/explore.py correct --exploration {x} --by agent:review --old a --new b --why c"))
