@@ -211,7 +211,8 @@ def _no_indirection(env: dict) -> dict:
 
 def git_environment(policy: str, names=(), keep_python=(), set_env: dict | None = None) -> tuple:
     """(the environment, the options before the command) that a policy gives git. Every policy turns off replace objects
-    and grafts and passes no variable that names another object store (GIT_INDIRECTION_SET, GIT_INDIRECTION_DROPPED)."""
+    and grafts and passes no variable that borrows another object store or names another graft file or place for replace refs
+    (GIT_INDIRECTION_SET, GIT_INDIRECTION_DROPPED)."""
     if policy == "inherited" and not set_env:
         return _no_indirection(dict(os.environ)), list(GIT_INDIRECTION_OPTIONS)
     if policy == "names":
