@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 1016" width="960" height="1016" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">A group: where the work, the acts and the data live</title>
-  <desc id="desc">A group of scientists who share one factory. On the left, each scientist's own machine or compute, one for each of scientists A, B and C, and this is where working data lives: in the fenced scratch folder of a look, never pushed to any repository. On each machine the scientist works through Claude and the MCP servers, which read and take intake only and never act for a person. On the right, GitHub, where every act by a person happens: a pull request, a review, a merge, or the so what as a comment. At the top, outside sources (skills, knowledge bases, methods in other repositories) are taken by reference, at a full commit, into one source repository that holds the factory definition, and every member pins it. Each scientist has their own study repository, a member of the group: the scientist acts there by pull requests, reviews, merges and comments, and the work's records go there by commit: plans, logs, receipts, figures, checksums and the pin. Each member writes its report and waiting list to a branch, factory-status, which the hub reads. The hub repository holds hub.yaml (the group, its members and the people in each), a page of what waits on each person, the group's knowledge base, the registry of openings as a static STAC catalog, and the catalog of findings, verified only, as STAC Items; openings and findings reach it by pull request. Repositories hold definitions, records, checksums and findings, never data. At the bottom, in red, the fresh data stays unopened at its source until the opening, when the tool fetches it once, after the lock, onto the scientist's machine.</desc>
+  <desc id="desc">A group of scientists who share one factory. On the left, each scientist's own machine or compute, one for each of scientists A, B and C, and this is where working data lives, never in a repository (the validator refuses a data file there); each look is given a copy the tool writes into its fenced scratch folder. On each machine the scientist works through Claude and the MCP servers, which read and take intake only and never act for a person. On the right, GitHub, where every act by a person happens: a pull request, a review, a merge, or the so what as a comment. At the top, outside sources (skills, knowledge bases, methods in other repositories) are taken by reference, at a full commit, into one source repository that holds the factory definition, and every member pins it. Each scientist has their own study repository, a member of the group: the scientist acts there by pull requests, reviews, merges and comments, and the work's records go there by commit: plans, logs, receipts, figures, checksums and the pin. Each member writes its report and waiting list to a branch, factory-status, which the hub reads. The hub repository holds hub.yaml (the group, its members and the people in each), a page of what waits on each person, the group's knowledge base, the registry of openings as a static STAC catalog, and the catalog of findings, verified only, as STAC Items; openings and findings reach it by pull request. Repositories hold definitions, records, checksums and findings, never data. At the bottom, in red, the fresh data stays unopened at its source until the opening, when the tool fetches it once, after the lock, onto the scientist's machine.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -58,9 +58,9 @@
   <text x="165.0" y="358.0" text-anchor="middle" dy="0.35em" font-size="14">that read and take intake;</text>
   <text x="165.0" y="376.2" text-anchor="middle" dy="0.35em" font-size="14">never act for a person</text>
   <rect x="50" y="400" width="230" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="165.0" y="413.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, in a</text>
-  <text x="165.0" y="432.0" text-anchor="middle" dy="0.35em" font-size="14">look's fenced scratch</text>
-  <text x="165.0" y="450.2" text-anchor="middle" dy="0.35em" font-size="14">folder; never pushed</text>
+  <text x="165.0" y="413.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, never</text>
+  <text x="165.0" y="432.0" text-anchor="middle" dy="0.35em" font-size="14">in git; each look gets a</text>
+  <text x="165.0" y="450.2" text-anchor="middle" dy="0.35em" font-size="14">copy the tool writes</text>
   <rect x="400" y="280" width="230" height="36" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="515.0" y="298.0" text-anchor="middle" dy="0.35em" font-size="14">Acts: PRs, merges, comments</text>
   <rect x="400" y="326" width="230" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
@@ -91,9 +91,9 @@
   <text x="165.0" y="572.0" text-anchor="middle" dy="0.35em" font-size="14">that read and take intake;</text>
   <text x="165.0" y="590.2" text-anchor="middle" dy="0.35em" font-size="14">never act for a person</text>
   <rect x="50" y="614" width="230" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="165.0" y="627.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, in a</text>
-  <text x="165.0" y="646.0" text-anchor="middle" dy="0.35em" font-size="14">look's fenced scratch</text>
-  <text x="165.0" y="664.2" text-anchor="middle" dy="0.35em" font-size="14">folder; never pushed</text>
+  <text x="165.0" y="627.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, never</text>
+  <text x="165.0" y="646.0" text-anchor="middle" dy="0.35em" font-size="14">in git; each look gets a</text>
+  <text x="165.0" y="664.2" text-anchor="middle" dy="0.35em" font-size="14">copy the tool writes</text>
   <rect x="400" y="494" width="230" height="36" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="515.0" y="512.0" text-anchor="middle" dy="0.35em" font-size="14">Acts: PRs, merges, comments</text>
   <rect x="400" y="540" width="230" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
@@ -124,9 +124,9 @@
   <text x="165.0" y="786.0" text-anchor="middle" dy="0.35em" font-size="14">that read and take intake;</text>
   <text x="165.0" y="804.2" text-anchor="middle" dy="0.35em" font-size="14">never act for a person</text>
   <rect x="50" y="828" width="230" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="165.0" y="841.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, in a</text>
-  <text x="165.0" y="860.0" text-anchor="middle" dy="0.35em" font-size="14">look's fenced scratch</text>
-  <text x="165.0" y="878.2" text-anchor="middle" dy="0.35em" font-size="14">folder; never pushed</text>
+  <text x="165.0" y="841.8" text-anchor="middle" dy="0.35em" font-size="14">Working data: here, never</text>
+  <text x="165.0" y="860.0" text-anchor="middle" dy="0.35em" font-size="14">in git; each look gets a</text>
+  <text x="165.0" y="878.2" text-anchor="middle" dy="0.35em" font-size="14">copy the tool writes</text>
   <rect x="400" y="708" width="230" height="36" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="515.0" y="726.0" text-anchor="middle" dy="0.35em" font-size="14">Acts: PRs, merges, comments</text>
   <rect x="400" y="754" width="230" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
