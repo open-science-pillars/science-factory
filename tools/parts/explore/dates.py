@@ -720,8 +720,3 @@ def sessions_in_words(sessions: list) -> str:
 
 def count(ev: list, kind: str) -> int:
     return sum(1 for e in ev if e["kind"] == kind)
-
-
-def open_notes(ev: list) -> list:
-    done = {e["data"]["id"] for e in ev if e["kind"] == "note.resolved"}
-    return [e for e in ev if e["kind"] == "note.raised" and e["data"]["id"] not in done]

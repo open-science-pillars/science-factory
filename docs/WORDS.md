@@ -76,7 +76,7 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **record of what has been opened**: `studies/openings.jsonl`, beside the studies.
 - **openings allowed**: how many times a test on fresh data may be opened: one.
 - **inconclusive**: a result, and final for that data.
-- **note**: something missing or wrong, raised during work, with evidence; never deleted.
+- **note**: something missing or wrong, raised during work, with evidence; never deleted: the curating agent resolves it once, as drafted, linked or declined, the same in a study and an exploration.
 - **contribution statement**: who did each kind of work (person, or agent and declared model), drawn from the logs; the finding and every draft carry it.
 
 ## An exploration

@@ -1680,6 +1680,12 @@ def selftest() -> int:
         check("a declined note needs its reason",
               _refuses(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="declined", ref=None, comment=None)))
         cmd_resolve(study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/9", comment=None))
+        check("a note is never deleted and is resolved once: a second resolution is refused, and accepted, the word a study used before "
+              "0.35.0, is not a disposition (a note is drafted, linked or declined)",
+              "resolved once" in _refusal(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/10", comment=None))
+              and "is one of drafted, linked, declined" in _refusal(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="accepted",
+                                                                                          ref="https://example.invalid/pr/10", comment=None))
+              and [e["data"]["disposition"] for e in study.events() if e["kind"] == "note.resolved"] == ["linked"])
         check("a study that is not a system trial cannot close as one",
               "only a system trial does" in _refusal(cmd_close, study, close("system-trial-accepted")))
         check("a study whose lock and signature were typed at a command line cannot close as a signed finding, of either kind",
@@ -2847,6 +2853,14 @@ def selftest() -> int:
         check("a note whose file is deleted keeps its words: the curation list restores them from the study log",
               listed["text"] == "the words of the note" and "restored" in listed
               and any("NOTE-001" in r and "keeps its words" in r for r in check_log(study)["remarks"]))
+        cmd_note(study, A(kind="stale", about="recipes/y.md", text="the words as raised", evidence=None, by="agent:review"))
+        nf = study.d / "notes" / "NOTE-002.json"
+        nf.write_text(json.dumps({**json.loads(nf.read_text()), "status": "closed", "text": "other words"}))
+        cmd_curation_list(study, A())
+        edited = (json.loads((study.d / "curation-list.json").read_text())["by_subject"].get("recipes/y.md") or [{}])[0]
+        check("a note file edited after it was raised, to say it is closed, does not hide the note: the curation list gives it in the "
+              "log's words and says the file is not the one the log names",
+              edited.get("id") == "NOTE-002" and edited.get("text") == "the words as raised" and "not the file the log names" in edited.get("restored", ""))
 
         # the system trial's own pieces, when the gain method ships with the tool
         kit = REPO / "methods" / "gain"

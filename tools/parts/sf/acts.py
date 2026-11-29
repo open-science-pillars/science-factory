@@ -1522,60 +1522,20 @@ def cmd_review(study: Study, a) -> None:
 
 
 def cmd_note(study: Study, a) -> None:
-    kinds = ("missing", "wrong", "stale", "contradiction", "method", "dead-end")
-    if a.kind not in kinds:
-        raise Refused(f"kind is one of {kinds}")
-    n = sum(1 for e in study.events() if e["kind"] == "note.raised") + 1  # the study log numbers notes, not the folder
-    ev = Path(a.evidence).resolve() if a.evidence else None
-    shown = str(ev.relative_to(study.d)) if ev and ev.is_relative_to(study.d) else str(ev)
-    note = {"id": f"NOTE-{n:03d}", "at": now(), "by": a.by, "kind": a.kind, "about": a.about,
-            "text": a.text, "evidence": {"path": shown, "sha256": sha_file(ev)} if ev else None,
-            "status": "open"}
-    (study.d / "notes").mkdir(exist_ok=True)
-    fp = study.d / "notes" / f"{note['id']}.json"
-    if fp.exists():
-        raise Refused(f"{fp.name} already exists and is not in the study log")
-    fp.write_text(json.dumps(note, indent=1))
-    try:  # the log keeps the note's words too, so a note file that is lost loses nothing
-        study.append(a.by, "note.raised", {"id": note["id"], "kind": a.kind, "about": a.about, "sha": sha_file(fp),
-                                           "text": a.text, "evidence": note["evidence"]})
-    except Refused:
-        fp.unlink(missing_ok=True)
-        raise
+    """A note raised in a study (tools/parts/sf/shared.py holds notes once, for a study and an exploration)."""
+    note = raise_note(study, study.events(), a, study.append)
     print(f"note {note['id']} recorded ({a.kind}: {a.about})")
 
 
 def cmd_curation_list(study: Study, a) -> None:
-    route = {"missing": "draft the page at status draft in the queue of drafts; a person decides whether it joins the wiki",
-             "wrong": "amend the named page by pull request; a signed page keeps its signature only once the steward signs "
-                      "it again",
-             "stale": "check the named page against its source again and move its stale_after",
-             "contradiction": "open a steward review; never resolve by editing either side",
-             "method": "amend the recipe or the computation by pull request with the known-answer test evidence "
-                       "attached; a signed recipe stays stable and owes a signature",
-             "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
-    by_subject = {}
-    resolved = {e["data"]["id"] for e in study.events() if e["kind"] == "note.resolved"}
-    for e in study.events():  # the study log says which notes exist; a file that vanished is still listed
-        if e["kind"] != "note.raised" or e["data"]["id"] in resolved:
-            continue
-        fp = study.d / "notes" / f"{e['data']['id']}.json"
-        try:
-            f = json.loads(fp.read_text())
-        except (OSError, ValueError):
-            kept = e["data"].get("text")  # the study log keeps a note's words, so a note whose file is gone is still listed
-            f = {"id": e["data"]["id"], "at": e["at"], "by": e["actor"], "kind": e["data"]["kind"], "about": e["data"]["about"],
-                 "status": "open", "evidence": e["data"].get("evidence"),
-                 "text": kept,
-                 "restored": "the note file is missing or unreadable; these words are the study log's copy"}
-        if f.get("status", "open") == "open":
-            by_subject.setdefault(str(f.get("about")), []).append({**f, "route": route.get(f.get("kind"), "steward review")})
-    out = {"study": study.d.name, "generated": now(), "open_notes": sum(len(v) for v in by_subject.values()),
-           "by_subject": by_subject,
-           "acts": standings(study.events(), live_acts(study)),
+    """The study's open notes for the curating agent, with the standings of its acts and what a page drafted from it says of them."""
+    ev = study.events()
+    listed = curation_notes(study, ev)
+    out = {"study": study.d.name, "generated": now(), **listed,
+           "acts": standings(ev, live_acts(study)),
            "what_a_draft_says_of_this_study": ("a page drafted from this study says how its two acts stand, in these words: "
-                                               + finding_line(study.events(), live=live_acts(study))),
+                                               + finding_line(ev, live=live_acts(study))),
            "contract": "the curating agent drafts at status draft with its own generated event; "
                        "it never merges and never signs"}
-    (study.d / "curation-list.json").write_text(json.dumps(out, indent=1))
-    print(f"curation list: {out['open_notes']} open note(s) across {len(by_subject)} subject(s)")
+    json_file(study.d / "curation-list.json", out)
+    print(f"curation list: {out['open_notes']} open note(s) across {len(out['by_subject'])} subject(s)")
