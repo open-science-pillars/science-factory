@@ -3,9 +3,9 @@
 
 A look of the exploring tool, and every command of an analysis plan that the
 study tool runs (a test, a rehearsal step, a fetch, the opening's analysis),
-is somebody's script. This file is the one way such a script is started. It
-uses the standard library and nothing else, and the study tool binds it into
-every lock together with itself.
+is somebody's script. This file is the one way such a script is started
+(`Prepared`, then its `run`). It uses the standard library and nothing else,
+and the study tool binds it into every lock together with itself.
 
 What a script started here is given.
 
@@ -938,11 +938,45 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
             "not_run": bool(use_kernel and not held)}
 
 
+# ---- the one fenced run -------------------------------------------------------------------
+SCRATCH_WRITES = ("work", "tmp", "cache", "home")  # what a script may write: these folders of its scratch folder, and nothing else
+
+
+class Prepared:
+    """A script made ready to run in the fence, the one way the tools run one (a look and its recheck, a Jupyter notebook's
+    conversion, a notebook session, a plan's step): its interpreter prepared (`prepare_interpreter`, which raises Cannot),
+    its environment built (`minimal_environment`), what it may read and write listed; `run` starts it, as often as asked, in
+    the same folder, fence and interpreter. Each place keeps its own checks before, its own inputs, and its own words after."""
+
+    def __init__(self, launcher_words: list, script: Path, scratch: Path, *, pin: dict, untrusted: list, mark: tuple,
+                 passes: dict | None = None):
+        ready = prepare_interpreter(list(launcher_words), script, scratch / "private", pin=pin, untrusted=untrusted)
+        self.scratch, self.python, self.how, self.settings = scratch, ready["python"], ready["how"], ready["settings"]
+        self.interpreter = ready.get("interpreter")
+        self.env = minimal_environment(scratch, self.python, passes, mark=mark)
+        self.read = [*ready["read"], str(scratch / "private")]
+
+    def run(self, words: list, cwd: Path, also_read: list = (), **how) -> dict:
+        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit and on_start."""
+        return run_fenced([self.python, *words], cwd, self.env, self.scratch, [*self.read, *also_read],
+                          [str(self.scratch / sub) for sub in SCRATCH_WRITES], **how)
+
+
+def judged(ran: dict, who: str, shown: int = 5) -> dict:
+    """What went wrong in a fenced run, in words that name who ran: `not_run` (why the fence was not up), `left_alive`,
+    `tools_changed` (the first `shown` files named); each None when it did not happen."""
+    report = ran["fence"]
+    return {"not_run": str(report.get("why_not")) if ran.get("not_run") else None,
+            "left_alive": f"{who} left {ran['left_alive']} process(es) running that could not be ended" if ran["left_alive"] else None,
+            "tools_changed": (f"{who} ran without a kernel fence, and what the tools run from changed while it ran ("
+                              + ", ".join(report["tools_changed"][:shown]) + ")") if report.get("tools_changed") else None}
+
+
 def make_scratch(prefix: str) -> Path:
     """A new scratch folder with the places every script is given: work, tmp, cache, home; and `private`, which
     the script is never allowed to write (the prepared interpreter goes there)."""
     scratch = Path(tempfile.mkdtemp(prefix=prefix)).resolve()
-    for sub in ("work", "tmp", "cache", "home", "private"):
+    for sub in (*SCRATCH_WRITES, "private"):
         (scratch / sub).mkdir()
     guard_folder(scratch).mkdir()
     (guard_folder(scratch) / "sitecustomize.py").write_text(DUCKDB_GUARD)

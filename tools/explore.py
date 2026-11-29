@@ -952,12 +952,11 @@ def cmd_look(x: Exploration, a) -> None:
         withheld = bool(crossing)  # set-aside data that came back in the output is not kept and is not shown to whoever ran the look
         if ran["log_changed"]:
             crossing.append("the exploration log was changed while the look ran, and the tool put it back as it stood: a look does not call the tools")
-        if ran["left_alive"]:
-            crossing.append(f"the look left {ran['left_alive']} process(es) running that could not be ended")
-        if ran["fence"].get("tools_changed"):
-            crossing.append("the look ran without a kernel fence, and what the tools run from changed while it ran ("
-                            + ", ".join(ran["fence"]["tools_changed"][:5]) + "): look at those files before any tool of this "
-                            "package is run again")
+        wrong = fence.judged(ran, "the look")
+        if wrong["left_alive"]:
+            crossing.append(wrong["left_alive"])
+        if wrong["tools_changed"]:
+            crossing.append(wrong["tools_changed"] + ": look at those files before any tool of this package is run again")
         if ran["meddled"]:
             crossing.append("the look changed files in the exploration itself, outside its scratch folder ("
                             + ", ".join(ran["meddled"][:5]) + "): a look writes only into its own folder. A file it added was "
@@ -1129,15 +1128,14 @@ def cmd_session(x: Exploration, a) -> None:
                 raise Refused(f"`{tok}` changed while it was copied into the session's folder; nothing is opened")
             placed.append({"word": tok, "at": at, "sha256": sf.sha_file(g), "bytes": g.stat().st_size})
         try:
-            ready = fence.prepare_interpreter(["uv", "run"], work / nb_at, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
+            ready = fence.Prepared(["uv", "run"], work / nb_at, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
         except fence.Cannot as why:
             raise Refused(f"the session was not opened: {why}")
         token, port = secrets.token_urlsafe(24), int(a.port) if a.port else free_port()
         (scratch / "private" / "token").write_text(token)
-        argv = [ready["python"], "-m", "marimo", "-q", "edit", nb_at, "--headless", "--host", "127.0.0.1", "--port", str(port),
+        words = ["-m", "marimo", "-q", "edit", nb_at, "--headless", "--host", "127.0.0.1", "--port", str(port),
                 "--token-password-file", str(scratch / "private" / "token"), "--skip-update-check", "--no-sandbox", "--timeout", str(a.idle_minutes),
                 *(["--", *(p_["at"] for p_ in placed)] if placed else [])]
-        env = fence.minimal_environment(scratch, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name))
         never_read = [str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []]
         kernel = bool(landlock())
         before = x.listing()
@@ -1149,16 +1147,15 @@ def cmd_session(x: Exploration, a) -> None:
                 return x._append(held, a.by, kind, {"way": WAY, **data})
             first = sf.sha_file(f)
             put("session.started", {"session": sid, "notebook": word, "notebook_sha256": first, "new_notebook": new, "data": placed,
-                                    "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready["python"]),
-                                    "interpreter": ready["how"], "interpreter_file": ready.get("interpreter"),
-                                    "packages_from": ready.get("settings"), "fence": "kernel" if kernel else SCRATCH_ONLY})
+                                    "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready.python),
+                                    "interpreter": ready.how, "interpreter_file": ready.interpreter,
+                                    "packages_from": ready.settings, "fence": "kernel" if kernel else SCRATCH_ONLY})
             box, keeper, stop = {}, {}, {}
 
             def serve() -> None:
                 try:
-                    box["ran"] = fence.run_fenced(argv, work, env, scratch, [*ready["read"], str(scratch / "private")],
-                                                  [str(scratch / sub) for sub in ("work", "tmp", "cache", "home")], never_read=never_read,
-                                                  never_write=[str(x.d)], kernel=kernel, on_start=lambda pid: keeper.setdefault("pid", pid))
+                    box["ran"] = ready.run(words, work, never_read=never_read, never_write=[str(x.d)], kernel=kernel,
+                                           on_start=lambda pid: keeper.setdefault("pid", pid))
                 except fence.Cannot as why:
                     box["cannot"] = str(why)
             server = threading.Thread(target=serve, daemon=True)
@@ -1237,11 +1234,8 @@ def cmd_session(x: Exploration, a) -> None:
             ours = {word, *(v["file"] for v in versions)}
             meddled = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and k not in ours)
             crossing = text_problems(ran["out"], sa, "what the session's server printed") + text_problems(ran["err"], sa, "what the session's server wrote to standard error")
-            if ran["left_alive"]:
-                crossing.append(f"the session left {ran['left_alive']} process(es) running that could not be ended")
-            if ran["fence"].get("tools_changed"):
-                crossing.append("the session ran without a kernel fence, and what the tools run from changed while it ran ("
-                                + ", ".join(ran["fence"]["tools_changed"][:5]) + ")")
+            wrong = fence.judged(ran, "the session")
+            crossing += [wrong[k] for k in ("left_alive", "tools_changed") if wrong[k]]
             if meddled:
                 crossing.append("the session changed files in the exploration itself, outside its scratch folder (" + ", ".join(meddled[:5]) + ")")
             ended = put("session.ended", {
