@@ -230,7 +230,10 @@ def selftest() -> int:
         got = {r["id"]: r for r in (json.loads(ln) for ln in done.stdout.splitlines() if ln.strip())}
 
         def cli(*argv):
-            d = subprocess.run([sys.executable, str(HERE / argv[0]), *argv[1:]], capture_output=True, text=True, env=environment(True), cwd=str(alpha))
+            # the command line as the server is run here, with no token whatever the caller's environment holds: the answers
+            # compared must not depend on whether GH_TOKEN happens to be set where the self-test runs
+            d = subprocess.run([sys.executable, str(HERE / argv[0]), *argv[1:]], capture_output=True, text=True,
+                               env={k: v for k, v in environment(True).items() if k not in TOKENS}, cwd=str(alpha))
             return d.stdout
 
         own_factory = str((PACKAGE / "factory").resolve())
