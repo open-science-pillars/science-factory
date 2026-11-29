@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">Measure and improve, with the firewall</title>
-  <desc id="desc">On the left, what is written before any opening of fresh data: the request, the plan, the known-answer tests, the log up to the lock, an exploration's log and lead. It feeds the judges and the checks, and what is marked for self-improvement may feed a proposal to change the definition, which a person adopts only after a pass on the acceptance set. On the right, in red, what an opening produced: its outcome, the finding, the log after it. It is counted by checks, shown to people and fed to the knowledge loop. A wall stands between it and every judge and every proposal; the validator refuses a judge that reads past it.</desc>
+  <desc id="desc">On the left, what is written before any opening of fresh data: the request, the plan, the known-answer tests, the log up to the lock, an exploration's log and lead. It feeds the judges and the checks, and what is marked for self-improvement may feed a proposal to change the definition, which a person adopts or not; the intended rule, which no tool enforces yet, is a pass on the acceptance set. On the right, in red, what an opening produced: its outcome, the finding, the log after it. It is counted by checks, shown to people and fed to the knowledge loop. A wall stands between it and every judge and every proposal; the validator refuses a judge that reads past it.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -19,8 +19,9 @@
   <text x="230.0" y="325.9" text-anchor="middle" dy="0.35em" font-size="14">A proposal to change the definition,</text>
   <text x="230.0" y="344.1" text-anchor="middle" dy="0.35em" font-size="14">as a pull request</text>
   <rect x="30" y="420" width="400" height="70" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
-  <text x="230.0" y="445.9" text-anchor="middle" dy="0.35em" font-size="14">A person adopts it, after a pass</text>
-  <text x="230.0" y="464.1" text-anchor="middle" dy="0.35em" font-size="14">on the acceptance set</text>
+  <text x="230.0" y="436.8" text-anchor="middle" dy="0.35em" font-size="14">A person adopts it or not;</text>
+  <text x="230.0" y="455.0" text-anchor="middle" dy="0.35em" font-size="14">the intended rule, not yet enforced:</text>
+  <text x="230.0" y="473.2" text-anchor="middle" dy="0.35em" font-size="14">a pass on the acceptance set</text>
   <path d="M 125 150 L 125 190" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <path d="M 335 150 L 335 190" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <path d="M 125 250 L 125 300" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>

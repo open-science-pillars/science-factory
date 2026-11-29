@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">The exploring loop</title>
-  <desc id="desc">Five steps, top to bottom: read what is known, from knowledge only; propose the fresh data from metadata and set it aside, before any look; look as often as you like, every look logged; record choices and notes as you go; write up the lead and have it reviewed by someone who did none of the work. From the review the work goes back to looking, or the lead is handed over to a confirming study, or the exploration ends as a note, a method or a stop.</desc>
+  <desc id="desc">Five steps, top to bottom: read what is known, from knowledge only; propose the fresh data from metadata and set it aside, before any look; look as often as you like, every look logged; record choices and notes as you go; write up the lead and have it reviewed by someone who did none of the work. From the review the work goes back to looking when holes are found; once the lead stands, a person answers so what: worth-confirming hands the lead over to a confirming study, try-instead sends the work back to looking, and not-interesting or needs-an-expert ends it; an exploration may also end as a note, a method or a stop.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -32,6 +32,7 @@
   <rect x="717.5" y="381.5" width="85.0" height="21.0" fill="#FFFFFF"/>
   <text x="760.0" y="392.0" text-anchor="middle" dy="0.35em" font-size="14">look again</text>
   <path d="M 440 504 L 440 548" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="250" y="548" width="380" height="50" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="440.0" y="573.0" text-anchor="middle" dy="0.35em" font-size="14">Hand the lead over, or stop</text>
+  <rect x="230" y="548" width="420" height="60" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
+  <text x="440.0" y="568.9" text-anchor="middle" dy="0.35em" font-size="14">A person answers so what: worth-confirming</text>
+  <text x="440.0" y="587.1" text-anchor="middle" dy="0.35em" font-size="14">hands the lead over; otherwise look again or stop</text>
 </svg>

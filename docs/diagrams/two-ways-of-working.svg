@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 680" width="960" height="680" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">Two ways of working, and the wall between them</title>
-  <desc id="desc">On the left, exploring: read what is known; propose the fresh data from metadata and set it aside; look as often as wanted, every look logged; record choices and notes; write up a lead, which is reviewed. On the right, confirming: plan; test on known answers; the lock, by people; check once, on fresh data; review; the signature, by people. A wall stands between them. Two things cross it: a lead, handed over to start a plan, and the data kept unopened, which becomes the check and is opened once.</desc>
+  <desc id="desc">On the left, exploring: read what is known; propose the fresh data from metadata and set it aside; look as often as wanted, every look logged; record choices and notes; write up a lead, which is reviewed; a person answers so what, and only worth-confirming sends the lead on. On the right, confirming: plan; test on known answers; the lock, by people; check once, on fresh data; review; the signature, by people. A wall stands between them. Two things cross it: a lead a person found worth confirming, handed over to start a plan, and the data kept unopened, which becomes the check and is opened once.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -47,8 +47,11 @@
   <path d="M 300 170 L 340 170 L 340 323 L 660 323" fill="none" stroke="#B91C1C" stroke-width="1.25" marker-end="url(#arrow)"/>
   <text x="572.0" y="284.0" text-anchor="middle" dy="0.35em" font-size="14">kept unopened, it</text>
   <text x="572.0" y="304.0" text-anchor="middle" dy="0.35em" font-size="14">becomes the check</text>
-  <path d="M 165 490 L 165 590 L 948 590 L 948 95 L 930 95" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="242.8" y="564.5" width="154.3" height="21.0" fill="#FFFFFF"/>
-  <text x="320.0" y="575.0" text-anchor="middle" dy="0.35em" font-size="14">a lead, handed over</text>
-  <text x="480.0" y="650.0" text-anchor="middle" dy="0.35em" font-size="14">Red: the fresh data. Amber: the two acts by people.</text>
+  <rect x="30" y="520" width="270" height="50" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
+  <text x="165.0" y="545.0" text-anchor="middle" dy="0.35em" font-size="14">So what, by a person</text>
+  <path d="M 165 490 L 165 520" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M 165 570 L 165 600 L 948 600 L 948 95 L 930 95" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="235.1" y="589.5" width="223.6" height="21.0" fill="#FFFFFF"/>
+  <text x="346.9" y="600.0" text-anchor="middle" dy="0.35em" font-size="14">worth confirming: handed over</text>
+  <text x="480.0" y="650.0" text-anchor="middle" dy="0.35em" font-size="14">Red: the fresh data. Amber: acts by people.</text>
 </svg>
