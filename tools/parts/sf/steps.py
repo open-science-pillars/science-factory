@@ -161,8 +161,9 @@ def how_it_ran(since: int = 0) -> dict:
 
 def step_reach(study: Study, plan: dict) -> tuple:
     """What a command of the plan may read outside its scratch copy of the study (A7-02): (each file the lock binds outside the
-    study, by its real path; each folder of a bound Python file, which it may list and not read, so that Python can find the
-    bound modules beside it; why not, a list of sentences). A bound file in the tools' folder, or a listed folder that is that
+    study, by its real path, and a promoted method's record and known-answer cases beside a bound script, each by the checksum
+    the record keeps and the validator checks; each folder of a bound Python file, which it may list and not read, so that
+    Python can find the bound modules beside it; why not, a list of sentences). A bound file in the tools' folder, or a listed folder that is that
     folder or lies in it, is a reason not to run: a step never reads the tools."""
     files, folders, why, of_tools = [], [], [], []
     tools = TOOL.parent.resolve()
@@ -178,6 +179,20 @@ def step_reach(study: Study, plan: dict) -> tuple:
         files.append(str(f))
         if f.suffix in IMPORTABLE:
             folders.append(str(f.parent))
+    for d in sorted(set(folders)):  # a promoted method's own record and cases, which its known-answer tests read (row 1.29)
+        rec = Path(d) / "method.json"
+        if not rec.is_file() or rec.is_symlink():
+            continue
+        try:
+            m = json.loads(rec.read_text())
+        except (OSError, ValueError):
+            continue
+        named = [rec] + [Path(d) / str((m.get(k) or {}).get("file")) for k in ("readme",) if isinstance(m.get(k), dict)]
+        for case, kept in (m.get("cases") or {}).items() if isinstance(m.get("cases"), dict) else []:
+            named += [Path(d) / "known-answers" / str(case) / str(rel) for rel in (kept if isinstance(kept, dict) else {})]
+        for q in named:
+            if q.is_file() and not q.is_symlink() and q.resolve().is_relative_to(Path(d).resolve()):
+                files.append(str(q.resolve()))
     if of_tools:
         why.append(f"the plan names {len(of_tools)} file(s) of the tools ({', '.join(sorted(of_tools)[:3])}"
                    + (", and more" if len(of_tools) > 3 else "") + "), a file of the tools or one beside a tool it names: a plan's step "
