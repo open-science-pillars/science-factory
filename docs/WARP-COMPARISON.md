@@ -1,6 +1,6 @@
 # Warp Factories and a science factory, compared
 
-[Warp Factories](https://docs.warp.dev/factories/) is a software factory: configured AI agents take a request from an issue or a chat thread to a pull request a person merges, with the factory [defined as a tree of files](https://docs.warp.dev/factories/factory-as-code/). This page compares it with this repository, from Warp's public documentation and examples as of November 2026. Nothing of Warp's was run, and nothing here renders this repository's files for Warp. The layout of `factory/` follows Warp's where the meaning is the same; this page is the reasoning.
+[Warp Factories](https://docs.warp.dev/factories/) is a software factory: configured AI agents take a request from an issue or a chat thread to a pull request a person merges, with the factory [defined as a tree of files](https://docs.warp.dev/factories/factory-as-code/). This page compares it with this repository, from Warp's public documentation and examples as of November 2026; nothing of Warp's was run, and nothing here renders files for Warp. `factory/` follows Warp's layout where the meaning is the same.
 
 ## Concept by concept
 
@@ -27,7 +27,7 @@ What became of each Warp concept: **kept**, **translated** (the same idea in ano
 
 ## What Warp has that this project had not thought about
 
-**A barrier that is a field, not a sentence.** The only real answer to "an analysis agent could read the held-out data elsewhere" is an environment with no route to it, not built here. Warp has both halves as ordinary settings: which secrets an agent gets and which hosts it may reach, a denial winning. Declaring the same would cost little (the data host denied to the agent that builds methods, the data credential given to the opening's job alone, a validator rule that fails where they meet); enforcing it needs a platform or container runtime. The most valuable thing the reading found, and not built.
+**A barrier that is a field, not a sentence.** The only real answer to "an analysis agent could read the held-out data elsewhere" is an environment with no route to it, not built here. Warp has both halves as settings: which secrets an agent gets and which hosts it may reach, a denial winning. Declaring the same would cost little (the data host denied to the agent that builds methods, the data credential given to the opening's job alone, a validator rule where they meet); enforcing it needs a platform or container runtime. The most valuable thing the reading found, and not built.
 
 **Kept context, and its opposite.** A continuing conversation is good for exploring. For confirming, context is a channel: the review agent starts fresh, and whoever writes the finding must not carry hopes across the opening.
 
@@ -35,7 +35,7 @@ What became of each Warp concept: **kept**, **translated** (the same idea in ano
 
 **A different model for review**, "to reduce shared blind spots": cheap, and checkable now that models are recorded.
 
-**The page that matters is what is waiting on a person**, not the dashboard: a steward's queue of locks, signatures and drafts is otherwise invisible. Built as `tools/waiting.py` (Warp's Home, "Waiting on you"), with a workflow that keeps a label in step on each tracking issue.
+**The page that matters is what is waiting on a person**, not the dashboard: a steward's queue of locks, signatures and drafts is otherwise invisible. Built as `tools/waiting.py` (Warp's "Waiting on you"), with a workflow keeping a label on each tracking issue.
 
 ## Where a science factory must differ in kind
 
@@ -49,9 +49,9 @@ A software factory's sensor is its tests, and reading them more often makes the 
 6. **The two acts are not a merge.** A lock commits before the evidence exists; a signature asserts something about the world. Reverting a commit undoes neither, and neither becomes unnecessary as the factory matures.
 7. **Exploring and confirming are two loops with a wall**; only a reviewed lead and the set-aside data cross it.
 
-Two consequences for anything borrowed. A software factory assumes a work's outcome signals how well the factory worked; a confirming study's outcome does not (supporting nine claims in ten is not better than four, and may be worse). And it assumes looking at past work is harmless; here past work holds opened data.
+Two consequences for anything borrowed. A software factory assumes an outcome signals how well the factory worked; a confirming study's does not (supporting nine claims in ten is not better than four, and may be worse). And it assumes looking at past work is harmless; here past work holds opened data.
 
-**Self-improvement copied as it is would do the most damage.** A judge labelling "reached a clear verdict" would count inconclusive and refuted studies as failures; a proposal to make them rarer would follow; each step, a reviewed pull request with evidence, moves toward a procedure that agrees with its claims. It is the oldest error in science one level up, the openings of many studies serving as the training set. A judge that merely reads results does it more quietly, finding analyses that reached the expected answer sounder.
+**Self-improvement copied as it is would do the most damage.** A judge labelling "reached a clear verdict" would count inconclusive and refuted studies as failures; a proposal to make them rarer would follow; each step, a reviewed pull request with evidence, moves toward a procedure that agrees with its claims. It is the oldest error in science one level up, many studies' openings serving as the training set. A judge that merely reads results does it more quietly, finding analyses that reached the expected answer sounder.
 
 The defence is structural, and built here. Every scorer declares what it reads; a judge reads nothing written after an opening; only such a scorer may feed a proposal; a proposal is tested only on blind planted-truth cases, where "no" is as creditable as "yes", and the cases that accept a change are not those that shaped it; the prediction is written first.
 
