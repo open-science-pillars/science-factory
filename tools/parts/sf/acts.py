@@ -197,6 +197,9 @@ def log_history_problems(study: Study) -> list:
         top = git("-C", str(study.d), "rev-parse", "--show-toplevel")
         if top is None or top.returncode != 0 or not study.log.exists():
             return []
+        found = clone_problems(study)
+        if found:  # a replace object or a graft would show an earlier log that is not the one committed (A7-09)
+            return found
         root = Path(top.stdout.strip()).resolve()
         rel = study.log.resolve().relative_to(root).as_posix()
         revs = git("-C", str(root), "log", "--format=%H", "-n", "300", "HEAD", "--", rel)
@@ -328,6 +331,9 @@ def merge_problems(study: Study, merge: dict, request_folder: str, methods=None)
         return ["the act names no protected branch"], None
     g = lambda *words: git("-C", str(repo), *words)  # noqa: E731
     ok = lambda done: done is not None and done.returncode == 0  # noqa: E731
+    found = clone_problems(study)
+    if found:
+        return found, None
     if not ok(g("cat-file", "-e", commit + "^{commit}")):
         return [f"the merge commit {commit[:12]} is not in this repository"], None
     refs = [r for r in (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}") if ok(g("rev-parse", "--verify", "--quiet", r))]
@@ -357,28 +363,57 @@ def merge_problems(study: Study, merge: dict, request_folder: str, methods=None)
     elif method not in allowed:
         problems.append(f"the commit {commit[:12]} is a merge commit with two parents, and this act allows only: " + ", ".join(allowed))
     rel = (study.d / request_folder / "manifest.json").relative_to(repo).as_posix()
-    shown = g("show", f"{commit}:{rel}")
-    if not ok(shown):
+    shown = bytes_at(repo, commit, rel)
+    if shown is None:
         problems.append(f"the merge commit {commit[:12]} does not hold the request's manifest ({rel})")
         return problems, None
-    before = g("show", f"{commit}^1:{rel}")
-    if ok(before) and before.stdout == shown.stdout:
+    before = bytes_at(repo, f"{commit}^1", rel)
+    if before is not None and before == shown:
         problems.append(f"the commit {commit[:12]} did not bring this request in or change it: the manifest was already there, "
                         "unchanged, in the commit before it on the branch")
     if method == "merge":
-        merged = g("show", f"{commit}^2:{rel}")
-        if not ok(merged) or merged.stdout != shown.stdout:
+        merged = bytes_at(repo, f"{commit}^2", rel)
+        if merged is None or merged != shown:
             problems.append(f"the request in the merge commit {commit[:12]} is not the request on the branch it merged (its second parent): "
                             "the request did not come in from the merged branch, or the merge itself changed it")
     try:
-        manifest = json.loads(shown.stdout)
+        manifest = json.loads(shown.decode("utf-8"))
     except ValueError:
         problems.append("the manifest in the merge commit is not JSON")
         return problems, None
     summary_rel = (study.d / request_folder / "EVIDENCE.md").relative_to(repo).as_posix()
-    blob = lambda path: (lambda d: d.stdout.strip() if ok(d) else None)(g("rev-parse", "--verify", "--quiet", f"{commit}:{path}"))  # noqa: E731
-    return problems, {"manifest": manifest, "sha": sha_text(shown.stdout), "ref": ref, "method": method, "parents": parents,
-                      "files": {"manifest": {"path": rel, "blob": blob(rel)}, "evidence": {"path": summary_rel, "blob": blob(summary_rel)}}}
+    # The names the platform is asked about are worked out here from the bytes read (A7-09): the manifest whose checksums are
+    # held against the files here is the very blob the platform confirms, whatever might stand between git and its objects.
+    form = "sha256" if len(commit) == 64 else "sha1"
+    evidence = bytes_at(repo, commit, summary_rel)
+    return problems, {"manifest": manifest, "sha": sha_bytes(shown), "ref": ref, "method": method, "parents": parents,
+                      "files": {"manifest": {"path": rel, "blob": common.blob_id(shown, form)},
+                                "evidence": {"path": summary_rel, "blob": common.blob_id(evidence, form) if evidence is not None else None}}}
+
+
+def bytes_at(repo: Path, commit: str, rel: str) -> bytes | None:
+    """The bytes of a file at a commit, as git holds them (no replace object, no graft: tools/common.py), or None."""
+    try:
+        done = common.git("--no-optional-locks", "-C", str(repo), "cat-file", "blob", f"{commit}:{rel}", policy="names",
+                          names=passed_names(), stdin=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def clone_problems(study: Study) -> list:
+    """What in the clone that holds the study would make git here show other content than the repository's own (replace
+    refs, grafts, borrowed objects, a shallow history), in words that say what to remove (tools/common.py); empty otherwise."""
+    repo = repo_of(study)
+    return common.history_indirection(repo, policy="names", names=passed_names()) if repo else []
+
+
+def refuse_indirection(study: Study, what: str) -> None:
+    """Refuse an act, an opening or a verification in a clone where git could be shown other content (A7-09)."""
+    found = clone_problems(study)
+    if found:
+        raise Refused(f"{what} is refused here: " + "; ".join(found[:4]) + ". What GitHub confirmed and what git shows in this "
+                      "clone could then differ under the same names. Nothing was recorded or opened, and nothing is used up")
 
 
 def platform_record(path, act: str, declared: dict) -> dict:
@@ -885,6 +920,7 @@ def cmd_check_request(study: Study, a) -> None:
 
 def cmd_lock(study: Study, a) -> None:
     factory = Path(getattr(a, "factory", None) or FACTORY)
+    refuse_indirection(study, "the lock")
     if getattr(a, "record_merge", None):
         record_merged_act(study, a, "lock", factory)
         return
@@ -1109,6 +1145,7 @@ def cmd_verify_acts(study: Study, a) -> None:
     factory = Path(getattr(a, "factory", None) or FACTORY)
     if not getattr(a, "report_only", False):
         study.check_actor(a.by)
+    refuse_indirection(study, "verifying the acts")
     ev, out, live = study.events(), {}, {}
     for act, kind in (("lock", "lock.recorded"), ("signature", "signature.recorded")):
         e = next((x for x in reversed(ev) if x["kind"] == kind), None)
@@ -1401,6 +1438,7 @@ def cmd_open_held_out(study: Study, a) -> None:
     if a.test not in HELD_OUT_TESTS:
         raise Refused(f"{a.test} is not a test on held-out data")
     study.check_actor(a.by)
+    refuse_indirection(study, "the opening")
     plan = checked_plan(study)
     spec = plan["tests"].get(a.test)
     if not spec:
