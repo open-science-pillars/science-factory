@@ -1073,7 +1073,9 @@ def subject_and_window(where: str, spec: dict, required: bool) -> list:
 
 def promoted_method_of(f: Path) -> Path | None:
     """The folder of a promoted method a file belongs to: the nearest folder above it, up to five levels, that holds a method.json
-    (explore.py promote writes it). A method.json that cannot be read counts as a promotion, so a broken one is not a way round."""
+    (explore.py promote writes it). A method.json that cannot be read counts as a promotion, so a broken one is not a way round.
+    A method taken by reference counts the same: a folder a vendored copy of methods records (factory/vendor/methods/<ref>/<name>/,
+    tools/extensions.py), whose known-answer tests a study runs before it may use it."""
     for d in [f.parent, *f.parents][:6]:
         m = d / "method.json"
         if m.is_file():
@@ -1081,7 +1083,22 @@ def promoted_method_of(f: Path) -> Path | None:
                 return d if json.loads(m.read_text()).get("promoted") is not False else None
             except (OSError, ValueError, AttributeError):
                 return d
+        if referenced_method(d):
+            return d
     return None
+
+
+def referenced_method(d: Path) -> bool:
+    """Is this folder a method a vendored copy records? A record that cannot be read beside a folder counts, as a broken
+    method.json does."""
+    rec = d.parent / "VENDORED.json"
+    if not rec.is_file():
+        return False
+    try:
+        m = json.loads(rec.read_text())
+        return m.get("kind") == "methods" and d.name in ((m.get("pin") or {}).get("include") or [])
+    except (OSError, ValueError, AttributeError):
+        return True
 
 
 def promoted_in(study: Study, plan: dict) -> dict:
@@ -1107,7 +1124,8 @@ def promoted_in(study: Study, plan: dict) -> dict:
 
 def promoted_problems(study: Study, plan: dict) -> list:
     """A plan that uses a promoted method runs that method's own known-answer tests as a rehearsal, in this study."""
-    return [f"the plan uses the promoted method `{m.name}` ({m}); a promoted method is used only once its own known-answer tests pass in "
+    return [f"the plan uses the {'referenced' if referenced_method(m) else 'promoted'} method `{m.name}` ({m}); a "
+            f"{'referenced' if referenced_method(m) else 'promoted'} method is used only once its own known-answer tests pass in "
             f"this study: add a rehearsal whose step runs `{m / 'known_answer_tests.py'}`" for m, rehs in promoted_in(study, plan).items() if not rehs]
 
 
@@ -2061,8 +2079,11 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
     tree = definition_tool().tree_checksum(root)
     beside = root == FACTORY.resolve()
     whole = definition_tool().stamp(root)
+    bases = [{k: b.get(k) for k in ("name", "kind", "reference", "source", "commit", "sha256")}
+             for b in definition_tool().extensions_module().knowledge_bases(root)]
     out = {"path": "factory/ (this factory's own)" if beside else str(root), "sha256": tree["sha256"], "files": tree["files"],
            "version": str(spec.get("version")), "models": whole["models"], "skills": whole["skills"],
+           "extensions": whole["extensions"], "knowledge": bases,
            "tools": definition_tool().tools_checksum(TOOL.parent),
            "opening_without_verification": ((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock", {}).get("opening_without_verification", "refused")
            if isinstance(((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock"), dict) else "refused",
@@ -2085,6 +2106,19 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
             for skill in sorted(set(locked.get("skills") or {}) | set(out["skills"])):
                 if (locked.get("skills") or {}).get(skill) != out["skills"].get(skill):
                     out["remarks"].append(f"the skill `{skill}` is not the skill the lock recorded (its checksum differs, or it was added or removed)")
+        out["remarks"] += [f"the reference {rel} " + (f"moved from commit {str(was.get('commit'))[:12]} to {str(now_.get('commit'))[:12]}"
+                                                         if was.get("commit") != now_.get("commit") else "has another vendored copy")
+                           + " since the lock" for rel, was in sorted((locked.get("extensions") or {}).items())
+                           for now_ in [out["extensions"].get(rel) or {}] if was != now_ and rel in out["extensions"]]
+        out["remarks"] += [f"the reference {rel} was removed since the lock" for rel in sorted(set(locked.get("extensions") or {}) - set(out["extensions"]))]
+        out["remarks"] += [f"the reference {rel} was added since the lock" for rel in sorted(set(out["extensions"]) - set(locked.get("extensions") or {}))
+                           if "extensions" in locked]
+        was_bases = {b.get("name"): b for b in locked.get("knowledge") or [] if isinstance(b, dict)}
+        for b in bases:
+            w = was_bases.get(b["name"])
+            if w and b["kind"] == "own" and None not in (w.get("sha256"), b["sha256"]) and w.get("sha256") != b["sha256"]:
+                out["remarks"].append(f"this repository's own knowledge base `{b['name']}` changed since the lock (it is read in place, so the lock "
+                                      "records it and does not block on it: pages are accepted into it while a study waits)")
     return out
 
 
@@ -2831,7 +2865,11 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
     out = {"schema": "science-factory/act-request/v1", "act": act, "study": study.d.name,
            "plan_sha": study.plan_sha(), "code": study.code_hashes(plan),
            "request": {"file": request["file"], "sha": sha_file(study.d / request["file"])} if request else None,
-           "definition": {k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "tools", "opening_without_verification")},
+           # the referenced bases only: this repository's own base is read in place and accepts pages while a request waits, so the
+           # lock records it (cmd_lock) and a request does not bind it
+           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools",
+                                                        "opening_without_verification")},
+                          "knowledge": [b for b in definition["knowledge"] if b.get("kind") != "own"]},
            "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
     if fresh is not None:  # the proposal and, for a random set aside, its seed: a change to either after the request shows
@@ -3332,7 +3370,8 @@ def lock_evidence(study: Study, a) -> dict:
         say(("  SAME SUBJECT  " if ln in same else "  ") + json.dumps(ln, sort_keys=True))
     data = {"plan_sha": psha, "code": code, "receipts": bound, "after_opening": after_opening, "request": request,
             "uv_environments": environments,
-            "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "tools", "opening_without_verification")},
+            "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
+                                                      "opening_without_verification")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
             "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
@@ -3410,6 +3449,12 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
              "(`opening_without_verification: refused`)."), "",
             "Models its agents declare (declared, not proven): " + "; ".join(f"{k} {m['model']} under {m['harness']}" for k, m in sorted(d["definition"]["models"].items())) + ".",
             "Models the log records so far: " + ("; ".join(f"{k} {', '.join(m)}" for k, m in sorted(d["models_recorded"].items())) or "no agent has written to it") + ".", "",
+            "Taken by reference, each vendored under factory/vendor/ and bound by the checksum above: "
+            + ("; ".join(f"{rel} ({x['kind']}), {x['source']} at commit {str(x['commit'])[:12]}" + (f", taking {', '.join(x['include'])}" if x.get("include") else "")
+                         for rel, x in sorted((d["definition"].get("extensions") or {}).items())) or "nothing") + ".",
+            "Knowledge bases (a referenced base moved after the lock blocks the opening, as a changed definition does; this repository's own "
+            "is read in place, and its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
+                                                                        f"{str(b['sha256'] or 'absent')[:16]})" for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",
             "## Open notes", ""] + ([f"- {n}" for n in notes] or ["None."])
     out += ["", "## The exploration that led here, and what its reviewer said", ""]
     for line in d.get("so_whats") or []:

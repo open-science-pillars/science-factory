@@ -3,6 +3,7 @@ description: "Asks the four questions, reads what is known, explores working dat
 harness: claude-code
 model: claude-sonnet-5-5
 runner: local
+mcp_servers: [openwiki]
 may_call:
   - "tools/explore.py start"
   - "tools/explore.py known"

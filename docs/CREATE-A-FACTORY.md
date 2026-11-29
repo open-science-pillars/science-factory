@@ -113,11 +113,11 @@ uv run tools/check_factory.py --checksum
 uv run tools/check_factory.py --selftest
 ```
 
-`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, skills, firewall, acceptance, automations, methods) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first.
+`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, mcp, skills, extensions, firewall, acceptance, automations, methods) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first.
 
 ## What the lock binds
 
-The plan, the code, the request, the test receipts, the fresh-data proposal, and the definition: the checksum of the whole tree (but the change log), its version, the checksum of `tools/`, each agent's declared model and harness, and each skill by checksum. A definition changed between lock and opening blocks the opening; the remedy is a new lock.
+The plan, the code, the request, the test receipts, the fresh-data proposal, and the definition: the checksum of the whole tree (but the change log), its version, the checksum of `tools/`, each agent's declared model and harness, each skill by checksum, each reference's pin (its vendored copy is in the tree), and every knowledge base by commit and checksum. A definition changed between lock and opening blocks the opening; the remedy is a new lock.
 
 ## What a file can change, and how a change is made
 
@@ -126,6 +126,30 @@ Editing `factory.yaml` can add, remove or reorder stages built from the checks a
 ## Receiving fixes: the pin and the update
 
 `factory-pin.yaml`, at the top of your repository, names the source, the version and commit your copy came from, and the checksums of its definition and tools. `uv run tools/factory_update.py status --repo . --source ../science-factory` says whether the source has moved and what an update would do; `update` writes it on a branch: your own edits kept (the repository's name, your settings), a field or lines changed on both sides refused by name, `tools/` taken from upstream, the version `<upstream>+local.<n>`, the pin moved, a change-log record added, and the pull request's description written (`--body-out`): the summary of the change and upstream's change-log records between the two versions. It refuses while a study is locked and not closed, because a locked study is bound to its definition, unless you carry it on its old version (`--carry-on-old-version studies/NAME`; it is then opened from a checkout of the commit before the update). `update.workflow.yml` does this weekly and opens the pull request; it has never run on GitHub. `methods/` and `examples/` are not touched.
+
+## Adding skills, knowledge bases, tools and methods
+
+Anything another repository keeps is taken by reference: a small YAML file naming the source, a full commit (a branch or a tag is refused) and what to take. `factory/skills/<ref>.yaml` gives skills to the agents that name them (`skill:<name>` in `may_call`, two or more, as for a shared skill); `factory/agents/<agent>/skills/<ref>.yaml` to that agent alone; `factory/knowledge/<base>.yaml` a knowledge base in the Open Knowledge Format, read-only; `factory/methods/<ref>.yaml` methods, each with its known-answer tests. The source is `repository: https://github.com/OWNER/NAME`, `this-repository: true` (with `path:`), or `marketplace: https://github.com/OWNER/NAME` with `plugin: NAME`:
+
+```
+source: {repository: https://github.com/OWNER/NAME}
+path: skills
+commit: "0123456789abcdef0123456789abcdef01234567"
+include: [tidy-a-table]
+```
+
+```
+uv run tools/extensions.py fetch
+uv run tools/check_factory.py
+uv run tools/extensions.py list
+uv run tools/extensions.py bump knowledge/group-base.yaml --to COMMIT --body-out pr.md
+```
+
+`fetch` writes each reference's vendored copy under `factory/vendor/`, every file by checksum, with git and no credentials. Commit the copy with the reference: the lock binds the bytes a reader can see, and an opening needs no network and no trust that the source still serves that commit. A skill whose name a local one has is refused unless the reference says `replaces: [NAME]`, which the summary of the change names. Skills give instructions, not access: a referenced skill meets every check a local one does. A study uses a referenced method only once its known-answer tests pass there as a rehearsal, as for a promoted one. `factory.yaml` names this repository's own base (`knowledge: {own: openwiki}`); `knowledge.py about --factory factory` and the wiki server read every base, each page with its base, its commit and who signed it there.
+
+An MCP server is declared once under `mcp_servers` in `factory.yaml` (a `command`, or a `url`; a package its launcher fetches names an exact version under `package`; `env` lists the names of the variables holding its credentials, never their values; `tools` may list the only tools an agent may call), and an agent's file names the servers it may call (`mcp_servers: [openwiki]`). Render the harness again; each agent then sees its own servers only, and the per-call check refuses any other. The factory checks the declaration and cannot check what an outside server does.
+
+An update of the factory never moves a reference; `bump` moves one in a pull request of its own, refused while a study is locked and not closed unless you carry that study on its old version (`--carry-on-old-version studies/NAME`), as for an update.
 
 ## Compared with Warp Factories
 

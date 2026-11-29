@@ -260,8 +260,30 @@ def links_of(p: Path, fm: dict, body: str, root: Path) -> set:
     return out
 
 
+def extensions_module():
+    """tools/extensions.py, from beside this file: where a knowledge base came from (a vendored copy's record)."""
+    if "extensions" not in sys.modules:
+        spec = _source_spec("extensions", HERE / "extensions.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["extensions"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["extensions"]
+
+
+def bases_of(factory: Path) -> list:
+    """The folders of every knowledge base a definition declares, this repository's own first (tools/extensions.py)."""
+    found = extensions_module().knowledge_bases(Path(factory))
+    missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
+    if missing:
+        raise Refused(f"the definition declares the knowledge base(s) {', '.join(missing)}, and there is no folder for them here: "
+                      "run `uv run tools/extensions.py fetch` for a referenced base")
+    return [Path(b["path"]) for b in found]
+
+
 def about(question: str, bundles: list, drafts: list | None = None, tags: list | None = None, limit: int = 12) -> list:
-    """The concepts that bear on a question, best match first, then the concepts those link to."""
+    """The concepts that bear on a question, best match first, then the concepts those link to. Each says which base it
+    came from, at which commit, and who signed it there: a page's signature is its own lines in that base, so a page signed
+    in one base is never shown as signed in another."""
     asked = words(question) | {str(t).casefold() for t in tags or []}
     if not asked:
         raise Refused("the question has no words to search by")
@@ -270,6 +292,7 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
         if not Path(root).is_dir():
             raise Refused(f"{root} is not a directory")
         entries = concepts(root)
+        base = extensions_module().base_info(root) if not queued else {"name": Path(root).name, "kind": "queue", "source": "a queue of drafts", "commit": None}
         by_path = {p.resolve(): (p, fm, body) for p, fm, body in entries}
         fields = {p.resolve(): (("tags", tags_of(fm), 3), ("name", words(p.stem.replace("-", " ")), 2), ("title", words(title_of(p, fm, body)), 2),
                                 ("description", words(fm.get("description")), 1),
@@ -305,7 +328,8 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
                           "title": title_of(p, fm, body), "status": status_of(fm, body), "signed": signed, "signed_by": people, "signed_at": at,
                           "generated_by": (fm.get("generated") or {}).get("by") if isinstance(fm.get("generated"), dict) else None,
                           "severity": fm.get("severity"), "stale_after": str(fm.get("stale_after")) if fm.get("stale_after") else None,
-                          "in_queue": queued, "score": score,
+                          "in_queue": queued, "score": score, "base": base["name"], "base_kind": base["kind"],
+                          "base_source": base["source"], "base_commit": base.get("commit"),
                           "why": why + ("; a DRAFT in the steward's queue, not signed" if queued else "")})
     found.sort(key=lambda c: (-c["score"], c["path"]))
     return found
@@ -314,9 +338,10 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
 def trust(c: dict) -> str:
     if c["in_queue"]:
         return f"DRAFT IN THE QUEUE, NOT SIGNED (status {c['status']}; drafted by {c['generated_by']}): use it as a draft and say so"
+    where = f" in the base {c.get('base')}" if c.get("base") else ""
     if c["signed"]:
-        return f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"; status {c['status']}"
-    return f"NOT SIGNED: working memory (status {c['status'] or 'not stated'}; written by {c['generated_by'] or 'not stated'})"
+        return f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where}; status {c['status']}"
+    return f"NOT SIGNED{where}: working memory (status {c['status'] or 'not stated'}; written by {c['generated_by'] or 'not stated'})"
 
 
 def render(found: list) -> str:
@@ -327,12 +352,16 @@ def render(found: list) -> str:
     out = [f"{len(found)} page(s) bear on the question. Read each before looking at data.", ""]
     for i, c in enumerate(found, 1):
         out += [f"{i}. {c['path']}  [{c['type']}" + (f", severity {c['severity']}" if c["severity"] else "") + "]",
-                f"   {trust(c)}", f"   {c['title']}", f"   bears on the question by {c['why']}", f"   file: {c['file']}", ""]
+                f"   {trust(c)}", f"   {c['title']}", f"   bears on the question by {c['why']}",
+                f"   from the base {c.get('base')}: {c.get('base_source')}, commit {str(c.get('base_commit') or 'none')[:12]}", f"   file: {c['file']}", ""]
     return "\n".join(out).rstrip()
 
 
 def cmd_about(a) -> int:
-    found = about(a.question, a.bundle, a.drafts or [], a.tag or [], a.limit)
+    bundles = list(a.bundle or []) + (bases_of(a.factory) if a.factory else [])
+    if not bundles:
+        raise Refused("name a wiki (--wiki DIR) or a definition whose knowledge bases are read (--factory DIR)")
+    found = about(a.question, list(dict.fromkeys(Path(b).resolve() for b in bundles)), a.drafts or [], a.tag or [], a.limit)
     print(json.dumps(found, indent=1) if a.json else render(found))
     return 0
 
@@ -885,6 +914,20 @@ def selftest(checker: Path | None) -> int:
         (wiki2 / "gotchas" / "datum.md").symlink_to(outside)
         ok("an import does not write through a link in the wiki", _refuses(import_pages, incoming, wiki2) and outside.read_text() == "kept")
 
+        # several bases: each page says which base it came from, and its signature is its own lines in that base
+        one, two = tmp / "base-one", tmp / "base-two"
+        for b, verified in ((one, "verified: { by: human:steward-of-one, at: 2026-02-01T00:00:00Z }\n"), (two, "")):
+            (b / "gotchas").mkdir(parents=True)
+            (b / "gotchas" / "gauge-drift.md").write_text(f"---\ntype: dataset-gotcha\ntitle: The tide gauge drifts in summer\n{verified}status: stable\n---\n\n# The tide gauge drifts in summer\n")
+        both = about("does the tide gauge drift in summer", [one, two])
+        by_base = {c["base"]: c for c in both}
+        ok("two bases with the same page: each is listed with its own base, and only the base whose page carries a signature shows it signed",
+           set(by_base) == {"base-one", "base-two"} and by_base["base-one"]["signed"] and not by_base["base-two"]["signed"]
+           and by_base["base-two"]["signed_by"] == [] and "in the base base-two" in trust(by_base["base-two"])
+           and "SIGNED by human:steward-of-one" in trust(by_base["base-one"]) and "in the base base-one" in trust(by_base["base-one"]))
+        ok("a base read in place outside git says it has no commit, and its files' checksum", by_base["base-two"]["base_commit"] is None
+           and by_base["base-two"]["base_kind"] == "in place" and "from the base base-two" in render(both))
+
         def parses(words: list) -> bool:
             try:
                 with contextlib.redirect_stderr(io.StringIO()):
@@ -895,7 +938,7 @@ def selftest(checker: Path | None) -> int:
 
         ok("an option is taken only when it is spelled out: `--check` is not `--checker`",
            parses(["check-drafts", "--queue", "q", "--wiki", "w", "--checker", "c"]) and not parses(["check-drafts", "--queue", "q", "--wiki", "w", "--check", "c"])
-           and not parses(["about", "--quest", "what?", "--wiki", "w"]))
+           and not parses(["about", "--quest", "what?", "--wiki", "w"]) and parses(["about", "--question", "q", "--factory", "factory"]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for n, good in results if not good]
@@ -919,8 +962,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("about", allow_abbrev=False)
     p.add_argument("--question", required=True)
-    p.add_argument("--wiki", "--bundle", dest="bundle", action="append", required=True, type=Path,
+    p.add_argument("--wiki", "--bundle", dest="bundle", action="append", default=None, type=Path,
                    help="a wiki: a directory of Markdown pages (any directory of pages in the Open Knowledge Format is one); repeatable")
+    p.add_argument("--factory", default=None, type=Path,
+                   help="a definition: every knowledge base it declares (this repository's own and each referenced one), with --wiki or without")
     p.add_argument("--drafts", action="append", default=None, type=Path, help="a queue of drafted pages; repeatable")
     p.add_argument("--tag", action="append", default=None, help="a tag to search by as well; repeatable")
     p.add_argument("--limit", type=int, default=12)

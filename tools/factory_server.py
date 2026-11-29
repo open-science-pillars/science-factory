@@ -28,6 +28,7 @@ Read (write nothing):
   contribution     who did each step (sf.py or explore.py contribution --print-only)
   knowledge        search and read the wiki (wiki_server.py's own search and read)
   factory_summary  each workspace's definition: version, checksum, validity (check_factory.py)
+  extensions       what its definition takes by reference, and each pin (extensions.py list)
 Intake (write only where a tool of this package writes, and never over a file):
   submit_request      a request from factory/templates/request.md, in the person's words
   propose_fresh_data  fresh_data.py describe or propose, from metadata only
@@ -140,6 +141,7 @@ ALLOW = {
                                                "--drop-properties", "--bbox", "--catalog", "--registry"}},
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
+    ("extensions.py", "list"): {"options": {"--factory"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
                                           "--how", "--set-aside-window", "--set-aside-sites", "--set-aside-release", "--release-cut-off",
                                           "--set-aside-path", "--fresh-data", "--why", "--working", "--working-data", "--working-window",
@@ -377,6 +379,9 @@ TOOLS = [
            "page": _s("a page's path below the wiki, as search returns it"), "section": _s("a heading of the page")}),
     _tool("factory_summary", "Each workspace's factory: which definition it uses, its version and checksum, and whether it is valid "
           "(tools/check_factory.py). Read-only.", {"workspace": WS}),
+    _tool("extensions", "What a workspace's factory takes by reference (skills, knowledge bases, methods): each reference's source, the "
+          "commit it is pinned to, what it takes, and whether its vendored copy is the bytes it records (tools/extensions.py list). "
+          "Read-only.", {"workspace": WS}),
     _tool("registry_check", "What the shared registry of openings (a static STAC catalog, given to the server with --registry) says about "
           "a proposal's fresh data: whether another study opened these Items or this query, and when against this study's lock "
           "(tools/openings.py check). It records nothing. Read-only.",
@@ -691,6 +696,10 @@ class Server:
             text = self._wiki_server.read(self.wiki, str(page), a.get("section"))
             same = "the wiki server's openwiki_read (tools/wiki_server.py)"
         return [], {"content": [{"type": "text", "text": text}, {"type": "text", "text": json.dumps({"same_as": same}, indent=1)}]}
+
+    def t_extensions(self, a):
+        ws = self.ws(a)
+        return [run_tool(["extensions.py", "list", f"--factory={ws.factory}", "--json"], ws.root)], {}
 
     def t_factory_summary(self, a):
         chosen = [self.ws(a)] if a.get("workspace") else self.workspaces
@@ -1285,7 +1294,7 @@ def selftest() -> int:
         check("it answers the handshake, stays silent on a notification, and answers every request of both sessions",
               got.get(1, {}).get("result", {}).get("protocolVersion") == PROTOCOL and len(got) == len([m for m in reads + intake if "id" in m]))
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
-        check("it offers exactly the ten read tools and three intake tools", names == TOOL_NAMES and len(names) == 13)
+        check("it offers exactly the eleven read tools and three intake tools", names == TOOL_NAMES and len(names) == 14)
         bad_words = ("lock", "sign", "so_what", "verify", "open", "promote", "change", "approve", "merge", "run", "shell", "exec", "look")
         check("no tool's name is a person's act, an opening, a promotion, a change to the definition or a command",
               not [n for n in names if any(w in n for w in bad_words)])
@@ -1293,10 +1302,14 @@ def selftest() -> int:
               all("error" in got.get(100 + n, {}) and "no such tool" in got[100 + n]["error"]["message"] for n in range(11)))
         check("every tool takes only the arguments it lists", all(t["inputSchema"].get("additionalProperties") is False for t in TOOLS))
         # the allow list
-        check("the allow list is exactly the twelve commands the tools wrap",
+        check("the allow list is exactly the thirteen commands the tools wrap",
               set(ALLOW) == {("waiting.py", None), ("report.py", None), ("check_factory.py", None), ("sf.py", "status"), ("sf.py", "contribution"),
                              ("explore.py", "status"), ("explore.py", "contribution"), ("fresh_data.py", "describe"), ("fresh_data.py", "propose"),
-                             ("explore.py", "start"), ("openings.py", "check"), ("hub.py", "waiting")})
+                             ("explore.py", "start"), ("openings.py", "check"), ("hub.py", "waiting"), ("extensions.py", "list")})
+        ext_reply = Server([PACKAGE], None).call("extensions", {"workspace": PACKAGE.name})
+        ext_doc = json.loads(ext_reply["content"][0]["text"])
+        check("the extensions tool lists what the definition takes by reference, as `extensions.py list --json` says, and runs nothing else",
+              not ext_reply["isError"] and ext_doc["answer"] == [] and ext_doc["same_as"][0].startswith("uv run tools/extensions.py list --factory="))
         t3 = lambda i: ((got3.get(i, {}).get("result") or {}).get("content") or [{}])[0].get("text", "")  # noqa: E731
         e3 = lambda i: "error" in got3.get(i, {}) or (got3.get(i, {}).get("result") or {}).get("isError") is True  # noqa: E731
         whole = {}

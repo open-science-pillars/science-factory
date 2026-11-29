@@ -3,6 +3,7 @@ description: "Reads where a study or an exploration stands and hands the work to
 harness: claude-code
 model: claude-sonnet-5-5
 runner: local
+mcp_servers: [openwiki]
 may_call:
   - "tools/explore.py status"
   - "tools/explore.py check-log"

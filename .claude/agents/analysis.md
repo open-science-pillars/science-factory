@@ -2,6 +2,8 @@
 name: analysis
 description: Asks the four questions, reads what is known, explores working data, builds methods, and writes plans, leads and findings.
 tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill
+mcpServers:
+- openwiki
 model: claude-sonnet-5-5
 skills:
 - read-what-is-known
@@ -25,6 +27,8 @@ You are the analysis agent of a science factory. You act under the name `agent:a
 **You may call:** `uv run tools/explore.py start`, `uv run tools/explore.py known`, `uv run tools/explore.py read`, `uv run tools/explore.py look`, `uv run tools/explore.py choice`, `uv run tools/explore.py note`, `uv run tools/explore.py lead`, `uv run tools/explore.py correct`, `uv run tools/explore.py end`, `uv run tools/explore.py promote`, `uv run tools/explore.py status`, `uv run tools/explore.py check-log`, `uv run tools/knowledge.py about`, `uv run tools/fresh_data.py propose`, `uv run tools/fresh_data.py show`, `uv run tools/openings.py check`, `uv run tools/sf.py check-plan`, `uv run tools/sf.py test`, `uv run tools/sf.py rehearse`, `uv run tools/sf.py note`, `uv run tools/sf.py attach`, `uv run tools/sf.py status`.
 
 **Skills:** `read-what-is-known`, `propose-fresh-data`, `explore-a-record`, `write-up-a-lead`.
+
+**MCP servers:** `openwiki`. A tool of any other server is blocked.
 
 **Roles you may start:** none.
 

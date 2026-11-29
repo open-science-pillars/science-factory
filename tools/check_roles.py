@@ -172,11 +172,23 @@ def roles_in(root: Path) -> dict:
     return {p.parent.name: load_role(p) for p in sorted((definition_of(root) / "agents").glob("*/agent.md"))}
 
 
+def extensions_module():
+    """tools/extensions.py, from beside this file: where a referenced skill's vendored copy is."""
+    if "extensions" not in sys.modules:
+        here = Path(__file__).resolve().parent
+        spec = _source_spec("extensions", here / "extensions.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["extensions"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["extensions"]
+
+
 def skill_file(root: Path, role: str, skill: str) -> Path | None:
-    """Where a skill a role names is: the shared folder, or the role's own. Another role's own skill is not this role's."""
-    for f in (definition_of(root) / "skills" / skill / "SKILL.md", definition_of(root) / "agents" / role / "skills" / skill / "SKILL.md"):
-        if f.is_file():
-            return f
+    """Where a skill a role names is: the shared folder, or the role's own, a skill a reference includes among them (its
+    vendored copy, in place of a local one it replaces). Another role's own skill is not this role's."""
+    got = extensions_module().skill_dirs(definition_of(root)).get(skill)
+    if got is not None and got[0] in ("shared", role) and (got[1] / "SKILL.md").is_file():
+        return got[1] / "SKILL.md"
     return None
 
 
@@ -253,6 +265,9 @@ def shown_problems(root: Path) -> list:
     """Every command shown in a role file, a skill or AGENTS.md that the tool as it is now would not take."""
     files = sorted(p for p in definition_of(root).glob("agents/**/*") if p.suffix in (".md", ".yaml") and p.is_file())
     files += sorted(p for p in definition_of(root).glob("skills/**/*") if p.suffix in (".md", ".yaml") and p.is_file())
+    for _name, (_scope, folder) in sorted(extensions_module().skill_dirs(definition_of(root)).items()):  # referenced skills, as vendored
+        if "vendor" in folder.relative_to(definition_of(root)).parts:
+            files += sorted(p for p in folder.rglob("*") if p.suffix in (".md", ".yaml") and p.is_file())
     files += [p for p in (root / "AGENTS.md",) if p.is_file()]
     out = []
     for f in files:

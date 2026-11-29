@@ -1938,10 +1938,15 @@ def fresh_data_problems(path: Path, studies: Path, how: str, window, sites: list
 def cmd_known(x: Exploration, a) -> None:
     start = x.started()
     k = knowledge_tool()
-    found = k.about(a.question or start["data"]["question"], [Path(b) for b in a.bundle], [Path(d) for d in a.drafts or []],
+    bundles = list(dict.fromkeys([Path(b).resolve() for b in a.bundle or []] + (k.bases_of(Path(a.factory)) if getattr(a, "factory", None) else [])))
+    if a.bundle is None and not getattr(a, "factory", None):
+        raise Refused("name a wiki (--wiki DIR) or a definition whose knowledge bases are read (--factory DIR)")
+    found = k.about(a.question or start["data"]["question"], bundles, [Path(d) for d in a.drafts or []],
                     tags=a.tag or [])
     x.add(a.by, "knowledge.listed", {
-        "question": a.question or start["data"]["question"], "bundles": [os.path.relpath(b, x.d) for b in a.bundle],
+        "question": a.question or start["data"]["question"], "bundles": [os.path.relpath(b, x.d) for b in bundles],
+        "bases": [{key: info.get(key) for key in ("name", "kind", "reference", "source", "commit", "sha256")}
+                  for info in (k.extensions_module().base_info(b) for b in bundles)],
         "drafts": [os.path.relpath(d, x.d) for d in a.drafts or []],
         "concepts": [{k_: c[k_] for k_ in ("path", "sha256", "type", "status", "signed", "signed_by", "why")} for c in found]})
     print(k.render(found))
@@ -1986,8 +1991,12 @@ def cmd_read(x: Exploration, a) -> None:
     # that the search did not list it, so a reader can see the list was not the whole of the reading.
     listed = any(c.get("sha256") == sha and Path(str(c.get("path"))).name == f.name
                  for e in x.events() if e["kind"] == "knowledge.listed" for c in e["data"].get("concepts") or [])
+    roots = [Path(os.path.normpath(x.d / rel)).resolve() for e in x.events() if e["kind"] == "knowledge.listed" for rel in e["data"].get("bundles") or []]
+    home = next((r for r in roots if f.resolve().is_relative_to(r)), None)
+    base = k.extensions_module().base_info(home) if home else {"name": None, "commit": None}
     x.add(a.by, "knowledge.read", {"path": os.path.relpath(f, x.d), "sha256": sha, "status": k.status_of(fm, _body),
-                                   "signed": signed, "signed_by": by, "takes": a.takes, "depth": depth, "listed": listed})
+                                   "signed": signed, "signed_by": by, "takes": a.takes, "depth": depth, "listed": listed,
+                                   "base": base["name"], "base_commit": base.get("commit")})
     print(f"read: {f.name} ({'signed by ' + ', '.join(by) if signed else 'NOT SIGNED, status ' + str(k.status_of(fm, _body))}), "
           f"recorded ({WAY})" + ("" if listed else "; the search did not list it, and the lead will say so"))
 
@@ -2899,7 +2908,7 @@ def cmd_lead(x: Exploration, a) -> None:
             "fenced": fence_counts(ev),
             "choices": [{k: e["data"][k] for k in ("id", "choice", "alternatives", "rests_on", "look")} for e in ev if e["kind"] == "choice.recorded"],
             "order": order_of(ev),
-            "knowledge_read": [{k: r.get(k) for k in ("path", "sha256", "status", "signed", "signed_by", "takes", "depth", "listed")} for r in reads],
+            "knowledge_read": [{k: r.get(k) for k in ("path", "sha256", "status", "signed", "signed_by", "takes", "depth", "listed", "base", "base_commit")} for r in reads],
             "listed_not_read": listed_not_read(ev),
             "set_aside": start["data"]["set_aside"], "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}"}
     sha = write_json(x.d / "lead.json", lead)
@@ -4305,6 +4314,9 @@ def selftest() -> int:
            len(listed) == 1 and listed[0]["signed"] and listed[0]["signed_by"] == ["human:toy-steward"])
         quiet(cmd_read, x, A(concept=str(bundle / "gotchas" / "follow-datum.md"), takes="score changes, not levels"))
         ok("`read` records what was read, by checksum", last(x.events(), "knowledge.read")["data"]["sha256"] == sf.sha_file(bundle / "gotchas" / "follow-datum.md"))
+        ok("`known` records each base it read with its commit, and `read` the base the page came from",
+           [b["name"] for b in last(x.events(), "knowledge.listed")["data"]["bases"]] == [bundle.name]
+           and "commit" in last(x.events(), "knowledge.listed")["data"]["bases"][0] and last(x.events(), "knowledge.read")["data"]["base"] == bundle.name)
 
         # ---- looks: logged, and the fence ------------------------------------------------------------
         ok("a look on working data runs, though the file's retrieval date falls in the open set-aside window (only the declared time keys are data)",
@@ -6197,8 +6209,9 @@ def build_parser() -> argparse.ArgumentParser:
         (["--name"], {"required": True, "help": "the method's name: lower-case letters, digits and hyphens"}),
         (["--readme"], {"required": True, "help": "the README you wrote: " + ", ".join(README_PARTS)}),
         (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}))
-    add("known", cmd_known, by, (["--wiki", "--bundle"], {"dest": "bundle", "action": "append", "required": True,
+    add("known", cmd_known, by, (["--wiki", "--bundle"], {"dest": "bundle", "action": "append", "default": None,
                                                          "help": "a wiki: a directory of Markdown pages; repeatable"}),
+        (["--factory"], {"default": None, "help": "a definition: every knowledge base it declares, each recorded with its commit"}),
         (["--drafts"], {"action": "append", "default": None, "help": "a queue of drafted pages, listed as drafts; repeatable"}),
         (["--question"], {"default": None}), (["--tag"], {"action": "append", "default": None}))
     add("read", cmd_read, by, (["--concept"], {"required": True, "help": "the page: the path `known` printed for it, its path below the wiki, or the file"}),
