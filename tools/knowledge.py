@@ -195,8 +195,8 @@ def signature_text(body: str) -> str:
 
 def signed_by(fm: dict, body: str = "") -> tuple:
     """(signed?, the people who signed). Signed means the page's own signature lines name a person: a `verified` event by a
-    person in its front matter, or a `Signed-by: human:<id>` line at the start of a line of the page outside any code block
-    or comment. A page whose status is `draft` is never signed, whatever it carries (a draft carries no signature, A6-11)."""
+    person in its front matter, or a `Signed-by: human:<id>` line at the start of a line of the page's plain text (see
+    `signature_text`: outside code blocks, code spans, comments and HTML elements shown as code, A7-03). A page whose status is `draft` is never signed, whatever it carries (a draft carries no signature, A6-11)."""
     if str(status_of(fm or {}, signature_text(body)) or "").strip().casefold() == "draft":
         return False, []
     people = [str(e["by"]) for e in events_of(fm or {}) if str(e.get("by", "")).startswith("human:")]

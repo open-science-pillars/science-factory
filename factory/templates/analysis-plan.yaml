@@ -32,8 +32,9 @@
 #
 # A command runs the way a look does (tools/fence.py): in a scratch copy of this study that holds no study log,
 # under the kernel fence where the machine has one, and with nothing left running afterwards. It can read its
-# copy, the folders of the files the lock binds and the system's folders, and write its copy; what it wrote is
-# brought back into the study. It is given an environment the tool builds and nothing of yours: a PATH, a home
+# copy, the files the lock binds, one by one (a bound script's folder it may list, not read), and the system's
+# folders, and write its copy; it is never given the tools, nor a bound file holding a date of the held-out
+# window (the test is refused). What it wrote is brought back into the study. It is given an environment the tool builds and nothing of yours: a PATH, a home
 # and a temporary folder inside its scratch folder, your language and time zone. No UV_ variable, certificate
 # setting or home folder of yours arrives. A token your fetch needs is named under `passes_environment` on that
 # test or rehearsal (the name, never the value); the lock prints the names and each run records them.
