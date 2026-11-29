@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-config --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
@@ -156,7 +156,7 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         checks.append(("the pull request changes nothing in tools/, factory/ or .github/", not beside,
                        "it also changes " + ", ".join(beside[:5]) + ": a change to the tools, the definition or the workflows is a pull "
                        "request of its own, merged before the request is prepared"))
-        done = subprocess.run(["uv", "run", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(repo / study), "--act", act,
+        done = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(repo / study), "--act", act,
                                "--factory", str(factory)], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = [ln for ln in (done.stderr + done.stdout).strip().splitlines() if not ln.startswith("warning: ")]
         checks.append(("the request's manifest matches the files at the head of the pull request", done.returncode == 0,
