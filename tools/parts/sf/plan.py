@@ -1,0 +1,647 @@
+# Part of tools/sf.py: the plan check, the outputs a plan declares, and the record of what has been opened. Not a tool and not a module of its own: sf.py runs this file from its source
+# text in its own globals at the place it stood (`_part("plan")`), so every name here is the tool's and the tool's are its.
+
+# ---- the plan check -------------------------------------------------------
+def condition_problem(c) -> str | None:
+    """What is wrong with one condition, or None."""
+    if not isinstance(c, dict):
+        return "is not a mapping"
+    extra = sorted(set(map(str, c)) - {"field", "op", "value"})
+    if extra:
+        return f"has the unknown key `{extra[0]}`"
+    if not isinstance(c.get("field"), str) or not c["field"]:
+        return "needs `field`, a dotted path into the receipt such as gain.ci_low"
+    if c.get("op") not in OPS:
+        return f"needs `op`, one of {', '.join(OPS)}"
+    if not is_num(c.get("value")):
+        return "needs `value`, a finite number"
+    return None
+
+
+def conds_problem(conds) -> str | None:
+    if not isinstance(conds, list) or not conds:
+        return "is a list of one or more conditions"
+    for i, c in enumerate(conds):
+        why = condition_problem(c)
+        if why:
+            return f"[{i}] {why}"
+    return None
+
+
+def conds_ok(conds) -> bool:
+    return conds_problem(conds) is None
+
+
+CONDITION = "a condition is {field: a.dotted.path, op: one of >= <= > < ==, value: a number}"
+
+
+def cannot_fail(c: dict) -> bool:
+    """A criterion on a rate between 0 and 1 that every such rate meets: it could not fail, so it shows nothing."""
+    if c["op"] == "==":
+        return False
+    return OPS[c["op"]](0.0, float(c["value"])) and OPS[c["op"]](1.0, float(c["value"]))
+
+
+def rule_as_tested(r: dict) -> dict:
+    """The part of a rule that the known-answer tests must have exercised,
+    in a form that compares equal whether it came from YAML or from a JSON
+    receipt."""
+    return json.loads(json.dumps({"supported_if": r["supported_if"], "refuted_if": r["refuted_if"]}))
+
+
+def launch(argv: list) -> tuple:
+    """Read a command as a launcher the tool knows and the script it runs: (launcher, the script word), or
+    (None, why it cannot be read that way). This is a positive rule. A command the tool cannot take apart
+    like this is refused, whatever its program is, because a script named inside some other program's
+    arguments (a shell string, `env`, `perl -e`) is a script the lock would never see."""
+    words = [str(w) for w in argv]
+    if words[0] == "{python}":
+        if len(words) < 2 or words[1].startswith("-"):
+            return None, ("`{python}` is followed directly by the script file; it takes no options here, so not -m or -c, "
+                          "which name no file")
+        return "{python}", words[1]
+    if words[:2] == ["uv", "run"]:
+        i, as_script = 2, False
+        while i < len(words) and words[i].startswith("-"):
+            w = words[i]
+            if w in UV_RUN_FLAGS:
+                as_script, i = as_script or w == "--script", i + 1
+            elif w in UV_RUN_VALUED or ("=" in w and w.split("=", 1)[0] in UV_RUN_VALUED):
+                value = w.split("=", 1)[1] if "=" in w else (words[i + 1] if i + 1 < len(words) else "")
+                if not UV_VERSION.match(value):
+                    return None, (f"`{w.split('=', 1)[0]} {value}` does not name a Python version (such as 3.12): the path of "
+                                  "an interpreter is not taken, because an interpreter is a program the lock would not bind")
+                i += 1 if "=" in w else 2
+            else:
+                return None, f"`{w}` is not an option `uv run` may take in a plan"
+        if i >= len(words):
+            return None, "`uv run` is followed by a script file"
+        if not as_script and not words[i].endswith(".py"):
+            return None, (f"`uv run {words[i]}` would run a program of that name, not a script: `uv run` is followed by "
+                          "a script file whose name ends in .py (or by --script and the file)")
+        return "uv run", words[i]
+    return None, f"`{words[0]}` is not a launcher the study tool knows"
+
+
+def uses_uv(plan: dict) -> bool:
+    return any(launch(argv)[0] == "uv run" for _, argv in Study.commands(plan))
+
+
+def environment_problems(study: Study, plan: dict, lock: dict) -> list:
+    """Virtual environment folders `uv run` would use now that the lock did not record, or recorded with
+    another checksum. One the lock recorded that is gone now is not a problem."""
+    if not uses_uv(plan):
+        return []
+    at_lock = lock["data"].get("uv_environments") or {}
+    return [f"{key} ({'changed' if key in at_lock else 'new'} since the lock)"
+            for key, sha in study.uv_environments().items() if at_lock.get(key) != sha]
+
+
+def command_problem(argv: list) -> str | None:
+    """Why a command cannot be read as a launcher and a script, or None."""
+    launcher, script = launch(argv)
+    if launcher is None:
+        return (f"{script}. A command is {LAUNCHERS}, then the script's own arguments. Put the step in a script and "
+                "name the script, so the lock can bind it")
+    return None
+
+
+def is_argv(v) -> bool:
+    return isinstance(v, list) and bool(v) and all(isinstance(w, (str, int, float)) and not isinstance(w, bool) for w in v)
+
+
+def is_text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def pair_ok(v) -> bool:
+    if isinstance(v, dict):
+        return bool(v) and all(isinstance(x, (str, int, float)) and not isinstance(x, bool) and str(x).strip() for x in v.values())
+    return isinstance(v, (str, int)) and not isinstance(v, bool) and bool(str(v).strip())
+
+
+def passes_problems(where: str, step: dict) -> list:
+    """`passes_environment`: the names of environment variables a step's commands are given beside the tool's
+    own short list. Names only; a PYTHON or SF_ name is never passed."""
+    names = step.get("passes_environment")
+    if names is None:
+        return []
+    if not (isinstance(names, list) and names and all(isinstance(n, str) and ENV_NAME.match(n) for n in names)):
+        return [f"`{where}.passes_environment`: a list of environment variable names (such as [EARTHDATA_TOKEN]) that "
+                "this step's commands are given beside the short list every command gets; names only, never values"]
+    bad = [n for n in names if n.upper().startswith(("PYTHON", "SF_"))]
+    if bad:
+        return [f"`{where}.passes_environment`: {', '.join(bad)} cannot be passed: a name that starts with PYTHON or SF_ "
+                "never reaches a command"]
+    return []
+
+
+def unknown_keys(where: str, obj: dict, allowed: tuple) -> list:
+    return [f"`{where}{k}`: not a key the study tool knows here (it knows: {', '.join(allowed)})"
+            for k in sorted(set(map(str, obj)) - set(allowed))]
+
+
+def subject_and_window(where: str, spec: dict, required: bool) -> list:
+    p = []
+    if "pair" in spec or required:
+        if not pair_ok(spec.get("pair")):
+            p.append(f"`{where}pair`: say what was held out (the subject), as text or as a mapping such as "
+                     "{site: \"HARBOUR-1\", sensor: \"B\"}. The record of what has been opened matches "
+                     "studies by it, and the tool never uses the study's id in its place")
+    if "window" in spec or required:
+        if window_of(spec.get("window")) is None:
+            p.append(f"`{where}window`: a mapping with exactly `start` and `end`, each a date written YYYY-MM-DD, start "
+                     "not after end (for example {start: \"2025-04-28\", end: \"2026-04-27\"}); text such as "
+                     "\"2025 through 2026\" cannot be compared with another study's window")
+    return p
+
+
+def promoted_method_of(f: Path) -> Path | None:
+    """The folder of a promoted method a file belongs to: the nearest folder above it, up to five levels, that holds a method.json
+    (explore.py promote writes it). A method.json that cannot be read counts as a promotion, so a broken one is not a way round.
+    A method taken by reference counts the same: a folder a vendored copy of methods records (factory/vendor/methods/<ref>/<name>/,
+    tools/extensions.py), whose known-answer tests a study runs before it may use it."""
+    for d in [f.parent, *f.parents][:6]:
+        m = d / "method.json"
+        if m.is_file():
+            try:
+                return d if json.loads(m.read_text()).get("promoted") is not False else None
+            except (OSError, ValueError, AttributeError):
+                return d
+        if referenced_method(d):
+            return d
+    return None
+
+
+def referenced_method(d: Path) -> bool:
+    """Is this folder a method a vendored copy records? A record that cannot be read beside a folder counts, as a broken
+    method.json does."""
+    rec = d.parent / "VENDORED.json"
+    if not rec.is_file():
+        return False
+    try:
+        m = json.loads(rec.read_text())
+        return m.get("kind") == "methods" and d.name in ((m.get("pin") or {}).get("include") or [])
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def promoted_in(study: Study, plan: dict) -> dict:
+    """{the folder of each promoted method the plan's bound code belongs to: the ids of the rehearsals that run its known-answer tests}."""
+    used = {}
+    for word in study.code_hashes(plan):
+        if word.startswith("("):
+            continue
+        with contextlib.suppress(Refused, OSError, ValueError):
+            f = study.word(word, plan).resolve()
+            m = promoted_method_of(f) if f.is_file() else None
+            if m:
+                used.setdefault(m, [])
+    for reh in plan.get("rehearsals") or []:
+        for st in reh.get("steps") or []:
+            launcher, script = launch(st)
+            with contextlib.suppress(Refused, OSError, ValueError):
+                f = study.word(script, plan).resolve() if launcher else None
+                if f is not None and f.name == "known_answer_tests.py" and f.parent in used and reh["id"] not in used[f.parent]:
+                    used[f.parent].append(reh["id"])
+    return used
+
+
+def promoted_problems(study: Study, plan: dict) -> list:
+    """A plan that uses a promoted method runs that method's own known-answer tests as a rehearsal, in this study."""
+    return [f"the plan uses the {'referenced' if referenced_method(m) else 'promoted'} method `{m.name}` ({m}); a "
+            f"{'referenced' if referenced_method(m) else 'promoted'} method is used only once its own known-answer tests pass in "
+            f"this study: add a rehearsal whose step runs `{m / 'known_answer_tests.py'}`" for m, rehs in promoted_in(study, plan).items() if not rehs]
+
+
+def promoted_untested(study: Study, plan: dict, but: str | None = None) -> list:
+    """The promoted methods the plan uses whose known-answer tests have not passed in this study on exactly this plan and code."""
+    code, psha, out = study.code_hashes(plan), study.plan_sha(), []
+    for m, rehs in promoted_in(study, plan).items():
+        if but in rehs:
+            continue
+        ok = any((lambda e: e and e["data"]["exit"] == 0 and e["data"]["plan_sha"] == psha and e["data"]["code"] == code)(study.last("rehearsal.run", id=r))
+                 for r in rehs)
+        if not ok:
+            out.append(f"`{m.name}` (run `sf.py rehearse --id {rehs[0] if rehs else '<its rehearsal>'}` first)")
+    return out
+
+
+def check_plan(plan, study: Study | None = None) -> list:
+    """The plan check: is the analysis plan complete and well formed enough to be locked? Every message names
+    the key and what it accepts."""
+    try:
+        problems = _check_plan(plan, study)
+        return problems or (promoted_problems(study, plan) if study is not None else [])
+    except Refused as r:
+        return [str(r)]
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        # a shape none of the checks below foresaw is still a refusal in plain words, never a Python error
+        return ["the analysis plan has a value of a kind the plan check could not read; compare it, key by key, "
+                "with factory/templates/analysis-plan.yaml"]
+
+
+def _check_plan(plan, study: Study | None) -> list:
+    if not isinstance(plan, dict):
+        return ["the analysis plan is a mapping of keys (see factory/templates/analysis-plan.yaml)"]
+    p = unknown_keys("", plan, PLAN_KEYS)
+    p += [f"missing `{k}`: {PLAN_NEEDS[k]}" for k in PLAN_NEEDS if not plan.get(k)]
+    if p:
+        return p
+    if not is_text(plan["question"]) or not plan["question"].strip().endswith("?"):
+        p.append("`question`: the question is not a question (it is one sentence of text ending in a question mark)")
+    if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
+        p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
+    shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),
+              ("rules", list, "a list of decision rules"), ("code", list, "a list of file paths"))
+    bad = [f"`{k}`: {what}" for k, kind, what in shapes if not isinstance(plan[k], kind)]
+    if bad:
+        return p + bad
+    if not all(isinstance(c, str) and c for c in plan["code"]):
+        p.append("`code`: a list of file paths, each as text (a relative path is read from the study directory)")
+    roots = plan.get("roots", {})
+    if not isinstance(roots, dict) or not all(isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
+                                              and k not in ("study", "python") and isinstance(v, str) for k, v in roots.items()):
+        return p + ["`roots`: a mapping from a short name to a path relative to the study directory, such as "
+                    "{kit: ../..}; the names `study` and `python` are the tool's own"]
+
+    # what is working data and what is held out
+    data = plan["data"]
+    p += unknown_keys("data.", data, DATA_KEYS)
+    if not data.get("working"):
+        p.append("`data.working`: missing; say what was already seen (everything looked at so far is working data)")
+    held = data.get("held_out")
+    if not isinstance(held, dict):
+        return p + ["`data.held_out`: a mapping with `pair`, `window`, `withheld_values` and `path`"]
+    p += unknown_keys("data.held_out.", held, HELD_OUT_KEYS)
+    p += subject_and_window("data.held_out.", held, required=True)
+    if not held.get("withheld_values"):
+        p.append("`data.held_out.withheld_values`: missing; list the values nobody reads before the opening")
+    if not is_text(held.get("path")):
+        p.append("`data.held_out.path`: missing; the path inside the study where the access gate puts the held-out data")
+    if "fresh_data" in held:
+        if not is_text(held["fresh_data"]):
+            p.append("`data.held_out.fresh_data`: the path, from the study directory, of the proposal `tools/fresh_data.py propose` wrote")
+        elif study is not None:
+            try:
+                fresh_tool().load(study.d / held["fresh_data"])
+            except fresh_tool().Refused as r:
+                p.append(f"`data.held_out.fresh_data`: {r}")
+
+    # openings allowed
+    b = plan["openings_allowed"]
+    for v in (b.values() if isinstance(b, dict) else [b]):
+        if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
+            p.append("`openings_allowed`: its values are whole numbers of openings, and the only one accepted is 1")
+        elif v > 1:
+            p.append(f"`openings_allowed`: {v} is refused. Held-out data is opened once: a second opening of the same data "
+                     "needs sequential inference, which this tool does not have. Write 1")
+    if isinstance(b, dict) and not set(b) <= set(HELD_OUT_TESTS):
+        p.append(f"`openings_allowed`: keyed by held-out test, one of {', '.join(HELD_OUT_TESTS)}")
+
+    # the tests
+    tests = plan["tests"]
+    for t, spec in tests.items():
+        if t not in FREE_TESTS + HELD_OUT_TESTS:
+            p.append(f"`tests.{t}`: `{t}` is not a test this study tool runs (it runs: {', '.join(FREE_TESTS + HELD_OUT_TESTS)})")
+            continue
+        if not isinstance(spec, dict):
+            p.append(f"`tests.{t}`: test {t} needs a command (argv list) and a receipt path, written as a mapping with "
+                     "`command` and `receipt`" + (" and `fetch`" if t in HELD_OUT_TESTS else ""))
+            continue
+        p += unknown_keys(f"tests.{t}.", spec, TEST_KEYS)
+        if not is_argv(spec.get("command")) or not is_text(spec.get("receipt")):
+            p.append(f"`tests.{t}`: test {t} needs a command (argv list: a list of words, the program first) and a "
+                     "receipt path (`receipt`, a path inside the study)")
+        if t in HELD_OUT_TESTS:
+            if not is_argv(spec.get("fetch")):
+                p.append(f"`tests.{t}.fetch`: test {t} needs a fetch (argv list): the access gate fetches held-out data, nobody else")
+            if "data" in spec and not is_text(spec["data"]):
+                p.append(f"`tests.{t}.data`: a path inside the study, where this test's fetch puts its data")
+            p += subject_and_window(f"tests.{t}.", spec, required=False)
+        else:
+            if "fetch" in spec:
+                p.append(f"`tests.{t}.fetch`: test {t} runs before the lock and fetches nothing")
+            for k in ("data", "window", "pair"):
+                if k in spec:
+                    p.append(f"`tests.{t}.{k}`: belongs only to a test on held-out data; files a test writes for itself "
+                             "go in `writes`")
+        if "writes" in spec and not (isinstance(spec["writes"], list) and all(is_text(w) for w in spec["writes"])):
+            p.append(f"`tests.{t}.writes`: a list of paths inside the study that this test's own commands write")
+        p += figures_problems(f"tests.{t}", spec)
+        p += passes_problems(f"tests.{t}", spec)
+    p += [f"`tests.{t}`: test {t} is not in the plan" for t in ("known-answers", "working-data", "held-out") if t not in tests]
+
+    # the rehearsals
+    rehearsals = plan.get("rehearsals") or []
+    if not isinstance(rehearsals, list):
+        return p + ["`rehearsals`: a list; each rehearsal needs an id and steps (a list of argv lists)"]
+    seen = set()
+    for i, reh in enumerate(rehearsals):
+        ok = (isinstance(reh, dict) and is_text(reh.get("id")) and isinstance(reh.get("steps"), list) and reh["steps"]
+              and all(is_argv(st) for st in reh["steps"]))
+        if not ok:
+            p.append(f"`rehearsals[{i}]`: each rehearsal needs an id and steps (a list of argv lists)")
+            continue
+        p += unknown_keys(f"rehearsals[{reh['id']}].", reh, REHEARSAL_KEYS)
+        if reh["id"] in seen:
+            p.append(f"`rehearsals[{reh['id']}].id`: two rehearsals share this id")
+        seen.add(reh["id"])
+        if "receipt" in reh and not is_text(reh["receipt"]):
+            p.append(f"`rehearsals[{reh['id']}].receipt`: a path inside the study")
+        if "writes" in reh and not (isinstance(reh["writes"], list) and all(is_text(w) for w in reh["writes"])):
+            p.append(f"`rehearsals[{reh['id']}].writes`: a list of paths inside the study that this rehearsal's own steps write")
+        p += figures_problems(f"rehearsals[{reh['id']}]", reh)
+        if "needs" in reh and not (isinstance(reh["needs"], list) and reh["needs"] and all(is_text(w) for w in reh["needs"])):
+            p.append(f"`rehearsals[{reh['id']}].needs`: a list of files that must exist for this rehearsal to pass "
+                     "(the tool itself looks for them and binds them)")
+        p += passes_problems(f"rehearsals[{reh['id']}]", reh)
+    if p:
+        return p
+
+    # commands: a launcher the tool knows, a script that is a file, and every placeholder defined
+    for where, argv in Study.commands(plan):
+        why = command_problem(argv)
+        if why:
+            p.append(f"`{where}`: {why}")
+        if study:
+            undefined = False
+            for w in argv:
+                try:
+                    study.expand(w, plan)
+                except Refused as r:
+                    undefined = True
+                    p.append(f"`{where}`: {r}")
+            if not why and not undefined:
+                script = launch(argv)[1]
+                if not study.word(script, plan).is_file():
+                    p.append(f"`{where}`: its script `{script}` is not a file (the tool looked for {study.word(script, plan)}). "
+                             "A command's script has to exist: it is what the lock binds")
+    if study:
+        for c in plan["code"]:
+            try:
+                study.expand(c, plan)
+            except Refused as r:
+                p.append(f"`code`: {r}")
+    if study and not p:
+        p += output_problems(plan, study)
+
+    # the decision rules
+    rules = plan["rules"]
+    ids = [r.get("id") if isinstance(r, dict) else None for r in rules]
+    if not rules or None in ids or not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+        p.append("`rules`: every rule needs its own id (each rule is a mapping with `id`, `role`, `supported_if`, "
+                 "`refuted_if` and `power_evidence`)")
+        return p
+    for r in rules:
+        p += unknown_keys(f"rules[{r['id']}].", r, RULE_KEYS)
+        if "role" in r and r["role"] not in ROLES:
+            p.append(f"`rules[{r['id']}].role`: one of {', '.join(ROLES)}")
+    if not any(r.get("role") == "primary" for r in rules):
+        p.append("`rules`: no primary rule (give one rule `role: primary`; the others are `role: secondary`)")
+    for r in rules:
+        rid = r["id"]
+        why = conds_problem(r.get("supported_if"))
+        ref = r.get("refuted_if")
+        ref_why = None
+        if not isinstance(ref, list) or not ref:
+            ref_why = "is a list of one or more groups of conditions (any one group refutes)"
+        else:
+            for i, g in enumerate(ref):
+                gw = conds_problem(g)
+                if gw:
+                    ref_why = f"[{i}] {gw}; each group is itself a list of conditions"
+                    break
+        if why or ref_why:
+            where = f"`rules[{rid}].supported_if` {why}" if why else f"`rules[{rid}].refuted_if` {ref_why}"
+            p.append(f"rule {rid}: needs supported_if (conditions, all of which must hold) and refuted_if (a list of "
+                     f"condition groups); {CONDITION}. Here {where} (a rule that cannot be refuted is not a rule)")
+        p += evidence_problems(rid, r.get("power_evidence"))
+    return p
+
+
+def output_problems(plan: dict, study: Study) -> list:
+    """The paths a plan says its steps write: inside the study, each written by one step only, none of them a file
+    the tool or people write, and the held-out data path named by its own fetch."""
+    p = []
+    held = plan["data"]["held_out"]
+    claimed = {}
+
+    def claim(rel, where):
+        if not study.inside(rel):
+            p.append(f"`{rel}` must be a path inside the study (`{where}`)")
+            return
+        r = (study.d / rel).resolve()
+        top = r.relative_to(study.d).parts
+        if r.relative_to(study.d).as_posix() in PROTECTED or top[0] in PROTECTED_FOLDERS:
+            p.append(f"`{where}`: `{rel}` is a file the study tool or people write (the study log, the plan, the request, "
+                     "notes, verdicts, the finding, the scorecard); a step cannot write there")
+        elif r in claimed and not (where.endswith(".data") and claimed[r] == "data.held_out.path"):
+            p.append("two tests write the same receipt" if where.endswith(".receipt") and claimed[r].endswith(".receipt")
+                     else f"`{where}`: `{rel}` is already written by `{claimed[r]}`; each step writes its own files")
+        claimed.setdefault(r, where)
+
+    claim(held["path"], "data.held_out.path")
+    for t, spec in plan["tests"].items():
+        claim(spec["receipt"], f"tests.{t}.receipt")
+        if spec.get("data"):
+            claim(spec["data"], f"tests.{t}.data")
+        for w in spec.get("writes") or []:
+            claim(w, f"tests.{t}.writes")
+        for fig in figures_declared(spec):
+            claim(fig["file"], f"tests.{t}.figures")
+    for reh in plan.get("rehearsals") or []:
+        if reh.get("receipt"):
+            claim(reh["receipt"], f"rehearsals[{reh['id']}].receipt")
+        for w in reh.get("writes") or []:
+            claim(w, f"rehearsals[{reh['id']}].writes")
+        for fig in figures_declared(reh):
+            claim(fig["file"], f"rehearsals[{reh['id']}].figures")
+    held_out_paths = [plan["tests"][t].get("data") or held["path"] for t in HELD_OUT_TESTS if t in plan["tests"]]
+    if len(held_out_paths) == 2 and (study.d / held_out_paths[0]).resolve() == (study.d / held_out_paths[1]).resolve():
+        p.append("`tests.independent-site.data`: the two tests on held-out data would write the same data file; give the "
+                 "repeat at an independent site its own `data` path, and name it in its fetch command")
+    code = {study.word(c, plan).resolve() for c in plan["code"]}
+    scripts = {study.word(launch(argv)[1], plan).resolve(): w for w, argv in Study.commands(plan) if launch(argv)[0]}
+    for reh in plan.get("rehearsals") or []:
+        for n in reh.get("needs") or []:
+            code.add(study.word(n, plan).resolve())
+    for r, where in claimed.items():
+        if r in code:
+            p.append(f"`{where}`: `{r.relative_to(study.d).as_posix()}` is in the `code` list or under `needs`; a file is "
+                     "either locked with the code or something a step writes")
+        elif r in scripts:
+            p.append(f"`{where}`: `{r.relative_to(study.d).as_posix()}` is the script `{scripts[r]}` runs; a script is locked "
+                     "with the code, so no step may write it")
+    for t in HELD_OUT_TESTS:
+        spec = plan["tests"].get(t)
+        if not spec:
+            continue
+        rel = spec.get("data") or held["path"]
+        if not study.inside(rel):
+            continue
+        target = (study.d / rel).resolve()
+        named = False
+        for w in spec["fetch"]:
+            f = study.word(w, plan).resolve()
+            if f == target or (f != study.d and f.is_relative_to(study.d) and target.is_relative_to(f)):
+                named = True
+        if not named:
+            p.append(f"`tests.{t}.fetch`: the fetch command does not name `{rel}`, where the plan says the held-out data "
+                     "goes, nor the folder it sits in. Write the path (or its folder) into the fetch command, so the "
+                     "data cannot land somewhere the tool is not watching")
+    return p
+
+
+def evidence_problems(rid: str, pe) -> list:
+    """A rule's power evidence: where the known-answers receipt reports on it, and the criteria it must meet.
+    The tool carries four required criteria; a plan leaves one out only by waiving it with a reason."""
+    where = f"rules[{rid}].power_evidence"
+    if not isinstance(pe, dict):
+        return [f"`{where}`: rule {rid} needs power_evidence (where the known-answer tests show the rule failing when the "
+                "idea is false): a mapping with `path` (where in the known-answers receipt this rule's rates sit, such "
+                f"as rules.{rid}) and `require` (a list of criteria; {CONDITION})"]
+    p = unknown_keys(f"{where}.", pe, EVIDENCE_KEYS)
+    why = conds_problem(pe.get("require"))
+    if not is_text(pe.get("path")) or why:
+        p.append(f"`{where}`: rule {rid} needs power_evidence with `path` (text, such as rules.{rid}) and `require` "
+                 f"(a list of criteria; {CONDITION})" + (f". Here `require` {why}" if why else ""))
+        return p
+    waived = pe.get("waived") or []
+    ok = isinstance(waived, list) and all(isinstance(w, dict) and set(w) == {"criterion", "reason"}
+                                          and w["criterion"] in REQUIRED_CRITERIA and is_text(w["reason"])
+                                          and len(w["reason"].strip()) >= 20 for w in waived)
+    if not ok:
+        p.append(f"`{where}.waived`: a list of {{criterion: one of {', '.join(REQUIRED_CRITERIA)}, reason: a sentence "
+                 "saying why this rule cannot be held to it}")
+        return p
+    waived_names = {w["criterion"] for w in waived}
+    for name in sorted(waived_names & set(NEVER_WAIVED)):
+        p.append(f"`{where}.waived`: `{name}` cannot be waived. A rule has a refutation, and this criterion is what shows the "
+                 "rule can refute when the idea is false; without it the rule has not been shown able to fail. Put it "
+                 "under `require` with a value the known-answer tests could miss")
+    for c in pe["require"]:
+        if cannot_fail(c):
+            p.append(f"`{where}.require`: `{c['field']} {c['op']} {c['value']}` is a criterion that cannot fail (every rate "
+                     "between 0 and 1 meets it), so it shows nothing; set a value the known-answer tests could miss")
+    for name, (direction, meaning) in REQUIRED_CRITERIA.items():
+        mine = [c for c in pe["require"] if c["field"] == name]
+        if name in waived_names:
+            if mine:
+                p.append(f"`{where}`: `{name}` is both required and waived; choose one")
+            continue
+        if not mine:
+            p.append(f"`{where}.require`: the required criterion `{name}` is missing ({meaning}; {direction} some value). "
+                     "Add it, or waive it under `waived` with a reason")
+        elif not any(c["op"] in DIRECTION_OPS[direction] for c in mine):
+            p.append(f"`{where}.require`: `{name}` is {meaning}, so its criterion is {direction} a value "
+                     f"(op {' or '.join(DIRECTION_OPS[direction])})")
+    return p
+
+
+def subject_key(plan: dict, spec: dict) -> str:
+    """What was held out, in a form that matches through spacing and case. It is the plan's `pair`, never
+    the study's id: two studies of one subject must meet in the record whatever they are called."""
+    key = spec.get("pair") or plan["data"]["held_out"]["pair"]
+
+    def norm(v):
+        if isinstance(v, dict):
+            return {str(k).strip().casefold(): norm(x) for k, x in v.items()}
+        return " ".join(str(v).split()).casefold()
+    return json.dumps(norm(key), sort_keys=True)
+
+
+def window_for(plan: dict, spec: dict) -> dict:
+    return window_of(spec.get("window") or plan["data"]["held_out"]["window"])
+
+
+def windows_overlap(a, b) -> bool:
+    """Two windows overlap unless both are dated and apart. A window that cannot be read overlaps everything."""
+    a, b = window_of(a), window_of(b)
+    if a is None or b is None:
+        return True
+    return a["start"] <= b["end"] and b["start"] <= a["end"]
+
+
+def openings_path(study: Study) -> Path:
+    return study.d.parent / "openings.jsonl"  # one record of what has been opened, beside the studies, in the same commits
+
+
+def record_lines(study: Study) -> list:
+    """The record of what has been opened, one mapping per line; a line that does not parse is kept as unreadable."""
+    rp, out = openings_path(study), []
+    if not rp.is_file():
+        return out
+    for ln in rp.read_text().splitlines():
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+            out.append(e if isinstance(e, dict) else {"unreadable": ln[:200]})
+        except ValueError:
+            out.append({"unreadable": ln[:200]})
+    return out
+
+
+def own_line(ev: list, line: dict) -> bool:
+    """A line of the record is this study's own only when the fingerprint it carries is that of an
+    `opening.started` event in this study's log. The directory's name proves nothing."""
+    seq, _, h = str(line.get("started", "")).partition(":")
+    return (seq.isdigit() and int(seq) < len(ev) and ev[int(seq)]["hash"] == h
+            and ev[int(seq)]["kind"] == "opening.started")
+
+
+def is_system_trial(plan: dict | None) -> bool:
+    return isinstance(plan, dict) and plan.get("study_kind") == "system_trial"
+
+
+def earlier_openings(study: Study, plan: dict, spec: dict, ev: list) -> list:
+    """Openings other studies have already made of this pair and window.
+    A window is opened once; whatever a later study finds there is
+    exploratory, which is what makes inconclusive a final answer. A
+    system trial's data is made at its own opening, so nothing earlier
+    can have opened it."""
+    if is_system_trial(plan):
+        return []
+    key, window = subject_key(plan, spec), window_for(plan, spec)
+    lines = record_lines(study)
+    cuts = {ln.get("started"): (ln.get("set_aside") or {}).get("cut_off") for ln in lines if ln.get("kind") == "set-aside"}
+
+    def explored_window(e: dict):
+        """An exploration that set a release aside explored the data as it stood, up to its cut-off, and nothing after it (A4-14)."""
+        if e.get("kind") == "explored" and not e.get("window") and cuts.get(e.get("started")):
+            return {"start": "0001-01-01", "end": cuts[e["started"]]}
+        return e.get("window")
+    return [{k: e.get(k) for k in ("study", "dir", "test", "window", "at")} for e in lines
+            if not own_line(ev, e) and e.get("key") == key and windows_overlap(explored_window(e), window)]
+
+
+def record_problems(study: Study, ev: list) -> list:
+    """Where the record of what has been opened and this study's log disagree."""
+    lines, p = record_lines(study), []
+    for e in ev:
+        if e["kind"] == "opening.started":
+            mark = f"{e['seq']}:{e['hash']}"
+            if not any(ln.get("started") == mark for ln in lines):
+                p.append(f"the record of what has been opened ({openings_path(study).name}, beside the study) has no line for "
+                         f"this study's {e['data']['test']} opening (event {e['seq']})")
+    tests = sorted({str(ln.get("test")) for ln in lines if ln.get("dir") == study.d.name and not own_line(ev, ln)})
+    for t in tests:
+        p.append(f"the record of what has been opened holds a {t} opening made from this directory that this study log "
+                 "does not contain (the log was cut back, or the directory is being used a second time)")
+    return p
+
+
+def openings_of(ev: list, test: str) -> tuple:
+    started = [e for e in ev if e["kind"] == "opening.started" and e["data"]["test"] == test]
+    voided = {e["data"]["n"] for e in ev if e["kind"] == "opening.voided" and e["data"]["test"] == test}
+    return started, voided
+
+
+def involved(ev: list) -> set:
+    """Everyone who ran, wrote or decided part of the study, by name without regard to case."""
+    return {e["actor"].casefold() for e in ev if e["kind"] not in NOT_PART_OF_THE_WORK}
+
+
+def ran_tests(ev: list) -> set:
+    return {e["actor"].casefold() for e in ev if e["kind"] in ("test.run", "rehearsal.run")}

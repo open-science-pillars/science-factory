@@ -1,0 +1,1570 @@
+# Part of tools/sf.py: the two acts by people: standings, requests, the lock's evidence, a merge recorded, verification, the opening. Not a tool and not a module of its own: sf.py runs this file from its source
+# text in its own globals at the place it stood (`_part("acts")`), so every name here is the tool's and the tool's are its.
+
+# ---- the two acts by people: a request, then a merged pull request ------------------
+PRACTICE = "practice"            # the act was typed at a command line: for trying things out, the examples and the self-tests
+PULL_REQUEST = "pull-request"    # the act was a pull request approved and merged on a protected branch
+MERGE_FOUND = "merge found, people not verified"  # git here shows a merge of the request on the named branch: all git can show
+VERIFIED = "verified"            # the platform was asked and confirmed the pull request, the approvals and the branch
+STANDINGS = (PRACTICE, MERGE_FOUND, VERIFIED)  # the three standings of an act, shown wherever an act is shown
+REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
+PLATFORM_CALL = None  # a stand-in for the harness's own call to the platform. Only a self-test sets it, inside its own process:
+#                       no option, file or environment variable does, because any of those would be local evidence again.
+#                       An answer a stand-in gives is marked as a stand-in's wherever it goes, and counts as `verified`
+#                       only while STAND_INS_COUNT is true, which only the self-tests of these tools set.
+STAND_INS_COUNT = False
+LIVE = None  # within one command, each act is asked about once ({(study, event, act): answer}); None outside a command
+NO_BYTECODE = "/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(tempfile.gettempdir(), "sf-no-bytecode")
+UNVERIFIED_WORDS = ("ACTS NOT VERIFIED: when this was written, the lock of this study was a merge found with git on one machine, and "
+                    "the people who approved it had not been verified with the platform. `sf.py status` says how it stands now.")
+PRACTICE_WORDS = ("PRACTICE LOCK: this study was locked from a command line, not by an approved pull request. It is a practice "
+                  "run and cannot close as a signed finding.")
+ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` writes the request into the study, a person approves "
+          "and merges it on the protected branch, and the merge is recorded with `sf.py {act} --record-merge` (the workflow in "
+          "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "
+          "To try the tools out, `sf.py {act} --local-practice --by human:<id> --evidence URL` "
+          "records it from the command line; a study whose {act} was typed says so everywhere and never closes as a signed finding")
+
+
+UNVERIFIED_ALLOWED = "allowed-with-a-reason"  # the definition's word for allowing `open-held-out --people-not-verified`
+
+
+def unverified_opening_allowed(factory: Path) -> bool:
+    """Does the definition let a person open held-out data on a lock nobody verified with the platform? Only when the
+    lock says `opening_without_verification: allowed-with-a-reason`; left out, it is refused. The definition is bound
+    by the lock's checksum and a changed definition blocks the opening, so this is a choice people approved."""
+    try:
+        return (acts_declared(factory).get("lock") or {}).get("opening_without_verification") == UNVERIFIED_ALLOWED
+    except Refused:
+        return False
+
+
+def acts_declared(factory: Path) -> dict:
+    """The two acts as the definition declares them (factory.yaml, procedure.acts_by_people)."""
+    acts = definition_of(Path(factory))["procedure"].get("acts_by_people")
+    return acts if isinstance(acts, dict) else {}
+
+
+def route_of(event: dict | None) -> str | None:
+    """How a lock or a signature in the log was made: `practice`, `pull-request`, or None when there is none. An
+    event from before the routes had names was typed at a command line, which is what practice means."""
+    if not event:
+        return None
+    return event["data"].get("route") or PRACTICE
+
+
+def is_act_by_people(e: dict) -> bool:
+    """Is a lock, a signature or a void in the log recorded the way an act by people is? Typed: a person's name and
+    an https link. From a merge: the platform as the actor, the merge commit, and at least one person who approved."""
+    d = e["data"]
+    if d.get("route") == PULL_REQUEST:
+        merge = d.get("merge") or {}
+        return bool(PLATFORM_ACTOR.fullmatch(e["actor"]) and re.fullmatch(r"[0-9a-f]{40,64}", str(merge.get("commit")))
+                    and (merge.get("people") or {}).get("approved"))
+    return e["actor"].startswith("human:") and evidence_ok(d.get("evidence"))
+
+
+def verifications_of(ev: list, e: dict) -> list:
+    """The verifications in the log that are about one lock or signature, oldest first. Each is a note of what was asked
+    and when; none is evidence by itself, because anything on this machine can write a log entry."""
+    return [v for v in ev if v["kind"] == "act.verification" and v["seq"] > e["seq"] and (v["data"].get("of") or {}).get("hash") == e["hash"]]
+
+
+def last_answer(ev: list, e: dict):
+    """The last verification of an act recorded in the log in which the platform gave an answer (verified or refuted).
+    It is shown as what was said when last asked, and decides nothing."""
+    decisive = [v for v in verifications_of(ev, e) if v["data"].get("result") in (VERIFIED, REFUTED)]
+    return decisive[-1] if decisive else None
+
+
+def counts(answer) -> bool:
+    """Does an answer given now make an act `verified`? Only the platform's own `verified`, from the program that asks it
+    in a process of its own; a stand-in's counts only inside the self-tests of these tools."""
+    return (isinstance(answer, dict) and answer.get("result") == VERIFIED
+            and (not answer.get("stand_in_for_the_platform") or STAND_INS_COUNT))
+
+
+def standing_of(ev: list, e: dict | None, live: dict | None = None) -> str | None:
+    """The standing of a lock or a signature: `practice` (typed at a command line), `merge found, people not verified` (a
+    merge of the request found with git, which says nothing about people) or `verified`, and that only when `live`, the
+    platform's answer asked now (`ask_now`), confirms the act. Nothing in the log moves an act past the second standing:
+    not the file of names handed to `--record-merge`, not the log entry made from it, and not a verification recorded
+    earlier, which is a note of what was asked and when."""
+    if not e:
+        return None
+    if route_of(e) != PULL_REQUEST:
+        return PRACTICE
+    return VERIFIED if counts(live) else MERGE_FOUND
+
+
+def last_checked(ev: list, e: dict | None) -> str | None:
+    """For a display that does not ask the platform now: what the log says the platform answered when last asked, in
+    words that say it was not asked again. Nothing that decides anything reads this."""
+    v = last_answer(ev, e) if e else None
+    if v is None or v["data"].get("result") != VERIFIED:
+        return None
+    return (f"verified when last checked at {v['at']}; not re-checked now (as the log records it, by {v['actor']}: a note of what was "
+            "asked, which anybody with the account could have written; the standing shown is what the platform says now)")
+
+
+def via_words(answer: dict | None) -> str:
+    """How the platform was asked, in a few words: the host, the proxy, the certificates."""
+    via = (answer or {}).get("via") or {}
+    if (answer or {}).get("stand_in_for_the_platform"):
+        return "by a stand-in for the platform in a self-test, not the platform"
+    if not via:
+        return "the platform was not asked"
+    certs = via.get("certificates") or {}
+    return (f"at {via.get('host')}, " + (f"through the proxy the definition names ({via['proxy']})" if via.get("proxy") else "directly, with no proxy")
+            + ", trusting " + (f"the certificates in {certs['path']} (sha256 {str(certs.get('sha256'))[:16]})" if certs.get("path")
+                               else str(certs.get("store") or "the system's certificates"))
+            + (f"; ignored from the environment: {', '.join(via['environment_ignored'])}" if via.get("environment_ignored") else ""))
+
+
+def ask_now(study: "Study", ev: list, e: dict | None, act: str, factory=None) -> dict | None:
+    """The platform, asked now about one lock or signature recorded from a merge (`verify_act`): the answer, or None for
+    an act that was typed (practice) or not made. Within one command each act is asked once."""
+    if not e or route_of(e) != PULL_REQUEST:
+        return None
+    key = (str(study.d), e["hash"], act)
+    if LIVE is not None and key in LIVE:
+        return LIVE[key]
+    try:
+        data = verify_act(study, ev, e, act, Path(factory or FACTORY))
+    except Refused as r:
+        data = {"act": act, "of": {"seq": e["seq"], "hash": e["hash"]}, "result": NOT_CHECKED, "problems": [str(r)], "told": {}, "asked": [],
+                "stand_in_for_the_platform": PLATFORM_CALL is not None}
+    data["asked_now_at"] = now()
+    if LIVE is not None:
+        LIVE[key] = data
+    return data
+
+
+def live_acts(study: "Study", ev: list | None = None, factory=None) -> dict:
+    """{act: the platform's answer asked now, or None}, for the last lock and the last signature."""
+    ev = study.events() if ev is None else ev
+    last = lambda kind: next((e for e in reversed(ev) if e["kind"] == kind), None)  # noqa: E731
+    return {"lock": ask_now(study, ev, last("lock.recorded"), "lock", factory),
+            "signature": ask_now(study, ev, last("signature.recorded"), "signature", factory)}
+
+
+def live_for(live: dict | None, e: dict | None) -> dict | None:
+    """The answer asked now that is about this very event, or None."""
+    for v in (live or {}).values():
+        if e and isinstance(v, dict) and (v.get("of") or {}).get("hash") == e["hash"]:
+            return v
+    return None
+
+
+def standings(ev: list, live: dict | None = None) -> dict:
+    """{act: its standing, or None when the act is not made}, for the last lock and the last signature, on the answers
+    asked now (`live_acts`); with none, an act recorded from a merge is at most `merge found, people not verified`."""
+    last = lambda kind: next((e for e in reversed(ev) if e["kind"] == kind), None)  # noqa: E731
+    live = live or {}
+    return {"lock": standing_of(ev, last("lock.recorded"), live.get("lock")),
+            "signature": standing_of(ev, last("signature.recorded"), live.get("signature"))}
+
+
+def finding_line(ev: list, status: str | None = None, live: dict | None = None) -> str:
+    """The first line of a finding wherever the tool shows one: how its two acts stand now, on the platform's answers
+    asked now, and so whether it is signed. Given the log check's status, it never says signed of a study the log check
+    does not call signed."""
+    st = standings(ev, live)
+    sig = next((e for e in reversed(ev) if e["kind"] == "signature.recorded"), None)
+    if PRACTICE in st.values():
+        return PRACTICE_WORDS
+    said = f"lock: {st['lock'] or 'not made'}; signature: {st['signature'] or 'not made'}"
+    if sig and sig["data"].get("decision") == "signed" and st["lock"] == VERIFIED and st["signature"] == VERIFIED:
+        if status is not None and not status.startswith(SIGNED):
+            return f"NOT SIGNED: both acts are verified ({said}), and the log check says: {status}."
+        return (f"SIGNED ({said}): the platform, asked now, confirmed the people who approved the lock and the signature "
+                f"(the lock asked {via_words((live or {}).get('lock'))}; the signature asked {via_words((live or {}).get('signature'))}).")
+    if sig and sig["data"].get("decision") == "declined":
+        return f"NOT SIGNED: the steward declined ({said})."
+    if sig is None:
+        return f"NOT SIGNED: the steward has not decided ({said})."
+    return (f"NOT SIGNED, AWAITING VERIFICATION ({said}). An act that the platform does not confirm when asked now rests on git on one "
+            "machine, which shows a merge and nothing about people; `sf.py verify-acts` asks the platform, with a token and a network.")
+
+
+def log_history_problems(study: Study) -> list:
+    """Every version of the study log in a commit reachable from what is checked out is a beginning of the log as it
+    is now: a log rewritten and committed again (N13) fails here, because the earlier commit still holds the earlier
+    log. What this cannot see is a history that was itself rewritten (an amended or rebased commit); a protected
+    branch refuses that push, and the log's head at the lock is pinned in the merged request, which a verification
+    compares."""
+    try:
+        top = git("-C", str(study.d), "rev-parse", "--show-toplevel")
+        if top is None or top.returncode != 0 or not study.log.exists():
+            return []
+        root = Path(top.stdout.strip()).resolve()
+        rel = study.log.resolve().relative_to(root).as_posix()
+        revs = git("-C", str(root), "log", "--format=%H", "-n", "300", "HEAD", "--", rel)
+        now_ = study.log.read_text()
+        for commit in (revs.stdout.split() if revs is not None and revs.returncode == 0 else []):
+            then = git("-C", str(root), "show", f"{commit}:{rel}")
+            if then is not None and then.returncode == 0 and not now_.startswith(then.stdout):
+                return [f"the study log as it was committed in {commit[:12]} is not a beginning of the study log here: the log was "
+                        "rewritten after that commit (and committed again, if the last commit agrees with it)"]
+    except (OSError, ValueError):
+        return []
+    return []
+
+
+def repo_of(study: Study) -> Path | None:
+    top = git("-C", str(study.d), "rev-parse", "--show-toplevel")
+    return Path(top.stdout.strip()).resolve() if top and top.returncode == 0 and top.stdout.strip() else None
+
+
+def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) -> dict:
+    """What a request binds, worked out from the files as they stand: every checksum the act would bind. Two
+    manifests are the same exactly when nothing bound has changed."""
+    request = request_of(ev)
+    definition = definition_stamp(Path(factory))
+    out = {"schema": "science-factory/act-request/v1", "act": act, "study": study.d.name,
+           "plan_sha": study.plan_sha(), "code": study.code_hashes(plan),
+           "request": {"file": request["file"], "sha": sha_file(study.d / request["file"])} if request else None,
+           # the referenced bases only: this repository's own base is read in place and accepts pages while a request waits, so the
+           # lock records it (cmd_lock) and a request does not bind it
+           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools",
+                                                        "opening_without_verification")},
+                          "knowledge": [b for b in definition["knowledge"] if b.get("kind") != "own"]},
+           "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
+    fresh = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
+    if fresh is not None:  # the proposal and, for a random set aside, its seed: a change to either after the request shows
+        f = study.path(fresh)
+        out["fresh_data"] = {"file": fresh, "sha256": sha_file(f), "seed_sha256": sha_file(fresh_tool().seed_path(f))}
+    rel = release_of(ev)
+    if rel:  # the cut-off and the working data as it stands: a file changed after the request shows in the required check
+        out["release"] = {"name": rel["name"], "cut_off": rel["cut_off"], "working": {w["file"]: sha_file(study.d / w["file"]) for w in rel["working"]}}
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    steps = [plan["tests"][t] for t in FREE_TESTS] + list(plan.get("rehearsals") or [])
+    if act != "lock":
+        steps += [plan["tests"][t] for t in HELD_OUT_TESTS if t in plan["tests"]]
+    out["figures"] = {**{f["file"]: sha_file(study.d / f["file"]) for f in ((start or {}).get("data") or {}).get("exploration_figures") or []},
+                      **{f["file"]: sha_file(study.path(f["file"])) for st in steps for f in figures_declared(st) if sha_file(study.path(f["file"]))}}
+    if act == "lock":
+        out["receipts"] = {t: sha_file(study.path(plan["tests"][t]["receipt"])) for t in FREE_TESTS}
+        out["receipts"].update({f"rehearsal:{r['id']}": sha_file(study.path(r["receipt"])) for r in plan.get("rehearsals") or [] if r.get("receipt")})
+    else:
+        att = attached_finding(ev)
+        out["finding"] = {"file": att["data"]["file"], "sha": sha_file(study.d / att["data"]["file"])} if att else None
+        out["verdicts"] = {e["data"]["file"]: sha_file(study.d / e["data"]["file"]) for e in ev if e["kind"] == "review.verdict"}
+        out["decision"] = None  # filled in by the request
+    return out
+
+
+def manifest_difference(asked: dict, now_: dict) -> list:
+    """In plain words, what differs between the manifest a request carries and the files as they stand."""
+    out = []
+    for key in sorted(set(asked) | set(now_)):
+        a_, b_ = asked.get(key), now_.get(key)
+        if a_ == b_ or key in ("log_head", "prepared", "decision"):
+            continue
+        if key == "code" and isinstance(a_, dict) and isinstance(b_, dict):
+            out += ["a bound file: " + d for d in code_difference(a_, b_)] or ["the study tool itself"]
+        elif key == "definition" and isinstance(a_, dict) and isinstance(b_, dict):
+            out.append(f"the factory's definition (the request binds version {a_.get('version')}, sha256 {str(a_.get('sha256'))[:16]}; "
+                       f"here it is version {b_.get('version')}, sha256 {str(b_.get('sha256'))[:16]})")
+        elif isinstance(a_, dict) and isinstance(b_, dict):
+            out += [f"{key}: {k}" for k in sorted(set(a_) | set(b_)) if a_.get(k) != b_.get(k)]
+        else:
+            out.append({"plan_sha": "the analysis plan"}.get(key, key))
+    return out
+
+
+def definition_change_summary(locked: dict, factory: Path) -> list:
+    """What changed in the definition since a lock, in the validator's own words when the locked tree can still be
+    found in this repository's history; otherwise what the lock's own stamp shows (a model, a skill)."""
+    root = Path(factory).resolve()
+    stamp = definition_stamp(root, {"data": {"definition": locked}})
+    lines = [r for r in stamp["remarks"] if "not the definition the lock recorded" not in r and "not this factory's own" not in r]
+    tool = definition_tool()
+    top = git("-C", str(root), "rev-parse", "--show-toplevel")
+    if top is not None and top.returncode == 0 and top.stdout.strip():
+        repo = Path(top.stdout.strip()).resolve()
+        rel = root.relative_to(repo).as_posix() if root.is_relative_to(repo) else None
+        log = git("-C", str(repo), "log", "--format=%H", "-n", "100", "--", rel) if rel else None
+        for commit in (log.stdout.split() if log is not None and log.returncode == 0 else []):
+            tmp = Path(tempfile.mkdtemp(prefix="sf-definition-"))
+            try:
+                done = subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", commit, rel], capture_output=True,
+                                      env={k: os.environ[k] for k in passed_names()}, stdin=subprocess.DEVNULL)
+                if done.returncode != 0:
+                    continue
+                import io
+                import tarfile
+                with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
+                    tar.extractall(tmp, filter="data")
+                if tool.tree_checksum(tmp / rel)["sha256"] == locked.get("sha256"):
+                    return [str(x) for x in tool.summary(tmp / rel, root)][:40] + lines
+            except (OSError, ValueError, KeyError):
+                continue
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+    return lines + ["the locked tree was not found in this repository's history, so the validator's summary of the change could not "
+                    "be made here: run `tools/check_factory.py --summary OLD NEW` on the two trees"]
+
+
+def merge_problems(study: Study, merge: dict, request_folder: str, methods=None) -> tuple:
+    """Check, with git alone and offline, the merge a lock or a signature cites: (problems, what was found or None).
+    The commit exists; it lies on the named branch's own line of commits (its first parents) and is reachable from
+    HEAD; it has the shape of a merge method that is allowed; it brought the request in; and the request's manifest
+    is in it. The shapes: `merge` is a commit with two parents, the request the same in the commit and in its second
+    parent and absent or different in its first, so the request came in from the merged branch and from nowhere
+    else. `squash` is a commit with one parent that brought the request in, which git cannot tell from an ordinary
+    commit, so it is accepted only where the definition lists it. A rebase merge is never accepted: it rewrites the
+    approved commits. `methods` is what is allowed (default: what the act recorded, or `merge`).
+    All of this is local evidence. A clone can make every part of it by itself, a branch with the protected
+    branch's name included, so passing it gives the standing `merge found, people not verified` and nothing more:
+    git cannot say who approved the pull request, that there was one, or that the branch is protected."""
+    repo = repo_of(study)
+    if repo is None:
+        return ["the study is not in a git work tree, so the merge the act cites cannot be checked"], None
+    commit, branch = str(merge.get("commit") or ""), str(merge.get("branch") or "")
+    if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        return ["the act cites no merge commit by its full checksum"], None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,200}", branch) or ".." in branch:
+        return ["the act names no protected branch"], None
+    g = lambda *words: git("-C", str(repo), *words)  # noqa: E731
+    ok = lambda done: done is not None and done.returncode == 0  # noqa: E731
+    if not ok(g("cat-file", "-e", commit + "^{commit}")):
+        return [f"the merge commit {commit[:12]} is not in this repository"], None
+    refs = [r for r in (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}") if ok(g("rev-parse", "--verify", "--quiet", r))]
+    if not refs:
+        return [f"this clone has no branch `{branch}` (neither origin/{branch} nor a local one): fetch it"], None
+    ref = refs[0]
+    problems = []
+    line = g("rev-list", "--first-parent", ref)
+    if not ok(line) or commit not in line.stdout.split():
+        problems.append(f"the commit {commit[:12]} is not on the branch `{branch}` ({ref}): it is not one of that branch's own "
+                        "commits (its first parents), so it was not merged there")
+    if not ok(g("merge-base", "--is-ancestor", commit, "HEAD")):
+        problems.append(f"the merge commit {commit[:12]} is not reachable from what is checked out here (HEAD): check out the "
+                        f"protected branch `{branch}` at or after the merge")
+    listed = g("rev-list", "--parents", "-n", "1", commit)
+    parents = (listed.stdout.split()[1:] if ok(listed) else [])
+    method = {2: "merge", 1: "squash"}.get(len(parents))
+    allowed = [str(m) for m in (methods or [merge.get("method") or "merge"])]
+    if method is None:
+        problems.append(f"the commit {commit[:12]} has {len(parents)} parents: a merge of a pull request has two (a merge commit), or one (a "
+                        "squash merge, where the definition allows it)")
+    elif method not in allowed and method == "squash":
+        problems.append(f"the commit {commit[:12]} has one parent: it is an ordinary commit, not a merge. A merge of a pull request has two "
+                        "parents, the protected branch as it was and the request's branch. A squash merge also has one parent and git "
+                        "cannot tell it from an ordinary commit, so it counts only where the definition lists it (`merge_methods: [merge, "
+                        "squash]`), and then only as far as the platform confirms it. A rebase merge is not accepted")
+    elif method not in allowed:
+        problems.append(f"the commit {commit[:12]} is a merge commit with two parents, and this act allows only: " + ", ".join(allowed))
+    rel = (study.d / request_folder / "manifest.json").relative_to(repo).as_posix()
+    shown = g("show", f"{commit}:{rel}")
+    if not ok(shown):
+        problems.append(f"the merge commit {commit[:12]} does not hold the request's manifest ({rel})")
+        return problems, None
+    before = g("show", f"{commit}^1:{rel}")
+    if ok(before) and before.stdout == shown.stdout:
+        problems.append(f"the commit {commit[:12]} did not bring this request in or change it: the manifest was already there, "
+                        "unchanged, in the commit before it on the branch")
+    if method == "merge":
+        merged = g("show", f"{commit}^2:{rel}")
+        if not ok(merged) or merged.stdout != shown.stdout:
+            problems.append(f"the request in the merge commit {commit[:12]} is not the request on the branch it merged (its second parent): "
+                            "the request did not come in from the merged branch, or the merge itself changed it")
+    try:
+        manifest = json.loads(shown.stdout)
+    except ValueError:
+        problems.append("the manifest in the merge commit is not JSON")
+        return problems, None
+    summary_rel = (study.d / request_folder / "EVIDENCE.md").relative_to(repo).as_posix()
+    blob = lambda path: (lambda d: d.stdout.strip() if ok(d) else None)(g("rev-parse", "--verify", "--quiet", f"{commit}:{path}"))  # noqa: E731
+    return problems, {"manifest": manifest, "sha": sha_text(shown.stdout), "ref": ref, "method": method, "parents": parents,
+                      "files": {"manifest": {"path": rel, "blob": blob(rel)}, "evidence": {"path": summary_rel, "blob": blob(summary_rel)}}}
+
+
+def platform_record(path, act: str, declared: dict) -> dict:
+    """The file handed to `--record-merge`, read and held to what the definition declares for the act: it says the
+    pull request was merged, and that enough people other than its author approved it. On the platform the recording
+    job writes this file from the platform's own record. On any other machine it is a file like any other, and
+    whoever runs the command can write it by hand: so the names in it are recorded as what the tool was handed, the
+    act stands as `merge found, people not verified`, and only `sf.py verify-acts`, which asks the platform itself,
+    moves it further."""
+    try:
+        rec = json.loads(Path(path).read_text())
+    except (OSError, ValueError, TypeError):
+        raise Refused("`--platform-record` names the JSON file the recording job wrote from the platform's own record of the "
+                      "merged pull request (factory/harnesses/github/record_act.py writes it); it could not be read")
+    need = int((declared.get(act) or {}).get("approvals") or 1)
+    author, approved = str(rec.get("author") or ""), [str(x.get("login") if isinstance(x, dict) else x) for x in rec.get("approved") or []]
+    others = sorted({x for x in approved if x and x.casefold() != author.casefold()})
+    if not rec.get("merged") or not re.fullmatch(r"[0-9a-f]{40,64}", str(rec.get("merge_commit") or "")):
+        raise Refused("the platform's record does not say the pull request was merged, with its merge commit")
+    if not author or len(others) < need:
+        raise Refused(f"the platform's record shows {len(others)} approving review(s) by people other than the pull request's author "
+                      f"({author or 'unknown'}); the definition asks for {need} for the {act}. An author's own approval does not count")
+    if not PLATFORM_ACTOR.fullmatch("platform:" + str(rec.get("platform") or "")):
+        raise Refused("the platform's record does not name the platform (such as github)")
+    return {"platform": rec["platform"], "pull_request": rec.get("pull_request"), "url": rec.get("url"), "merge_commit": rec["merge_commit"],
+            "branch": rec.get("base"), "merged_at": rec.get("merged_at"),
+            "people": {"author": author, "approved": others, "merged_by": rec.get("merged_by")},
+            "reviews": [x for x in rec.get("approved") or [] if isinstance(x, dict)]}
+
+
+def practice_declared(factory: Path, act: str) -> bool:
+    """Does the definition itself declare this act as practice (`route: practice`)? Then every study made under it
+    is a practice study, with no flag needed, and says so."""
+    try:
+        return (acts_declared(factory).get(act) or {}).get("route") == PRACTICE
+    except Refused:
+        return False
+
+
+def refuse_typed_act(a, act: str, factory: Path) -> None:
+    if not (getattr(a, "local_practice", False) or Study.default_route == PRACTICE or practice_declared(factory, act)):
+        raise Refused(ROUTES.format(act=act))
+
+
+def write_request(study: Study, folder: str, summary: list, manifest: dict) -> tuple:
+    out = study.d / folder
+    out.mkdir(exist_ok=True)
+    text = "\n".join(summary).rstrip() + "\n"
+    (out / "EVIDENCE.md").write_text(text)
+    manifest = {**manifest, "evidence_summary_sha": sha_text(text)}
+    body = json.dumps(manifest, indent=1, sort_keys=True, default=str) + "\n"
+    (out / "manifest.json").write_text(body)
+    return sha_text(body), sha_text(text)
+
+
+def from_the_request(study: Study, ev: list) -> dict:
+    """What a request that came from an exploration's hand-over says about the exploring and its review."""
+    req = request_of(ev)
+    try:
+        text = (study.d / req["file"]).read_text() if req else ""
+    except OSError:
+        text = ""
+    pick = lambda label: next((ln.split("**", 2)[2].strip() for ln in text.splitlines() if ln.startswith(f"**{label}.**")), None)  # noqa: E731
+    return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the lead"), "so_what": pick("The so what"),
+            "fit": pick("The fit note"), "text": text}
+
+
+def conds_text(conds: list) -> str:
+    return " and ".join(f"{c['field']} {c['op']} {c['value']}" for c in conds)
+
+
+def explorations_of(study: Study, plan: dict | None, ev: list) -> list:
+    """The explorations a study comes from, however it was started: the one its hand-over names; one whose folder holds the
+    proposal of the fresh data the plan names, or whose start set that proposal aside, byte for byte; and one whose working
+    files are files the study binds. Looked for beside the study, in the workspace's `explorations/` folder, and up from
+    the proposal. Each as {"dir", "how"}."""
+    found = {}
+
+    def is_exploration(d: Path) -> bool:
+        return (d / "exploration-log.jsonl").is_file()
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    came = ((start or {}).get("data") or {}).get("from_exploration")
+    if came and came.get("path_from_study"):
+        d = Path(os.path.normpath(study.d / came["path_from_study"]))
+        if is_exploration(d):
+            found[str(d.resolve())] = "the study was started from its hand-over"
+    held = ((plan or {}).get("data") or {}).get("held_out") or {}
+    prop = study.path(held["fresh_data"]).resolve() if held.get("fresh_data") else None
+    candidates = []
+    for base in {study.d.parent, study.d.parent.parent / "explorations", study.d.parent.parent}:
+        with contextlib.suppress(OSError):
+            candidates += [d for d in sorted(base.iterdir()) if d.is_dir() and is_exploration(d)]
+    if prop is not None:
+        for up in list(prop.parents)[:4]:
+            if is_exploration(up):
+                found.setdefault(str(up.resolve()), f"the plan's proposal of the fresh data ({held['fresh_data']}) is in its folder")
+                candidates.append(up)
+    binds = set((study.code_hashes(plan).values()) if plan else ()) | {w["sha256"] for w in (release_of(ev) or {}).get("working") or []}
+    prop_sha = sha_file(prop) if prop is not None and prop.is_file() else None
+    for d in dict.fromkeys(c.resolve() for c in candidates):
+        try:
+            first = Study._parse((d / "exploration-log.jsonl").read_text())[0]
+        except (OSError, IndexError, Refused):
+            continue
+        sa = (first.get("data") or {}).get("set_aside") or {}
+        if prop_sha and (sa.get("fresh_data") or {}).get("sha256") == prop_sha:
+            found.setdefault(str(d), "its start set aside the proposal of the fresh data the plan names")
+        mine = {b.get("sha256") for b in sa.get("bound") or []}
+        for place in (sa.get("working") or {}).get("places") or []:
+            q = Path(os.path.normpath(d / place))
+            if q.is_file():
+                mine.add(sha_file(q))
+        if binds & {m for m in mine if m}:
+            found.setdefault(str(d), "the study binds working data that it explored")
+    return [{"dir": k, "how": v} for k, v in found.items()]
+
+
+def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed: bool) -> tuple:
+    """(why not, what to show at the lock): a study that comes from an exploration, however it was started, needs the person's
+    `worth-confirming` on that exploration's latest reviewed lead. A comment is that only on the platform's answer asked now; a
+    so what typed at a command line (practice) is taken only where `needs_confirmed` is false (a practice lock), and is marked."""
+    problems, lines = [], []
+    links = explorations_of(study, plan, ev)
+    if not links:
+        return problems, lines
+    ex = explore_tool()
+    by_data = [x for x in links if x["how"] == "the study binds working data that it explored"]
+    named = [x for x in links if x not in by_data]  # the hand-over, or the proposal: each of these needs the person's word
+    held_back = []
+    for link in links:
+        x = ex.Exploration(Path(link["dir"]))
+        try:
+            xev = x.events()
+        except Refused as r:
+            problems.append(f"the exploration {Path(link['dir']).name} ({link['how']}) has a log that cannot be read: {r}")
+            continue
+        said = ex.so_what_now(xev)
+        asked = ex.so_what_ask_now(x, said) if said else None
+        st = ex.so_what_standing(xev, said, asked) if said else None
+        words = ex.so_what_in_words(xev, said, asked)
+        lines.append(f"{Path(link['dir']).name} ({link['how']}): {words}")
+        name = Path(link["dir"]).name
+        if said is None:
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and no person has said its latest reviewed lead is "
+                            "worth confirming")
+        elif said["data"]["answer"] != "worth-confirming":
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and the person's so what on its latest reviewed lead is "
+                            f"{words}, not worth-confirming: a lead a person did not call worth confirming is not confirmed")
+        elif st == ex.COMMENT_FOUND and needs_confirmed:
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what is a comment the platform did not "
+                            "confirm when asked now: " + "; ".join((asked or {}).get("problems") or ["no answer"])[:300])
+        elif st == PRACTICE and needs_confirmed:
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what was typed at a command line "
+                            "(practice): held-out data on a real lock is opened only on a person's so what the platform confirms")
+        else:
+            continue
+        if link in by_data:
+            held_back.append(problems.pop())
+    if named or len(held_back) < len(by_data):
+        held_back = []  # named explorations each need the person's word; for data alone one exploration's is enough. Every one is shown
+    return problems + held_back, lines
+
+
+def refuse_unbound(factory, what: str) -> None:
+    """Refuse `what` when anything under the definition or the tools is bound by nothing: bytecode (Python would load it in
+    place of the source the checksum binds), a file in tools/ that is not a tool, a symlink."""
+    planted = definition_tool().unbound_files(Path(factory or FACTORY), TOOL.parent)
+    if planted:
+        raise Refused(f"{what} is refused: " + "; ".join(planted[:5]) + (f"; and {len(planted) - 5} more" if len(planted) > 5 else "")
+                      + ". The tools and the definition are source, bound by checksum; remove what is listed (it is no part of the "
+                      "factory: Python made it, or somebody put it there) and run again. Nothing was recorded")
+
+
+def lock_evidence(study: Study, a) -> dict:
+    """Everything the lock checks and everything it shows, without recording anything: the tests and rehearsals
+    passed on exactly this plan and code, every rule met its criteria, and what the people locking are shown, as
+    lines. The same for a lock typed at a command line and for a request that goes into a pull request."""
+    refuse_unbound(getattr(a, "factory", None), "the lock")
+    unrecorded = definition_tool().acts_change_problems(Path(getattr(a, "factory", None) or FACTORY))
+    if unrecorded:
+        raise Refused("the lock is refused: the definition's acts by people are not a recorded change: " + "; ".join(unrecorded)
+                      + ". Nothing was recorded")
+    plan = checked_plan(study)
+    ev = study.events()
+    note_held_out(study, plan, ev)
+    wanting, so_whats = so_what_for_study(study, plan, ev, needs_confirmed=False)
+    if wanting:
+        raise Refused("the lock is refused: " + "; ".join(wanting) + ". Nothing was recorded")
+    fenced = release_step_problems(study, plan, ev)
+    if fenced:
+        raise Refused("the lock cannot bind the release: " + "; ".join(fenced[:4]) + ". Nothing was recorded")
+    lines = []
+    say = lines.append
+    code, psha = study.code_hashes(plan), study.plan_sha()
+    if None in code.values():
+        raise Refused("a file the plan names is missing: " + ", ".join(k for k, v in code.items() if v is None))
+    bound, ran = {}, []
+    for t in FREE_TESTS:
+        e = study.last("test.run", test=t)
+        ran.append(e)
+        if not e or e["data"]["exit"] != 0:
+            raise Refused(f"{TEST_NAMES[t]}: not passed yet")
+        if e["data"]["plan_sha"] != psha or e["data"]["code"] != code:
+            raise Refused(f"{TEST_NAMES[t]} passed on a different plan or different code; run again")
+        if e["data"]["receipt_sha"] != sha_file(study.path(plan["tests"][t]["receipt"])):
+            raise Refused(f"the {t} receipt on disk is not the one the study log recorded")
+        bound[t] = e["data"]["receipt_sha"]
+    for reh in plan.get("rehearsals") or []:
+        e = study.last("rehearsal.run", id=reh["id"])
+        if not e or e["data"]["exit"] != 0:
+            raise Refused(f"rehearsal `{reh['id']}` has not passed ({reh.get('why', 'it is in the plan')})")
+        if e["data"]["plan_sha"] != psha or e["data"]["code"] != code:
+            raise Refused(f"rehearsal `{reh['id']}` passed on a different plan or different code; run it again")
+        bound[f"rehearsal:{reh['id']}"] = e["data"]["receipt_sha"]
+        ran.append(e)
+    figures = figures_for_the_lock(study, plan, ev, ran)
+    try:
+        known = json.loads(study.path(plan["tests"]["known-answers"]["receipt"]).read_text())
+        working = json.loads(study.path(plan["tests"]["working-data"]["receipt"]).read_text())
+    except ValueError:
+        raise Refused("a test receipt is not JSON")
+    missing = unresolved(plan, working)
+    if missing:
+        raise Refused("the working-data receipt does not carry these rule fields as numbers, so the opening "
+                      "could not be judged: " + ", ".join(missing))
+    shown = []  # what the people locking are shown: each rule, each criterion, and the rate measured beside it
+    for r in plan["rules"]:
+        pe = r["power_evidence"]
+        try:
+            block = dig(known, pe["path"])
+        except (KeyError, TypeError):
+            raise Refused(f"rule {r['id']}: no power evidence at `{pe['path']}` in the known-answers receipt")
+        if not isinstance(block, dict) or block.get("tested_rule") != rule_as_tested(r):
+            raise Refused(f"rule {r['id']}: the known-answer evidence is not for the rule as planned "
+                          "(the receipt must echo the supported_if and refuted_if it exercised)")
+        if not holds(pe["require"], block):
+            have = {k: v for k, v in block.items() if k != "tested_rule"}
+            raise Refused(f"rule {r['id']}: the known-answer tests do not show this rule failing when the idea is false "
+                          f"(needs {pe['require']}, has {have})")
+        shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): supported if {conds_text(r['supported_if'])}; refuted if "
+                     + ", or ".join(conds_text(g) for g in r["refuted_if"]) + "; anything else is inconclusive")
+        for c in pe["require"]:
+            need = " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else ""
+            shown.append(f"    criterion {c['field']} {c['op']} {c['value']}: measured {block.get(c['field'])}{need}")
+        for w in pe.get("waived") or []:
+            shown.append(f"    WAIVED {w['criterion']}: {w['reason']}")
+    request = request_of(ev)
+    if request:
+        on_disk = sha_file(study.d / request["file"])
+        if on_disk is None:
+            raise Refused(f"the request the study was started with ({request['file']}) is missing; the lock binds it with the plan")
+        request = {"file": request["file"], "sha": on_disk, "changed_since_the_start": on_disk != request["sha"]}
+    definition = definition_stamp(Path(getattr(a, "factory", None) or FACTORY))
+    after_opening = any(e["kind"] == "opening.started" for e in ev)
+    say("What this lock binds.")
+    say(f"the analysis plan: sha256 {psha}" + (" (a system trial: its held-out data is made at its own opening, and it can "
+                                                  "close only as a system trial, never as a finding)" if is_system_trial(plan) else ""))
+    started = next((e for e in ev if e["kind"] == "study.started"), None)
+    if started and " ".join(str(started["data"].get("question")).split()) != " ".join(str(plan["question"]).split()):
+        say("the question, as the study was started: " + str(started["data"].get("question")))
+        say("the question, as the plan has it:       " + " ".join(str(plan["question"]).split()))
+    if request:
+        say(f"the request: {request['file']}, sha256 {request['sha']}"
+              + (" (CHANGED since the study started; this is the text that is bound)" if request["changed_since_the_start"] else ""))
+    else:
+        say("the request: none was given when the study started, so none is bound")
+    say(f"the factory's definition: {definition['path']}, version {definition['version']}, {definition['files']} files, sha256 {definition['sha256']}")
+    say(f"the tools it runs with: tools/, {definition['tools']['files']} files, sha256 {definition['tools']['sha256']}")
+    say("an opening on a lock the platform has not confirmed: " + ("ALLOWED by this definition, with a reason a person gives at the opening"
+                                                                   if definition.get("opening_without_verification") == UNVERIFIED_ALLOWED else "refused"))
+    say("the models its agents declare (declared, not proven): "
+          + "; ".join(f"{a} {m['model']} under {m['harness']}" for a, m in sorted(definition["models"].items())))
+    say("the skills its agents use, each by sha256: " + "; ".join(f"{s} {h[:16]}" for s, h in sorted(definition["skills"].items())))
+    recorded = models_recorded(ev)
+    say("the models this study's log records so far: "
+          + ("; ".join(f"{a} {', '.join(m)}" for a, m in sorted(recorded.items())) or "no agent has written to it"))
+    for remark in models_report(ev, definition)["remarks"]:
+        say(f"  {remark}")
+    for remark in definition["remarks"]:
+        say(f"  {remark}")
+    # A6-02: each vendored copy fetched again from its source at its pinned commit and compared; a copy that is not its source's
+    # bytes refuses the request, and one whose source could not be reached is said in capitals, with when it was asked
+    rechecked = definition_tool().extensions_module().verify(Path(getattr(a, "factory", None) or FACTORY))
+    differs = [r for r in rechecked if r["state"] == "differs"]
+    if differs:
+        raise Refused(f"the vendored copy of {differs[0]['reference']} is not its source's bytes at commit {str(differs[0]['commit'])[:12]} "
+                      f"(fetched again at {differs[0]['at']}): " + "; ".join(differs[0]["why"][:3]) + ". Fetch it again (`uv run tools/extensions.py fetch`)")
+    for r in rechecked:
+        say(f"the vendored copy of {r['reference']}: " + ("re-checked against its source" if r["state"] == "matches" else
+                                                          "NOT RE-CHECKED AGAINST ITS SOURCE") + f" at {r['at']}")
+    definition["rechecked"] = [{k: r[k] for k in ("reference", "commit", "source", "state", "at")} | {"why": r["why"][:3]} for r in rechecked]
+    say(f"bound files ({len(code)}), each by sha256; a change to any of them, or anything new that Python could import "
+          "beside them, blocks the opening:")
+    for k in sorted(code):
+        say(f"  {code[k][:16]}  {k}")
+    say("commands, each with the script it runs, which is bound above:")
+    for where, argv in Study.commands(plan):
+        launcher, script = launch(argv)
+        say(f"  {where}: {launcher} runs {script} (sha256 {code[script][:16]})")
+    for reh in plan.get("rehearsals") or []:
+        for n in reh.get("needs") or []:
+            say(f"  rehearsals[{reh['id']}].needs: {n} (sha256 {code[str(n)][:16]})")
+    environments = study.uv_environments() if uses_uv(plan) else {}
+    for key, sha in environments.items():
+        say(f"  a virtual environment folder that `uv run` would use: {key} (its pyvenv.cfg and interpreter, sha256 {sha[:16]}; "
+              "what else is inside it is not bound)")
+    asked = {w: s.get("passes_environment") for w, s in [(f"tests.{k}", v) for k, v in plan["tests"].items()]
+             + [(f"rehearsals[{r['id']}]", r) for r in plan.get("rehearsals") or []] if s.get("passes_environment")}
+    say("environment a command is given: a short list the tool keeps, every UV_ variable"
+          + ("".join(f"; {w} is also given {', '.join(v)}" for w, v in asked.items()) if asked else "; no step asks for more"))
+    say("decision rules, each criterion with the rate the known-answer tests measured beside it:")
+    for line in shown:
+        say(line)
+    say("openings allowed: " + ", ".join(f"{t} {study.allowed(plan, t)}" for t in HELD_OUT_TESTS if t in plan["tests"]))
+    history = held_out_history(study, ev, plan)
+    fresh = fresh_data_of(study, plan)
+    release = release_of(ev)
+    wrong = release_lock_problems(study, plan, release)
+    if wrong:
+        raise Refused("the lock cannot bind the release: " + "; ".join(wrong))
+    if release:
+        n, first, last = periods_needed(release, window_for(plan, plan["tests"]["held-out"]))
+        release = {**release, "needs": {"periods": n, "from": first.isoformat(), "until": last.isoformat()}}
+        say(f"the release: {release_in_words(release)}; taken from {release['from']}; the plan needs "
+            + (f"{n} {release['cadence']} period(s), " if n else "") + f"{first} to {last}")
+    if fresh:
+        say(f"the fresh data: proposed in {fresh['file']} (sha256 {fresh['sha256'][:16]}), {fresh['proposal']['kind_in_words']}, by "
+            f"{fresh['proposal']['proposed']['by']}; on the record beside the studies, {fresh['record']['for_this_subject']} proposal(s) for this subject"
+            + (f"; the members of the random set aside are to be drawn at the opening, {fresh['proposal']['rule'].get('k')} of "
+               f"{len((fresh['proposal'].get('draw') or {}).get('drawn_from') or [])}, from the merge commit GitHub creates for this lock "
+               "request and the proposal's checksum: nobody can choose them" if fresh.get("to_be_drawn_at_the_lock") else ""))
+    else:
+        say("the fresh data: the plan names no proposal (`data.held_out.fresh_data`), so nothing records who chose it or why")
+    if getattr(a, "registry", None):
+        said = ask_registry(a.registry, (fresh or {}).get("proposal"), None, plan["study"])
+        if said["before"]:
+            raise Refused("the lock is refused, and nothing was written: " + said["words"])
+        registry = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"]}
+    else:
+        registry = {"asked": None, "words": "No registry of openings was named (`--registry`): whether another factory has opened this "
+                                            "data was not checked."}
+    say("the registry of openings: " + registry["words"])
+    say("what is held out, and every change to it this study's log knows:")
+    for line in held_out_in_words(held_out_block(plan)["block"]):
+        say("  now: " + line[2:])
+    for h in history:
+        say(f"  {h['what']}" + (f" at event {h['at_event']}" if h["at_event"] is not None else "") + (f" by {h['by']}" if h.get("by") else "")
+            + (f": {h['reason']}" if h.get("reason") else "") + f" (sha256 {h['sha'][:16]})")
+    if not history:
+        say("  no test or rehearsal has recorded it yet")
+    on_record = record_lines(study)
+    spec = plan["tests"]["held-out"]
+    key, window = subject_key(plan, spec), window_for(plan, spec)
+    same = [ln for ln in on_record if ln.get("key") == key and windows_overlap(ln.get("window"), window)]
+    say(f"openings already on record beside this study: {len(on_record)}, of which {len(same)} are of this subject and an "
+        "overlapping window" + ("" if not on_record else " (read them: the record matches subjects by text, a person "
+                                                       "matches them by meaning)"))
+    for ln in same + [ln for ln in on_record if ln not in same][-20:]:
+        say(("  SAME SUBJECT  " if ln in same else "  ") + json.dumps(ln, sort_keys=True))
+    data = {"plan_sha": psha, "code": code, "receipts": bound, "after_opening": after_opening, "request": request,
+            "uv_environments": environments,
+            "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
+                                                      "opening_without_verification", "rechecked")},
+            "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
+            "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
+            "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
+    for line in so_whats:
+        say(f"the exploration this study comes from, and its person's so what, asked now: {line}")
+    data["so_whats"] = so_whats
+    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures}
+
+
+def lock_summary(study: Study, got: dict, factory: Path) -> list:
+    """The evidence summary of a lock request, in plain words: what a person reads before approving the pull
+    request. Generated from the study as it stands; the manifest beside it holds the checksums."""
+    plan, ev, d = got["plan"], got["ev"], got["data"]
+    started = next((e for e in ev if e["kind"] == "study.started"), None)
+    runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
+    notes = stage_of(study, factory)["open_notes"]
+    came = from_the_request(study, ev)
+    reviews = [e for e in ev if e["kind"] == "review.verdict"]
+    out = [f"# Lock request: {plan['study']}", "",
+           "This is a request to lock a study's plan and code together, so that its held-out data can be opened once. Nothing is "
+           "locked by this file. The lock is a person's act: approving and merging the pull request that carries this folder, on the "
+           "protected branch. Read what follows before you approve; the checksums are in `manifest.json` beside this file, and the "
+           "required check on the pull request says whether they still match the files.", "",
+           "## The question", "", str(plan["question"]).strip(), ""]
+    if started and " ".join(str(started["data"].get("question")).split()) != " ".join(str(plan["question"]).split()):
+        out += ["As the study was started, the question read: " + str(started["data"].get("question")), ""]
+    fit = next((e for e in reversed(ev) if e["kind"] == "fit.noted"), None)
+    out += ["## How well the question suits agents (the fit note from intake)", ""]
+    out += fit_in_words(fit) if fit else ([f"From the exploration: {came['fit']}"] if came.get("fit") else fit_in_words(None))
+    out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
+    out += ["## The fresh data that will check the idea, and why it was chosen", ""]
+    rel = d.get("release")
+    if rel:
+        need = rel["needs"]
+        out += [f"**The release, and the data as it stood.** The {release_in_words(rel)}. Taken from {rel['from']}, not typed. The plan needs "
+                + (f"{need['periods']} {rel['cadence']} period(s), " if need["periods"] else "") + f"{need['from']} to {need['until']}. The lock "
+                "binds these: the opening refuses fresh data with any date on or before the cut-off, and working data that has changed "
+                "since the lock, and until the release can be out it says it is waiting.", ""]
+    fresh = got.get("fresh")
+    if fresh:
+        out += fresh_tool().in_words(fresh["proposal"], record=fresh["record"]) + [""]
+        out += [f"The proposal is `{fresh['file']}` (sha256 {fresh['sha256']}); approving this lock approves that choice.", ""]
+    elif is_system_trial(plan):
+        out += ["This is a system trial: its fresh data is a blind test case that the tool makes and seals at the opening, so nobody "
+                "chose it and there is nothing to propose.", ""]
+    else:
+        out += ["The plan names no proposal of the fresh data (`data.held_out.fresh_data`). What it holds out was written into the plan "
+                "by hand, and nothing in the study records who chose it, why, or what would make it unfair. Ask before you approve. "
+                "`tools/fresh_data.py propose` writes such a proposal from metadata only.", ""]
+    if d.get("registry"):
+        out += [f"**The shared registry of openings.** {d['registry']['words']}"
+                + (f" (asked at {d['registry']['asked']}, {d['registry']['openings_read']} opening(s) merged there)" if d["registry"].get("asked") else ""), ""]
+    why = ((plan.get("data") or {}).get("held_out") or {}).get("why_this_window")
+    out += ["What the plan holds out (the tools call it held-out data):", ""] + held_out_in_words(d["held_out"]["block"])
+    out += ([f"- Why this, as the plan says: {' '.join(str(why).split())}"] if why else []) + ["", "Every change to it this study's log knows:", ""]
+    out += [f"- {h['what']}" + (f", at log event {h['at_event']}" if h["at_event"] is not None else "") + (f", by {h['by']}" if h.get("by") else "")
+            + (f": {h['reason']}" if h.get("reason") else "") for h in d["held_out_history"]] or ["- nothing recorded yet"]
+    out += ["", "## The known-answer tests, working data and rehearsals", "",
+            f"{len(runs)} attempts are in the log, of which {sum(1 for e in runs if e['data']['exit'] != 0)} failed. The receipts this lock would bind:", ""]
+    out += [f"- {name}: sha256 {sha}" for name, sha in sorted(d["receipts"].items())]
+    out += ["", "## The figures: look at each one yourself", ""] + figures_in_words(got["figures"])
+    fenced = sorted({(e["data"].get("ran_in") or {}).get("confined") or "not recorded" for e in runs})
+    out += ["", "How the plan's commands ran (the kernel fence, or a scratch folder only): " + ", ".join(fenced) + ".", "",
+            "## The code this lock would bind", "", f"{len(d['code'])} files, each by sha256:", ""]
+    out += [f"- `{k}` {v[:16] if v else 'MISSING'}" for k, v in sorted(d["code"].items())]
+    out += ["", "## The factory that made this study", "",
+            f"Definition version {d['definition']['version']}, {d['definition']['files']} files, sha256 {d['definition']['sha256']}; "
+            f"the tools, {d['definition']['tools']['files']} files, sha256 {d['definition']['tools']['sha256']}. "
+            "If the definition or the tools change after the lock, the opening is refused until the study is locked again.", "",
+            ("**THIS DEFINITION ALLOWS AN OPENING WITHOUT VERIFICATION.** It says `opening_without_verification: allowed-with-a-reason` "
+             "under the lock: a person may open the held-out data on this lock while the platform cannot be asked who approved it, with a "
+             "reason that is logged, and the study then stays unsigned until the platform confirms the lock. If you did not mean to allow "
+             "that, do not approve this request." if d["definition"].get("opening_without_verification") == UNVERIFIED_ALLOWED else
+             "This definition refuses an opening on a lock the platform has not confirmed when asked at the opening "
+             "(`opening_without_verification: refused`)."), "",
+            "Models its agents declare (declared, not proven): " + "; ".join(f"{k} {m['model']} under {m['harness']}" for k, m in sorted(d["definition"]["models"].items())) + ".",
+            "Models the log records so far: " + ("; ".join(f"{k} {', '.join(m)}" for k, m in sorted(d["models_recorded"].items())) or "no agent has written to it") + ".", "",
+            "Taken by reference, each vendored under factory/vendor/ and bound by the checksum above: "
+            + ("; ".join(f"{rel} ({x['kind']}), {x['source']} at commit {str(x['commit'])[:12]}" + (f", taking {', '.join(x['include'])}" if x.get("include") else "")
+                         for rel, x in sorted((d["definition"].get("extensions") or {}).items())) or "nothing") + ".",
+            *(["Each vendored copy, fetched again from its source at that commit when this request was written and compared file by file: "
+               + "; ".join(f"{r['reference']} " + ("matched its source" if r["state"] == "matches" else
+                                                   "**WAS NOT RE-CHECKED AGAINST ITS SOURCE** (" + "; ".join(r["why"])[:200] + ")") + f" at {r['at']}"
+                           for r in d["definition"].get("rechecked") or []) + "."] if d["definition"].get("rechecked") else []),
+            "Knowledge bases (a referenced base moved after the lock blocks the opening, as a changed definition does; this repository's own "
+            "is read in place, and its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
+                                                                        f"{str(b['sha256'] or 'absent')[:16]})" for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",
+            "## Open notes", ""] + ([f"- {n}" for n in notes] or ["None."])
+    out += ["", "## The exploration that led here, and what its reviewer said", ""]
+    for line in d.get("so_whats") or []:
+        out += [f"**The exploration and the person's so what, asked now.** {line}", ""]
+    if came["how_it_was_found"] or came["review_of_the_lead"]:
+        out += ["How many things were tried: " + str(came["how_it_was_found"] or "the request does not say."), "",
+                "The review of the lead: " + str(came["review_of_the_lead"] or "the request does not say."), "",
+                "A person's so what on the lead (is it worth confirming?): " + str(came["so_what"] or "the request does not say; ask before you approve."), ""]
+    elif d.get("so_whats"):
+        out += ["This study's request carries no hand-over from that exploration: read its log for how many things were tried before it.", ""]
+    else:
+        out += ["This study's request carries no hand-over from an exploration, and no exploration in the workspace set aside its proposal "
+                "or explored the data it binds, so nothing is known here about what was tried before it.", ""]
+    out += ["Reviews recorded in this study's own log so far: " + ("; ".join(f"{e['actor']} {e['data']['verdict']}" for e in reviews) or "none (a study is reviewed after its opening)") + ".", "",
+            "## Everything the lock prints", "", "```"] + got["lines"] + ["```"]
+    return out
+
+
+def cmd_request_lock(study: Study, a) -> None:
+    """Write the lock request into the study: the evidence summary a person reads and the manifest of what the
+    lock would bind. An agent may do this; it records nothing as locked."""
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    study.check_actor(a.by)
+    got = lock_evidence(study, a)
+    manifest = manifest_now(study, got["plan"], got["ev"], factory, "lock")
+    head = got["ev"][-1]
+    manifest.update(log_head={"seq": head["seq"], "hash": head["hash"]}, prepared={"by": a.by, "at": now()},
+                    protected_branch=(acts_declared(factory).get("lock") or {}).get("protected_branch"),
+                    repository=(acts_declared(factory).get("lock") or {}).get("repository"),
+                    after_opening=got["data"]["after_opening"])
+    msha, ssha = write_request(study, "lock-request", lock_summary(study, got, factory), manifest)
+    study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
+                                          "held_out_sha": manifest["held_out"]["sha"]})
+    print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
+          "locked. Commit the study, open a pull request against the protected branch, and have it approved and merged by the "
+          "people the definition names; the merge is the lock")
+
+
+def cmd_check_request(study: Study, a) -> None:
+    """Does the request in the study still match the files it was made from? The pull request's required check."""
+    if a.act not in ("lock", "signature"):
+        raise Refused("`--act` is lock or signature")
+    problems = request_problems(study, a.act, Path(getattr(a, "factory", None) or FACTORY))
+    if problems:
+        raise Refused(f"the {a.act} request does not match the files as they stand: " + "; ".join(problems[:8])
+                      + f". Prepare it again (`sf.py request-{a.act}`), and have it approved as it then stands")
+    print(f"{a.act} request: the manifest matches the files as they stand")
+
+
+def cmd_lock(study: Study, a) -> None:
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    if getattr(a, "record_merge", None):
+        record_merged_act(study, a, "lock", factory)
+        return
+    need_person(a, "the lock")
+    refuse_typed_act(a, "lock", factory)
+    got = lock_evidence(study, a)
+    for line in got["lines"]:
+        print(line)
+    print("THIS IS A PRACTICE LOCK, typed at a command line: no pull request, no approval the platform recorded. The study says so "
+          "in its status, on its scorecard and in its finding, and it cannot close as a signed finding")
+    e = study.append(a.by, "lock.recorded", {**got["data"], "evidence": a.evidence, "route": PRACTICE})
+    print("The lock: plan and code locked (practice)" + (" (AFTER an opening: this study is now exploratory)" if got["data"]["after_opening"] else ""))
+    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+
+
+def request_problems(study: Study, act: str, factory: Path) -> list:
+    """Why a request in the study no longer matches the files it was made from, in plain words; empty when it does."""
+    folder = f"{act}-request"
+    try:
+        asked = json.loads((study.d / folder / "manifest.json").read_text())
+        text = (study.d / folder / "EVIDENCE.md").read_text()
+    except (OSError, ValueError):
+        return [f"the study holds no readable {folder}/manifest.json and EVIDENCE.md: run `sf.py request-{act}`"]
+    if asked.get("evidence_summary_sha") != sha_text(text):
+        return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
+    plan = checked_plan(study)
+    here = manifest_now(study, plan, study.events(), factory, act)
+    return manifest_difference({k: v for k, v in asked.items() if k in here}, here)
+
+
+def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
+    """Record a lock or a signature whose act was a pull request merged on the protected branch. Run by the job
+    that follows the merge (factory/harnesses/github), under the platform's name. What is recorded is a merge found
+    with git and the names in the file that job handed over; the act stands as `merge found, people not verified`
+    until the platform is asked (`sf.py verify-acts`), because this command cannot tell the job from anybody else
+    who runs it with a file of their own."""
+    if not PLATFORM_ACTOR.fullmatch(str(a.by)):
+        raise Refused(f"a merged {act} is recorded under the platform's name (`--by platform:github`), by the job that follows the merge; "
+                      "the people who approved are read from the platform's record, not typed")
+    declared = acts_declared(factory)
+    rec = platform_record(a.platform_record, act, declared)
+    if rec["merge_commit"] != a.record_merge:
+        raise Refused("`--record-merge` names another commit than the platform's record of the merged pull request")
+    branch = (declared.get(act) or {}).get("protected_branch")
+    if rec["branch"] != branch:
+        raise Refused(f"the pull request was merged into `{rec['branch']}`; the definition names `{branch}` as the protected branch for the {act}")
+    folder = f"{act}-request"
+    methods = [str(m) for m in (declared.get(act) or {}).get("merge_methods") or ["merge"]]
+    problems, found = merge_problems(study, {"commit": rec["merge_commit"], "branch": branch}, folder, methods)
+    if problems:
+        raise Refused(f"the merge does not check out, so no {act} is recorded: " + "; ".join(problems))
+    manifest = found["manifest"]
+    stale = [str(r.get("login")) for r in rec["reviews"] if r.get("commit_id") and r.get("manifest_sha_at_review") not in (None, found["sha"])]
+    if stale:
+        raise Refused("the request changed after the approval of " + ", ".join(stale) + ": an approval covers the request as it stood "
+                      "when it was given")
+    differs = request_problems(study, act, factory)
+    if differs:
+        raise Refused(f"the files here are not the ones the merged request binds, so no {act} is recorded: " + "; ".join(differs[:8]))
+    ev = study.events()
+    merge = {"commit": rec["merge_commit"], "branch": branch, "ref_checked": found["ref"], "pull_request": rec["pull_request"],
+             "url": rec["url"], "platform": rec["platform"], "merged_at": rec["merged_at"], "people": rec["people"],
+             "manifest_sha": found["sha"], "approvals_asked": int((declared.get(act) or {}).get("approvals") or 1),
+             "method": found["method"], "parents": found["parents"],
+             "repository": found["manifest"].get("repository") or (declared.get(act) or {}).get("repository"),
+             "people_source": "the file handed to this tool with --platform-record, on the machine where the command ran: not "
+                              "checked with the platform, and no proof of who approved"}
+    handed = (f"Its standing is `{MERGE_FOUND}`: git here shows the merge, and the names (" + ", ".join(rec["people"]["approved"])
+              + ") are what the file handed to this tool says, which proves nothing about people. `sf.py verify-acts` asks the platform")
+    if act == "lock":
+        got = lock_evidence(study, a)
+        e = study.append(a.by, "lock.recorded", {**got["data"], "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge})
+        print(f"The lock: a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
+              f"{rec['pull_request']}. {handed}")
+    else:
+        rep = check_log(study, getattr(a, "anchor", None) or manifest.get("anchors"))
+        att = attached_finding(ev)
+        decision = manifest.get("decision")
+        if decision not in ("signed", "declined"):
+            raise Refused("the merged signature request names no decision (signed or declined)")
+        if decision == "signed" and (rep["status"] != READY or not att):
+            raise Refused(f"only a study whose log check says it is ready is recorded as signed (this one is: {rep['status']})")
+        e = study.append(a.by, "signature.recorded", {"decision": decision, "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge,
+                                                      "status_at_decision": rep["status"], "comment": getattr(a, "comment", None),
+                                                      "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None})
+        print(f"the steward's signature: {decision}, a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), "
+              f"recorded for pull request {rec['pull_request']}. {handed}"
+              + ("; until then the study is awaiting verification, not signed" if decision == "signed" else ""))
+    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+
+
+def harness_of(name: str) -> tuple:
+    """(the verifier of a harness of this factory's own definition, the `platform` block of its harness.yaml). The
+    verifier is the file `verify_acts.py` in that harness's folder: it holds what is about one platform, and the one
+    function that calls it. Its address is the one host the verifier itself names; a harness.yaml that names another
+    is refused, so nothing in the definition or the environment can send the question elsewhere."""
+    folder = FACTORY.resolve() / "harnesses" / name
+    try:
+        block = (yaml.safe_load((folder / "harness.yaml").read_text()) or {}).get("platform") if re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name) else None
+    except (OSError, yaml.YAMLError):
+        block = None
+    if not isinstance(block, dict) or not str(block.get("api") or "").startswith("https://") or not (folder / "verify_acts.py").is_file():
+        raise Refused(f"the definition names no harness (`{name}`) that can ask a platform (a folder in harnesses/ with a "
+                      "`platform.api` that begins with https:// and a verify_acts.py): the act stays at `" + MERGE_FOUND + "`")
+    key = f"sf_verify_acts_{name.replace('-', '_')}"
+    if key not in sys.modules:
+        spec = _source_spec(key, folder / "verify_acts.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    mod = sys.modules[key]
+    if block["api"].rstrip("/") != str(getattr(mod, "API", "")).rstrip("/"):
+        raise Refused(f"the harness `{name}` names {block['api']} as the platform's address, and its verifier asks {getattr(mod, 'API', None)} "
+                      "and nowhere else: the address is not something a definition, an option or the environment can change")
+    return mod, block
+
+
+def act_harness(factory: Path, act: str) -> tuple:
+    """(the verifier of the harness that carries an act, the `platform` block of its harness.yaml), loaded only from this
+    factory's own definition, the one beside this tool."""
+    if Path(factory).resolve() != FACTORY.resolve():
+        raise Refused("an act is verified with the harness of this factory's own definition (factory/ beside the tools): the program "
+                      "that asks the platform is not taken from another folder")
+    return harness_of(str((acts_declared(factory).get(act) or {}).get("harness") or ""))
+
+
+def run_verifier(argv: list, **kw) -> subprocess.CompletedProcess:
+    """The one place the program that asks the platform is started (a self-test watches it here, and starts nothing)."""
+    return subprocess.run(argv, **kw)
+
+
+def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
+    """The platform's answer to one question (`act`: a lock or a signature; `comment`: a person's so what), from the one
+    function that asks it, `platform_call` in the harness's verify_acts.py, run in a process of its own: a Python that
+    reads no bytecode, no user site and no start-up file, with an environment the tool builds to hold the token and
+    nothing else, so no proxy or certificate setting of the caller's reaches it. Only the proxy the definition names
+    (`platform.proxy` in harness.yaml) is used. The answer says how it was asked (`via`). In a self-test a stand-in in this
+    process answers (PLATFORM_CALL), and its answer is marked as a stand-in's."""
+    ignored = mod.through(os.environ)
+    names = [n for n in mod.TOKEN_NAMES if str(os.environ.get(n) or "").strip()]
+    if PLATFORM_CALL is not None:
+        got = (mod.verify if what == "act" else mod.verify_comment)(PLATFORM_CALL, mod.API, "a-self-test", expect)
+        got.update(stand_in_for_the_platform=True, token_from=names[0] if names else None,
+                   via={"host": "a stand-in for the platform, in this process", "proxy": None, "certificates": None, "environment_ignored": ignored})
+        return got
+    out = {"result": NOT_CHECKED, "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": False, "token_from": names[0] if names else None,
+           "via": {"host": getattr(mod, "HOST", None), "proxy": block.get("proxy"), "certificates": None, "environment_ignored": ignored}}
+    if not names:
+        out["problems"] = ["no token: the platform is asked with a token from the environment (" + ", ".join(mod.TOKEN_NAMES) + "), and none "
+                           "of those is set. Nothing was asked, so nothing is verified"]
+        return out
+    planted = definition_tool().unbound_files(FACTORY, TOOL.parent)
+    if planted:
+        out["problems"] = ["the platform was not asked: there is bytecode or a file bound by nothing under factory/ or tools/ ("
+                           + "; ".join(planted[:3]) + "), and the program that asks is one of those files' neighbours"]
+        return out
+    env = {names[0]: os.environ[names[0]]}
+    for k in ("SYSTEMROOT", "WINDIR"):  # what a Windows process needs to open a socket at all
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    try:
+        done = run_verifier([sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}", str(Path(mod.__file__).resolve()), "--ask"],
+                              input=json.dumps({"what": what, "expect": expect, "proxy": block.get("proxy")}), capture_output=True, text=True,
+                              env=env, cwd=tempfile.gettempdir(), timeout=900)
+        got = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else None
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        got = None
+        out["problems"] = [f"the program that asks the platform did not answer ({type(e).__name__})"]
+    if not isinstance(got, dict) or got.get("result") not in (VERIFIED, REFUTED, NOT_CHECKED):
+        out["problems"] = out["problems"] or ["the program that asks the platform gave no answer that can be read"]
+        return out
+    got.update(stand_in_for_the_platform=False, token_from=names[0])
+    got.setdefault("via", {})["environment_ignored"] = ignored
+    return got
+
+
+def verify_act(study: Study, ev: list, e: dict, act: str, factory: Path) -> dict:
+    """Verify one lock or signature that was recorded from a merge: first what git shows here, then the platform,
+    asked now. Returns the data of an `act.verification` event: the result (`verified`, `refuted` or `not checked`),
+    why, what the platform said, every endpoint that was asked, the name of the variable the token came from, how the
+    platform was asked (`via`: the host, the proxy, the certificates), and whether a stand-in answered. Nothing here
+    reads a file of names, or an earlier verification: the people are what the platform answers now, or they are not
+    verified."""
+    merge = e["data"].get("merge") or {}
+    data = {"act": act, "of": {"seq": e["seq"], "hash": e["hash"], "merge_commit": merge.get("commit")}, "result": NOT_CHECKED,
+            "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": PLATFORM_CALL is not None}
+    problems, found = merge_problems(study, merge, f"{act}-request")
+    if not problems and found["sha"] != merge.get("manifest_sha"):
+        problems.append("the manifest in the merge commit is not the one the log recorded")
+    head = (found or {}).get("manifest", {}).get("log_head") if found else None
+    if isinstance(head, dict) and str(head.get("seq")).isdigit():
+        at = int(head["seq"])
+        data["log_head_at_the_request"] = {"seq": at, "hash": head.get("hash")}
+        if at >= len(ev) or ev[at]["hash"] != head.get("hash"):
+            problems.append(f"the study log here is not the log the merged request was made from: the request pins event {at} with a "
+                            "checksum this log does not have there, so the log was rewritten before the act")
+    if problems:
+        data.update(result=REFUTED, problems=["git here: " + p for p in problems])
+        return data
+    mod, block = act_harness(factory, act)
+    declared = acts_declared(factory).get(act) or {}
+    repository = merge.get("repository") or found["manifest"].get("repository") or declared.get("repository")
+    data.update(platform=block.get("name"), api=mod.API, repository=repository)
+    if not repository:
+        data["problems"] = ["neither the merged request nor the definition names the repository on the platform (`repository: owner/name`)"]
+        return data
+    expect = {"repository": repository, "branch": merge.get("branch"), "commit": merge.get("commit"), "parents": found["parents"],
+              "approvals": int(merge.get("approvals_asked") or declared.get("approvals") or 1), "request": found["files"]}
+    got = platform_answer("act", expect, mod, block)
+    data.update({k: got.get(k) for k in ("result", "problems", "told", "asked", "answers_sha256", "via", "token_from", "stand_in_for_the_platform")})
+    data["through"] = (got.get("via") or {}).get("environment_ignored") or []
+    data["told"] = data["told"] or {}
+    data["asked"] = data["asked"] or []
+    data["problems"] = data["problems"] or []
+    return data
+
+
+def cmd_verify_acts(study: Study, a) -> None:
+    """Ask the platform about this study's lock and signature, and record what it said. Anybody can run this, at any
+    time, also on a closed study and also somebody who was not there: it needs the clone, the network and a token
+    that may read the repository. Only its answer moves an act to `verified`."""
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    if not getattr(a, "report_only", False):
+        study.check_actor(a.by)
+    ev, out, live = study.events(), {}, {}
+    for act, kind in (("lock", "lock.recorded"), ("signature", "signature.recorded")):
+        e = next((x for x in reversed(ev) if x["kind"] == kind), None)
+        if e is None:
+            out[act] = {"standing": None, "said": "not made"}
+        elif route_of(e) != PULL_REQUEST:
+            out[act] = {"standing": PRACTICE, "said": "typed at a command line: there is nothing to verify, and it stays practice"}
+        else:
+            data = ask_now(study, ev, e, act, factory)
+            if not getattr(a, "report_only", False):
+                study.append(a.by, "act.verification", data)
+                ev = study.events()
+            live[act] = data
+            st = standing_of(ev, e, data)
+            out[act] = {"standing": st, "result_of_this_verification": data["result"], "problems": data["problems"],
+                        "asked": [f"{q['status']} {q['endpoint']}" for q in data["asked"]], "token_from": data.get("token_from"),
+                        "how_it_was_asked": via_words(data),
+                        **({"A STAND-IN ANSWERED": "a stand-in for the platform in this process: its answer is no verification outside a self-test"}
+                           if data.get("stand_in_for_the_platform") else {}),
+                        "approved_by": [p["login"] for p in (data["told"].get("approved_by") or [])],
+                        "pull_request": (data["told"].get("pull_request") or {}).get("url"), "recorded": not getattr(a, "report_only", False)}
+    print(json.dumps({"study": study.d.name, "acts": out, "finding_first_line": finding_line(ev, live=live),
+                      "what_verified_means": "the platform, asked now, said the commit is the merge of a pull request into the protected "
+                                             "branch of the named repository, approved on the request as merged by enough accounts other "
+                                             "than its author. Whether those accounts are the right people is for whoever reads the names"}, indent=1))
+    short = [act for act, v in out.items() if v.get("result_of_this_verification") is not None and v.get("standing") != VERIFIED]
+    if short:
+        raise Refused("not verified: " + "; ".join(f"the {act} ({out[act]['result_of_this_verification']}): " + " | ".join(out[act]["problems"][:3]) for act in short))
+
+
+def cmd_show_finding(study: Study, a) -> None:
+    """The finding in force, under a first line that says how the study's two acts stand now."""
+    ev = study.events()
+    att = attached_finding(ev)
+    if not att:
+        raise Refused("no finding is attached")
+    rep = check_log(study)
+    print(rep["finding_first_line"])
+    print()
+    print((study.d / att["data"]["file"]).read_text(), end="")
+
+
+def judge(plan: dict, receipt_path: Path, data_path: Path, exit_code) -> tuple:
+    """The locked rules, applied to a receipt: (outcome per rule, why the method declined or None). A receipt
+    counts only when the run exited 0 and the receipt names, by checksum, the data that was fetched."""
+    receipt = None
+    if exit_code == 0 and receipt_path.is_file():
+        try:
+            receipt = json.loads(receipt_path.read_text())
+        except ValueError:
+            receipt = None
+    # an opening's receipt must name the data it read, by hash; a command that ignored the fetch has no result
+    data_sha = sha_file(data_path)
+    if not (isinstance(receipt, dict) and isinstance(receipt.get("data"), dict) and data_sha is not None
+            and receipt["data"].get("sha256") == data_sha):
+        receipt = None
+    declined = receipt.get("refused") if isinstance(receipt, dict) else None
+    if isinstance(receipt, dict) and not declined and unresolved(plan, receipt):
+        receipt = None  # a receipt the rules cannot read is a failed run, never a quiet inconclusive
+    outcomes = {}
+    for r in plan["rules"]:
+        if not isinstance(receipt, dict):
+            outcomes[r["id"]] = "run-failed"
+        elif declined:
+            outcomes[r["id"]] = "inconclusive"  # planned: the locked method declining to estimate is a result
+        elif holds(r["supported_if"], receipt):
+            outcomes[r["id"]] = "supported"
+        elif any(holds(g, receipt) for g in r["refuted_if"]):
+            outcomes[r["id"]] = "refuted"
+        else:
+            outcomes[r["id"]] = "inconclusive"
+    return outcomes, (str(declined)[:300] if declined else None)
+
+
+MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read
+
+
+def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: dict | None, waived) -> dict | None:
+    """The members of a random set aside, drawn now, once, at the opening: from the merge commit GitHub created when the lock
+    request was merged, as the platform says in its answer asked at this opening, and the proposal's checksum. Nobody
+    working on the question knew that commit before the merge, so nobody could choose the members. A practice lock is typed:
+    its draw comes from its own log entry, which whoever typed it could have made again, and is marked as one that could be
+    chosen. A lock the platform did not confirm draws nothing. None when the plan holds out no random set aside."""
+    rel = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
+    if rel is None or fresh_tool().load(study.path(rel)).get("kind") != "random":
+        return None
+    fresh = fresh_data_of(study, plan)  # refuses a proposal changed, off the record, or drawn when it was proposed
+    if (study.d / MEMBERS_FILE).exists():
+        raise Refused(f"{MEMBERS_FILE} is already in the study: the members of a random set aside are drawn by the opening, once, and a "
+                      "file of members put here beforehand is somebody's choice. Remove it; nothing was opened and the opening is not used up")
+    if route_of(lock) == PULL_REQUEST:
+        told = ((checked or {}).get("told") or {}).get("pull_request") or {}
+        merge = str((lock["data"].get("merge") or {}).get("commit") or "")
+        if waived or not counts(checked) or told.get("merge_commit") != merge:
+            raise Refused("a random set aside is drawn from the merge commit GitHub created for the lock request, as the platform says when "
+                          "asked at the opening, and the platform did not confirm the lock now: nothing is drawn on a lock it did not confirm, "
+                          "and `--people-not-verified` does not change that. Nothing was opened and the opening is not used up")
+        got = fresh_tool().draw_at_the_lock(fresh["proposal"], merge, fresh["sha256"])
+        return {**got, "from": "the merge commit of the lock request, as the platform said when asked at this opening", "could_be_chosen": False,
+                "how_asked": via_words(checked), "stand_in": bool((checked or {}).get("stand_in_for_the_platform"))}
+    got = fresh_tool().draw_at_the_lock(fresh["proposal"], lock["hash"], fresh["sha256"])
+    return {**got, "from": "the practice lock's own log entry (its checksum stands in for a merge commit)", "could_be_chosen": True,
+            "practice": "PRACTICE: whoever typed the lock could have typed it again until the members suited them; this draw could be chosen"}
+
+
+def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None, practice_ok: bool = False, unverified_reason=None) -> tuple:
+    """Everything that decides whether an opening may start, and the start itself, done while the study log is
+    held: two openings asked for at the same moment cannot both pass the allowance."""
+    spec = plan["tests"][test]
+    ev = study.read_held(f)
+    locks = [e for e in ev if e["kind"] == "lock.recorded"]
+    if not locks:
+        raise Refused("no lock yet: held-out data is opened only after people lock the plan and the code")
+    lock = locks[-1]
+    waived = None
+    if study.plan_sha() != lock["data"]["plan_sha"]:
+        raise Refused("the analysis plan changed after the lock")
+    locked_definition = lock["data"].get("definition") or {}
+    here = definition_tool().tree_checksum(Path(factory or FACTORY).resolve())
+    tools_here = definition_tool().tools_checksum(TOOL.parent)
+    if locked_definition.get("tools") and locked_definition["tools"] != tools_here:
+        raise Refused("the tools changed after the lock (the lock binds tools/ with sha256 "
+                      f"{str(locked_definition['tools'].get('sha256'))[:16]}, {locked_definition['tools'].get('files')} files; here it is "
+                      f"{tools_here['sha256'][:16]}, {tools_here['files']} files): the tools a study is opened with are the tools it was "
+                      "locked with. Nothing was opened and the opening is not used up. Check out the locked tools, or lock again")
+    links = definition_tool().links_in(Path(factory or FACTORY).resolve())
+    if links:
+        raise Refused("the factory's definition holds a symlink (" + ", ".join(links[:4]) + "): a definition is the files themselves, "
+                      "and a link can be pointed elsewhere without a byte of the tree changing. Nothing was opened and the opening is "
+                      "not used up")
+    refuse_unbound(factory, "the opening")
+    if locked_definition.get("sha256") and locked_definition["sha256"] != here["sha256"]:
+        raise Refused("the factory's definition changed after the lock (the lock binds the tree's checksum "
+                      f"{locked_definition['sha256'][:16]}, version {locked_definition.get('version')}; the tree here is {here['sha256'][:16]}). "
+                      "What changed: " + " | ".join(definition_change_summary(locked_definition, Path(factory or FACTORY)))[:1500]
+                      + ". Nothing was opened and the opening is not used up. The remedy is a new lock on the definition as it is now")
+    if route_of(lock) == PULL_REQUEST:
+        problems, found = merge_problems(study, lock["data"].get("merge") or {}, "lock-request")
+        if not problems and found["sha"] != (lock["data"].get("merge") or {}).get("manifest_sha"):
+            problems.append("the manifest in the merge commit is not the one the lock recorded")
+        if not problems:
+            problems += ["what the merged request binds is not what is here: " + d for d in request_problems(study, "lock", Path(factory or FACTORY))]
+        if problems:
+            raise Refused("the lock's merge does not check out: " + "; ".join(problems[:6]) + ". Nothing was opened and the opening "
+                          "is not used up")
+    elif not (Study.default_route == PRACTICE or practice_ok or practice_declared(Path(factory or FACTORY), "lock")):
+        raise Refused("this study's lock was typed at a command line (a practice lock), and a real study's held-out data is opened only "
+                      "after a lock that was a pull request merged on the protected branch. " + ROUTES.format(act="lock")
+                      + ". To open the held-out data of a practice study, say so: `open-held-out --local-practice`. Nothing was "
+                      "opened and the opening is not used up")
+    code = study.code_hashes(plan)
+    if code != lock["data"]["code"]:
+        diff = code_difference(lock["data"]["code"], code) or ["the study tool itself (run the opening with the tool that was locked)"]
+        raise Refused("the code changed after the lock (check out the locked files; a changed neighbour counts, and so does "
+                      "anything new that Python could import beside them): " + "; ".join(diff[:6]))
+    planted = environment_problems(study, plan, lock)
+    if planted:
+        raise Refused("a virtual environment folder that `uv run` would use appeared or changed after the lock, and uv runs "
+                      "the interpreter inside it: " + "; ".join(planted[:6]) + ". Remove it, or put back the one the lock "
+                      "recorded; nothing was opened and the opening is not used up")
+    release = lock["data"].get("release")
+    if release:  # the data as it stood when the lock was made, and a release that can be out by now
+        changed = working_changed(study, release["working"])
+        if changed:
+            raise Refused("the working data has changed since the lock: " + "; ".join(changed) + f". The release after {release['cut_off']} "
+                          "may have arrived in it, and then the fresh data has been seen. Put back the file as it stood when the lock was "
+                          "made, and fetch the release apart from it. Nothing was opened and the opening is not used up")
+        waiting = release_waiting(release, window_for(plan, spec))
+        if waiting:
+            raise Refused(waiting)
+    republished = bound_items_problems(study, plan)
+    if republished:
+        raise Refused("the fresh data is not what the lock bound: " + "; ".join(republished[:4]) + ". Nothing was opened and the opening "
+                      "is not used up")
+    if by.casefold() in ran_tests(ev):
+        raise Refused(f"{by} ran this study's tests or rehearsals; the access gate is not the agent that built the "
+                      "method. Open the held-out data as another actor")
+    started, voided = openings_of(ev, test)
+    used = len(started) - len(voided)
+    if used >= study.allowed(plan, test):
+        raise Refused(f"the openings allowed for {test} are used up ({used} of {study.allowed(plan, test)})")
+    data_rel = spec.get("data") or plan["data"]["held_out"]["path"]
+    data, rp = study.path(data_rel), study.path(spec["receipt"])
+    if data.exists():
+        raise Refused("held-out data is already in the workspace; only the access gate fetches it")
+    if rp.exists():
+        raise Refused(f"a {test} receipt already exists; an opening writes its own")
+    for w in spec.get("writes") or []:
+        if study.path(w).exists():
+            raise Refused(f"`{w}` already exists; the plan says the opening writes it, so it must not be there beforehand")
+    in_git, committed = study.committed_log()
+    f.seek(0)
+    if committed is not None and not f.read().startswith(committed):
+        raise Refused("the study log is not a continuation of the committed study log (rewritten or cut short); "
+                      "nothing is opened from a log that lost events")
+    rewritten = log_history_problems(study) if in_git else []
+    if rewritten:
+        raise Refused(rewritten[0] + "; nothing is opened from a log that was rewritten")
+    if in_git and lock["hash"] not in (committed or ""):
+        raise Refused("the lock is not committed: it lands as a commit (the approved pull request) before the held-out data is opened")
+    disagree = record_problems(study, ev)
+    if disagree:
+        raise Refused(disagree[0] + "; nothing is opened until the record and the log agree")
+    for argv in (spec["fetch"], spec["command"]):  # refuse, without using the opening, what could never have started
+        if not runnable(study, plan, argv):
+            raise Refused(f"`{argv[0]}` is not runnable here; nothing was opened and the opening is not used up")
+    if not_set(spec):
+        raise Refused(f"the plan passes {', '.join(not_set(spec))} to this opening's commands (`passes_environment`) and it "
+                      "is not set in the environment; set it and open again. Nothing was opened and the opening is not used up")
+    if route_of(lock) == PULL_REQUEST:
+        # Opened data cannot be un-opened, and a merge found with git is something a clone can make by itself. So the
+        # platform is asked now, whatever the log already says, and the answer is logged whichever way it goes.
+        try:
+            checked = verify_act(study, ev, lock, "lock", Path(factory or FACTORY))
+        except Refused as r:
+            checked = {"act": "lock", "of": {"seq": lock["seq"], "hash": lock["hash"]}, "result": NOT_CHECKED, "problems": [str(r)], "told": {}, "asked": [],
+                       "stand_in_for_the_platform": PLATFORM_CALL is not None}
+        study._append(f, by, "act.verification", {**checked, "asked_at": "the opening"})
+        ev = study.read_held(f)
+        if checked.get("stand_in_for_the_platform") and not STAND_INS_COUNT:
+            raise Refused("a stand-in for the platform answered in this process, and outside the self-tests of these tools a stand-in's "
+                          "answer is no verification: the held-out data is opened only on the platform's own answer, asked by the program "
+                          "that asks it in a process of its own. Nothing was opened and the opening is not used up")
+        if checked["result"] == REFUTED:
+            raise Refused("the lock is not verified, and the held-out data is opened only on a verified lock: the platform's answer does "
+                          "not bear the lock out: " + " | ".join(checked["problems"][:4]) + ". This is not something "
+                          "`--people-not-verified` waives. Nothing was opened and the opening is not used up")
+        allowed = unverified_opening_allowed(Path(factory or FACTORY))
+        if not counts(checked) and str(unverified_reason or "").strip() and not allowed:
+            raise Refused(f"the lock stands as `{MERGE_FOUND}`, and this factory's definition does not allow an opening on a lock nobody "
+                          "verified: `--people-not-verified` is refused unless factory.yaml says `opening_without_verification: "
+                          f"{UNVERIFIED_ALLOWED}` under the lock, a change people approve like any other. The platform could not be asked: "
+                          + " | ".join(checked["problems"][:3]) + ". Nothing was opened and the opening is not used up")
+        if not counts(checked) and not str(unverified_reason or "").strip():
+            raise Refused(f"the lock stands as `{MERGE_FOUND}`, and the held-out data is opened only on a verified lock: opened data "
+                          "cannot be un-opened, and a merge found with git is something a clone can make by itself. The platform could "
+                          "not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the opening a token that may read the "
+                          "repository and a network. " + (
+                              "This definition allows one exception: in a place with no network, and only there, `open-held-out "
+                              "--people-not-verified \"REASON\"` opens on the merge alone; that is logged, and the study stays at people "
+                              "not verified, and so not signed, until somebody verifies it" if allowed else
+                              "This definition does not allow an opening without that (`--people-not-verified` is refused unless "
+                              f"factory.yaml says `opening_without_verification: {UNVERIFIED_ALLOWED}`)") + ". Nothing was opened and the "
+                          "opening is not used up")
+        if not counts(checked):
+            if not str(by).startswith("human:"):
+                raise Refused(f"`--people-not-verified` is a person's word, and {by} is not a person (human:<id>): an agent never opens "
+                              "held-out data on a lock nobody verified. Nothing was opened and the opening is not used up")
+            waived = {"reason": str(unverified_reason).strip(), "by": by, "why_not_verified": checked["problems"][:3]}
+            print("OPENING WITHOUT VERIFYING THE PEOPLE. The lock of this study is a merge found with git on this machine; nobody has "
+                  f"confirmed with the platform that people approved it. Reason given: {waived['reason']}. This is in the study log. "
+                  "The study stays at people not verified, and is not signed, until `sf.py verify-acts` succeeds", file=sys.stderr)
+    wanting, _so_whats = so_what_for_study(study, plan, ev, needs_confirmed=route_of(lock) == PULL_REQUEST)
+    if wanting:
+        raise Refused("the held-out data is not opened: " + "; ".join(wanting) + ". Nothing was opened and the opening is not used up")
+    drawn = random_draw_at_the_opening(study, plan, lock, checked if route_of(lock) == PULL_REQUEST else None, waived)
+    n = len(started) + 1
+    prior = earlier_openings(study, plan, spec, ev)
+    if drawn:
+        (study.d / MEMBERS_FILE).write_text(json.dumps(drawn, indent=1, sort_keys=True) + "\n")
+    before = study.listing()
+    started_ev = study._append(f, by, "opening.started", {
+        "test": test, "n": n, "plan_sha": study.plan_sha(), "code": code, "env": env_stamp(study, plan),
+        "lock_route": route_of(lock), "lock_standing": standing_of(ev, lock, checked if route_of(lock) == PULL_REQUEST else None),
+        **({"lock_asked": {"how": via_words(checked), "stand_in": bool(checked.get("stand_in_for_the_platform"))}} if route_of(lock) == PULL_REQUEST else {}),
+        **({"opened_without_verification": waived} if waived else {}), **({"random_draw": drawn} if drawn else {}),
+        **({"so_whats_asked_now": _so_whats} if _so_whats else {}), "definition_sha": here["sha256"],
+        "lock_committed": bool(in_git), "earlier_openings_of_this_window": prior, "listing": sorted(before),
+        "uv_environments": study.uv_environments() if uses_uv(plan) else {}})
+    key = subject_key(plan, spec)
+    line = {"study": plan["study"], "dir": study.d.name, "test": test, "key": key, "window": window_for(plan, spec),
+            "at": started_ev["at"], "started": f"{started_ev['seq']}:{started_ev['hash']}"}
+    if is_system_trial(plan):  # a blind test case is made at its own opening: each trial is its own subject
+        line["study_kind"] = "system_trial"
+        line["key"] = json.dumps({"pair": json.loads(key), "sealed at the opening": line["started"]}, sort_keys=True)
+    with openings_path(study).open("a") as rec:
+        rec.write(json.dumps(line, sort_keys=True) + "\n")
+        rec.flush()
+        os.fsync(rec.fileno())
+    return n, prior, before, data_rel
+
+
+def cmd_open_held_out(study: Study, a) -> None:
+    if a.test not in HELD_OUT_TESTS:
+        raise Refused(f"{a.test} is not a test on held-out data")
+    study.check_actor(a.by)
+    plan = checked_plan(study)
+    spec = plan["tests"].get(a.test)
+    if not spec:
+        raise Refused(f"{a.test} is not in the plan")
+    registry_said = None
+    if getattr(a, "registry", None):  # asked before anything is started: a refusal here uses nothing up
+        lock_ = study.last("lock.recorded")
+        registry_said = ask_registry(a.registry, (fresh_data_of(study, plan) or {}).get("proposal"), lock_["at"] if lock_ else None, plan["study"])
+        if registry_said["before"]:
+            raise Refused("the opening is refused, and nothing is used up: " + registry_said["words"])
+    with study.held() as f:
+        n, prior, before, data_rel = start_opening(study, plan, a.test, a.by, f, getattr(a, "factory", None),
+                                                   bool(getattr(a, "local_practice", False)), getattr(a, "people_not_verified", None))
+    data, rp = study.path(data_rel), study.path(spec["receipt"])
+    passes = spec.get("passes_environment") or ()
+    mark = len(RUNS)
+    fetch_exit = run_argv(study, plan, spec["fetch"], passes)
+    after = study.listing()
+    fetch_wrote = sorted(k for k, v in after.items() if before.get(k) != v)  # new or changed during the fetch
+    rel = (study.last("lock.recorded") or {}).get("data", {}).get("release")
+    release = release_dates(data, rel, window_for(plan, spec)) if rel and fetch_exit == 0 and data.is_file() else None
+    run = fetch_exit == 0 and data.is_file() and not (release or {}).get("refused")
+    code = run_argv(study, plan, spec["command"], passes) if run else None
+    outcomes, declined = judge(plan, rp, data, code)
+    e = study.append(a.by, "opening.finished", {"test": a.test, "n": n, "fetch_exit": fetch_exit, "exit": code,
+                                                "receipt": spec["receipt"], "receipt_sha": sha_file(rp), "data": data_rel,
+                                                "data_sha": sha_file(data), "fetch_wrote": fetch_wrote,
+                                                "wrote": {w: sha_file(study.path(w)) for w in spec.get("writes") or []},
+                                                "figures": figures_drawn(study, spec)[0],
+                                                "env_names": given_names(passes), "ran_in": how_it_ran(mark),
+                                                "outcomes": outcomes, "method_declined": declined,
+                                                **({"release": release} if release else {}),
+                                                **({"registry": {"asked": registry_said["registry"], "words": registry_said["words"]}} if registry_said else {})})
+    if (release or {}).get("refused"):
+        raise Refused(f"the data fetched is not the release after {rel['cut_off']} that the plan needs: " + "; ".join(release["refused"])
+                      + f". The locked analysis was not run. The opening is used up, because the fetched data is in the workspace; this "
+                      f"is in the study log ({e['seq']}:{e['hash']})")
+    print(f"held-out data opened ({a.test}, opening {n}); outcomes {outcomes}" + (f" (the method declined: {declined})" if declined else "")
+          + (f". The release after {rel['cut_off']}: {release['first']} to {release['last']}, sha256 {release['sha256']}" if release else ""))
+    if prior:
+        print(f"this data was already opened by {[x['dir'] for x in prior]}: this study is exploratory")
+    if registry_said:
+        print(registry_said["words"])
+    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+
+
+def cmd_void_unread(study: Study, a) -> None:
+    """An opening whose fetch failed and left nothing behind may be made
+    again, once a person voids it, on the record. The tool has to be able
+    to say that nothing was read: it needs the opening's finished event,
+    a fetch that failed, and no file new or changed in the study during
+    the fetch. An opening that was started and never finished is used up."""
+    need_person(a, "voiding an opening")
+    if a.test not in HELD_OUT_TESTS:
+        raise Refused(f"{a.test} is not a test on held-out data")
+    plan = checked_plan(study)
+    ev = study.events()
+    started, voided = openings_of(ev, a.test)
+    if not started:
+        raise Refused(f"no {a.test} opening has been started")
+    n = started[-1]["data"]["n"]
+    if n in voided:
+        raise Refused(f"{a.test} opening {n} is already voided")
+    finished = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == a.test and e["data"].get("n") == n]
+    used_up = "it is used up and cannot be voided"
+    if not finished:
+        raise Refused(f"{a.test} opening {n} was started and never finished: the tool cannot say what it read, so {used_up}")
+    c = finished[-1]["data"]
+    spec = plan["tests"][a.test]
+    data = study.path(spec.get("data") or plan["data"]["held_out"]["path"])
+    present = [x for x in [data, study.path(spec["receipt"])] + [study.path(w) for w in spec.get("writes") or []] if x.exists()]
+    if c.get("data_sha") or c.get("exit") is not None or present:
+        raise Refused(f"this opening read data or ran the locked analysis; {used_up}")
+    if not isinstance(c.get("fetch_exit"), int) or c["fetch_exit"] == 0:
+        raise Refused(f"the fetch of this opening did not fail (exit {c.get('fetch_exit')}): what it fetched may be anywhere, so {used_up}")
+    if c.get("fetch_wrote") is None or c["fetch_wrote"]:
+        wrote = ", ".join(c.get("fetch_wrote") or ["unknown: the opening did not record it"])
+        raise Refused(f"files appeared or changed in the study during the fetch ({wrote}): the tool cannot say nothing was read, so {used_up}")
+    study.append(a.by, "opening.voided", {"test": a.test, "n": n, "reason": a.reason, "evidence": a.evidence})
+    print(f"{a.test}: opening {n} voided ({a.reason})")
+
+
+def standing_openings(ev: list) -> list:
+    """Openings that were started and not voided, finished or not: each one used the data up."""
+    voids = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "opening.voided"}
+    return [e for e in ev if e["kind"] == "opening.started" and (e["data"]["test"], e["data"]["n"]) not in voids]
+
+
+def last_live_opening(ev: list):
+    voids = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "opening.voided"}
+    live = [e for e in ev if e["kind"] == "opening.finished" and (e["data"]["test"], e["data"].get("n")) not in voids]
+    return live[-1] if live else None
+
+
+def cmd_review(study: Study, a) -> None:
+    ev = study.events()
+    if a.by.casefold() in involved(ev):
+        raise Refused("this actor ran part of the study, wrote its finding or decided on it; a review agent that did "
+                      "none of it reviews it (names are compared without regard to case)")
+    if a.verdict not in ("approve", "block"):
+        raise Refused("verdict is approve or block")
+    if not any(e["kind"] == "opening.finished" for e in ev):
+        raise Refused("the held-out data has not been opened yet; there is nothing to review")
+    f = Path(a.file).resolve()
+    if not f.is_file():
+        raise Refused("the verdict file does not exist")
+    (study.d / "verdicts").mkdir(exist_ok=True)
+    dest = study.d / "verdicts" / f"{len(ev):03d}-{f.name}"  # never overwrites an earlier verdict
+    shutil.copyfile(f, dest)
+    study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest)})
+    live = last_live_opening(ev)
+    attached = any(e["kind"] == "finding.attached" and live and e["seq"] > live["seq"] for e in ev)
+    print(f"review: {a.verdict}" + ("" if attached else " (recorded before any finding was attached: the study is ready for the "
+                                                       "steward only after a verdict that follows the finding)"))
+    said = study_overclaiming(study, Path(getattr(a, "factory", None) or FACTORY))
+    for line in flags_in_words([f for f in (said or {}).get("flags") or [] if f["what"] == f"verdicts/{dest.name}"]):
+        print(f"overclaiming check (a warning, not a refusal): {line}")
+
+
+def cmd_note(study: Study, a) -> None:
+    kinds = ("missing", "wrong", "stale", "contradiction", "method", "dead-end")
+    if a.kind not in kinds:
+        raise Refused(f"kind is one of {kinds}")
+    n = sum(1 for e in study.events() if e["kind"] == "note.raised") + 1  # the study log numbers notes, not the folder
+    ev = Path(a.evidence).resolve() if a.evidence else None
+    shown = str(ev.relative_to(study.d)) if ev and ev.is_relative_to(study.d) else str(ev)
+    note = {"id": f"NOTE-{n:03d}", "at": now(), "by": a.by, "kind": a.kind, "about": a.about,
+            "text": a.text, "evidence": {"path": shown, "sha256": sha_file(ev)} if ev else None,
+            "status": "open"}
+    (study.d / "notes").mkdir(exist_ok=True)
+    fp = study.d / "notes" / f"{note['id']}.json"
+    if fp.exists():
+        raise Refused(f"{fp.name} already exists and is not in the study log")
+    fp.write_text(json.dumps(note, indent=1))
+    try:  # the log keeps the note's words too, so a note file that is lost loses nothing
+        study.append(a.by, "note.raised", {"id": note["id"], "kind": a.kind, "about": a.about, "sha": sha_file(fp),
+                                           "text": a.text, "evidence": note["evidence"]})
+    except Refused:
+        fp.unlink(missing_ok=True)
+        raise
+    print(f"note {note['id']} recorded ({a.kind}: {a.about})")
+
+
+def cmd_curation_list(study: Study, a) -> None:
+    route = {"missing": "draft the page at status draft in the queue of drafts; a person decides whether it joins the wiki",
+             "wrong": "amend the named page by pull request; a signed page keeps its signature only once the steward signs "
+                      "it again",
+             "stale": "check the named page against its source again and move its stale_after",
+             "contradiction": "open a steward review; never resolve by editing either side",
+             "method": "amend the recipe or the computation by pull request with the known-answer test evidence "
+                       "attached; a signed recipe stays stable and owes a signature",
+             "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
+    by_subject = {}
+    resolved = {e["data"]["id"] for e in study.events() if e["kind"] == "note.resolved"}
+    for e in study.events():  # the study log says which notes exist; a file that vanished is still listed
+        if e["kind"] != "note.raised" or e["data"]["id"] in resolved:
+            continue
+        fp = study.d / "notes" / f"{e['data']['id']}.json"
+        try:
+            f = json.loads(fp.read_text())
+        except (OSError, ValueError):
+            kept = e["data"].get("text")
+            f = {"id": e["data"]["id"], "at": e["at"], "by": e["actor"], "kind": e["data"]["kind"], "about": e["data"]["about"],
+                 "status": "open", "evidence": e["data"].get("evidence"),
+                 "text": kept if kept is not None else "the note file is missing or unreadable, and this study log was "
+                                                        "written before the tool kept a note's words in the log",
+                 "restored": "the note file is missing or unreadable; these words are the study log's copy"}
+        if f.get("status", "open") == "open":
+            by_subject.setdefault(str(f.get("about")), []).append({**f, "route": route.get(f.get("kind"), "steward review")})
+    out = {"study": study.d.name, "generated": now(), "open_notes": sum(len(v) for v in by_subject.values()),
+           "by_subject": by_subject,
+           "acts": standings(study.events(), live_acts(study)),
+           "what_a_draft_says_of_this_study": ("a page drafted from this study says how its two acts stand, in these words: "
+                                               + finding_line(study.events(), live=live_acts(study))),
+           "contract": "the curating agent drafts at status draft with its own generated event; "
+                       "it never merges and never signs"}
+    (study.d / "curation-list.json").write_text(json.dumps(out, indent=1))
+    print(f"curation list: {out['open_notes']} open note(s) across {len(by_subject)} subject(s)")

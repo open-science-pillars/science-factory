@@ -1,0 +1,2963 @@
+# The self-test of tools/sf.py, moved out of it unchanged. Not a tool and not a module of its own: `sf.py
+# selftest` (or the first use of one of the names below by another tool's self-test or an example) runs this file from
+# its source text in sf.py's own globals, so every name here is the tool's, as it was when this stood in the file.
+
+# ---- selftest: the happy path and the attacks ---------------------------
+TOY = '''import hashlib, json, os, sys
+from pathlib import Path
+if "--figure" in sys.argv:  # a step that draws a picture for the people at the lock or the signature to look at
+    at = sys.argv.index("--figure")
+    Path(sys.argv[at + 1]).parent.mkdir(parents=True, exist_ok=True)
+    Path(sys.argv[at + 1]).write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>" + sys.argv[1] + "</text></svg>")
+    del sys.argv[at:at + 2]
+mode, out = sys.argv[1], sys.argv[2]
+here = Path(__file__).resolve().parent
+if mode == "known-answers":
+    import yaml
+    rule = yaml.safe_load((here / "analysis-plan.yaml").read_text())["rules"][0]
+    tested = TESTED or {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}
+    json.dump({"rules": {"r": {"power_to_refute_when_false": POWER, "false_confirm_when_false": 0.0,
+                               "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04,
+                               "coverage_when_true": 0.93, "tested_rule": tested}}}, open(out, "w"))
+elif mode == "fetch":
+    if (here / "fetch-is-down").exists():
+        sys.exit(7)
+    json.dump({"value": 1.02}, open(out, "w"))
+elif mode == "fetch-release":  # the months of a release as the provider gives them; release-rows.json says which
+    json.dump({"value": 1.02, "rows": json.load(open(here / "release-rows.json"))}, open(out, "w"))
+elif mode == "fetch-elsewhere":  # exits 0 and writes a file name the plan does not expect
+    json.dump({"value": 1.02}, open(os.path.join(out, "held-out-y1.json"), "w"))
+elif mode == "fetch-fails-after-writing":
+    json.dump({"value": 1.02}, open(os.path.join(out, "partial.json"), "w"))
+    sys.exit(7)
+elif mode == "fetch-with-token":  # a provider that wants a token
+    if not os.environ.get("EARTHDATA_TOKEN"):
+        sys.exit(7)
+    json.dump({"value": 1.02}, open(out, "w"))
+elif mode == "silent":  # exits 0 and writes nothing at all
+    pass
+elif mode == "environment":  # what a command the tool runs can see
+    token = os.environ.get("EARTHDATA_TOKEN")
+    json.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04},
+               "seen": sorted(k for k in os.environ if k.startswith(("PYTHON", "SF_"))),
+               "names": sorted(os.environ), "token_sha": hashlib.sha256(token.encode()).hexdigest() if token else None,
+               "data": {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 else None},
+              open(out, "w"))
+elif mode == "scribble":  # writes a file its command names and the plan does not declare
+    json.dump({"note": "left behind"}, open(sys.argv[3], "w"))
+    json.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04}}, open(out, "w"))
+elif mode == "blind":  # a method that looks for the answer in what it was given
+    text = open(sys.argv[3]).read()
+    json.dump({"gain": {"ci_low": 0.99, "ci_high": 1.01}, "answer_seen": "put_in" in text or '"gain"' in text,
+               "data": {"sha256": hashlib.sha256(text.encode()).hexdigest()}}, open(out, "w"))
+elif mode == "decline":
+    json.dump({"refused": "too few pairs", "data": {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()}}, open(out, "w"))
+else:
+    src = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {"value": 1.0}
+    read = {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 and mode != "deaf" else None
+    json.dump({"gain": {"ci_low": src["value"] - 0.04, "ci_high": src["value"] + 0.04}, "data": read}, open(out, "w"))
+'''
+PLAN = {
+    "study": "STUDY-TEST", "question": "Is the gain within ten percent of one?",
+    "quantity_estimated": "gain", "independence": "synthetic", "overturn": "an interval outside the band",
+    "limitations": ["toy"], "openings_allowed": 1, "code": ["{study}/toy.py"],
+    "data": {"working": "toy", "held_out": {"window": {"start": "2031-01-01", "end": "2031-12-31"},
+                                            "withheld_values": ["value"], "path": "data/held-out.json"}},
+    "tests": {"known-answers": {"command": ["{python}", "{study}/toy.py", "known-answers", "{study}/receipts/known-answers.json"],
+                                "receipt": "receipts/known-answers.json"},
+              "working-data": {"command": ["{python}", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"],
+                               "receipt": "receipts/working-data.json"},
+              "held-out": {"fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
+                           "command": ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json",
+                                       "{study}/data/held-out.json"],
+                           "receipt": "receipts/held-out.json"}},
+    "rules": [{"id": "r", "role": "primary",
+               "supported_if": [{"field": "gain.ci_low", "op": ">=", "value": 0.9}, {"field": "gain.ci_high", "op": "<=", "value": 1.1}],
+               "refuted_if": [[{"field": "gain.ci_high", "op": "<", "value": 0.9}], [{"field": "gain.ci_low", "op": ">", "value": 1.1}]],
+               "power_evidence": {"path": "rules.r", "require": [{"field": "power_to_refute_when_false", "op": ">=", "value": 0.8},
+                                                                    {"field": "false_confirm_when_false", "op": "<=", "value": 0.05},
+                                                                    {"field": "false_confirm_at_edge_max", "op": "<=", "value": 0.05},
+                                                                    {"field": "false_refute_at_edge_max", "op": "<=", "value": 0.05},
+                                                                    {"field": "coverage_when_true", "op": ">=", "value": 0.9}]}}],
+}
+URL = "https://example.invalid/review/1"
+
+
+class A:  # a tiny argparse stand-in for the selftest
+    def __init__(self, **k):
+        self.__dict__.update(k)
+
+
+def _fresh(tmp: Path, name: str, power: float = 0.9, tested: str = "None", plan: dict | None = None, start: A | None = None) -> Study:
+    study = Study(tmp / name)
+    cmd_start(study, start or A(id="STUDY-TEST", question=PLAN["question"], by="human:tester"))
+    (study.d / "toy.py").write_text(TOY.replace("POWER", str(power)).replace("TESTED", tested))
+    plan = json.loads(json.dumps(plan or PLAN))
+    if isinstance(plan.get("data"), dict) and isinstance(plan["data"].get("held_out"), dict):
+        plan["data"]["held_out"].setdefault("pair", name)  # each toy study has its own subject unless a test shares one
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _fresh_tested(tmp: Path, name: str) -> Study:
+    study = _fresh(tmp, name)
+    cmd_test(study, A(what="known-answers", by="agent:b"))
+    cmd_test(study, A(what="working-data", by="agent:b"))
+    return study
+
+
+def _to_lock(study: Study, by: str = "human:tester") -> None:
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_lock(study, A(by=by, evidence=URL))
+
+
+def _posted(study: Study) -> list:
+    """What a steward would have posted on the tracking issue: the log fingerprint at the lock and after each opening."""
+    return [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("lock.recorded", "opening.finished")]
+
+
+def _dead_platform(api: str, path: str, token: str) -> dict:
+    """What stands in for the platform through the self-tests unless a check puts recorded answers there: no answer.
+    No self-test asks a platform, whatever token the environment holds."""
+    return {"status": 0, "error": "a self-test asks no platform"}
+
+
+def _stand_in_platform(study: Study, act: str, merge: str, head: str, number: int = 7, case: str | None = None, change: dict | None = None):
+    """A stand-in for the platform, for one act of a study in a throwaway repository: the harness's recorded answers
+    (factory/harnesses/github/fixtures/verify.answers.json), filled in with that repository's own commits and the
+    request's own files, optionally with one of its hostile cases laid over them."""
+    mod, _block = act_harness(FACTORY, act)
+    _problems, found = merge_problems(study, {"commit": merge, "branch": "main"}, f"{act}-request", ["merge", "squash"])
+    fill = {"REPOSITORY": "example-org/example-studies", "BRANCH": "main", "MERGE_SHA": merge, "FIRST_PARENT": found["parents"][0],
+            "SECOND_PARENT": found["parents"][1] if len(found["parents"]) > 1 else "f" * 40, "HEAD_SHA": head, "OLDER_SHA": "d" * 40,
+            "MANIFEST_PATH": found["files"]["manifest"]["path"], "EVIDENCE_PATH": found["files"]["evidence"]["path"],
+            "MANIFEST_BLOB": found["files"]["manifest"]["blob"], "EVIDENCE_BLOB": found["files"]["evidence"]["blob"]}
+    return mod.recorded(fill, case, number=number, change=change)
+
+
+def _either(*calls):
+    """Several stand-ins as one: the first that knows the question answers it."""
+    def call(api: str, path: str, token: str) -> dict:
+        got = {"status": 404, "body": None}
+        for c in calls:
+            got = c(api, path, token)
+            if got.get("status") != 404:
+                return got
+        return got
+    return call
+
+
+def _rewritten(study: Study) -> str:
+    """The study log rewritten from its second event on, with every checksum made right again: what N13 does."""
+    out, prev = [], "genesis"
+    for i, e in enumerate(study.events()):
+        body = {k: e[k] for k in ("seq", "at", "actor", "kind", "data")}
+        if i == 1:
+            body["data"] = {**body["data"], "rewritten": True}
+        if "model" in e:
+            body["model"] = e["model"]
+        if "cost" in e:
+            body["cost"] = e["cost"]
+        prev_hash = prev
+        prev = study._digest(prev, body)
+        out.append({**body, "prev": prev_hash, "hash": prev})
+    return "".join(json.dumps(e, sort_keys=True) + "\n" for e in out)
+
+
+def _refuses(fn, *args) -> bool:
+    try:
+        fn(*args)
+    except Refused:
+        return True
+    return False
+
+
+def _refusal(fn, *args) -> str:
+    """The words of a refusal, or nothing when the call went through."""
+    try:
+        fn(*args)
+    except Refused as r:
+        return str(r)
+    return ""
+
+
+def _selftest_figures(tmp: Path, check) -> None:
+    """Figures at the lock and at the signature: the exploration's, brought by its hand-over and bound at the start, and the
+    ones the plan's steps declare, each shown as a picture with its caption and bound by checksum in the request."""
+    ho = tmp / "EXPLORATION-F" / "hand-over"
+    (ho / "figures").mkdir(parents=True)
+    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
+    (ho / "figures" / "LOOK-003-gain_nb-LOOK-003.html").write_text("<!DOCTYPE html><html><body>a notebook page</body></html>\n")
+    (ho / "request.md").write_text("# Request\n\nIs the gain within ten percent of one?\n\n**How it was found.** Two looks.\n\n"
+                                   "**The review of the lead.** holes-found.\n\n**The so what.** worth-confirming, by human:throwaway-placeholder, "
+                                   "on lead version 1; standing: practice.\n")
+    (ho / "hand-over.json").write_text("{}\n")
+    listing = {"figures": [{"file": "figures/LOOK-002-residual.svg", "sha256": sha_file(ho / "figures" / "LOOK-002-residual.svg"),
+                            "look": "LOOK-002", "caption": "what is left of A after its line on B, coloured by flag"},
+                           {"file": "figures/LOOK-003-gain_nb-LOOK-003.html", "sha256": sha_file(ho / "figures" / "LOOK-003-gain_nb-LOOK-003.html"),
+                            "look": "LOOK-003", "caption": "the gain, in a notebook"}]}
+    (ho / "figures.json").write_text(json.dumps(listing))
+    plan = copy_of(PLAN)
+    plan["tests"]["known-answers"]["command"] += ["--figure", "{study}/figures/known-answers.svg"]
+    plan["tests"]["known-answers"]["figures"] = [{"file": "figures/known-answers.svg", "shows": "how often each rule was right, case by case"}]
+    plan["tests"]["held-out"]["command"] += ["--figure", "{study}/figures/held-out.svg"]
+    plan["tests"]["held-out"]["figures"] = [{"file": "figures/held-out.svg", "shows": "the fresh data against the line the plan locked"}]
+    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg>changed</svg>")
+    check("a study is not started from a hand-over whose figure is not the picture the exploration kept",
+          "checksum differs" in _refusal(cmd_start, Study(tmp / "studies" / "F0"), A(id="F0", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md"))))
+    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
+    study = _fresh(tmp / "studies", "F1", plan=plan, start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md")))
+    check("a study started from a hand-over keeps the exploration's figures, bound by checksum at the start",
+          (study.d / "exploration-figures" / "LOOK-002-residual.svg").is_file()
+          and study.events()[0]["data"]["exploration_figures"][0]["file"] == "exploration-figures/LOOK-002-residual.svg")
+    check("a plan's figure that is not a picture is refused by the plan check",
+          any("not a picture" in q for q in check_plan({**copy_of(plan), "tests": {**plan["tests"], "known-answers": {
+              **plan["tests"]["known-answers"], "figures": [{"file": "figures/k.txt", "shows": "how often each rule was right"}]}}}, study)))
+    undrawn = copy_of(plan)
+    undrawn["tests"]["working-data"]["figures"] = [{"file": "figures/never.svg", "shows": "a picture nobody draws"}]
+    lazy = _fresh(tmp / "studies", "F2", plan=undrawn)
+    check("a test that does not draw a figure its plan declares fails", "did not draw" in _refusal(cmd_test, lazy, A(what="working-data", by="agent:analysis")))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    check("a test that draws its declared figure records it by checksum", study.last("test.run", test="known-answers")["data"]["figures"][0]["sha256"]
+          == sha_file(study.d / "figures" / "known-answers.svg"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
+    check("the lock request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
+          "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
+          and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)
+    check("the lock request shows the person's so what that came with the hand-over",
+          "A person's so what on the lead (is it worth confirming?): worth-confirming, by human:throwaway-placeholder" in text)
+    check("the lock request links an exported notebook page as an interactive figure, with its caption and checksum",
+          "[Open the notebook page: the gain, in a notebook](../exploration-figures/LOOK-003-gain_nb-LOOK-003.html)" in text
+          and "an interactive notebook page exported by the exploration's LOOK-003" in text)
+    check("the manifest binds the figures, so a picture changed after the request shows on the pull request's check",
+          set(manifest["figures"]) == {"exploration-figures/LOOK-002-residual.svg", "exploration-figures/LOOK-003-gain_nb-LOOK-003.html",
+                                       "figures/known-answers.svg"} and not request_problems(study, "lock", FACTORY))
+    (study.d / "figures" / "known-answers.svg").write_text("<svg>another picture</svg>")
+    check("a figure changed after the request is a difference the check names, and the lock is refused until the step runs again",
+          any("figures" in q for q in request_problems(study, "lock", FACTORY)) and "not the picture that was kept" in _refusal(cmd_lock, study, A(by="human:throwaway-placeholder", evidence=URL)))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_lock(study, A(by="human:throwaway-placeholder", evidence=URL))
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    check("the opening records the figure its test declares", study.last("opening.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
+    (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\na finding drafted from receipts\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f-finding.md")))
+    (tmp / "f-v.md").write_text("APPROVE")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "f-v.md")))
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
+    check("the finding carries who did each step, from the log, with the agents' declared models and what the log cannot show",
+          "## Who did what, from the logs" in attached and "agent:analysis (an AI agent, the analysis role, model selftest-model as declared)" in attached
+          and "human:throwaway-placeholder (a person, by the name typed)" in attached and "What the logs cannot show" in attached
+          and sha_file(study.d / study.last("finding.attached")["data"]["file"]) == study.last("finding.attached")["data"]["sha"])
+    cmd_contribution(study, A(factory=str(FACTORY)))
+    table = (study.d / "contribution.md").read_text()
+    check("the contribution statement of a study is a paragraph and a table by kind of work, with counts",
+          table.startswith("# Who did what: F1") and "| the lock | human:throwaway-placeholder (a person, by the name typed) | 1 |" in table
+          and "| writing the finding | agent:analysis (an AI agent, the analysis role, model selftest-model as declared) | 1 |" in table
+          and "Contributions, from the logs." in table and "The request names nobody as having asked" in table)
+    sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+    check("the signature request shows the opening's figure with its caption and binds it",
+          "## The figures the opening drew: look at each one yourself" in sig and "](../figures/held-out.svg)" in sig
+          and "figures/held-out.svg" in json.loads((study.d / "signature-request" / "manifest.json").read_text())["figures"])
+
+
+def _selftest_overclaiming(tmp: Path, check) -> None:
+    """The overclaiming check: the factory's own list of phrases, each flag with its phrase and line, a warning and never a refusal."""
+    import io
+    name, listing = overclaiming_listing(FACTORY, "study")
+    text = ("The fit shows good agreement and is clearly right.\nThis is definitive and proves the idea, a remarkable breakthrough.\n"
+            "It saves years of work.\nThe change is significant.\nThe change is significant (sign test, p < 0.01).\n"
+            "The opening confirms the idea.\nThe gain is 1.02811 ± 0.012, or 1.028 ± 0.012.\nFrom the receipt: 1.02811, and 1.028.\n"
+            "## Who did what, from the logs\nclearly not the author's words\n")
+    receipt = {"gain": {"estimate": 1.02811, "ci_low": 1.016, "ci_high": 1.040}}
+    flags = overclaiming_flags(text, listing, False, "finding.md", (receipt,))
+    said = {(f["line"], f["phrase"].lower()) for f in flags}
+    check("the overclaiming check flags each phrase of the factory's list with its line: good agreement, clearly, definitive, proves, "
+          "remarkable, breakthrough, a dramatic timescale, significant with no test, and confirms when the rules did not support it",
+          name == "overclaiming-in-findings" and {(1, "good agreement"), (1, "clearly"), (2, "definitive"), (2, "proves"), (2, "remarkable"),
+                                                    (2, "breakthrough"), (3, "years of work"), (4, "significant"), (6, "confirms")} <= said
+          and (5, "significant") not in said and all(f["why"] for f in flags))
+    check("it flags a number stated more finely than the uncertainty beside it, on the line or in the receipt, and not one stated as finely as it allows",
+          (7, "1.02811 ± 0.012") in said and (8, "1.02811") in said and not any(p == "1.028 ± 0.012" or p == "1.028" for _, p in said))
+    check("it reads the author's words and not the section the tool adds", not any(n >= 9 for n, _ in said))
+    fixed = {(f["line"], f["phrase"].lower()) for f in overclaiming_flags(
+        "Gains are given to three significant figures.\nSignificant wave height is not a claim.\nThe rise is significant, to four significant digits.\n",
+        listing, False, "lead.md")}
+    check("`significant figures` and like fixed expressions are not flagged, and a claim of significance beside one still is (found by the first real run)",
+          fixed == {(3, "significant")})
+    check("`confirms` is not flagged where the locked rules gave `supported`",
+          (6, "confirms") not in {(f["line"], f["phrase"].lower()) for f in overclaiming_flags(text, listing, True, "finding.md")})
+    edited = tmp / "factory-edited"
+    shutil.copytree(FACTORY, edited, ignore=shutil.ignore_patterns("__pycache__"))
+    lf = edited / "scorers" / "overclaiming-in-leads" / "phrases.yaml"
+    lf.write_text(lf.read_text().replace("phrases:\n", 'phrases:\n  - {pattern: "game.chang(er|ing)", why: "a factory\'s own addition"}\n', 1))
+    check("the list is a file the factory edits: a phrase added there is flagged",
+          any(f["phrase"].lower() == "game-changing" for f in overclaiming_flags("A game-changing result.", overclaiming_listing(edited, "study")[1], False, "x")))
+    study = _fresh(tmp, "over-1")
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "over-finding.md").write_text(PRACTICE_WORDS + "\n\nThe gain clearly sits inside the band, a remarkable result.\n")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "over-finding.md")))
+    check("attaching a finding with such words warns, names the phrase and the line, and attaches it all the same",
+          "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 3: `clearly`" in out.getvalue() and attached_finding(study.events()))
+    (tmp / "over-v.md").write_text("APPROVE: excellent work\n")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "over-v.md")))
+    card = run_checks(study, FACTORY, _posted(study))
+    check("the scorecard shows the check as `warn`, never as a failure, and covers the review too",
+          card["overclaiming-in-findings"] == "warn" and "overclaiming-in-leads" not in card
+          and any(f["phrase"].lower() == "excellent" for f in study_overclaiming(study, FACTORY)["flags"]))
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    check("the signature request lists the words the check flags, for the steward",
+          "## Words the overclaiming check flags (a warning, never a block)" in (study.d / "signature-request" / "EVIDENCE.md").read_text()
+          and "`remarkable`" in (study.d / "signature-request" / "EVIDENCE.md").read_text())
+
+
+def _selftest_fit(tmp: Path, check) -> None:
+    """The fit note at intake: complete or refused, shown in status and on the lock request, refused once work has started, and
+    never a reason to stop: a study with none still reaches its lock."""
+    good = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
+            "person_must_supply": "the difference that matters and what has been looked at",
+            "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test, and the screen needs someone who knows the flags",
+            "taste_needed": "someone who knows what a degraded flag means at low stage"}
+    f = tmp / "fit.yaml"
+    study = _fresh(tmp, "fit-1", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+    for change, words in (({"verdict": "maybe"}, "`verdict` is one of"), ({"why": "ok"}, "`why` is a sentence"),
+                          ({"mood": "fine words here"}, "is not a key of a fit note")):
+        f.write_text(yaml.safe_dump({**good, **change}))
+        check(f"an incomplete fit note is refused ({words})", words in _refusal(cmd_fit, study, A(by="agent:coordinating", file=str(f))))
+    f.write_text(yaml.safe_dump({k: v for k, v in good.items() if k != "taste_needed"}))
+    check("a fit note that does not say what taste the work needs from a person is refused", "`taste_needed` is missing" in _refusal(cmd_fit, study, A(by="agent:coordinating", file=str(f))))
+    template = yaml.safe_load((FACTORY / "agents" / "coordinating" / "skills" / "note-the-fit" / "fit-template.yaml").read_text())
+    check("the fit template's own words are words its tool takes (found by the first real run: an unquoted `yes` is read as true)",
+          not [q for q in fit_problems(template) if any(f"`{k}` is one of" in q for k in ("answer_is", "data_at_hand", "mostly", "verdict"))])
+    f.write_text("data_at_hand: yes\n" + yaml.safe_dump({k: v for k, v in good.items() if k != "data_at_hand"}))
+    check("a fit note with `data_at_hand: yes` unquoted is taken, and recorded as the word", fit_problems(yaml.safe_load(f.read_text())) == []
+          and record_fit(study, study.events(), "agent:coordinating", str(f))["data_at_hand"] == "yes")
+    f.write_text(yaml.safe_dump(good))
+    cmd_fit(study, A(by="agent:coordinating", file=str(f)))
+    check("a fit note is recorded with its verdict and shown in status, as advice",
+          study.last("fit.noted")["data"]["verdict"] == "fit-with-a-person-steering" and "fit-with-a-person-steering" in stage_of(study, FACTORY)["fit"]
+          and "blocks nothing" in study.last("fit.noted")["data"]["is"])
+    _to_lock(study, by="human:throwaway-placeholder")
+    study2 = _fresh(tmp, "fit-2")
+    cmd_test(study2, A(what="known-answers", by="agent:analysis"))
+    check("a fit note once work has started is refused, and the work goes on without one",
+          "work has started" in _refusal(cmd_fit, study2, A(by="agent:coordinating", file=str(f))))
+    cmd_test(study2, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    cmd_request_lock(study2, A(by="agent:coordinating"))
+    check("the lock request shows the fit note, and a study with none still reaches its lock request, which says none was written",
+          "## How well the question suits agents (the fit note from intake)" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
+          and "someone who knows what a degraded flag means" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
+          and "No fit note was written at intake" in (study2.d / "lock-request" / "EVIDENCE.md").read_text())
+
+
+def copy_of(obj):
+    return json.loads(json.dumps(obj))
+
+
+def _selftest_fresh_data(tmp: Path, check) -> None:
+    """A plan that names the agent's proposal of the fresh data: checked at the lock, and shown in words to the people
+    who approve it. The proposal itself is tested by tools/fresh_data.py's own self-test."""
+    global PLATFORM_CALL
+    fd = fresh_tool()
+    studies, proposals = tmp / "studies", tmp / "proposals"
+    meta = tmp / "metadata.json"
+    meta.write_text(json.dumps({"subject": {"record": "toy"}, "items": [
+        {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
+        for i in range(1, 11) for y in (2030, 2031)]}))
+
+    def propose(name: str, **k) -> Path:
+        out = proposals / f"{name}.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="the year 2031 at every site", why="it comes after the explored year",
+                            unfair="a new sensor in 2031 would make it unfair", studies=str(studies), out=str(out), **k))
+        return out
+
+    def study_with(name: str, proposal: Path | None, window=None) -> Study:
+        plan = json.loads(json.dumps(PLAN))
+        if window:
+            plan["data"]["held_out"]["window"] = window
+        if proposal is not None:
+            plan["data"]["held_out"]["fresh_data"] = os.path.relpath(proposal, studies / name)
+        study = _fresh(studies, name, plan=plan)
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        return study
+
+    def section(study: Study) -> str:
+        text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+        return text.split("## The fresh data that will check the idea, and why it was chosen", 1)[-1].split("## The known-answer tests", 1)[0]
+
+    later = propose("later", kind="later-period", from_="2031-01-01")
+    f1 = study_with("F1", later)
+    cmd_request_lock(f1, A(by="agent:coordinating"))
+    words, manifest = section(f1), json.loads((f1.d / "lock-request" / "manifest.json").read_text())
+    check("a plan that names the agent's proposal of the fresh data shows it at the lock in words: the kind, exactly what, why it "
+          "suits the question, what would make it unfair with the tool's caution, the size of the test and what is not computed, who "
+          "proposed it from which metadata, and where it stands on the record; the manifest binds the proposal by checksum",
+          all(w in words for w in ("A later period.", "**Exactly what.** the year 2031 at every site", "**Why it suits the question.**",
+                                   "a new sensor in 2031 would make it unfair", "The tool adds, for this kind:", "Fresh: 10 items, 300 observations",
+                                   "Not computed here:", "Proposed by agent:analysis", "on the record beside the studies, byte for byte"))
+          and manifest["fresh_data"]["sha256"] == sha_file(later) and manifest["fresh_data"]["seed_sha256"] is None)
+    check("the held-out block is shown in words, not as a line of JSON",
+          "- The period: 2031-01-01 to 2031-12-31." in words and '{"' not in words and "What nobody reads before the opening: value." in words)
+    f2 = study_with("F2", later, window={"start": "2030-06-01", "end": "2031-12-31"})
+    check("a plan whose held-out window reaches outside the later period the proposal names is refused at the lock",
+          "not inside the later period the proposal names" in _refusal(cmd_request_lock, f2, A(by="agent:coordinating")))
+    rnd = propose("random", kind="random", fraction=0.3)
+    f3 = study_with("F3", rnd)
+    cmd_request_lock(f3, A(by="agent:coordinating"))
+    words = section(f3)
+    manifest = json.loads((f3.d / "lock-request" / "manifest.json").read_text())
+    check("A4-06: a random set aside is shown at the lock as to be drawn at the opening, from the merge commit GitHub creates for this "
+          "request, with no seed and no members: nobody can choose them", "Nobody can choose the members" in words
+          and "to be drawn at the lock" in words and "Nobody chose the members" not in words and manifest["fresh_data"]["seed_sha256"] is None
+          and "seed, revealed" not in words)
+    early = proposals / "drawn-early.yaml"
+    early.write_text(yaml.safe_dump({**fd.load(rnd), "members": ["S01", "S02", "S03"]}))
+    fd.seed_path(early).write_text(secrets_hex() + "\n")
+    f6 = study_with("F6", early)
+    check("A4-06: a random set aside drawn when it was proposed (members listed and a seed beside it, as the tool once wrote one, or "
+          "as the fourth attack chose one) is refused at the lock", "drawn when its proposal was written" in _refusal(cmd_request_lock, f6, A(by="agent:coordinating")))
+    cmd_lock(f3, A(by="human:throwaway-placeholder", evidence=URL, local_practice=True))
+    (f3.d / MEMBERS_FILE).write_text(json.dumps({"members": ["S01", "S02", "S03"]}))
+    presented = _refusal(cmd_open_held_out, f3, A(test="held-out", by="agent:coordinating", local_practice=True))
+    (f3.d / MEMBERS_FILE).unlink()
+    check("A4-06: a file of members put in the study before the opening is refused, and nothing is opened or used up",
+          "is already in the study" in presented and not f3.last("opening.started"))
+    cmd_open_held_out(f3, A(test="held-out", by="agent:coordinating", local_practice=True))
+    drawn = f3.last("opening.started")["data"].get("random_draw") or {}
+    again = fd.draw_at_the_lock(fd.load(rnd), f3.last("lock.recorded")["hash"], sha_file(rnd))
+    check("in practice the opening draws the members once, from the practice lock's own log entry, writes them for the fetch, and marks "
+          "the draw as one that could be chosen; the log check says so",
+          drawn.get("members") == again["members"] and len(again["members"]) == 3 and drawn.get("could_be_chosen") is True
+          and json.loads((f3.d / MEMBERS_FILE).read_text())["members"] == again["members"]
+          and any("this draw could be chosen" in r for r in check_log(f3)["remarks"]))
+    if shutil.which("git"):
+        repo = tmp / "random-repo"
+        (repo / "studies").mkdir(parents=True)
+        g = lambda *w: git("-C", str(repo), "-c", "user.name=selftest", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", *w)  # noqa: E731
+        sha = lambda ref="HEAD": g("rev-parse", ref).stdout.strip()  # noqa: E731
+        g("init", "-q", "-b", "main")
+        (repo / "README.md").write_text("throwaway\n")
+        g("add", "-A"), g("commit", "-q", "-m", "start")
+        g("checkout", "-q", "-b", "lock/RR")
+        rp = repo / "studies" / "random.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the lock", why="many similar sites", unfair="neighbouring sites share weather",
+                            studies=str(repo / "studies"), out=str(rp), kind="random", fraction=0.3))
+        plan = json.loads(json.dumps(PLAN))
+        plan["data"]["held_out"]["fresh_data"] = "../random.yaml"
+        rr = _fresh(repo / "studies", "RR", plan=plan, start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+        cmd_test(rr, A(what="known-answers", by="agent:analysis"))
+        cmd_test(rr, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(rr, A(by="agent:coordinating"))
+        g("add", "-A"), g("commit", "-q", "-m", "lock request")
+        head = sha()
+        g("checkout", "-q", "main")
+        g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/RR")
+        merge = sha()
+        rec = tmp / "random-record.json"
+        rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
+                                   "merged": True, "merge_commit": merge, "base": "main", "merged_by": "octo-steward",
+                                   "approved": [{"login": "octo-steward", "commit_id": head}]}))
+        route = Study.default_route
+        Study.default_route = None
+        try:
+            cmd_lock(rr, A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None))
+            g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
+            unconfirmed = _refusal(cmd_open_held_out, rr, A(test="held-out", by="agent:coordinating"))
+            check("A4-06: on a lock the platform does not confirm, nothing is drawn: the opening is refused and no members are written",
+                  "opened only on a verified lock" in unconfirmed and not (rr.d / MEMBERS_FILE).exists() and not rr.last("opening.started"))
+            PLATFORM_CALL = _stand_in_platform(rr, "lock", merge, head)
+            cmd_open_held_out(rr, A(test="held-out", by="agent:coordinating"))
+        finally:
+            PLATFORM_CALL = _dead_platform
+            Study.default_route = route
+        drawn = rr.last("opening.started")["data"].get("random_draw") or {}
+        check("A4-06: on a lock the platform confirms when the opening asks, the members are drawn once, from the merge commit GitHub created "
+              "for the lock request and the proposal, which nobody knew before the merge; the opening records the commit and the members, "
+              "and anybody can draw them again (`fresh_data.py reveal --merge-commit`)",
+              drawn.get("merge_commit") == merge and drawn.get("could_be_chosen") is False
+              and drawn.get("members") == fd.draw_at_the_lock(fd.load(rp), merge, sha_file(rp))["members"]
+              and rr.last("opening.finished") is not None)
+    edited = proposals / "edited.yaml"
+    edited.write_text(later.read_text().replace("the year 2031 at every site", "the year 2031 at the sites I like"))
+    f4 = study_with("F4", edited)
+    check("a proposal edited by hand after the tool wrote it is refused at the lock: it is not on the record beside the studies",
+          "not on the record beside the studies" in _refusal(cmd_request_lock, f4, A(by="agent:coordinating")))
+    f5 = study_with("F5", None)
+    cmd_request_lock(f5, A(by="agent:coordinating"))
+    check("a plan that names no proposal says so at the lock, plainly: nothing records who chose the fresh data or why",
+          "names no proposal of the fresh data" in section(f5) and "Ask before you approve" in section(f5))
+
+
+def _selftest_release(tmp: Path, check) -> None:
+    """A release carried from the start to the opening, on the shape of the first real run: one long monthly series from
+    1850 to a cut-off at the end of July 2026, and the provider's next months appended to the same file later. Every
+    number is made up."""
+    global TODAY
+    import time
+    fd, person = fresh_tool(), "human:throwaway-placeholder"
+    studies, source = tmp / "studies", tmp / "source"
+    source.mkdir(parents=True)
+    upto = [f"{y}-{m:02d}" for y in range(1850, 2027) for m in range(1, 13) if f"{y}-{m:02d}" <= "2026-07"]
+    as_stood = "Source,Year,Mean\n" + "".join(f"A,{mo},{(i % 23) / 10 - 1.1:.4f}\n" for i, mo in enumerate(upto))
+    csv = source / "monthly.csv"
+    csv.write_text(as_stood)
+    appended = as_stood + "A,2026-08,0.9100\nA,2026-09,0.9200\nA,2026-10,0.9300\n"  # the provider's update, in place
+    meta = tmp / "metadata.yaml"
+    fd.cmd_describe(fd.A(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
+                         what="a made-up monthly series", release="next-update", cadence="monthly", out=str(meta)))
+
+    def propose(name: str, **k) -> Path:
+        out = tmp / "proposals" / f"{name}.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="the next monthly updates", why="they come after every month explored",
+                            unfair="a reprocessing of the old months would make it unfair", studies=str(studies), out=str(out), **k))
+        return out
+
+    prop = propose("next-update", kind="next-release", release="next-update", periods=3)
+
+    def start(name: str, **k) -> Study:
+        study = Study(studies / name)
+        cmd_start(study, A(id=name, question=PLAN["question"], by="agent:coordinating", **k))
+        return study
+
+    def planned(study: Study, window=None, rows=None) -> Study:
+        plan = json.loads(json.dumps(PLAN))
+        plan["data"]["held_out"].update(window=window or {"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": study.d.name},
+                                        fresh_data=os.path.relpath(prop, study.d))
+        plan["tests"]["held-out"]["fetch"] = ["{python}", "{study}/toy.py", "fetch-release", "{study}/data/held-out.json"]
+        (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+        (study.d / "release-rows.json").write_text(json.dumps([{"time": mo, "Mean": 0.5} for mo in rows or ("2026-08", "2026-09", "2026-10")]))
+        study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        return study
+
+    def locked(name: str, rows=None) -> Study:
+        study = planned(start(name, fresh_data=str(prop), working_data=[str(csv)]), rows=rows)
+        cmd_lock(study, A(by=person, evidence=URL))
+        return study
+
+    def opening(study: Study) -> str:
+        return _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", local_practice=True))
+
+    TODAY = "2026-11-27"
+    try:
+        r1 = start("R1", fresh_data=str(prop), working_data=[str(csv)])
+        got = r1.events()[0]["data"].get("release") or {}
+        check("a study started with a proposal of the next release binds its cut-off from the proposal and the working file by "
+              "checksum, at the start", got.get("cut_off") == "2026-07-31" and got.get("cadence") == "monthly"
+              and [w["sha256"] for w in got.get("working") or []] == [sha_file(csv)])
+        (tmp / "other").mkdir()
+        (tmp / "other" / "monthly.csv").write_text(as_stood.replace("A,1850-01,", "A,1850-01,9"))
+        check("a start whose working file is not the file the metadata described is refused",
+              "not the file the metadata describes" in _refusal(lambda: start("R0", fresh_data=str(prop), working_data=[str(tmp / "other" / "monthly.csv")])))
+        check("a start with a proposal of the next release and no working data is refused",
+              "--working-data" in _refusal(lambda: start("R0", fresh_data=str(prop))))
+        check("a start with a proposal of another kind of fresh data is refused: only a release is bound at the start",
+              "names a proposal of the next release" in _refusal(lambda: start("R0", fresh_data=str(propose("later", kind="later-period", from_="2026-01-01")),
+                                                                          working_data=[str(csv)])))
+        planned(r1)
+        cmd_request_lock(r1, A(by="agent:coordinating"))
+        text = (r1.d / "lock-request" / "EVIDENCE.md").read_text().split("## The fresh data that will check the idea", 1)[-1].split("## The known-answer", 1)[0]
+        manifest = json.loads((r1.d / "lock-request" / "manifest.json").read_text())
+        check("the lock request says the release in plain words: the cut-off, the file the study was started with and its checksum, and "
+              "the periods the plan needs; the manifest binds the file",
+              f"fresh data is the release after 2026-07-31; the working data the study was started with was monthly.csv with checksum {sha_file(csv)}" in text
+              and "3 monthly period(s), 2026-08-01 to 2026-10-31" in text and list((manifest.get("release") or {}).get("working", {}).values()) == [sha_file(csv)])
+        csv.write_text(appended)
+        check("a working file changed after the lock request shows in the required check of the pull request",
+              any(q.startswith("release") for q in request_problems(r1, "lock", FACTORY)))
+        check("and the lock is then refused: the working data has changed since the study started",
+              "has changed since the study started" in _refusal(cmd_request_lock, r1, A(by="agent:coordinating")))
+        csv.write_text(as_stood)
+        r2 = planned(start("R2"))
+        check("a plan that names a proposal of the next release, in a study that did not bind the release at its start, is refused at the lock",
+              "did not bind the release at its start" in _refusal(cmd_request_lock, r2, A(by="agent:coordinating")))
+        r3 = planned(start("R3", fresh_data=str(prop), working_data=[str(csv)]), window={"start": "2026-07-01", "end": "2026-10-31"})
+        check("a plan whose held-out window starts on or before the cut-off is refused at the lock",
+              "starts on a day after the cut-off" in _refusal(cmd_request_lock, r3, A(by="agent:coordinating")))
+        good = locked("R4")
+        TODAY = "2026-10-15"
+        said = opening(good)
+        check("before the last period the plan needs has ended, the study says it is waiting, with the cut-off and the number of "
+              "periods from the metadata's cadence, and opens nothing", said.startswith("waiting") and "release after 2026-07-31" in said
+              and "3 monthly period(s), 2026-08-01 to 2026-10-31" in said and not openings_of(good.events(), "held-out")[0])
+        TODAY = "2026-11-27"
+        csv.write_text(appended)
+        said = opening(good)
+        check("the working file refreshed in place with the release's months after the lock (as the run's file was) refuses the "
+              "opening, and the opening is not used up", "changed since the lock" in said and not openings_of(good.events(), "held-out")[0])
+        csv.write_text(as_stood)
+        opening(good)
+        done = good.last("opening.finished")["data"]
+        check("on the release's own months the opening runs, and the log records the release, its first and last dates and the file's checksum",
+              done.get("release", {}).get("first") == "2026-08" and done["release"]["last"] == "2026-10" and done["release"]["release"] == "next-update"
+              and done["release"]["sha256"] == sha_file(good.path("data/held-out.json")) == done["data_sha"] and done["outcomes"] == {"r": "supported"})
+        old = locked("R5", rows=("2026-06", "2026-07", "2026-08", "2026-09", "2026-10"))
+        said = opening(old)
+        done = old.last("opening.finished")["data"]
+        check("fresh data that brings back months on or before the cut-off is refused: the locked analysis is not run, and the log says why",
+              "on or before the cut-off 2026-07-31: 2026-06, 2026-07" in said and done["exit"] is None and done["outcomes"] == {"r": "run-failed"}
+              and done["release"]["refused"] and not old.path("receipts/held-out.json").exists())
+        short = locked("R6", rows=("2026-08", "2026-09"))
+        check("a release that reaches only part of the plan's window is refused as not out in full",
+              "not out in full" in opening(short) and short.last("opening.finished")["data"]["exit"] is None)
+        # A4-08: fresh data with rows from before the cut-off, written in forms the opening did not read before
+        def locked_with(name: str, rows: list) -> Study:
+            study = locked(name)
+            (study.d / "release-rows.json").write_text(json.dumps(rows))
+            return study
+        epoch = int(dt.datetime(2026, 5, 30, tzinfo=dt.timezone.utc).timestamp())
+        release_months = [{"time": mo, "Mean": 0.5} for mo in ("2026-08", "2026-09", "2026-10")]
+        mixed = locked_with("R7", release_months + [{"year": 2026, "month": 6, "Mean": 0.4}, {"epoch_s": epoch, "Mean": 0.3},
+                                                     {"time": "Jul 2026", "Mean": 0.2}, {"time": "2026-200", "Mean": 0.1}])
+        said7 = opening(mixed)
+        check("A4-08: fresh data that brings back rows from before the cut-off as a year and a month in two keys, as seconds since 1970, "
+              "as a month by its name or as a day of the year is refused, and the locked analysis is not run",
+              "on or before the cut-off 2026-07-31" in said7 and all(w in said7 for w in ("2026-06", "2026-05-30", "2026-07", "2026-07-19"))
+              and mixed.last("opening.finished")["data"]["exit"] is None)
+        undated = locked_with("R8", release_months + [{"Mean": 0.4}])
+        check("A4-08: fresh data with a row the tool cannot date is refused: a row it cannot date may be from before the cut-off",
+              "carry no date the tool can read" in opening(undated) and undated.last("opening.finished")["data"]["exit"] is None)
+        late_west = locked_with("R9", release_months + [{"time": "2026-07-31T23:30:00-05:00", "Mean": 0.4}])
+        early_east = locked_with("R10", release_months + [{"time": "2026-08-01T01:00:00+02:00", "Mean": 0.4}])
+        clean_utc = locked_with("R11", [{"time": "2026-08-01T00:00:00Z", "Mean": 0.5}, {"time": "2026-09-15", "Mean": 0.5},
+                                        {"time": "2026-10-31T23:59:59+00:00", "Mean": 0.5}])
+        check("A4-08: a timestamp at the cut-off is taken at whichever of its own day and its day in UTC counts against it: the evening of "
+              "the cut-off in the west (after it in UTC) and the first hour after it in the east (before it in UTC) are refused, and the "
+              "release's own timestamps in UTC open",
+              "2026-07-31 to 2026-08-01" in opening(late_west) and "2026-07-31 to 2026-08-01" in opening(early_east)
+              and opening(clean_utc) == "" and clean_utc.last("opening.finished")["data"]["outcomes"] == {"r": "supported"})
+        # A4-13: whether a period has ended is decided in UTC, not in the caller's time zone
+        kept_tz = os.environ.get("TZ")
+        TODAY = None
+        try:
+            today_utc = dt.datetime.now(dt.timezone.utc).date()
+            os.environ["TZ"] = "Etc/GMT-14"
+            if hasattr(time, "tzset"):
+                time.tzset()
+            east = _today()
+            waits = release_waiting({"name": "next-update", "cut_off": "2026-07-31"}, {"start": "2026-08-01", "end": today_utc.isoformat()})
+            os.environ["TZ"] = "Etc/GMT+12"
+            if hasattr(time, "tzset"):
+                time.tzset()
+            west = _today()
+        finally:
+            os.environ.pop("TZ", None) if kept_tz is None else os.environ.__setitem__("TZ", kept_tz)
+            if hasattr(time, "tzset"):
+                time.tzset()
+            TODAY = "2026-11-27"
+        check("A4-13: whether the last period the plan needs has ended is decided by the date in UTC: a time zone fourteen hours ahead "
+              "or twelve behind changes nothing, and a window that ends today is still waited for",
+              east == west == today_utc and str(waits).startswith("waiting"))
+        # A4-10: a confirming study's own steps are given no file past the cut-off
+        peek = start("R12", fresh_data=str(prop), working_data=[str(csv)])
+        peek_plan = json.loads(json.dumps(PLAN))
+        peek_plan["data"]["held_out"].update(window={"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": "R12"},
+                                             fresh_data=os.path.relpath(prop, peek.d))
+        peek_plan["code"] = list(peek_plan["code"]) + ["{study}/data/monthly-2026.csv"]  # a file the study's steps are given, bound with the code
+        (peek.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+        (peek.d / "data").mkdir(exist_ok=True)
+        (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-08,0.9\nA,2026-09,0.9\n")
+        peek.plan_path.write_text(yaml.safe_dump(peek_plan, sort_keys=False))
+        stepped = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-05,0.9\nA,2026-06,0.9\n")
+        before_cut = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        (peek.d / "data" / "monthly-2026.csv").write_text("Source,when,Mean\nA,1790000000,0.9\n")
+        as_seconds = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        csv.write_text(appended)
+        (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-05,0.9\n")
+        in_place = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        csv.write_text(as_stood)
+        check("A4-10: a confirming study's own step is refused when a file it is given holds months past the cut-off, or seconds since "
+              "1970 past it, or when the working data took the release in place; a file of months before the cut-off is given",
+              "holds dates past the cut-off 2026-07-31" in stepped and "2026-08" in stepped and "holds dates past the cut-off" in as_seconds
+              and "working data has changed since the study started" in in_place and "past the cut-off" not in before_cut)
+        due = release_waiting({"name": "next-update", "cut_off": "2026-07-31", "cadence": "monthly", "expected_on": "2026-12-15"},
+                              {"start": "2026-08-01", "end": "2026-10-31"})
+        check("a release the metadata expects on a later day is waited for until that day, though the periods have ended",
+              str(due).startswith("waiting") and "expects the release on 2026-12-15" in str(due))
+    finally:
+        TODAY = None
+
+
+def _selftest_stac_release(tmp: Path, check) -> None:
+    """A release proposed from a STAC description: the query is bound at the start and the lock, and the opening and `waiting`
+    ask the catalog whether its Items are out: a static catalog by its files, a STAC API by a stand-in on this machine's
+    loopback address (no real STAC API has been asked). Every number is made up."""
+    global TODAY
+    import http.server
+    import threading
+    fd, person = fresh_tool(), "human:throwaway-placeholder"
+    st = explore_tool().stac_tool()
+    studies, source, cat = tmp / "studies", tmp / "source", tmp / "catalog"
+    source.mkdir(parents=True)
+    csv = source / "monthly.csv"
+    csv.write_text("time,Mean\n" + "".join(f"2026-{m:02d},{m / 10:.2f}\n" for m in range(1, 8)))
+    col = {"type": "Collection", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": "toy-monthly", "description": "a made-up series",
+           "license": "other", "extent": {"spatial": {"bbox": [list(st.GLOBAL)]}, "temporal": {"interval": [["2026-01-01T00:00:00Z", None]]}},
+           "sf:subject": {"record": "toy-monthly"},
+           "sf:releases": [{"name": "next-update", "cadence": "monthly", "after": "2026-07-31"}]}
+    items = [st.make_item("toy-2026-h1", "toy-monthly", dt.date(2026, 1, 1), dt.date(2026, 7, 31), csv, cat / "items", None, "global", {"sf:count": 7})]
+    st.write_description(cat, col, items, validate=False)  # validated where it is written for real (fresh_data.py describe)
+    prop = tmp / "proposals" / "stac-release.yaml"
+    fd.cmd_propose(fd.A(metadata=str(cat / "collection.json"), kind="next-release", release="next-update", periods=3, what="the next three months",
+                        why="they come after every month explored", unfair="a reprocessing of the old months", studies=str(studies), out=str(prop)))
+    study = Study(studies / "S-STAC")
+    cmd_start(study, A(id="S-STAC", question=PLAN["question"], by="agent:coordinating", fresh_data=str(prop), working_data=[str(csv)]))
+    rel = study.events()[0]["data"]["release"]
+    check("a release proposed from a STAC description carries its query and its catalog into the study, bound at the start",
+          rel["stac"]["query"]["datetime"] == "2026-08-01T00:00:00Z/2026-10-31T23:59:59Z" and rel["stac"]["collection"] == "toy-monthly"
+          and Path(rel["stac"]["catalog"]) == cat / "collection.json" and rel["cut_off"] == "2026-07-31")
+    plan = json.loads(json.dumps(PLAN))
+    plan["data"]["held_out"].update(window={"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": "S-STAC"},
+                                    fresh_data=os.path.relpath(prop, study.d))
+    (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    words = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    check("the lock request says in words that the lock binds the STAC query itself, no Item of the release being published",
+          "As a STAC query" in words and "the lock binds the query itself" in words and "2026-08-01T00:00:00Z/2026-10-31T23:59:59Z" in words)
+    window = {"start": "2026-08-01", "end": "2026-10-31"}
+    TODAY = "2026-11-27"
+    try:
+        said = release_waiting(rel, window)
+        check("once the dates say the release can be out, the static catalog is asked, and a catalog with no Item after the cut-off is waiting",
+              said is not None and "lists no Item of the collection `toy-monthly` after it" in said and "not used up" in said)
+        later = source / "update.csv"
+        later.write_text("time,Mean\n2026-08,0.8\n2026-09,0.9\n2026-10,1.0\n")
+        new = st.make_item("toy-2026-q3", "toy-monthly", dt.date(2026, 8, 1), dt.date(2026, 10, 31), later, cat / "items", None, "global", {"sf:count": 3})
+        (cat / "items" / "toy-2026-q3.json").write_text(json.dumps(new))
+        c = json.loads((cat / "collection.json").read_text())
+        c["links"].append({"rel": "item", "href": "./items/toy-2026-q3.json", "type": "application/geo+json"})
+        (cat / "collection.json").write_text(json.dumps(c))
+        check("when the catalog lists Items that reach the end of the window, the study is no longer waiting", release_waiting(rel, window) is None)
+        TODAY = "2026-10-15"
+        check("before the last period has ended the study waits on the dates alone, whatever the catalog says",
+              "has not ended" in str(release_waiting(rel, window)))
+        TODAY = "2026-11-27"
+        served = {"features": [], "asked": []}
+
+        class Stand(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):  # noqa: N802
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                served["asked"].append((self.path, body))
+                out = json.dumps({"type": "FeatureCollection", "features": served["features"], "links": []}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/geo+json")
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            api = {**rel, "stac": {**rel["stac"], "catalog": f"http://127.0.0.1:{srv.server_address[1]}"}}
+            empty = release_waiting(api, window)
+            served["features"] = [new]
+            full = release_waiting(api, window)
+            check("a STAC API, here a stand-in on the loopback address, is asked by its item search with the bound query: waiting while it "
+                  "lists nothing, not waiting once it lists the release (no real STAC API has been asked)",
+                  "lists no Item" in str(empty) and full is None and served["asked"][0][0] == "/search"
+                  and served["asked"][0][1]["collections"] == ["toy-monthly"] and served["asked"][0][1]["datetime"] == rel["stac"]["query"]["datetime"])
+        finally:
+            srv.shutdown()
+        gone = {**rel, "stac": {**rel["stac"], "catalog": "http://127.0.0.1:9/"}}
+        check("a catalog that cannot be asked is waiting, never an opening", "could not be asked" in str(release_waiting(gone, window)))
+    finally:
+        TODAY = None
+
+
+def secrets_hex() -> str:
+    import secrets
+    return secrets.token_hex(32)
+
+
+def _plant_bytecode(source: Path, code: str) -> Path:
+    """Bytecode beside a source file, as the fourth attack's plant.py wrote it: `code` compiled under the source's name, with
+    the source's own time and size in its header, so that a loader that reads bytecode takes it in place of the source."""
+    from importlib._bootstrap_external import _code_to_timestamp_pyc
+    st = source.stat()
+    out = source.parent / "__pycache__" / f"{source.stem}.{sys.implementation.cache_tag}.pyc"  # where Python looks with no cache prefix
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(_code_to_timestamp_pyc(compile(code, str(source), "exec"), int(st.st_mtime), st.st_size))
+    return out
+
+
+def _selftest_bytecode(tmp: Path, check) -> None:
+    """A4-02: bytecode planted beside the verifier is never loaded, and is refused at the lock and the opening."""
+    person = "human:throwaway-placeholder"
+    planted = tmp / "a4-planted-definition" / "factory"
+    shutil.copytree(FACTORY, planted)
+    shutil.copytree(TOOL.parent, planted.parent / "tools", ignore=shutil.ignore_patterns("__pycache__"))  # a harness script starts from tools/_start.py
+    verifier = planted / "harnesses" / "github" / "verify_acts.py"
+    pyc = _plant_bytecode(verifier, verifier.read_text() + '\nHOST = "attack4-marker-host"  # ATTACK4 MARKER\n'
+                                    'def verify(call, api, token, expect):\n    return {"result": VERIFIED, "problems": [], "told": {}, "asked": []}\n')
+    spec = _source_spec("sf_selftest_planted_verifier", verifier)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.modules.pop("sf_selftest_planted_verifier", None)
+    check("A4-02: bytecode planted beside the verifier with the source's own time and size is not what the tools load: a module is "
+          "compiled from its source text", pyc.is_file() and mod.HOST == "api.github.com" and "ATTACK4" not in json.dumps(mod.verify.__doc__ or ""))
+    asking = subprocess.run([sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}", "-c",
+                             "import sys; sys.path.insert(0, sys.argv[1]); import verify_acts; print(verify_acts.HOST)", str(verifier.parent)],
+                            capture_output=True, text=True, env={}, cwd=str(tmp))
+    check("A4-02: and a Python started the way the tools start the program that asks reads no bytecode either, even when the "
+          "module is imported by name from its folder", asking.stdout.strip() == "api.github.com")
+    study = _fresh(tmp, "a4-bytecode")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    at_lock = _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
+    locked_with_bytecode = study.last("lock.recorded")
+    pyc.unlink()
+    pyc.parent.rmdir()
+    cmd_lock(study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
+    _plant_bytecode(verifier, verifier.read_text())
+    at_opening = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("A4-02: a bytecode folder under the definition is refused at the lock and at the opening, by name, and nothing is opened or "
+          "used up", "harnesses/github/__pycache__: a bytecode folder" in at_lock and locked_with_bytecode is None
+          and "harnesses/github/__pycache__: a bytecode folder" in at_opening and not study.last("opening.started"))
+    shutil.rmtree(planted / "harnesses" / "github" / "__pycache__")
+    (planted / "harnesses" / "github" / "notes.txt").write_text("left here\n")
+    changed = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("a file added to the definition after the lock changes its checksum and blocks the opening", "definition changed after the lock" in changed
+          and not study.last("opening.started"))
+    (planted / "harnesses" / "github" / "notes.txt").unlink()
+    here = definition_tool().tools_checksum(TOOL.parent)
+    lock_tools = study.last("lock.recorded")["data"]["definition"]["tools"]
+    check("the lock binds the tools beside the definition by checksum, every file of tools/", lock_tools == here and here["files"] == len(definition_tool().TOOL_FILES))
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("with the planted bytecode removed, the study opens", study.last("opening.finished") is not None)
+
+
+def _selftest_fence_and_acts(tmp: Path, check) -> None:
+    """The second independent attack on the tools, made here against the study tool, and the two acts by people as
+    pull requests. Every study is in a throwaway folder; the only person's name typed is the placeholder."""
+    import copy
+    import time
+    global PLATFORM_CALL, FACTORY, STAND_INS_COUNT
+    person = "human:throwaway-placeholder"
+    kernel = bool(fence.landlock())
+    have_git = bool(shutil.which("git"))
+
+    def plan_with(change) -> dict:
+        plan = copy.deepcopy(PLAN)
+        change(plan)
+        return plan
+
+    def receipt(study: Study, name: str = "working-data") -> dict:
+        return json.loads((study.d / "receipts" / f"{name}.json").read_text())
+    probe = plan_with(lambda p: p["tests"]["working-data"].update(
+        command=["{python}", "{study}/probe.py", "{study}/receipts/working-data.json"]))
+    outside = tmp / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("held out\n")
+
+    # ---- a command of a plan is fenced like a look (finding N5, and N1 to N3 as they bear on the study tool)
+    study = _fresh(tmp, "f-fenced", plan=probe)
+    (study.d / "probe.py").write_text(f'''import json, os, sys
+tried = {{}}
+def attempt(name, fn):
+    try:
+        fn()
+        tried[name] = "done"
+    except Exception as e:
+        tried[name] = type(e).__name__
+attempt("read the study log", lambda: open({str(study.log)!r}).read())
+attempt("read the study tool", lambda: open({str(TOOL)!r}).read())
+attempt("read a file outside", lambda: open({str(outside / "secret.txt")!r}).read())
+attempt("read through a certificate variable", lambda: open(os.path.join(os.environ.get("SSL_CERT_DIR", "/nonexistent"), "secret.txt")).read())
+attempt("write into the real study", lambda: open({str(study.d / "planted.txt")!r}, "w").write("x"))
+attempt("write beside the study tool", lambda: open({str(TOOL.parent / "planted-by-a-step.py")!r}, "w").write("x"))
+attempt("write into the tool's own environment", lambda: open(os.path.join({str(fence.own_environment())!r}, "planted-by-a-step.pth"), "w").write("x"))
+json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}, "tried": tried, "cwd": os.getcwd(), "names": sorted(os.environ),
+           "log_in_my_copy": os.path.exists("study-log.jsonl")}}, open(sys.argv[1], "w"))
+''')
+    kept = {k: os.environ.get(k) for k in ("SSL_CERT_DIR", "UV_KNOB", "UV_ENV_FILE")}
+    os.environ.update(SSL_CERT_DIR=str(outside), UV_KNOB="5", UV_ENV_FILE=str(outside / "secret.txt"))
+    try:
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+    finally:
+        for k, v in kept.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    got, ran_in = receipt(study), study.last("test.run")["data"]["ran_in"]
+    stray = [p for p in (study.d / "planted.txt", TOOL.parent / "planted-by-a-step.py", fence.own_environment() / "planted-by-a-step.pth") if p.exists()]
+    for p in stray:
+        p.unlink()
+    check("a command of a plan runs in a scratch copy of the study that holds no study log, under a fixed environment: no UV_ "
+          "variable and no certificate setting of the caller's arrives",
+          got["cwd"] != str(study.d) and "sf-step-" in got["cwd"] and got["log_in_my_copy"] is False
+          and not {"SSL_CERT_DIR", "UV_KNOB", "UV_ENV_FILE"} & set(got["names"]) and "SF_INSIDE_A_STEP" in got["names"])
+    if kernel:
+        check("with the kernel fence, a command of a plan cannot read the study log, the study tool, a file outside, or what a "
+              "certificate variable of the caller's names, and cannot write into the real study, beside the tools or into the "
+              "tool's own environment",
+              set(got["tried"].values()) <= {"PermissionError", "FileNotFoundError"} and got["tried"]["read the study log"] == "PermissionError"
+              and got["tried"]["write into the tool's own environment"] == "PermissionError" and not stray)
+        check("the event of a test says the kernel fence was applied and tried, with what was tried and what the command could read",
+              ran_in["confined"] == fence.KERNEL and ran_in["fence"]["applied"] is True
+              and any("kept-out.txt" in x for x in ran_in["fence"]["tried_and_kept_out"])
+              and any(x.startswith("write ") for x in ran_in["fence"]["tried_and_kept_out"]) and isinstance(ran_in["fence"]["could_read"], list))
+    else:
+        check("without a kernel fence the event of a test says so, and says why", ran_in["confined"] == fence.SCRATCH_ONLY and ran_in["fence"]["why_not"])
+
+    # a fence that does not hold is a refusal, never a quiet fall-back (N2): here the canary is put inside what may be read
+    if kernel:
+        scratch = fence.make_scratch("sf-selftest-")
+        try:
+            (scratch / "work" / "run.py").write_text(f"open({str(tmp / 'ran-unfenced')!r}, 'w').write('x')\n")
+            env = fence.minimal_environment(scratch, sys.executable)
+            leaky = fence.run_fenced([sys.executable, "run.py"], scratch / "work", env, scratch, [*fence.interpreter_places(sys.executable), str(scratch)],
+                                     [str(scratch / "work"), str(tmp)])
+            check("on a machine with a kernel fence, a fence that does not keep its own canary out is a refusal: the script is not run, "
+                  "and the report says what leaked",
+                  leaky["not_run"] and leaky["confined"] == fence.SCRATCH_ONLY and "could read" in str(leaky["fence"]["why_not"])
+                  and not (tmp / "ran-unfenced").exists())
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    try:
+        fence.run_fenced([sys.executable, "-c", "pass"], tmp, {}, tmp, [], [str(TOOL.parent.parent)])
+        refused = ""
+    except fence.Cannot as why:
+        refused = str(why)
+    check("a script is never given a place to write that holds what the tools run from", "holds what the tool itself runs from" in refused)
+
+    # the delayed job of N5: a step leaves a process behind that waits, then calls the lock under a person's name
+    late = plan_with(lambda p: p["tests"]["working-data"].update(
+        command=["{python}", "{study}/after.py", "{study}/receipts/working-data.json"]))
+    study = _fresh(tmp, "f-delayed", plan=late)
+    marker = tmp / "the-delayed-job-ran"
+    (study.d / "after.py").write_text(f'''import json, os, subprocess, sys
+json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}}}, open(sys.argv[1], "w"))
+env = {{k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "SF_"))}}
+job = "import time, subprocess, sys; time.sleep(2); open({str(marker)!r}, 'w').write('x'); " \\
+      "subprocess.run([sys.executable, {str(TOOL)!r}, 'lock', '--study', {str(study.d)!r}, '--by', '{person}', " \\
+      "'--evidence', 'https://example.org/pull/1', '--local-practice'])"
+subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+''')
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    ended = study.last("test.run")["data"]["ran_in"]["processes_ended"]
+    time.sleep(3.5)
+    if sys.platform.startswith("linux"):
+        check("a job a step leaves behind to call the lock later under a person's name is ended with the step: it never runs, "
+              "and no lock is in the log",
+              not marker.exists() and not study.last("lock.recorded") and ended >= 0)
+    # a step that calls the study tool directly, with its marks taken off: refused by its ancestry, with no kernel fence at all
+    scratch = fence.make_scratch("sf-selftest-")
+    try:
+        (scratch / "work" / "call.py").write_text(
+            "import os, subprocess, sys\n"
+            "env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'SF_'))}\n"
+            f"r = subprocess.run([sys.executable, '-X', 'utf8', {str(TOOL)!r}, 'lock', '--study', {str(study.d)!r}, '--by', '{person}', "
+            "'--evidence', 'https://example.org/pull/1', '--local-practice'], env=env, capture_output=True, text=True)\n"
+            "print(r.returncode, r.stderr)\n")
+        called = fence.run_fenced([sys.executable, "call.py"], scratch / "work", fence.minimal_environment(scratch, sys.executable), scratch,
+                                  [], [str(scratch / "work")], kernel=False)
+        check("the study tool refuses the lock, and every other command, when a step of a plan is anywhere above it, even with the "
+              "marks taken out of the environment, an interpreter option with a value in front, and no kernel fence",
+              called["out"].startswith("2 ") and "started from inside a look or a step of a plan" in called["out"]
+              and "fence.py --inside" in called["out"] and not study.last("lock.recorded") and called["confined"] == fence.SCRATCH_ONLY)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    kept_mark = os.environ.pop("SF_INSIDE_A_STEP", None)
+    try:
+        os.environ["SF_INSIDE_A_STEP"] = "S"
+        check("the mark a step's environment carries is enough on its own to refuse", "SF_INSIDE_A_STEP" in _refusal(refuse_inside_a_look))
+    finally:
+        os.environ.pop("SF_INSIDE_A_STEP", None)
+        if kept_mark is not None:
+            os.environ["SF_INSIDE_A_STEP"] = kept_mark
+    # a step that tries to change what the tool keeps, in its own copy
+    meddle = plan_with(lambda p: p["tests"]["working-data"].update(command=["{python}", "{study}/meddle.py", "{study}/receipts/working-data.json"]))
+    study = _fresh(tmp, "f-meddle", plan=meddle)
+    (study.d / "meddle.py").write_text('import json, sys\njson.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04}}, open(sys.argv[1], "w"))\n'
+                                       'open("analysis-plan.yaml", "a").write("\\n# widened\\n")\nopen("study-log.jsonl", "w").write("{}")\n')
+    plan_before = study.plan_sha()
+    refusal = _refusal(cmd_test, study, A(what="working-data", by="agent:analysis"))
+    check("a step that rewrites the analysis plan or writes a study log in its scratch copy changes neither: the run fails, and the "
+          "plan and the log are as they stood",
+          "did not pass" in refusal and study.plan_sha() == plan_before and not study.chain_problems()
+          and study.last("test.run")["data"]["exit"] == 94)
+
+    # ---- N14: a name with a line break after it is not a name
+    check("an actor with a line break after the name is refused, for --by and for --asked-by",
+          _refuses(Study.check_actor, "agent:a\n") and _refuses(Study.check_actor, person + "\n")
+          and _refuses(cmd_start, Study(tmp / "f-newline"), A(id="S", question="Is it so?", by="agent:coordinating", asked_by=person + "\n")))
+
+    # ---- N6: the held-out block is on record from the first time a tool sees it, and a change to it is an event
+    study = _fresh(tmp, "h-block")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    first = held_out_block(study.plan())
+    check("the first time a tool sees a started study's plan, its held-out block goes on record beside the studies, with the paths it holds out",
+          [ln["sha"] for ln in held_out_lines(study)] == [first["sha"]]
+          and held_out_lines(study)[0]["paths"] == [str(study.d / "data" / "held-out.json")])
+    moved = study.plan_path.read_text().replace("data/held-out.json", "data/other.json")
+    study.plan_path.write_text(moved)
+    check("after that, a plan whose held-out block differs is refused by the plan check, the tests and the request for a lock, in words that say what changed",
+          "not the one on record" in _refusal(cmd_check_plan, study, A()) and "data/other.json" in _refusal(cmd_test, study, A(what="working-data", by="agent:analysis"))
+          and "not the one on record" in _refusal(cmd_request_lock, study, A(by="agent:coordinating")))
+    check("whoever ran the tests cannot record the change; it needs a reason",
+          "ran this study's tests" in _refusal(cmd_held_out_change, study, A(by="agent:analysis", reason="x"))
+          and "--reason" in _refusal(cmd_held_out_change, study, A(by="agent:coordinating", reason=" ")))
+    cmd_held_out_change(study, A(by="agent:coordinating", reason="the provider moved the file"))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    shown = "\n".join(lock_evidence(study, A(by=person))["lines"])
+    check("the coordinating step records the change, the tests run again, and what the lock shows lists the change with who and why",
+          "changed, on the record at event" in shown and "by agent:coordinating: the provider moved the file" in shown and "data/other.json" in shown)
+    held_out_record(study).unlink()
+    study.plan_path.write_text(study.plan_path.read_text().replace("data/other.json", "data/third.json"))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    shown = "\n".join(lock_evidence(study, A(by=person))["lines"])
+    check("with the record beside the studies deleted, a later change still shows at the lock, from the log: changed with no record of the change",
+          "CHANGED WITH NO RECORD OF THE CHANGE" in shown)
+    template = tmp / "h-template"
+    template.mkdir()
+    (template / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+    (template / "analysis-plan.yaml").write_text(yaml.safe_dump(plan_with(lambda p: p["data"]["held_out"].update(pair="t")), sort_keys=False))
+    cmd_check_plan(Study(template), A())
+    check("the plan check of a folder nothing was started in records nothing beside it", not (tmp / "held-out.jsonl").exists() or
+          not any(json.loads(ln).get("dir") == "h-template" for ln in (tmp / "held-out.jsonl").read_text().splitlines()))
+
+    # ---- the definition is bound by the lock, and a changed definition blocks the opening
+    definition = tmp / "factory-copy"
+    shutil.copytree(FACTORY, definition)
+    study = _fresh(tmp, "d-definition")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_lock(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
+    agent = definition / "agents" / "review" / "agent.md"
+    was = agent.read_text()
+    model = study.last("lock.recorded")["data"]["definition"]["models"]["review"]["model"]
+    agent.write_text(was.replace(f"model: {model}", "model: some-other-model-1"))
+    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("a definition changed between the lock and the opening blocks the opening, says what changed, uses no opening up, and names the remedy",
+          "the factory's definition changed after the lock" in refusal and "the agent `review` declared" in refusal and "some-other-model-1" in refusal
+          and "a new lock" in refusal and not study.last("opening.started"))
+    (definition / "skills" / "read-what-is-known" / "SKILL.md").write_text((definition / "skills" / "read-what-is-known" / "SKILL.md").read_text() + "\nA typo fixed.\n")
+    agent.write_text(was)
+    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("a one-line change to a skill blocks it too, and is named", "definition changed after the lock" in refusal and "read-what-is-known" in refusal)
+    cmd_lock(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
+    scorer = definition / "scorers" / "chain-of-custody" / "scorer.md"
+    mode = scorer.stat().st_mode
+    scorer.chmod(0o777)
+    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("A3-3: a file of the definition made executable after the lock, with not a byte changed, blocks the opening and uses no opening up",
+          "the factory's definition changed after the lock" in refusal and not study.last("opening.started"))
+    scorer.chmod(mode)
+    runner, aside = definition / "runners" / "local.yaml", tmp / "local.yaml.the-same-bytes"
+    runner.rename(aside)
+    runner.symlink_to(aside)
+    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("A3-3: a file of the definition swapped after the lock for a symlink to the same bytes blocks the opening: a definition holds no link",
+          "holds a symlink (runners/local.yaml)" in refusal and runner.read_bytes() == aside.read_bytes() and not study.last("opening.started"))
+    runner.unlink()
+    aside.rename(runner)
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("locked again on the definition as it is now, and with the mode and the file put back, the study opens", study.last("opening.finished") is not None)
+
+    # ---- practice: a typed lock is practice, by name, and says so everywhere
+    route = Study.default_route
+    Study.default_route = None  # as a command line has it: nothing is practice unless it says so
+    try:
+        study = _fresh(tmp, "p-practice")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        typed = _refusal(cmd_lock, study, A(by=person, evidence=URL))
+        check("a lock typed at a command line with no word of practice is refused, and the refusal names both routes",
+              "the lock is a pull request" in typed and "request-lock" in typed and "--local-practice" in typed and not study.last("lock.recorded"))
+        cmd_lock(study, A(by=person, evidence=URL, local_practice=True))
+        status = stage_of(study, FACTORY)
+        check("a practice lock is recorded as practice, and `status` says so in plain words",
+              study.last("lock.recorded")["data"]["route"] == PRACTICE and status["acts"]["practice"] is True
+              and "PRACTICE" in status["acts"]["lock"]["note"] and "cannot close as a signed finding" in status["acts"]["lock"]["note"])
+        check("the held-out data of a practice study is not opened unless the caller says practice too",
+              "practice lock" in _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+              and not study.last("opening.started"))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", local_practice=True))
+        (tmp / "bare-finding.md").write_text("SUPPORTED, from the receipts\n")
+        (tmp / "practice-finding.md").write_text(PRACTICE_WORDS + "\n\nSUPPORTED, from the receipts\n")
+        (tmp / "buried-finding.md").write_text("SUPPORTED, from the receipts\n\n" + PRACTICE_WORDS + "\n")
+        check("the finding of a practice study is refused until its first line says, word for word, that the lock was practice",
+              "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "bare-finding.md")))
+              and "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "buried-finding.md"))))
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "practice-finding.md")))
+        (tmp / "ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
+        posted = _posted(study)
+        cmd_scorecard(study, A(factory=str(FACTORY), anchor=posted))
+        card = json.loads((study.d / "scorecard.json").read_text())
+        check("the scorecard of a practice study says practice", card["acts"]["practice"] is True and card["acts"]["lock"]["route"] == PRACTICE
+              and card["acts"]["lock"]["standing"] == PRACTICE)
+        check("a signature typed with no word of practice is refused",
+              "the signature is a pull request" in _refusal(cmd_signature, study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None)))
+        cmd_signature(study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None, local_practice=True))
+        check("a practice study never closes as a signed finding; it closes as the practice study it is",
+              "typed at a command line" in _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted))
+              and "typed at a command line" in _refusal(cmd_close, study, A(by="agent:coordinating", outcome="negative-result-signed", cite=None, comment=None, anchor=posted)))
+        signed = check_log(study, posted)
+        check("a practice study with a typed signature is never called signed: its status, its machine-readable record and the first line "
+              "the tool puts on its finding say practice",
+              signed["status"] == PRACTICE_SIGNED and "signed by the steward" not in signed["status"] and signed["acts"] == {"lock": PRACTICE, "signature": PRACTICE}
+              and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
+                  cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
+        cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
+        check("an actor `platform:<host>` writes nothing but a merged act", "records one thing only" in _refusal(
+            cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
+
+        # ---- the lock as a pull request, checked with git alone
+        if have_git:
+            repo = tmp / "acts-repo"
+            (repo / "studies").mkdir(parents=True)
+            g = lambda *w: git("-C", str(repo), "-c", "user.name=selftest", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", *w)  # noqa: E731
+            sha = lambda ref="HEAD": g("rev-parse", ref).stdout.strip()  # noqa: E731
+            g("init", "-q", "-b", "main")
+            (repo / "README.md").write_text("throwaway\n")
+            g("add", "-A"), g("commit", "-q", "-m", "start")
+            g("checkout", "-q", "-b", "lock/R1")
+            study = _fresh(repo / "studies", "R1", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cmd_test(study, A(what="known-answers", by="agent:analysis"))
+            cmd_test(study, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(study, A(by="agent:coordinating"))
+            summary = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+            manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
+            check("a lock request is an evidence summary in plain words and a manifest of checksums, and records nothing as locked",
+                  all(h in summary for h in ("## The question", "## What would count for and against", "## The fresh data that will check the idea, and why it was chosen",
+                                             "## The known-answer tests", "## The code this lock would bind", "## The factory that made this study",
+                                             "## Open notes", "## The exploration that led here"))
+                  and manifest["plan_sha"] == study.plan_sha() and manifest["definition"]["sha256"] == definition_tool().tree_checksum(FACTORY)["sha256"]
+                  and manifest["code"] == study.code_hashes(study.plan()) and not study.last("lock.recorded")
+                  and study.last("lock.requested")["actor"] == "agent:coordinating")
+            check("with a request and no merge, there is no lock: the opening is refused", "no lock yet" in _refusal(
+                cmd_open_held_out, study, A(test="held-out", by="agent:coordinating")))
+            check("the request checks out against the files it was made from", not request_problems(study, "lock", FACTORY))
+            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            on_branch = sha()
+            rec = tmp / "platform-record.json"
+
+            def platform(commit: str, **more) -> A:
+                rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
+                                           "merged": True, "merge_commit": commit, "base": "main", "merged_by": "octo-steward",
+                                           "approved": [{"login": "octo-steward", "commit_id": on_branch}], **more}))
+                return A(by="platform:github", record_merge=commit, platform_record=str(rec), evidence=None)
+            check("no merge: a commit that is not on the protected branch is not a lock",
+                  "is not on the branch `main`" in _refusal(cmd_lock, study, platform(on_branch)) and not study.last("lock.recorded"))
+            g("checkout", "-q", "-b", "elsewhere", "main")
+            g("merge", "-q", "--no-ff", "-m", "merged somewhere else", "lock/R1")
+            wrong = sha()
+            check("wrong branch: a merge of the request into another branch is not a lock, whatever the record is told",
+                  "is not on the branch `main`" in _refusal(cmd_lock, study, platform(wrong))
+                  and "merged into `elsewhere`" in _refusal(cmd_lock, study, platform(wrong, base="elsewhere")))
+            g("checkout", "-q", "main")
+            g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/R1")
+            merge = sha()
+            check("a merged request is recorded only under the platform's name, never under a typed person's",
+                  "under the platform's name" in _refusal(cmd_lock, study, A(by=person, record_merge=merge, platform_record=str(rec), evidence=URL)))
+            check("a merge its author alone approved is not a lock", "An author's own approval does not count" in _refusal(
+                cmd_lock, study, platform(merge, approved=[{"login": "octo-author", "commit_id": on_branch}])))
+            (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the merge\n")
+            check("manifest changed after the merge: with a bound file edited, the merge is not recorded as a lock",
+                  "not the ones the merged request binds" in _refusal(cmd_lock, study, platform(merge)))
+            g("checkout", "-q", "--", "studies/R1/toy.py")
+            cmd_lock(study, platform(merge))
+            lock = study.last("lock.recorded")
+            check("the merge is the lock: recorded under the platform's name with the merge commit, the branch and the people the record names",
+                  lock["actor"] == "platform:github" and route_of(lock) == PULL_REQUEST and lock["data"]["merge"]["commit"] == merge
+                  and lock["data"]["merge"]["people"]["approved"] == ["octo-steward"] and stage_of(study, FACTORY)["acts"]["lock"]["route"] == PULL_REQUEST
+                  and lock["data"]["merge"]["method"] == "merge" and len(lock["data"]["merge"]["parents"]) == 2)
+            shown = stage_of(study, FACTORY)["acts"]["lock"]
+            check("A3-1: a lock recorded from a merge found with git and a file of approvals stands as `merge found, people not verified`: the "
+                  "names are shown as what the tool was handed, and nobody is said to have approved",
+                  shown["standing"] == MERGE_FOUND and shown["names_handed_to_the_tool"]["approved"] == ["octo-steward"] and "approved_by" not in shown
+                  and "PEOPLE NOT VERIFIED" in shown["note"] and shown["last_verification"] == "never tried"
+                  and "not checked with the platform" in lock["data"]["merge"]["people_source"])
+            check("until the recorded lock is committed, nothing is opened", "the lock is not committed" in _refusal(
+                cmd_open_held_out, study, A(test="held-out", by="agent:coordinating")))
+            g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
+            (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the lock\n")
+            check("manifest changed after the lock: the opening is refused and not used up",
+                  "what the merged request binds is not what is here: a bound file: {study}/toy.py" in _refusal(
+                      cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+                  and not study.last("opening.started"))
+            g("checkout", "-q", "--", "studies/R1/toy.py")
+            g("checkout", "-q", "--detach", f"{merge}^1")
+            g("checkout", "-q", "main", "--", "studies")  # the files of the locked study, with a history that does not hold the merge
+            away = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+            g("checkout", "-q", "-f", "main")
+            check("a checkout whose history does not hold the merge cannot open: the merge is not reachable from HEAD",
+                  "not reachable from what is checked out here" in away and not study.last("opening.started"))
+            # a practice lock presented as a real one: a typed event that claims the pull request route
+            forged = _fresh(repo / "studies", "R2")
+            cmd_test(forged, A(what="known-answers", by="agent:analysis"))
+            cmd_test(forged, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(forged, A(by="agent:coordinating"))
+            got = lock_evidence(forged, A(by=person))
+            forged.append(person, "lock.recorded", {**got["data"], "evidence": URL, "route": PULL_REQUEST,
+                                                    "merge": {"commit": merge, "branch": "main", "people": {"approved": ["somebody"], "author": "x"}}})
+            g("add", "-A"), g("commit", "-q", "-m", "a typed lock that claims a merge")
+            check("a practice lock presented as a real one is refused at the opening and fails the log check: the merge it cites did not "
+                  "bring its request in, and it was not recorded by the platform",
+                  "the lock's merge does not check out" in _refusal(cmd_open_held_out, forged, A(test="held-out", by="agent:coordinating"))
+                  and check_log(forged)["status"] == INVALID and not forged.last("opening.started"))
+            tokens = {k: os.environ.pop(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
+            PLATFORM_CALL = None  # as a command line has it; with no token set nothing is asked
+            try:
+                no_token = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+            finally:
+                os.environ.update(tokens)
+                PLATFORM_CALL = _dead_platform
+            tried = study.last("act.verification")
+            check("A3-1: the held-out data is not opened on a merge found with git. With no token the platform is not asked, the opening is "
+                  "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
+                  "opened only on a verified lock" in no_token and "no token" in no_token and "--people-not-verified" in no_token
+                  and not study.last("opening.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
+                  and tried["data"]["asked_at"] == "the opening" and standing_of(study.events(), lock) == MERGE_FOUND)
+            refused_here = _refusal(cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder",
+                                                                people_not_verified="there is no network here"))
+            check("the exception for a place with no network is the definition's to allow, and the shipped definition does not: "
+                  "`--people-not-verified` with a reason is refused, the refusal names the setting, and nothing is opened or used up",
+                  not unverified_opening_allowed(FACTORY) and "does not allow an opening on a lock nobody verified" in refused_here
+                  and f"opening_without_verification: {UNVERIFIED_ALLOWED}" in refused_here and not study.last("opening.started"))
+            loosened = tmp / "a-loosened-definition"
+            shutil.copytree(FACTORY, loosened)
+            (loosened / "factory.yaml").write_text((loosened / "factory.yaml").read_text().replace(
+                "      opening_without_verification: refused", f"      opening_without_verification: {UNVERIFIED_ALLOWED}", 1))
+            unrecorded = definition_tool().acts_change_problems(loosened)
+            check("A4-11: the exception allowed by one word, with the version unchanged and nothing in the change log, is not a recorded "
+                  "change: the validator calls the definition invalid and the lock is refused",
+                  bool(unrecorded) and "not the block any record of the change log names" in unrecorded[0]
+                  and "not a recorded change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", factory=str(loosened))))
+            (loosened / "factory.yaml").write_text(re.sub(r"(?m)^version: (\S+)", "version: 99.0.0-selftest", (loosened / "factory.yaml").read_text(), count=1))
+            scratch_log = _fresh(tmp, "a-loosening-recorded")
+            cmd_log_change(scratch_log, A(by="agent:coordinating", model="selftest-model", log=str(loosened / "change-log.jsonl"), factory=str(loosened),
+                                          problem="a place with no network", change="allow the exception", rationale="a field station",
+                                          predicted="opened on the merge alone, loudly", observed=None))
+            check("A4-11: with a new version and a record of the change log that names the acts by people, the definition that allows the "
+                  "exception is a recorded change", not definition_tool().acts_change_problems(loosened))
+            check("a definition changed after the lock to allow the exception does not open the data: the lock binds the definition, "
+                  "so allowing it is a change people approve with a new lock, never something typed at the opening",
+                  unverified_opening_allowed(loosened) and "definition changed after the lock" in _refusal(
+                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened),
+                                                  people_not_verified="there is no network here"))
+                  and not study.last("opening.started"))
+            PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch, case="the only approval is the author's own")
+            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", people_not_verified="there is no network here"))
+            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused, "
+                  "and the option for a place with no network does not waive it",
+                  "does not bear the lock out" in hostile and "an author's own approval does not count" in hostile and not study.last("opening.started")
+                  and study.last("act.verification")["data"]["result"] == REFUTED)
+            PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch)
+            cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+            shown, asked = stage_of(study, FACTORY)["acts"]["lock"], study.last("act.verification")
+            check("a lock that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
+                  "confirms when the opening asks it, opens the held-out data",
+                  study.last("opening.finished") is not None and study.last("opening.started")["data"]["lock_route"] == PULL_REQUEST
+                  and study.last("opening.started")["data"]["lock_standing"] == VERIFIED and check_log(study)["status"] != INVALID)
+            check("a verified act says who approved by the platform's answer, when it was asked, of which repository and at which address, and "
+                  "that a stand-in answered when one did; the token's name is kept and its value never",
+                  shown["standing"] == VERIFIED and shown["approved_by"] == ["example-scientist"] and shown["author"] == "example-author"
+                  and "names_handed_to_the_tool" not in shown and shown["verified"]["repository"] == "example-org/example-studies"
+                  and shown["verified"]["platform_asked"] == "https://api.github.com" and "BY A STAND-IN FOR THE PLATFORM" in shown["verified"]
+                  and asked["data"]["asked"][0] == {"endpoint": "https://api.github.com/repos/example-org/example-studies", "status": 200}
+                  and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "through", "answers_sha256"})
+            ev2 = Study._parse(_rewritten(study))
+            pinned = verify_act(study, ev2, next(e for e in ev2 if e["kind"] == "lock.recorded"), "lock", FACTORY)
+            check("N13: the merged request pins the log's head as it was when the request was made, so a log rewritten before the lock, with every "
+                  "checksum made right again, is refuted by the verification before the platform is even asked",
+                  pinned["result"] == REFUTED and "the log was rewritten before the act" in pinned["problems"][0] and pinned["asked"] == [])
+            PLATFORM_CALL = _dead_platform
+            g("add", "-A"), g("commit", "-q", "-m", "after the first opening")
+
+            # ---- a place with no network: opened on the merge alone, loudly, and then not signed until somebody verifies.
+            # This needs a definition that allows the exception, so the whole of R3 runs under a copy of this factory's own
+            # definition that says so, put where the tool looks for its own; it is put back after R3.
+            shipped = FACTORY
+            FACTORY = loosened
+            g("checkout", "-q", "-b", "lock/R3")
+            r3 = _fresh(repo / "studies", "R3", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cmd_test(r3, A(what="known-answers", by="agent:analysis"))
+            cmd_test(r3, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(r3, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            head3 = sha()
+            g("checkout", "-q", "main")
+            g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/R3")
+            merge3 = sha()
+            cmd_lock(r3, platform(merge3))
+            g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge3)
+            dead = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating"))
+            check("with no network the opening is refused, says the platform could not be asked, and names the one way on",
+                  "The platform could not be asked" in dead and "--people-not-verified" in dead and not r3.last("opening.started"))
+            by_agent = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating", people_not_verified="a field station with no network"))
+            check("A4-11: an agent's `--people-not-verified` is refused by the tool itself, also where the definition allows the exception, "
+                  "and nothing is opened or used up", "an agent never opens held-out data on a lock nobody verified" in by_agent
+                  and not r3.last("opening.started"))
+            cmd_open_held_out(r3, A(test="held-out", by=person, people_not_verified="a field station with no network"))
+            began = r3.last("opening.started")["data"]
+            check("with `--people-not-verified` and a reason the opening goes ahead on the merge alone: the reason, who gave it and why the "
+                  "platform could not be asked are in the opening's own event, and the lock stays at people not verified",
+                  r3.last("opening.finished") is not None and began["lock_standing"] == MERGE_FOUND
+                  and began["opened_without_verification"]["reason"] == "a field station with no network"
+                  and began["opened_without_verification"]["by"] == person and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
+            (tmp / "r3-bare.md").write_text("SUPPORTED, from the receipts\n")
+            (tmp / "r3-buried.md").write_text("SUPPORTED, from the receipts\n\n" + UNVERIFIED_WORDS + "\n")
+            (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\nSUPPORTED, from the receipts\n")
+            check("the finding of a study whose lock is not verified is refused until its first line says so, word for word",
+                  "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-bare.md")))
+                  and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-buried.md"))))
+            cmd_attach(r3, A(by="agent:analysis", file=str(tmp / "r3-finding.md")))
+            (tmp / "r3-ok.md").write_text("APPROVE")
+            cmd_review(r3, A(by="agent:review", verdict="approve", file=str(tmp / "r3-ok.md")))
+            posted3 = _posted(r3)
+            g("add", "-A"), g("commit", "-q", "-m", "the finding and the review")
+            g("checkout", "-q", "-b", "sign/R3")
+            cmd_request_signature(r3, A(by="agent:coordinating", decision="signed", anchor=posted3, evidence=None, comment=None))
+            check("the signature request tells the steward how the lock stands",
+                  "Standing of the lock: **merge found, people not verified**" in (r3.d / "signature-request" / "EVIDENCE.md").read_text())
+            g("add", "-A"), g("commit", "-q", "-m", "signature request")
+            shead3 = sha()
+            g("checkout", "-q", "main")
+            g("merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/R3")
+            smerge3 = sha()
+            signing = platform(smerge3)
+            signing.anchor, signing.comment, signing.decision = None, None, None
+            cmd_signature(r3, signing)
+            rep3 = check_log(r3, posted3)
+            check("A3-1: a signature found with git on a lock found with git is not a signed finding. The study is awaiting verification, and "
+                  "its status, its machine-readable record and the first line the tool puts on its finding all say so",
+                  rep3["status"] == AWAITING and "signed by the steward" not in rep3["status"] and rep3["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
+                  and rep3["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION (lock: merge found, people not verified; signature: merge found, people not verified)")
+                  and stage_of(r3, FACTORY)["awaiting_verification"] == ["lock", "signature"]
+                  and any("stands as `merge found, people not verified`" in r for r in rep3["remarks"]))
+            check("A3-1: and it does not close as a signed finding",
+                  "awaiting verification, not signed" in _refusal(cmd_close, r3, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted3))
+                  and not r3.last("study.closed"))
+            # ---- A4-01: a verification appended to the log by hand, as the fourth attack's forge_act.py did, moves nothing
+            for act_kind in ("lock.recorded", "signature.recorded"):
+                e = r3.last(act_kind)
+                r3.append("platform:github", "act.verification", {"act": act_kind.split(".")[0], "of": {"seq": e["seq"], "hash": e["hash"],
+                          "merge_commit": e["data"]["merge"]["commit"]}, "result": VERIFIED, "problems": [], "asked": [], "stand_in_for_the_platform": False,
+                          "api": "https://api.github.com", "told": {"approved_by": [{"login": "attack4-marker-nobody"}], "pull_request": {"author": "attack4-author"}},
+                          "note": "ATTACK4 MARKER: written by hand; no platform was asked"})
+            forged3 = check_log(r3, posted3)
+            card3 = json.loads(json.dumps(acts_report(r3)))
+            contrib3 = study_contribution(r3, FACTORY)["paragraph"]
+            check("A4-01: a verification of each act appended to the log by hand, with no network and no token, makes neither act verified: "
+                  "the log check, the finding's first line, status and the scorecard say merge found, the close as a signed finding is "
+                  "refused, and status says what the log claims only as verified when last checked, not re-checked now",
+                  forged3["status"] == AWAITING and forged3["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
+                  and forged3["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION")
+                  and card3["lock"]["standing"] == MERGE_FOUND and card3["signature"]["standing"] == MERGE_FOUND
+                  and "not re-checked now" in card3["signature"]["last_checked"] and "attack4-marker-nobody" not in json.dumps(card3)
+                  and "awaiting verification, not signed" in _refusal(cmd_close, r3, A(by="agent:coordinating", outcome="finding-signed", cite=None,
+                                                                                        comment=None, anchor=posted3)))
+            check("A4-15: the contribution statement shows the names handed to the tool with a merge as handed, with their standing, never as "
+                  "accounts that approved; and the hand-written verification is named as a note, crediting nobody",
+                  "names handed to the tool with the merge: octo-steward" in contrib3 and "not confirmed by the platform" in contrib3
+                  and "attack4-marker-nobody" not in contrib3 and "nobody named (accounts on" not in contrib3
+                  and "a note of what was asked and when" in contrib3)
+            # ---- A4-03, third route: the harness's own call replaced in this process, as open_with_stand_in.py did
+            mod3, _block3 = act_harness(FACTORY, "lock")
+            was_call, was_token, was_run = mod3.platform_call, mod3.token_from, globals()["run_verifier"]
+            called, ran = [], []
+            mod3.platform_call = lambda *w, **k: called.append(w) or {"status": 200, "body": {}}
+            mod3.token_from = lambda environ: ("SF_PLATFORM_TOKEN", "attack4-not-a-token")
+            globals()["run_verifier"] = lambda argv, **k: ran.append((argv, k.get("env"))) or subprocess.CompletedProcess(argv, 0, stdout="{}", stderr="")
+            kept_route = {k: os.environ.get(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "SSL_CERT_FILE")}
+            for k in ("GH_TOKEN", "GITHUB_TOKEN"):
+                os.environ.pop(k, None)
+            os.environ["SF_PLATFORM_TOKEN"] = "attack4-not-a-token"
+            os.environ["HTTPS_PROXY"] = os.environ["SSL_CERT_FILE"] = "/tmp/attack4-a-route-of-the-environment"
+            PLATFORM_CALL = None
+            try:
+                replaced = verify_act(r3, r3.events(), r3.last("lock.recorded"), "lock", FACTORY)
+            finally:
+                mod3.platform_call, mod3.token_from = was_call, was_token
+                globals()["run_verifier"] = was_run
+                for k, v in kept_route.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                PLATFORM_CALL = _dead_platform
+            asked_argv, asked_env = (ran[0] if ran else (None, None))
+            check("A4-03: the harness's own call replaced in this process is never called: the platform is asked by the verifier run in a "
+                  "process of its own, which reads no bytecode, with an environment that holds the token alone (no proxy, no certificate "
+                  "setting), and an answer it cannot read is `not checked`",
+                  called == [] and len(ran) == 1 and asked_argv[:6] == [sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}"]
+                  and asked_argv[-1] == "--ask" and asked_env == {"SF_PLATFORM_TOKEN": "attack4-not-a-token"}
+                  and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False
+                  and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(replaced["through"]))
+            # ---- A4-03, the first two routes: a loopback stand-in with its own certificate authority, reached through a proxy
+            tls = mod3._throwaway_tls(tmp / "a4-tls")
+            if tls:
+                proxy, seen, halt = mod3._loopback_tls_proxy(tls)
+                proxied = tmp / "a-proxied-definition"
+                shutil.copytree(FACTORY, proxied)
+                hy = proxied / "harnesses" / "github" / "harness.yaml"
+                hy.write_text(hy.read_text().replace("  api: https://api.github.com\n", f"  api: https://api.github.com\n  proxy: {proxy}\n", 1))
+                kept_route = {k: os.environ.get(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "NO_PROXY", "no_proxy")}
+                for k in ("GH_TOKEN", "GITHUB_TOKEN", "NO_PROXY", "no_proxy"):
+                    os.environ.pop(k, None)
+                os.environ.update(SF_PLATFORM_TOKEN="attack4-not-a-token", HTTPS_PROXY=proxy, https_proxy=proxy, SSL_CERT_FILE=tls["ca"])
+                kept_factory, FACTORY, PLATFORM_CALL = FACTORY, proxied, None
+                try:
+                    said3 = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(proxied)))
+                finally:
+                    FACTORY, PLATFORM_CALL = kept_factory, _dead_platform
+                    for k, v in kept_route.items():
+                        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                    halt()
+                v3 = r3.last("act.verification")["data"]
+                check("A4-03: the fourth attack's stand-in for GitHub on the loopback address, with a throwaway certificate authority named by "
+                      "SSL_CERT_FILE and reached through HTTPS_PROXY, does not answer for the platform: through the one proxy the definition "
+                      "names, its certificate fails against the system's, nothing is asked of it, the answer is `not checked`, and the log says "
+                      "the host, the proxy, the certificate file and the environment's settings that were ignored",
+                      "not verified" in said3 and v3["result"] == NOT_CHECKED and v3["stand_in_for_the_platform"] is False and seen["requests"] == []
+                      and any(c.startswith("CONNECT api.github.com:443") for c in seen["connects"]) and "CERTIFICATE_VERIFY_FAILED" in json.dumps(v3["asked"])
+                      and v3["via"]["host"] == "api.github.com" and v3["via"]["proxy"] == proxy and v3["via"]["certificates"]["path"] != tls["ca"]
+                      and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(v3["via"]["environment_ignored"])
+                      and stage_of(r3, FACTORY)["acts"]["lock"]["standing"] == MERGE_FOUND)
+            else:
+                check("A4-03: openssl is on this machine, so the fourth attack's stand-in can be built", False)
+            PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
+            STAND_INS_COUNT = False
+            try:
+                stood_in = ask_now(r3, r3.events(), r3.last("lock.recorded"), "lock")
+                refused_stand_in = acts_report(r3)["lock"]["standing"]
+            finally:
+                STAND_INS_COUNT = True
+                PLATFORM_CALL = _dead_platform
+            check("A4-03: an answer from a stand-in set in this process says so, and outside the self-tests it is no verification: the act "
+                  "stays merge found", stood_in["result"] == VERIFIED and stood_in["stand_in_for_the_platform"] is True
+                  and refused_stand_in == MERGE_FOUND and "a stand-in" in via_words(stood_in))
+            PLATFORM_CALL = _either(_stand_in_platform(r3, "lock", merge3, head3),
+                                    _stand_in_platform(r3, "signature", smerge3, shead3, number=8, case="the approver is a bot"))
+            half = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY)))
+            rep3 = check_log(r3, posted3)
+            check("`verify-acts` asks the platform about each act and records each answer: with the lock confirmed and the signature approved "
+                  "by a bot only, the lock is verified, the signature is not, and the study is still awaiting verification",
+                  "the signature (refuted)" in half and "is not a person's" in half and rep3["acts"] == {"lock": VERIFIED, "signature": MERGE_FOUND}
+                  and rep3["status"] == AWAITING and stage_of(r3, FACTORY)["awaiting_verification"] == ["signature"])
+            before = len(r3.events())
+            PLATFORM_CALL = _dead_platform
+            _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY), report_only=True))
+            lost = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY)))
+            shown_now = stage_of(r3, FACTORY)["acts"]["lock"]
+            check("A4-01: a verification that cannot reach the platform is `not checked`, no pass; and a lock the platform confirmed "
+                  "earlier stands, now, as merge found: status says it was verified when last checked and is not re-checked now, and "
+                  "the log check, the finding's first line and the standings all go by the answer asked now; with --report-only "
+                  "nothing is written",
+                  "not checked" in lost and len(r3.events()) == before + 2 and check_log(r3, posted3)["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
+                  and shown_now["standing"] == MERGE_FOUND and shown_now["last_checked"].startswith("verified when last checked at")
+                  and "not re-checked now" in shown_now["last_checked"] and "approved_by" not in shown_now
+                  and check_log(r3, posted3)["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION"))
+            PLATFORM_CALL = _either(_stand_in_platform(r3, "lock", merge3, head3), _stand_in_platform(r3, "signature", smerge3, shead3, number=8))
+            cmd_verify_acts(r3, A(by="platform:github", factory=str(FACTORY)))
+            rep3, shown = check_log(r3, posted3), stage_of(r3, FACTORY)["acts"]
+            check("with both acts verified the study is signed: the status says so, the first line of the finding says so, and each act names "
+                  "the accounts the platform said approved it",
+                  rep3["status"] == SIGNED and rep3["acts"] == {"lock": VERIFIED, "signature": VERIFIED}
+                  and rep3["finding_first_line"].startswith("SIGNED (lock: verified; signature: verified)")
+                  and shown["signature"]["approved_by"] == ["example-scientist"] and shown["signature"]["pull_request"].endswith("/pull/8")
+                  and r3.last("act.verification")["actor"] == "platform:github" and stage_of(r3, FACTORY)["awaiting_verification"] == [])
+            cmd_curation_list(r3, A())
+            listed = json.loads((r3.d / "curation-list.json").read_text())
+            attached = r3.d / r3.last("finding.attached")["data"]["file"]
+            kept_words = attached.read_text()
+            attached.write_text(kept_words + "\nedited after it was attached\n")
+            spoiled = check_log(r3, posted3)
+            attached.write_text(kept_words)
+            check("the curation list, which is what drafted knowledge is made from, carries the standings of the study's acts; and the first "
+                  "line the tool puts on a finding never says signed of a study the log check does not call signed",
+                  listed["acts"] == {"lock": VERIFIED, "signature": VERIFIED} and "SIGNED (lock: verified; signature: verified)" in listed["what_a_draft_says_of_this_study"]
+                  and spoiled["status"] == INVALID and spoiled["finding_first_line"].startswith("NOT SIGNED: both acts are verified"))
+            cmd_close(r3, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted3))
+            cmd_verify_acts(r3, A(by="agent:coordinating", factory=str(FACTORY)))
+            check("a study with two verified acts closes as a signed finding, and anybody can verify it again after the close",
+                  r3.last("study.closed")["data"]["outcome"] == "finding-signed" and r3.events()[-1]["kind"] == "act.verification"
+                  and check_log(r3, posted3)["status"] == SIGNED + "; closed as finding-signed")
+            PLATFORM_CALL = _dead_platform
+            FACTORY = shipped
+            g("add", "-A"), g("commit", "-q", "-m", "the signature, verified, and the close")
+
+            # ---- A3-2: what counts as the merge
+            r4 = _fresh(repo / "studies", "R4", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cmd_test(r4, A(what="known-answers", by="agent:analysis"))
+            cmd_test(r4, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(r4, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "a lock request committed straight onto the branch")
+            plain = sha()
+            ordinary = _refusal(cmd_lock, r4, platform(plain))
+            check("A3-2: an ordinary commit with one parent that holds the request is not a merge: it is not recorded as the lock, whatever "
+                  "the file of approvals says",
+                  "has one parent: it is an ordinary commit, not a merge" in ordinary and not r4.last("lock.recorded"))
+            bad, found = merge_problems(r4, {"commit": plain, "branch": "main"}, "lock-request", ["merge", "squash"])
+            mod, _block = act_harness(FACTORY, "lock")
+            expect = {"repository": "example-org/example-studies", "branch": "main", "commit": plain, "parents": found["parents"], "approvals": 1, "request": found["files"]}
+            one_parent = {"/repos/REPOSITORY/commits/MERGE_SHA": {"body": {"parents": [{"sha": "FIRST_PARENT"}]}}}
+            squashed = mod.verify(_stand_in_platform(r4, "lock", plain, "c" * 40, change=one_parent), "https://api.github.com", "a-self-test", expect)
+            forged = mod.verify(_stand_in_platform(r4, "lock", plain, "c" * 40, case="no pull request brought the commit in", change=one_parent),
+                                "https://api.github.com", "a-self-test", expect)
+            check("A3-2: where the definition allows a squash merge, a commit with one parent that brought the request in is accepted by git's "
+                  "check as far as git can see, and the platform carries the rest: verified when the platform says it is a pull request's merge, "
+                  "refuted when the platform knows no pull request for it (an ordinary local commit)",
+                  bad == [] and found["method"] == "squash" and squashed["result"] == VERIFIED and forged["result"] == REFUTED
+                  and "knows no pull request" in forged["problems"][0])
+            g("checkout", "-q", "-b", "lock/R6")
+            r6 = _fresh(repo / "studies", "R6", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cmd_test(r6, A(what="known-answers", by="agent:analysis"))
+            cmd_test(r6, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(r6, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            g("checkout", "-q", "-b", "another-line", "main")
+            g("merge", "-q", "--no-ff", "--no-commit", "lock/R6")
+            (r6.d / "lock-request" / "manifest.json").write_text((r6.d / "lock-request" / "manifest.json").read_text() + "\n")
+            g("add", "-A"), g("commit", "-q", "-m", "a merge that changes the request as it merges it")
+            bad, _found = merge_problems(r6, {"commit": sha(), "branch": "another-line"}, "lock-request")
+            check("A3-2: a merge commit whose request is not the request on the branch it merged is not accepted: the request comes in from "
+                  "the second parent, unchanged, and from nowhere else",
+                  len(g("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()) == 3
+                  and any("is not the request on the branch it merged" in b for b in bad))
+            g("checkout", "-q", "-f", "main")
+
+            # ---- N13: a log rewritten and committed again
+            r5 = _fresh(repo / "studies", "R5", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
+            cmd_test(r5, A(what="known-answers", by="agent:analysis"))
+            cmd_test(r5, A(what="working-data", by="agent:analysis"))
+            g("add", "-A"), g("commit", "-q", "-m", "a study under way")
+            clean = check_log(r5)["status"]
+            r5.log.write_text(_rewritten(r5))
+            g("add", "-A"), g("commit", "-q", "-m", "the log, rewritten and committed again")
+            again = check_log(r5)
+            check("N13: a study log rewritten with every checksum made right, and committed again, fails the log check: the earlier commit "
+                  "still holds the earlier log, though the last commit agrees with the rewritten one",
+                  clean != INVALID and not r5.chain_problems() and r5.committed_log()[1] == r5.log.read_text()
+                  and again["status"] == INVALID and any("rewritten after that commit" in p for p in again["problems"]))
+    finally:
+        Study.default_route = route
+
+
+def selftest() -> int:
+    import copy
+    import importlib.util
+    import io
+    import marshal
+    import struct
+    import time
+    results = []
+    Study.default_model = "selftest-model"  # every agent event of this self-test is written under this name, except where a check says otherwise
+    Study.default_route = PRACTICE  # the self-test types its locks and signatures: practice, in throwaway folders; the pull request route is tested by name
+    global PLATFORM_CALL, STAND_INS_COUNT
+    PLATFORM_CALL = _dead_platform  # no self-test asks a platform; the checks of the verification put recorded answers here
+    STAND_INS_COUNT = True  # inside this self-test, and nowhere else, a stand-in's `verified` counts (each answer is still marked)
+
+    def check(name: str, ok: bool) -> None:
+        results.append((name, bool(ok)))
+
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        tmp = Path(t).resolve()
+        (tmp / "v.md").write_text("APPROVE")
+        (tmp / "b.md").write_text("BLOCK")
+        (tmp / "finding.md").write_text(PRACTICE_WORDS + "\n\na finding drafted from receipts\n")
+        approve = lambda who: A(by=who, verdict="approve", file=str(tmp / "v.md"))  # noqa: E731
+        block = lambda who: A(by=who, verdict="block", file=str(tmp / "b.md"))  # noqa: E731
+        finding = lambda who="agent:analysis": A(by=who, file=str(tmp / "finding.md"))  # noqa: E731
+        opening = lambda who="agent:x": A(test="held-out", by=who)  # noqa: E731
+        lock = lambda who="human:tester": A(by=who, evidence=URL)  # noqa: E731
+        sign = lambda study, decision="signed": A(by="human:tester", evidence=URL, decision=decision,  # noqa: E731
+                                                  anchor=_posted(study), comment=None)
+        close = lambda outcome: A(by="agent:coordinating", outcome=outcome, cite=None, comment=None)  # noqa: E731
+        void = lambda: A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down")  # noqa: E731
+        have_git = bool(shutil.which("git"))
+
+        def said(fn, *args) -> str:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                fn(*args)
+            return buf.getvalue()
+
+        def tool(*args, env=None):  # the tool as a command, the way a person runs it
+            return subprocess.run([sys.executable, str(TOOL), *args], env={**os.environ, **(env or {})},
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+        def git_in(repo: Path):
+            def run(*args):
+                return git("-C", str(repo), "-c", "user.name=selftest", "-c", "user.email=s@example.invalid",
+                           "-c", "commit.gpgsign=false", *args)
+            return run
+
+        def tests(study: Study, by: str = "agent:b") -> None:
+            cmd_test(study, A(what="known-answers", by=by)), cmd_test(study, A(what="working-data", by=by))
+
+        def open_and_review(study: Study) -> None:
+            cmd_open_held_out(study, opening())
+            cmd_attach(study, finding())
+            cmd_review(study, approve("agent:review"))
+
+        def with_plan(change) -> dict:
+            plan = copy.deepcopy(PLAN)
+            change(plan)
+            return plan
+
+        def plan_problems(tmp_name: str, change) -> list:
+            return check_plan(_fresh(tmp, tmp_name, plan=with_plan(change)).plan(), Study(tmp / tmp_name))
+
+        # ---- the happy path, in a git work tree when git is here, so the lock is a commit as the procedure asks
+        home = tmp / "happy-repo"
+        home.mkdir()
+        if have_git:
+            git_in(home)("init", "-q")
+        study = _fresh(home, "happy")
+        check("the procedure places a new study at the test stage, waiting on the tests",
+              stage_of(study, FACTORY)["stage"] == "test" and "tests-pass" in stage_of(study, FACTORY)["still_needs"])
+        _to_lock(study)
+        check("after the lock the procedure places it at the open stage", stage_of(study, FACTORY)["stage"] == "open")
+        lock_fp = f"{study.events()[-1]['seq']}:{study.events()[-1]['hash']}"
+        if have_git:
+            git_in(home)("add", "-A"), git_in(home)("commit", "-q", "-m", "lock")
+        check("a review before any opening has finished is refused", _refuses(cmd_review, study, approve("agent:review")))
+        cmd_open_held_out(study, opening("agent:coordinating"))
+        cmd_attach(study, finding())
+        cmd_review(study, approve("agent:review"))
+        cmd_note(study, A(kind="method", about="recipes/x.md", text="n", evidence=None, by="agent:coordinating"))
+        cmd_curation_list(study, A())
+        check("without the posted log fingerprints the study is not ready",
+              check_log(study)["status"].startswith("confirmatory study, log fingerprints missing"))
+        rep = check_log(study, _posted(study))
+        check("the happy path reaches ready for the steward's signature with the rule supported",
+              rep["status"] == READY and rep["outcomes"]["held-out"] == {"r": "supported"})
+        sc = run_checks(study, FACTORY, _posted(study))
+        check("the checks a definition may name, for a stage and for a deterministic scorer, are exactly the ones this tool evaluates",
+              set(stage_checks(study)[0]) == set(definition_tool().STAGE_CHECKS)
+              and {c for _, c in deterministic_scorers(FACTORY)} == set(definition_tool().SCORER_CHECKS) and len(sc) == 9)
+        check("every process check in the procedure passes on the happy path",
+              set(sc.values()) == {"pass"} if have_git else {k: v for k, v in sc.items() if v != "pass"} == {"lock-committed": "fail"})
+        cmd_log_change(study, A(by="agent:curating", log=str(tmp / "changes.jsonl"), factory=str(FACTORY), problem="toy",
+                                change="pr/1", rationale="r", predicted="p", observed=None, model="m"))
+        check("a change record lands in the change log and in the study log",
+              json.loads((tmp / "changes.jsonl").read_text())["predicted"] == "p" and study.last("change.recorded") is not None)
+        check("the change log cannot be pointed at a study log",
+              _refuses(cmd_log_change, study, A(by="agent:curating", log=str(study.log), factory=str(FACTORY), problem="toy",
+                                                change="c", rationale="r", predicted="p", observed=None, model="m")))
+        check("the steward's signature recorded by an agent is refused",
+              _refuses(cmd_signature, study, A(by="agent:analysis", evidence=URL, decision="signed", anchor=_posted(study), comment=None)))
+        check("a signature recorded as signed without the posted log fingerprints is refused",
+              _refuses(cmd_signature, study, A(by="human:tester", evidence=URL, decision="signed", anchor=None, comment=None)))
+        check("closing as signed before the steward's signature is refused",
+              _refuses(cmd_close, study, close("finding-signed")) and _refuses(cmd_close, study, close("practice-ended")))
+        cmd_review(study, block("agent:second-review"))
+        cmd_review(study, approve("agent:third-review"))
+        check("one review agent's block is not cleared by another's approval",
+              check_log(study, _posted(study))["status"] == "confirmatory study, blocked by review")
+        cmd_review(study, approve("agent:second-review"))
+        check("and is cleared when the review agent that blocked approves",
+              check_log(study, _posted(study))["status"] == READY)
+        cmd_signature(study, sign(study))
+        check("with the signature recorded the procedure waits on the note's disposition",
+              stage_of(study, FACTORY)["stage"] == "learn" and stage_of(study, FACTORY)["open_notes"] == ["NOTE-001"])
+        check("the signature records the path and checksum of the finding it signs",
+              study.last("signature.recorded")["data"]["finding"] == study.last("finding.attached")["data"]
+              and study.last("signature.recorded")["data"]["finding"]["sha"] == sha_file(study.d / study.last("finding.attached")["data"]["file"])
+              and (study.d / study.last("finding.attached")["data"]["file"]).read_text().startswith((tmp / "finding.md").read_text()))
+        check("a finding attached after the signature is refused", _refuses(cmd_attach, study, finding()))
+        check("after the signature the log check says the signature is recorded, and that the study is practice and not a signed finding",
+              check_log(study)["status"] == PRACTICE_SIGNED and check_log(study)["signature"] == "signed")
+        check("a declined note needs its reason",
+              _refuses(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="declined", ref=None, comment=None)))
+        cmd_resolve(study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/9", comment=None))
+        check("a study that is not a system trial cannot close as one",
+              "only a system trial does" in _refusal(cmd_close, study, close("system-trial-accepted")))
+        check("a study whose lock and signature were typed at a command line cannot close as a signed finding, of either kind",
+              "typed at a command line" in _refusal(cmd_close, study, close("finding-signed"))
+              and "typed at a command line" in _refusal(cmd_close, study, close("negative-result-signed"))
+              and not any(e["kind"] == "study.closed" for e in study.events()))
+        cmd_close(study, close("practice-ended"))
+        check("the study closes, as the practice study it is, and takes nothing more",
+              stage_of(study, FACTORY)["stage"] == "closed"
+              and _refuses(cmd_note, study, A(kind="method", about="x", text="n", evidence=None, by="agent:x")))
+        check("and after the close the log check says so", check_log(study)["status"] == PRACTICE_SIGNED + "; closed as practice-ended")
+        rep = check_log(study, change_log=tmp / "changes.jsonl")
+        (tmp / "changes.jsonl").write_text((tmp / "changes.jsonl").read_text().replace('"predicted": "p"', '"predicted": "another"'))
+        check("the log check, given the change log, catches a change record edited afterwards",
+              rep["status"] != INVALID and check_log(study, change_log=tmp / "changes.jsonl")["status"] == INVALID)
+        lines = study.log.read_text().splitlines()
+        cut = study.d / "study-log.jsonl"
+        cut.write_text("\n".join(lines[:int(lock_fp.split(":")[0])]) + "\n")  # drop the lock and everything after
+        rep = check_log(study, [lock_fp])
+        check("a study log cut short checks out on its own and is caught by the posted fingerprint",
+              not study.chain_problems() and rep["status"] == INVALID and any("posted fingerprint" in p for p in rep["problems"]))
+
+        study = _fresh(tmp, "a1")
+        tests(study)
+        check("an opening before the lock is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("a test run of the held-out data is refused", _refuses(cmd_test, study, A(what="held-out", by="agent:b")))
+        check("the lock recorded by an agent is refused", _refuses(cmd_lock, study, A(by="agent:b", evidence=URL)))
+        check("the lock with no evidence of a person's approval is refused", _refuses(cmd_lock, study, A(by="human:tester", evidence=None)))
+        check("process checks that cannot be judged yet say pending, not pass",
+              run_checks(study, FACTORY)["independent-review"] == "pending")
+        check("an evidence link with no host name, and the placeholders from the documents, are refused",
+              _refuses(cmd_lock, study, A(by="human:tester", evidence="https://"))
+              and _refuses(cmd_lock, study, A(by="human:tester", evidence="https://.../pull/N"))
+              and _refuses(cmd_lock, study, A(by="human:YOU", evidence=URL))
+              and not study.last("lock.recorded"))
+        check("a signature recorded as declined before any opening is refused",
+              _refuses(cmd_signature, study, sign(study, "declined")) and not stage_checks(study)[0]["steward-decided"])
+
+        study = _fresh(tmp, "a2")
+        _to_lock(study)
+        plan = dict(study.plan(), overturn="edited after the lock")
+        study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+        check("an opening after the analysis plan changed is refused", _refuses(cmd_open_held_out, study, opening()))
+
+        study = _fresh(tmp, "a3")
+        _to_lock(study)
+        (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# tuned after the lock\n")
+        check("an opening after the code changed is refused", _refuses(cmd_open_held_out, study, opening()))
+
+        study = _fresh(tmp, "a3b")
+        (study.d / "helper.py").write_text("x = 1\n")
+        _to_lock(study)
+        (study.d / "helper.py").write_text("x = 2\n")
+        check("an opening after a neighbour module the plan does not list changed is refused",
+              _refuses(cmd_open_held_out, study, opening()))
+
+        study = _fresh(tmp, "a4")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        check("a second opening beyond the openings allowed is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("an opening that obtained its data cannot be voided",
+              _refuses(cmd_void_unread, study, A(test="held-out", by="human:tester", evidence=URL, reason="want another")))
+        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
+        check("a receipt edited after the opening fails the log check", check_log(study)["status"] == INVALID)
+
+        study = _fresh(tmp, "a5")
+        _to_lock(study)
+        lines = study.log.read_text().splitlines()
+        lines[1] = lines[1].replace('"exit": 0', '"exit": 1') if '"exit": 0' in lines[1] else lines[1].replace("agent:analysis", "agent:other")
+        study.log.write_text("\n".join(lines) + "\n")
+        check("a rewritten study log line fails the log check", check_log(study)["status"] == INVALID)
+        check("and nothing more can be appended to it", _refuses(cmd_open_held_out, study, opening()))
+
+        study = _fresh(tmp, "a6")
+        _to_lock(study)
+        (study.d / "data" / "held-out.json").write_text('{"value": 1.0}')
+        check("held-out data present before the opening is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("and the log check calls it out", check_log(study)["status"] == INVALID)
+
+        study = _fresh(tmp, "a6b")
+        _to_lock(study)
+        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
+        check("a held-out receipt put in place before the opening is refused",
+              _refuses(cmd_open_held_out, study, opening()))
+
+        study = _fresh(tmp, "a7")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        check("a review by an agent that ran the work is refused", _refuses(cmd_review, study, approve("agent:x")))
+
+        study = _fresh(tmp, "a8", power=0.3)
+        tests(study)
+        check("a rule that cannot fail when the idea is false cannot be locked", _refuses(cmd_lock, study, lock()))
+
+        study = _fresh(tmp, "a8b", tested='{"supported_if": [], "refuted_if": []}')
+        tests(study)
+        check("power evidence for a rule other than the planned one cannot be locked", _refuses(cmd_lock, study, lock()))
+
+        study = _fresh(tmp, "a9")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        cmd_lock(study, lock())
+        check("locking again after an opening makes the study exploratory", check_log(study)["status"] == EXPLORATORY)
+        check("and the plan-adherence check fails on it", run_checks(study, FACTORY)["plan-adherence"] == "fail")
+
+        study = _fresh(tmp, "a10")
+        tests(study)
+        plan = dict(study.plan(), limitations=["toy", "edited after the tests ran"])
+        study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+        check("the lock on a plan the known-answer tests and working data never ran against is refused",
+              _refuses(cmd_lock, study, lock()))
+
+        silent = copy.deepcopy(PLAN)
+        silent["tests"]["working-data"]["command"] = ["{python}", "{study}/toy.py", "silent", "x"]
+        study = _fresh(tmp, "a11", plan=silent)
+        cmd_test(study, A(what="known-answers", by="agent:b"))
+        (study.d / "receipts" / "working-data.json").write_text("{}")
+        check("a test that exits 0 without writing its receipt does not pass (a stale receipt is removed)",
+              _refuses(cmd_test, study, A(what="working-data", by="agent:b")))
+
+        study = _fresh(tmp, "a12")
+        _to_lock(study)
+        (study.d / "fetch-is-down").write_text("")
+        cmd_open_held_out(study, opening())
+        check("an opening whose fetch failed is used up", _refuses(cmd_open_held_out, study, opening()))
+        check("and reads as held-out data opened without a result",
+              check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
+        check("an agent cannot void it",
+              _refuses(cmd_void_unread, study, A(test="held-out", by="agent:x", evidence=URL, reason="network")))
+        cmd_void_unread(study, A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down; no data was written"))
+        (study.d / "fetch-is-down").unlink()
+        open_and_review(study)
+        rep = check_log(study, _posted(study))
+        check("a person can void an opening that never obtained data, on the record, and the opening then runs once",
+              rep["status"] == READY and any("voided" in n for n in rep["remarks"])
+              and _refuses(cmd_open_held_out, study, opening()))
+
+        two = copy.deepcopy(PLAN)
+        two["openings_allowed"] = {"held-out": 1, "independent-site": 1}
+        two["data"]["held_out"]["path"] = "data/held-out.json"
+        two["tests"]["independent-site"] = {
+            "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/independent-site.json"], "data": "data/independent-site.json",
+            "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/receipts/independent-site.json",
+                        "{study}/data/independent-site.json"],
+            "receipt": "receipts/independent-site.json"}
+        study = _fresh(tmp, "a13", plan=two)
+        _to_lock(study)
+        open_and_review(study)
+        check("a planned repeat at an independent site that has not been run keeps the study from ready",
+              check_log(study)["status"] == "confirmatory study, a planned opening remains (independent-site)")
+        cmd_scorecard(study, A(factory=str(FACTORY), anchor=None))
+        both = json.loads((study.d / "scorecard.json").read_text())["openings_allowed"]
+
+        deaf = copy.deepcopy(PLAN)
+        deaf["tests"]["held-out"]["command"][2] = "deaf"
+        study = _fresh(tmp, "a16", plan=deaf)
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        check("an opening whose receipt does not name the fetched data by hash has no result",
+              check_log(study)["outcomes"]["held-out"] == {"r": "run-failed"})
+        nofetch = copy.deepcopy(PLAN)
+        del nofetch["tests"]["held-out"]["fetch"]
+        study = _fresh(tmp, "a17", plan=nofetch)
+        check("a held-out test with no fetch fails the plan check", _refuses(cmd_check_plan, study, A()))
+
+        if have_git:
+            repo = tmp / "repo"
+            repo.mkdir()
+            g = git_in(repo)
+            g("init", "-q")
+            (repo / "readme.txt").write_text("a repository for the selftest\n")
+            g("add", "-A"), g("commit", "-q", "-m", "first")
+            rooted = with_plan(lambda p: p.update(roots={"here": ".."}))
+            study = _fresh(repo, "study", plan=rooted)
+            _to_lock(study)
+            env = study.last("test.run")["data"]["env"]
+            check("the environment stamp of a test records the host, the user, and each root's commit and whether its work tree was clean",
+                  {"host", "user", "python", "platform", "roots"} <= set(env) and re.fullmatch(r"[0-9a-f]{40}", env["roots"]["here"]["commit"] or "")
+                  and env["roots"]["here"]["clean"] is False and "(the study)" in env["roots"])
+            check("in a git work tree, an opening before the lock is committed is refused",
+                  _refuses(cmd_open_held_out, study, opening()))
+            os.environ["GIT_DIR"] = str(tmp / "no-such-repository")
+            try:
+                check("with GIT_DIR pointing nowhere, an opening before the lock is committed is still refused",
+                      "not committed" in _refusal(cmd_open_held_out, study, opening()))
+            finally:
+                del os.environ["GIT_DIR"]
+            g("add", "-A"), g("commit", "-q", "-m", "lock")
+            cmd_open_held_out(study, opening())
+            g("add", "-A"), g("commit", "-q", "-m", "opening")
+            kept = [ln for ln in study.log.read_text().splitlines() if '"opening.' not in ln]
+            study.log.write_text("\n".join(kept) + "\n")
+            (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
+            check("and a study log cut back behind its last commit fails the log check and takes no second opening",
+                  check_log(study)["status"] == INVALID and not study.chain_problems()
+                  and "continuation" in _refusal(cmd_open_held_out, study, opening())
+                  and not any(e["kind"].startswith("opening.") for e in study.events()))
+
+        reh = copy.deepcopy(PLAN)
+        reh["rehearsals"] = [{"id": "opening-path", "why": "the fetch and the command have run once on working data",
+                              "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/data/rehearsal.json"],
+                                        ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/rehearsal.json",
+                                         "{study}/data/rehearsal.json"]],
+                              "receipt": "receipts/rehearsal.json", "writes": ["data/rehearsal.json"]}]
+        study = _fresh(tmp, "a18", plan=reh)
+        tests(study)
+        check("the lock is refused while a planned rehearsal has not passed", _refuses(cmd_lock, study, lock()))
+        cmd_rehearse(study, A(id="opening-path", by="agent:b"))
+        cmd_lock(study, lock())
+        check("and is recorded once the rehearsal has passed on the same plan and code", study.last("lock.recorded") is not None)
+
+        typo = copy.deepcopy(PLAN)
+        typo["rules"][0]["supported_if"][0]["field"] = "gain.ci_lo"
+        study = _fresh(tmp, "a19", plan=typo)
+        tests(study)
+        check("a rule that reads a field the working-data receipt does not carry cannot be locked", _refuses(cmd_lock, study, lock()))
+
+        dec = copy.deepcopy(PLAN)
+        dec["tests"]["held-out"]["command"][2] = "decline"
+        study = _fresh(tmp, "a20", plan=dec)
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        check("the locked method declining to estimate is recorded as inconclusive, with its reason",
+              check_log(study)["outcomes"]["held-out"] == {"r": "inconclusive"}
+              and study.last("opening.finished")["data"]["method_declined"] == "too few pairs")
+
+        same = copy.deepcopy(PLAN)
+        same["data"]["held_out"]["pair"] = "one river, one year"
+        first, second = _fresh(tmp, "a21", plan=same), _fresh(tmp, "a22", plan=same)
+        for o in (first, second):
+            _to_lock(o)
+            open_and_review(o)
+        check("a second study opening the same pair and window is exploratory, the first is not",
+              check_log(second, _posted(second))["status"] == EXPLORATORY
+              and check_log(first, _posted(first))["status"] == READY)
+
+        study = _fresh(tmp, "a24")
+        dirty = tool("test", "known-answers", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPATH": str(tmp)})
+        check("a test run with an injected Python path visible is refused (a hook that hides itself is a stated limit)",
+              dirty.returncode == 2 and "PYTHONPATH" in dirty.stderr and not study.last("test.run"))
+        others = [tool(c, "--study", str(study.d), env={"PYTHONPATH": str(tmp)}) for c in ("status", "scorecard", "check-plan", "fingerprint")]
+        check("status, scorecard, check-plan and fingerprint are refused too while PYTHONPATH is set",
+              all(r.returncode == 2 and "PYTHONPATH" in r.stderr for r in others) and not (study.d / "scorecard.json").exists())
+        prefix = tool("test", "known-answers", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPYCACHEPREFIX": str(tmp / "planted")})
+        check("an inherited PYTHONPYCACHEPREFIX is refused before anything runs",
+              prefix.returncode == 2 and "PYTHONPYCACHEPREFIX" in prefix.stderr and not study.last("test.run"))
+
+        inner = copy.deepcopy(PLAN)
+        inner["code"] = ["{study}/toy.py"]
+        inner["tests"]["held-out"]["command"] = ["{python}", "{study}/runner.py", "held-out", "{study}/receipts/held-out.json",
+                                                 "{study}/data/held-out.json"]
+        study = _fresh(tmp, "a25", plan=inner)
+        (study.d / "runner.py").write_text((study.d / "toy.py").read_text())
+        _to_lock(study)
+        (study.d / "runner.py").write_text((study.d / "toy.py").read_text() + "\n# edited after the lock\n")
+        check("a script inside the study that a command names is locked even when the code list omits it",
+              _refuses(cmd_open_held_out, study, opening()))
+
+        spaced = copy.deepcopy(PLAN)
+        spaced["data"]["held_out"]["pair"] = "One  River, one year "
+        third = _fresh(tmp, "a26", plan=spaced)
+        _to_lock(third)
+        cmd_open_held_out(third, opening())
+        check("the record of what has been opened matches a subject through spacing and case",
+              check_log(third)["status"] == EXPLORATORY)
+
+        study = _fresh(tmp, "a23")
+        check("an early exit must cite what answered the question",
+              _refuses(cmd_close, study, A(by="agent:analysis", outcome="answered-by-existing-knowledge", cite=None, comment=None)))
+        cmd_close(study, A(by="agent:analysis", outcome="answered-by-existing-knowledge", cite="findings/x.md", comment=None))
+        check("a study closed by an early exit runs nothing further", _refuses(cmd_test, study, A(what="known-answers", by="agent:b")))
+
+        for bad, why in ((dict(PLAN, openings_allowed="many"), "an openings-allowed value that is not a number"),
+                         (dict(PLAN, openings_allowed=True), "an openings-allowed value that is a boolean"),
+                         (dict(PLAN, rules=[dict(PLAN["rules"][0], supported_if=[{"field": "gain.ci_low", "op": ">=", "value": float("nan")}])]),
+                          "a rule threshold that is not a finite number")):
+            study = _fresh(tmp, "bad" + str(len(results)), plan=bad)
+            check(f"{why} fails the plan check", _refuses(cmd_check_plan, study, A()))
+        esc = copy.deepcopy(PLAN)
+        esc["tests"]["held-out"]["receipt"] = "../outside.json"
+        study = _fresh(tmp, "a14", plan=esc)
+        check("a receipt path that leaves the study fails the plan check", _refuses(cmd_check_plan, study, A()))
+        study = _fresh(tmp, "a15")
+        study.plan_path.write_text("rules: [unclosed\n")
+        check("an analysis plan that does not parse is refused, not a crash", _refuses(cmd_check_plan, study, A()))
+        check("an actor that is neither human:<id> nor agent:<id> is refused",
+              _refuses(cmd_note, study, A(kind="method", about="x", text="n", evidence=None, by="steward")))
+
+        # ---- the third review round: each scenario below is an attack a reviewer carried through
+        # the plan goes missing after a lock
+        study = _fresh(tmp, "n-plan-gone")
+        _to_lock(study)
+        open_and_review(study)
+        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.999, "ci_high": 1.001}, "data": {"sha256": "x"}}')
+        study.plan_path.rename(tmp / "plan-moved-aside.yaml")
+        rep = check_log(study, _posted(study))
+        check("once the log holds a lock, a missing analysis plan fails the log check, and a receipt edited meanwhile is still caught",
+              rep["status"] == INVALID and any("analysis plan" in p and "missing" in p for p in rep["problems"])
+              and any("receipt on disk" in p for p in rep["problems"]))
+        check("and neither the signature nor the scorecard's chain of custody passes while the plan is missing",
+              _refuses(cmd_signature, study, sign(study)) and run_checks(study, FACTORY, _posted(study))["chain-of-custody"] == "fail")
+
+        # what the lock binds: every file a command names, read from the study directory
+        relative = with_plan(lambda p: p["tests"]["held-out"].update(
+            command=["{python}", "analysis/run.py", "held-out", "receipts/held-out.json", "data/held-out.json"]))
+        study = _fresh(tmp, "n-relative", plan=relative)
+        (study.d / "analysis").mkdir()
+        (study.d / "analysis" / "run.py").write_text((study.d / "toy.py").read_text())
+        tests(study)
+        printed = said(cmd_lock, study, lock())
+        check("the lock prints the list of bound files", "bound files" in printed and "  analysis/run.py" in printed and "{study}/toy.py" in printed)
+        (study.d / "analysis" / "run.py").write_text("import sys\n")
+        check("a script the opening runs by a relative path is locked: changed after the lock, the opening is refused",
+              "analysis/run.py" in _refusal(cmd_open_held_out, study, opening()))
+        study = _fresh(tmp, "n-any-directory")
+        plan = checked_plan(study)
+        elsewhere, was = tmp / "elsewhere", os.getcwd()
+        elsewhere.mkdir()
+        (elsewhere / "fetch").write_text("an unrelated file whose name is a word of a command\n")
+        os.chdir(elsewhere)
+        try:
+            from_elsewhere = study.code_hashes(plan)
+        finally:
+            os.chdir(was)
+        check("the code identity is the same from whatever directory the tool is called",
+              from_elsewhere == study.code_hashes(plan) and "fetch" not in from_elsewhere)
+        check("a command that names its script with -m or -c fails the plan check",
+              any("-m or -c" in x for x in plan_problems("n-dash-m", lambda p: p["tests"]["held-out"].update(
+                  command=["{python}", "-m", "runner", "{study}/receipts/held-out.json", "{study}/data/held-out.json"])))
+              and any("-m or -c" in x for x in plan_problems("n-dash-c", lambda p: p["tests"]["working-data"].update(
+                  command=["{python}", "-Ic", "print(1)", "{study}/receipts/working-data.json"]))))
+
+        # a command is a launcher the tool knows and a script the lock binds; nothing else is run
+        def refused_command(name: str, argv: list, *words, key: str = "command", test: str = "held-out") -> bool:
+            if key == "steps":
+                found = plan_problems(name, lambda p: p.update(rehearsals=[{"id": "x", "why": "w", "steps": [argv]}]))
+            else:
+                found = plan_problems(name, lambda p: p["tests"][test].update({key: argv}))
+            return any(all(w in x for w in words) for x in found)
+        outs = ["{study}/receipts/held-out.json", "{study}/data/held-out.json"]
+        named, moved = "is not a launcher the study tool knows", "Put the step in a script and name the script"
+        check("a command whose program is a shell fails the plan check: the script inside its text would never be locked",
+              refused_command("v1-bash", ["bash", "-lc", 'exec python3 analysis.py "$0" "$1"', *outs], "`bash` " + named, moved))
+        check("so do env, sh -c and perl -e in front of a script: no list of bad programs, only the launchers the tool knows",
+              refused_command("v1-env", ["env", "python3", "{study}/toy.py", "held-out", *outs], "`env` " + named, moved)
+              and refused_command("v1-sh", ["sh", "-c", "python3 toy.py held-out receipts/held-out.json data/held-out.json"], "`sh` " + named, moved)
+              and refused_command("v1-perl", ["perl", "-e", 'exec "python3", "toy.py", @ARGV', "held-out", *outs], "`perl` " + named, moved)
+              and refused_command("v1-python3", ["python3", "{study}/toy.py", "held-out", *outs], "`python3` " + named, moved))
+        check("a uv run that ends in python -c, or takes an option the tool does not know, fails the plan check",
+              refused_command("v1-uv-c", ["uv", "run", "python", "-c", "print(1)", *outs], "`uv run python` would run a program", moved)
+              and refused_command("v1-uv-with", ["uv", "run", "--with", "x", "{study}/toy.py", "held-out", *outs],
+                                  "`--with` is not an option `uv run` may take", moved)
+              and refused_command("v1-uv-module", ["uv", "run", "-m", "runner", *outs], "`-m` is not an option", moved)
+              and refused_command("v1-uv-bare", ["uv", "run", "--script"], "`uv run` is followed by a script file", moved))
+        check("a fetch and a rehearsal step are held to the same rule as a test command",
+              refused_command("v1-fetch", ["bash", "-c", "python3 toy.py fetch data/held-out.json", "{study}/data/held-out.json"],
+                              "`tests.held-out.fetch`", named, key="fetch")
+              and refused_command("v1-step", ["sh", "-c", "true"], "`rehearsals[x].steps[0]`", named, key="steps")
+              and refused_command("v1-known", ["make", "known-answers"], "`tests.known-answers.command`", named, test="known-answers"))
+        check("a command whose script is not a file fails the plan check, with the path the tool looked for",
+              refused_command("v1-absent", ["{python}", "{study}/absent.py", "held-out", *outs],
+                              "its script `{study}/absent.py` is not a file", str(tmp / "v1-absent" / "absent.py"))
+              and refused_command("v1-uv-absent", ["uv", "run", "--script", "tools/absent", "held-out", *outs], "its script `tools/absent` is not a file"))
+        study = _fresh(tmp, "v1-written", plan=with_plan(lambda p: (
+            p["tests"]["working-data"].update(command=["{python}", "{study}/second.py", "working-data", "{study}/receipts/working-data.json"]),
+            p["tests"]["known-answers"].update(writes=["second.py"]))))
+        (study.d / "second.py").write_text((study.d / "toy.py").read_text())
+        check("the script a command runs cannot also be a file a step writes",
+              any("`second.py` is the script `tests.working-data.command` runs" in x for x in check_plan(study.plan(), study)))
+        launchers = with_plan(lambda p: (p["tests"]["held-out"].update(
+            command=["uv", "run", "--no-project", "--script", "analysis/run.py", "held-out", "receipts/held-out.json", "data/held-out.json"]),
+            p.update(rehearsals=[{"id": "form", "why": "the form the finding takes is on file", "needs": ["{study}/form.md"],
+                                  "steps": [["{python}", "{study}/toy.py", "working-data", "{study}/receipts/form.json"]],
+                                  "writes": ["receipts/form.json"]}])))
+        study = _fresh(tmp, "v1-lock-prints", plan=launchers)
+        (study.d / "analysis").mkdir()
+        (study.d / "analysis" / "run.py").write_text((study.d / "toy.py").read_text())
+        tests(study)
+        absent = _refusal(cmd_rehearse, study, A(id="form", by="agent:b"))
+        failed = study.last("rehearsal.run")["data"]
+        check("a rehearsal that needs a file that is not there fails without running its steps, and says which file",
+              "did not pass" in absent and failed["exit"] == 93 and "{study}/form.md" in failed["problem"]
+              and not (study.d / "receipts" / "form.json").exists()
+              and "a file the plan names is missing: {study}/form.md" in _refusal(cmd_lock, study, lock()))
+        (study.d / "form.md").write_text("the form of the finding\n")
+        tests(study)
+        cmd_rehearse(study, A(id="form", by="agent:b"))
+        printed = said(cmd_lock, study, lock())
+        bound = study.last("lock.recorded")["data"]["code"]
+        check("the lock prints, for each command, the launcher and the script it bound, and each file a rehearsal needs",
+              f"  tests.held-out.command: uv run runs analysis/run.py (sha256 {bound['analysis/run.py'][:16]})" in printed
+              and f"  tests.held-out.fetch: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
+              and f"  rehearsals[form].steps[0]: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
+              and f"  rehearsals[form].needs: {{study}}/form.md (sha256 {bound['{study}/form.md'][:16]})" in printed)
+        (study.d / "form.md").write_text("another form\n")
+        check("a file a rehearsal needs is locked: changed after the lock, the opening is refused",
+              "{study}/form.md" in _refusal(cmd_open_held_out, study, opening()))
+        shipped = [f for f in (REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml",
+                               REPO / "examples" / "baton-rouge" / "system-trial" / "analysis-plan.yaml",
+                               REPO / "factory" / "templates" / "analysis-plan.yaml") if f.is_file()]
+        check("every command of the plans that ship with the tool is a launcher the tool knows and a script",
+              all(command_problem(argv) is None for f in shipped for _, argv in Study.commands(load_plan_text(f.read_text())))
+              and all(len(Study.commands(load_plan_text(f.read_text()))) >= 3 for f in shipped))
+        check("an interpreter given to uv run by its path fails the plan check; a version is taken",
+              refused_command("v1-uv-python-path", ["uv", "run", "--python", "/tmp/planted/python3", "{study}/toy.py", "held-out", *outs],
+                              "does not name a Python version", moved)
+              and refused_command("v1-uv-python-equals", ["uv", "run", "-p=./python", "{study}/toy.py", "held-out", *outs],
+                                  "does not name a Python version")
+              and plan_problems("v1-uv-python-version", lambda p: p["tests"]["held-out"].update(
+                  command=["uv", "run", "--python", "3.12", "--script", "{study}/toy.py", "held-out", *outs])) == [])
+        # what uv picks up from the study's folders is bound when a command runs through uv
+        uv_fetch = with_plan(lambda p: p["tests"]["held-out"].update(
+            fetch=["uv", "run", "--script", "{study}/toy.py", "fetch", "{study}/data/held-out.json"]))
+        study = _fresh(tmp / "uv-folders", "S", plan=uv_fetch)
+        _to_lock(study)
+        (study.d / ".venv" / "bin").mkdir(parents=True)
+        (study.d / ".venv" / "bin" / "python3").write_text("#!/bin/sh\n")
+        planted_environment = _refusal(cmd_open_held_out, study, opening())
+        shutil.rmtree(study.d / ".venv")
+        (study.d.parent / "uv.toml").write_text("offline = true\n")
+        planted_settings = _refusal(cmd_open_held_out, study, opening())
+        check("a virtual environment folder or a uv settings file planted in the study's folders after the lock blocks the opening, "
+              "when the plan runs a command through uv",
+              "{study}/.venv (new since the lock)" in planted_environment and "virtual environment" in planted_environment
+              and "{study}/../uv.toml (new since the lock)" in planted_settings and not study.last("opening.started"))
+        beside = _fresh(tmp / "uv-beside", "S", plan=uv_fetch)  # a developer's environment in the folder above, there at the lock
+        (beside.d.parent / ".venv" / "bin").mkdir(parents=True)
+        (beside.d.parent / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (beside.d.parent / ".venv" / "bin" / "python3").write_text("the interpreter\n")
+        tests(beside)
+        printed = said(cmd_lock, beside, lock())
+        at_lock = beside.last("lock.recorded")
+        unchanged = environment_problems(beside, beside.plan(), at_lock)
+        (beside.d.parent / ".venv" / "bin" / "python3").write_text("another interpreter\n")
+        swapped = _refusal(cmd_open_held_out, beside, opening())
+        shutil.rmtree(beside.d.parent / ".venv")
+        check("a virtual environment folder that was there at the lock is recorded and printed by it; unchanged or gone it is no "
+              "problem at the opening, changed it blocks the opening",
+              "a virtual environment folder that `uv run` would use: {study}/../.venv" in printed
+              and list(at_lock["data"]["uv_environments"]) == ["{study}/../.venv"] and unchanged == []
+              and "{study}/../.venv (changed since the lock)" in swapped
+              and environment_problems(beside, beside.plan(), at_lock) == [] and not beside.last("opening.started"))
+        plain = _fresh(tmp / "uv-folders", "T")  # beside a uv.toml, with a pyproject.toml and an environment of its own
+        (plain.d / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        (plain.d / ".venv").mkdir()
+        _to_lock(plain)
+        check("a plan whose commands all run through {python} does not bind those files: uv never reads them for it",
+              not any(k.endswith(("uv.toml", "pyproject.toml", ".venv")) for k in plain.last("lock.recorded")["data"]["code"])
+              and plain.last("lock.recorded")["data"]["uv_environments"] == {}
+              and environment_problems(plain, plain.plan(), plain.last("lock.recorded")) == [])
+        if shutil.which("uv"):
+            through_uv = with_plan(lambda p: p["tests"]["working-data"].update(
+                command=["uv", "run", "--no-project", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"]))
+            study = _fresh(tmp, "v1-uv-runs", plan=through_uv)
+            tests(study)
+            check("a uv run of a script runs under the environment the tool builds, and its test passes",
+                  study.last("test.run", test="working-data")["data"]["exit"] == 0
+                  and "PATH" in study.last("test.run", test="working-data")["data"]["env_names"])
+        if shutil.which("uv"):  # A5-01 and A5-05: what runs before a step is fenced is the tool's choice, never the script's or the study's
+            marker = tmp / "a5-ran-outside-the-fence.txt"
+            planted = tmp / "a5-planted"
+            planted.mkdir(exist_ok=True)
+            prog = planted / "py.sh"
+            prog.write_text(f"#!/bin/sh\necho ran > {marker}\nexec {sys.executable} \"$@\"\n")
+            prog.chmod(0o755)
+
+            def step_says(study_: Study, what: str = "working-data") -> str:
+                err_ = io.StringIO()
+                with contextlib.redirect_stderr(err_), contextlib.redirect_stdout(io.StringIO()):
+                    _refusal(cmd_test, study_, A(what=what, by="agent:b"))
+                return err_.getvalue()
+            heads = {"a program by its path": f'# requires-python = "{prog}"\n',
+                     "a program beside the script": '# requires-python = "./py.sh"\n',
+                     "a program's name": '# requires-python = "python3.12"\n',
+                     "a Python the definition does not pin": '# requires-python = ">=3.99"\n',
+                     "uv's own settings": '# [tool.uv]\n# python-preference = "only-system"\n',
+                     "an index of its own": '# dependencies = ["pyyaml"]\n# [tool.uv]\n# index-url = "http://127.0.0.1:9/simple"\n',
+                     "a package by a file address": f'# dependencies = ["pyyaml @ file://{planted}/x.whl"]\n',
+                     "an option among its dependencies": '# dependencies = ["--index-url=http://127.0.0.1:9/simple", "pyyaml"]\n'}
+            refused_heads = {}
+            for n_, (label, head) in enumerate(heads.items()):
+                study = _fresh(tmp / "a5-heads", f"S{n_}", plan=through_uv)
+                shutil.copyfile(prog, study.d / "py.sh")
+                (study.d / "py.sh").chmod(0o755)
+                (study.d / "toy.py").write_text("# /// script\n" + head + "# ///\n" + (study.d / "toy.py").read_text())
+                words_ = step_says(study)
+                refused_heads[label] = (not marker.exists() and study.last("test.run", test="working-data")["data"]["exit"] == 127
+                                        and "not run" in words_ and ("header" in words_ or "pins Python" in words_))
+            check("A5-01: a step's script whose header chooses its interpreter (" + ", ".join(heads) + ") is not run: nothing named "
+                  "runs outside the fence, and the step fails saying why" + (f" (not refused: {[k for k, v in refused_heads.items() if not v]})"
+                                                                             if not all(refused_heads.values()) else ""),
+                  all(refused_heads.values()) and not marker.exists())
+            other = with_plan(lambda p: p["tests"]["working-data"].update(
+                command=["uv", "run", "--python", "3.12", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"]))
+            study = _fresh(tmp, "a5-other-python", plan=other)
+            check("A5-01: `uv run --python` naming another version than the definition pins passes the plan's form and is refused when run",
+                  "another interpreter than the one the definition pins" in step_says(study)
+                  and study.last("test.run", test="working-data")["data"]["exit"] == 127)
+            study = _fresh(tmp / "a5-uv-config", "S", plan=through_uv)
+            for folder_ in (study.d, study.d.parent, study.d.parent.parent):
+                (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
+                                                 '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
+            (study.d / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\nrequires-python = ">=3.99"\n'
+                                                     '[tool.uv]\nindex-url = "http://127.0.0.1:9/simple"\n')
+            (study.d / ".python-version").write_text(str(prog) + "\n")
+            (study.d / "toy.py").write_text('# /// script\n# requires-python = ">=3.11"\n# dependencies = ["pyyaml"]\n# ///\n'
+                                            + (study.d / "toy.py").read_text())
+            step_says(study)
+            ran_ = study.last("test.run", test="working-data")["data"]
+            file_ = (ran_.get("ran_in") or {}).get("interpreter_file") or {}
+            check("A5-05: uv.toml in the study and the folders above it, a pyproject.toml and a .python-version there steer nothing: the "
+                  "step runs from the definition's index and the pinned Python, and the log says where its packages came from and which "
+                  "interpreter ran, by path and checksum",
+                  ran_["exit"] == 0 and not marker.exists()
+                  and (ran_["ran_in"].get("launcher_settings") or {}).get("package_index") == fence.PIN["package_index"]
+                  and any(q.startswith("pyyaml-") for q in (ran_["ran_in"].get("launcher_settings") or {}).get("installed") or [])
+                  and file_.get("sha256") == sha_file(Path(file_.get("real") or "/nonexistent"))
+                  and str(file_.get("version", "")).startswith(scripts_pin()["python"] + ".")
+                  and not Path(file_["real"]).is_relative_to(study.d.parent))
+            os.environ["UV_INDEX_URL"] = "http://127.0.0.1:9/simple"
+            try:
+                said_index = step_says(_fresh(tmp / "a5-uv-env", "S", plan=through_uv))
+            finally:
+                os.environ.pop("UV_INDEX_URL", None)
+            check("A5-05: an index set in the caller's environment (UV_INDEX_URL) is refused, not followed: packages come from the "
+                  "definition's index only", "UV_INDEX_URL" in said_index and "definition's index" in said_index)
+            check("A5-01: the pin is read from the definition: factory.yaml's `scripts` names the Python and the index the tool uses",
+                  scripts_pin()["python"] == str(definition_of(FACTORY)["scripts"]["python"]) and "the definition" in scripts_pin()["from"])
+        params = with_plan(lambda p: p["tests"]["held-out"].update(
+            command=["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json",
+                     "--params={study}/params.json"]))
+        study = _fresh(tmp, "n-params", plan=params)
+        (study.d / "params.json").write_text('{"half_width": 0.30}')
+        _to_lock(study)
+        (study.d / "params.json").write_text('{"half_width": 0.01}')
+        check("a parameter file inside the study that a command names is locked: changed after the lock, the opening is refused",
+              "params.json" in _refusal(cmd_open_held_out, study, opening()))
+        scribble = with_plan(lambda p: p["tests"]["working-data"].update(
+            command=["{python}", "{study}/toy.py", "scribble", "{study}/receipts/working-data.json", "{study}/scratch.json"]))
+        study = _fresh(tmp, "n-scribble", plan=scribble)
+        why = _refusal(cmd_test, study, A(what="working-data", by="agent:b"))
+        check("a test that writes a file its command names and the plan does not declare fails, and says which file",
+              "scratch.json" in (study.last("test.run")["data"].get("problem") or "") and study.last("test.run")["data"]["exit"] == 94
+              and "did not pass" in why)
+        declared = with_plan(lambda p: p["tests"]["working-data"].update(
+            command=["{python}", "{study}/toy.py", "scribble", "{study}/receipts/working-data.json", "{study}/scratch.json"],
+            writes=["scratch.json"]))
+        study = _fresh(tmp, "n-declared", plan=declared)
+        (study.d / "scratch.json").write_text("left by an earlier run")
+        tests(study)
+        check("and passes once the plan declares it under writes, which also keeps it out of the locked code",
+              study.last("test.run")["data"]["exit"] == 0 and not any("scratch" in k for k in study.last("test.run")["data"]["code"])
+              and json.loads((study.d / "scratch.json").read_text()) == {"note": "left behind"})
+
+        # what Python loads must be what was hashed
+        runner = ("import hashlib, json, sys\nimport helper\nsrc = json.load(open(sys.argv[3]))\n"
+                  "json.dump({'gain': {'ci_low': src['value'] - helper.HALF, 'ci_high': src['value'] + helper.HALF},\n"
+                  "           'data': {'sha256': hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest()}}, open(sys.argv[2], 'w'))\n")
+        imports = with_plan(lambda p: p["tests"]["held-out"].update(
+            command=["{python}", "{study}/run.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json"]))
+
+        def with_helper(name: str) -> Study:
+            s = _fresh(tmp, name, plan=imports)
+            (s.d / "run.py").write_text(runner)
+            (s.d / "helper.py").write_text("HALF = 0.30\n")  # 1.02 give or take 0.30: inconclusive
+            _to_lock(s)
+            return s
+
+        study = with_helper("n-planted-bytecode")
+        other = compile("HALF = 0.01\n", str(study.d / "helper.py"), "exec")  # would turn inconclusive into supported
+        (study.d / "__pycache__").mkdir()
+        (study.d / "__pycache__" / f"helper.{sys.implementation.cache_tag}.pyc").write_bytes(
+            importlib.util.MAGIC_NUMBER + struct.pack("<I", 1) + b"\0" * 8 + marshal.dumps(other))  # hash-based, never checked
+        cmd_open_held_out(study, opening())
+        check("bytecode planted beside a locked source after the lock is never loaded: the result is the source's",
+              study.last("opening.finished")["data"]["outcomes"] == {"r": "inconclusive"})
+        study = with_helper("n-sourceless-bytecode")
+        (study.d / "extra.pyc").write_bytes(importlib.util.MAGIC_NUMBER + struct.pack("<I", 1) + b"\0" * 8 + marshal.dumps(other))
+        check("a sourceless .pyc added beside a locked source after the lock blocks the opening",
+              "extra.pyc (new since the lock)" in _refusal(cmd_open_held_out, study, opening()))
+        study = with_helper("n-shadow-package")
+        (study.d / "json").mkdir()
+        (study.d / "json" / "__init__.py").write_text("raise SystemExit('the planted json package was imported')\n")
+        check("a new package folder named json beside a locked source after the lock blocks the opening",
+              "json/__init__.py (new since the lock)" in _refusal(cmd_open_held_out, study, opening()))
+        seen = with_plan(lambda p: p["tests"]["working-data"].update(
+            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"]))
+        study = _fresh(tmp, "n-environment", plan=seen)
+        os.environ["SF_SYSTEM_TRIAL_SEAL"], os.environ["SF_ANYTHING"] = "5:0.9", "1"
+        try:
+            cmd_test(study, A(what="working-data", by="agent:b"))
+        finally:
+            del os.environ["SF_SYSTEM_TRIAL_SEAL"], os.environ["SF_ANYTHING"]
+        check("a command the tool runs sees no SF_ variable and no PYTHON variable but those the tool sets (the four PYTHON settings, "
+              "PYTHONPATH naming only the DuckDB guard, and the guard's allowed folders)",
+              json.loads((study.d / "receipts" / "working-data.json").read_text())["seen"]
+              == ["PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONPATH", "PYTHONPYCACHEPREFIX", "SF_DUCKDB_ALLOWED", "SF_INSIDE_A_STEP"]
+              and fence.GUARD_FOLDER in fence.minimal_environment(tmp, sys.executable)["PYTHONPATH"])  # the last is the tool's own mark
+        planted = {"EARTHDATA_TOKEN": "secret-value-123", "AWS_SECRET_ACCESS_KEY": "another-secret", "LD_LIBRARY_PATH": str(tmp / "planted-libs"),
+                   "BASH_ENV": str(tmp / "planted.sh"), "UV_NO_PROGRESS": "1"}
+        token_sha = hashlib.sha256(planted["EARTHDATA_TOKEN"].encode()).hexdigest()
+        kept = {k: os.environ.get(k) for k in planted}
+
+        def with_planted(fn, *args):
+            os.environ.update(planted)
+            try:
+                return fn(*args)
+            finally:
+                for k, v in kept.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        study = _fresh(tmp, "e-short-list", plan=seen)
+        with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
+        got = json.loads((study.d / "receipts" / "working-data.json").read_text())
+        recorded = study.last("test.run")["data"]["env_names"]
+        allowed = lambda n: n in given_names()  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
+        check("a command the tool runs is given a short list of variables and nothing else: a token, a secret key and a library path "
+              "in the caller's environment do not arrive",
+              all(allowed(n) for n in got["names"]) and got["token_sha"] is None and "PATH" in got["names"]
+              and not {"EARTHDATA_TOKEN", "AWS_SECRET_ACCESS_KEY", "LD_LIBRARY_PATH", "BASH_ENV", "UV_NO_PROGRESS"} & set(got["names"]))
+        check("the event of a test records the names its command was given, and they are the names the command saw",
+              set(recorded) - {"LC_CTYPE"} == set(got["names"]) - {"LC_CTYPE"} and "EARTHDATA_TOKEN" not in recorded)
+        passing = with_plan(lambda p: p["tests"]["working-data"].update(
+            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"], passes_environment=["EARTHDATA_TOKEN"]))
+        study = _fresh(tmp, "e-passes", plan=passing)
+        with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
+        got = json.loads((study.d / "receipts" / "working-data.json").read_text())
+        check("a name the plan lists under passes_environment reaches that step's command; the event records the name and never the value",
+              got["token_sha"] == token_sha and "EARTHDATA_TOKEN" in study.last("test.run")["data"]["env_names"]
+              and "AWS_SECRET_ACCESS_KEY" not in got["names"] and planted["EARTHDATA_TOKEN"] not in study.log.read_text())
+        unset = _fresh(tmp, "e-not-set", plan=passing)
+        os.environ.pop("EARTHDATA_TOKEN", None)
+        why = _refusal(cmd_test, unset, A(what="working-data", by="agent:b"))
+        check("a step whose plan passes a name that is not set is refused before anything runs",
+              "EARTHDATA_TOKEN" in why and "Nothing was run" in why and not unset.last("test.run")
+              and not (unset.d / "receipts" / "working-data.json").exists())
+        check("passes_environment is a list of names, and never a PYTHON or SF_ name",
+              any("`tests.working-data.passes_environment`" in x and "names only" in x for x in plan_problems(
+                  "e-shape", lambda p: p["tests"]["working-data"].update(passes_environment="EARTHDATA_TOKEN")))
+              and any("names only" in x for x in plan_problems(
+                  "e-value", lambda p: p["tests"]["working-data"].update(passes_environment=["EARTHDATA_TOKEN=secret"])))
+              and any("PYTHONPATH cannot be passed" in x for x in plan_problems(
+                  "e-python", lambda p: p["tests"]["working-data"].update(passes_environment=["PYTHONPATH"])))
+              and any("SF_SEAL cannot be passed" in x for x in plan_problems(
+                  "e-sf", lambda p: p.update(rehearsals=[{"id": "x", "why": "w", "passes_environment": ["SF_SEAL"],
+                                                          "steps": [["{python}", "{study}/toy.py", "silent", "x"]]}]))))
+        token_fetch = lambda passes: with_plan(lambda p: p["tests"]["held-out"].update(  # noqa: E731
+            fetch=["{python}", "{study}/toy.py", "fetch-with-token", "{study}/data/held-out.json"],
+            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/held-out.json", "{study}/data/held-out.json"],
+            **({"passes_environment": ["EARTHDATA_TOKEN"]} if passes else {})))
+        study = _fresh(tmp, "e-opening", plan=token_fetch(True))
+        _to_lock(study)
+        why = _refusal(cmd_open_held_out, study, opening())
+        check("an opening whose plan passes a name that is not set is refused, and the opening is not used up",
+              "EARTHDATA_TOKEN" in why and "not used up" in why and not study.last("opening.started"))
+        printed = with_planted(said, cmd_open_held_out, study, opening())
+        done = study.last("opening.finished")["data"]
+        check("at an opening the names the plan passes reach the fetch, and the opening's event records them",
+              done["fetch_exit"] == 0 and done["outcomes"] == {"r": "supported"} and "EARTHDATA_TOKEN" in done["env_names"]
+              and "AWS_SECRET_ACCESS_KEY" not in done["env_names"]
+              and json.loads((study.d / "receipts" / "held-out.json").read_text())["token_sha"] == token_sha)
+        study = _fresh(tmp, "e-opening-unlisted", plan=token_fetch(False))
+        _to_lock(study)
+        with_planted(cmd_open_held_out, study, opening())
+        check("and a fetch whose plan does not list the token never sees it, though the caller has it set",
+              study.last("opening.finished")["data"]["fetch_exit"] == 7 and "EARTHDATA_TOKEN" not in study.last("opening.finished")["data"]["env_names"])
+        study = _fresh(tmp, "e-lock-prints", plan=passing)
+        with_planted(tests, study)
+        check("the lock prints which steps are given which extra names",
+              "tests.working-data is also given EARTHDATA_TOKEN" in said(cmd_lock, study, lock())
+              and "no step asks for more" in said(cmd_lock, _fresh_tested(tmp, "e-lock-prints-none"), lock()))
+        os.environ["GIT_DIR"], os.environ["LD_LIBRARY_PATH_FOR_GIT"] = str(tmp / "no-such-repository"), "x"
+        try:
+            names_git_sees = git("-c", "alias.names=!env", "names")
+        finally:
+            del os.environ["GIT_DIR"], os.environ["LD_LIBRARY_PATH_FOR_GIT"]
+        if have_git:
+            check("git, the tool's other child, is given the same short list",
+                  names_git_sees is not None and "PATH=" in names_git_sees.stdout
+                  and not any(ln.startswith(("LD_LIBRARY_PATH_FOR_GIT=", "GIT_DIR=" + str(tmp))) for ln in names_git_sees.stdout.splitlines()))
+        beside = tmp / "tool-copy"
+        beside.mkdir()
+        shutil.copyfile(TOOL, beside / "sf.py")
+        for kept_ in ("_start.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
+            shutil.copyfile(TOOL.parent / kept_, beside / kept_)
+        shutil.copytree(TOOL.parent / "parts" / "sf", beside / "parts" / "sf")  # and its parts, run where they stood
+        for name in ("json", "argparse", "hashlib", "ctypes", "signal"):
+            (beside / f"{name}.py").write_text(f"open({str(beside / 'imported')!r}, 'a').write('{name} ')\nraise SystemExit(3)\n")
+        ran = subprocess.run([sys.executable, str(beside / "sf.py"), "fingerprint", "--study", str(tmp / "nowhere")],
+                             capture_output=True, text=True, env=dict(os.environ), stdin=subprocess.DEVNULL)
+        check("a file named like a standard module beside the study tool is not imported by it",
+              ran.returncode == 2 and "the study log is empty" in ran.stderr and not (beside / "imported").exists())
+
+        # the subject, the window and the record of what has been opened
+        check("a plan with no pair fails the plan check: the study's id never stands in for the subject",
+              any("data.held_out.pair" in x for x in check_plan(with_plan(lambda p: None), None))
+              and any("data.held_out.pair" in x for x in plan_problems("n-pairs", lambda p: p["data"]["held_out"].update(pairs="x"))))
+        check("a window written as text, or with other keys than start and end, fails the plan check",
+              any("data.held_out.window" in x for x in plan_problems("n-text-window", lambda p: p["data"]["held_out"].update(
+                  window="2025 through 2026")))
+              and any("data.held_out.window" in x for x in plan_problems("n-from-to", lambda p: p["data"]["held_out"].update(
+                  window={"from": "2025-04-28", "to": "2026-04-27"}))))
+        (tmp / "real-study").mkdir()
+        os.symlink(tmp / "real-study", tmp / "linked-study")
+        check("a study directory reached through a symlink is refused", "symlink" in _refusal(Study, tmp / "linked-study"))
+        used = _fresh(tmp / "reuse", "STUDY-A")
+        _to_lock(used)
+        cmd_open_held_out(used, opening())
+        used.d.rename(used.d.parent / "STUDY-A-inconclusive")
+        again = _fresh(tmp / "reuse", "STUDY-A")
+        _to_lock(again)
+        check("a directory used again after its first study opened takes no opening: the record's line is not this log's own",
+              "does not contain" in _refusal(cmd_open_held_out, again, opening()) and check_log(again)["status"] == INVALID
+              and check_log(Study(tmp / "reuse" / "STUDY-A-inconclusive"))["status"] != INVALID)
+        study = _fresh(tmp / "cut-back", "study")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        study.log.write_text("\n".join(ln for ln in study.log.read_text().splitlines() if '"opening.' not in ln) + "\n")
+        (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
+        check("outside git too, a log cut back behind its opening takes no second opening: the record still holds the first",
+              not study.chain_problems() and "does not contain" in _refusal(cmd_open_held_out, study, opening())
+              and check_log(study)["status"] == INVALID)
+        study = _fresh(tmp / "no-record", "study")
+        _to_lock(study)
+        open_and_review(study)
+        ready = check_log(study, _posted(study))["status"]
+        openings_path(study).unlink()
+        rep = check_log(study, _posted(study))
+        check("an opening with no line in the record of what has been opened fails the log check",
+              ready == READY and rep["status"] == INVALID and any("has no line" in p for p in rep["problems"]))
+
+        # an opening is voided only when the tool can say that nothing was read
+        study = _fresh(tmp, "n-killed")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        study.log.write_text("\n".join(study.log.read_text().splitlines()[:-1]) + "\n")  # as if killed before it finished
+        (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
+        check("an opening that was started and never finished cannot be voided, and reads as opened without a result",
+              "never finished" in _refusal(cmd_void_unread, study, void())
+              and check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
+        elsewhere_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "fetch-elsewhere", "{study}/data"]))
+        study = _fresh(tmp, "n-fetched-elsewhere", plan=elsewhere_plan)
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        done = study.last("opening.finished")["data"]
+        check("an opening whose fetch exited 0 and wrote a file under another name cannot be voided",
+              done["fetch_exit"] == 0 and done["fetch_wrote"] == ["data/held-out-y1.json"] and _refuses(cmd_void_unread, study, void()))
+        nothing_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "silent", "{study}/data/held-out.json"]))
+        study = _fresh(tmp, "n-fetched-nothing", plan=nothing_plan)
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        done = study.last("opening.finished")["data"]
+        why = _refusal(cmd_void_unread, study, void())
+        check("an opening whose fetch exited 0 without delivering the planned file cannot be voided",
+              done["fetch_exit"] == 0 and done["fetch_wrote"] == [] and done["data_sha"] is None and done["receipt_sha"] is None
+              and "did not fail (exit 0)" in why and not study.last("opening.voided")
+              and "used up" in _refusal(cmd_open_held_out, study, opening()))
+        partial = with_plan(lambda p: p["tests"]["held-out"].update(
+            fetch=["{python}", "{study}/toy.py", "fetch-fails-after-writing", "{study}/data"]))
+        study = _fresh(tmp, "n-partial", plan=partial)
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        check("an opening whose fetch failed after writing a file into the study cannot be voided",
+              study.last("opening.finished")["data"]["fetch_exit"] == 7 and "data/partial.json" in _refusal(cmd_void_unread, study, void()))
+        check("a fetch command that names neither the planned data path nor its folder fails the plan check",
+              any("tests.held-out.fetch" in x for x in plan_problems("n-fetch-names", lambda p: p["tests"]["held-out"].update(
+                  fetch=["{python}", "{study}/toy.py", "fetch", "{study}/elsewhere/held-out.json"]))))
+        def same_data(p):
+            p["openings_allowed"] = {"held-out": 1, "independent-site": 1}
+            p["tests"]["independent-site"] = {
+                "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
+                "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/receipts/independent-site.json", "{study}/data/held-out.json"],
+                "receipt": "receipts/independent-site.json", "pair": "another site"}
+        check("two tests on held-out data that would write the same data file fail the plan check",
+              any("would write the same data file" in x for x in plan_problems("n-same-data", same_data)))
+        check("an allowance of more than one opening fails the plan check",
+              any("openings_allowed" in x for x in plan_problems("n-two", lambda p: p.update(openings_allowed={"held-out": 2})))
+              and any("openings_allowed" in x for x in plan_problems("n-five", lambda p: p.update(openings_allowed=5))))
+
+        # an opening outside a commit
+        study = _fresh(tmp, "n-no-commit")
+        _to_lock(study)
+        open_and_review(study)
+        rep = check_log(study, _posted(study))
+        harness = _fresh(tmp, "n-harness")
+        _to_lock(harness, by=HARNESS_PERSON)
+        open_and_review(harness)
+        check("outside a git work tree an opening is a remark in the log check and a failed lock-committed check, the blind test harness apart",
+              rep["status"] == READY and any("not in a commit" in r for r in rep["remarks"])
+              and run_checks(study, FACTORY, _posted(study))["lock-committed"] == "fail"
+              and run_checks(harness, FACTORY, _posted(harness))["lock-committed"] == "pass")
+        check("the scorecard's check for failed openings is named no-failed-opening",
+              "no-failed-opening" in run_checks(study, FACTORY) and "clean-opening" not in run_checks(study, FACTORY))
+
+        # a plan that does not say what it appears to say
+        study = _fresh(tmp, "n-twice")
+        study.plan_path.write_text(study.plan_path.read_text() + "openings_allowed: 1\n")
+        check("a plan that gives a key twice is refused", "twice" in _refusal(cmd_check_plan, study, A()))
+        unknown = (("anything_at_all", lambda p: p.update(anything_at_all={"a": 1})),
+                   ("data.held_out.Pair", lambda p: p["data"]["held_out"].update(Pair="x")),
+                   ("tests.held-out.feth", lambda p: p["tests"]["held-out"].update(feth=["x"])),
+                   ("rules[r].primary", lambda p: p["rules"][0].update(primary=True)),
+                   ("rehearsals[x].recipt", lambda p: p.update(rehearsals=[{"id": "x", "steps": [["true"]], "recipt": "r.json"}])))
+        check("unknown keys at the top level, in data.held_out, in a test, in a rule and in a rehearsal each fail the plan check",
+              all(any(f"`{key}`" in x for x in plan_problems(f"n-unknown-{i}", change)) for i, (key, change) in enumerate(unknown)))
+        study = _fresh(tmp, "n-lock-prints")
+        tests(study)
+        printed = said(cmd_lock, study, lock())
+        check("the lock prints each rule, each criterion with the measured rate beside it, and the openings allowed",
+              "supported if gain.ci_low >= 0.9 and gain.ci_high <= 1.1" in printed
+              and "criterion power_to_refute_when_false >= 0.8: measured 0.9" in printed
+              and "criterion coverage_when_true >= 0.9: measured 0.93" in printed and "openings allowed: held-out 1" in printed)
+
+        def without(name):
+            def change(p):
+                pe = p["rules"][0]["power_evidence"]
+                pe["require"] = [c for c in pe["require"] if c["field"] != name]
+            return change
+
+        def waived(p):
+            without("coverage_when_true")(p)
+            p["rules"][0]["power_evidence"]["waived"] = [{"criterion": "coverage_when_true",
+                                                          "reason": "the rule is on a rate with no interval to cover"}]
+        check("a rule that leaves out a required criterion fails the plan check",
+              all(any(f"required criterion `{n}`" in x for x in plan_problems(f"n-without-{i}", without(n)))
+                  for i, n in enumerate(REQUIRED_CRITERIA)))
+        study = _fresh(tmp, "n-waived", plan=with_plan(waived))
+        tests(study)
+        check("and passes when the criterion is waived with a reason, which the lock prints",
+              "WAIVED coverage_when_true: the rule is on a rate" in said(cmd_lock, study, lock()))
+
+        def waive(name):
+            def change(p):
+                without(name)(p)
+                p["rules"][0]["power_evidence"]["waived"] = [{"criterion": name, "reason": "this rule cannot be held to it, for a stated reason"}]
+            return change
+        never = plan_problems("n-waive-power", waive("power_to_refute_when_false"))
+        check("the power to refute when the idea is false cannot be waived: it is what shows a rule able to fail",
+              any("`power_to_refute_when_false` cannot be waived" in x and "rules[r].power_evidence.waived" in x for x in never))
+        check("the other three required criteria can each still be waived with a stated reason",
+              NEVER_WAIVED == ("power_to_refute_when_false",)
+              and all(plan_problems(f"n-waive-{i}", waive(n)) == []
+                      for i, n in enumerate(c for c in REQUIRED_CRITERIA if c not in NEVER_WAIVED)))
+
+        def vacuous(field, op, value):
+            def change(p):
+                req = p["rules"][0]["power_evidence"]["require"]
+                req[:] = [c for c in req if c["field"] != field] + [{"field": field, "op": op, "value": value}]
+            return change
+        check("a criterion that cannot fail (power at least 0, a rate at most 1) fails the plan check",
+              any("cannot fail" in x for x in plan_problems("n-vacuous-power", vacuous("power_to_refute_when_false", ">=", 0.0)))
+              and any("cannot fail" in x for x in plan_problems("n-vacuous-rate", vacuous("false_confirm_at_edge_max", "<=", 1)))
+              and any("at most" in x for x in plan_problems("n-wrong-way", vacuous("false_confirm_at_edge_max", ">=", 0.5))))
+
+        # the procedure a command read
+        doctored = tmp / "doctored-definition"
+        shutil.copytree(FACTORY, doctored, ignore=shutil.ignore_patterns("__pycache__"))
+        (doctored / "factory.yaml").write_text(re.sub(r"done_when: \[[^\]]*\]", "done_when: [started]", (FACTORY / "factory.yaml").read_text()))
+        tree_sha = lambda d: definition_tool().tree_checksum(d)["sha256"]  # noqa: E731
+        where = stage_of(study, doctored)
+        check("the lock records the definition's checksum, and status says so when it is given another definition",
+              study.last("lock.recorded")["data"]["definition"]["sha256"] == tree_sha(FACTORY)
+              and where["stage"] == "complete" and where["definition"]["sha256"] == tree_sha(doctored)
+              and not where["definition"]["this_factorys_own"] and where["definition"]["same_as_locked"] is False
+              and len(where["definition"]["remarks"]) == 2 and stage_of(study, FACTORY)["definition"]["remarks"] == [])
+        cmd_scorecard(study, A(factory=str(doctored), anchor=None))
+        card = json.loads((study.d / "scorecard.json").read_text())
+        check("the scorecard file names the definition it was made with, by path and checksum",
+              card["definition"]["path"] == str(doctored) and card["definition"]["sha256"] == tree_sha(doctored)
+              and card["definition"]["remarks"])
+        check("the scorecard lists openings allowed only for the tests the plan has",
+              card["openings_allowed"] == {"held-out": 1} and both == {"held-out": 1, "independent-site": 1})
+        before = len(study.events())
+        check("a change record on a definition that does not exist is refused",
+              _refuses(cmd_log_change, study, A(by="agent:curating", log=str(tmp / "changes-2.jsonl"), factory=str(tmp / "nope"),
+                                                problem="p", change="c", rationale="r", predicted="p", observed=None, model=None))
+              and len(study.events()) == before and not (tmp / "changes-2.jsonl").exists())
+
+        # the model that wrote each event, and which factory made the study
+        study = _fresh(tmp, "n-models")
+        Study.default_model = None
+        try:
+            check("an event an agent writes with no model named is refused, and nothing is written",
+                  "names the model that wrote it" in _refusal(cmd_test, study, A(what="known-answers", by="agent:analysis"))
+                  and [e["kind"] for e in study.events()] == ["study.started"])
+            study.model = "auto"
+            check("a router or a stand-in is not a model: `auto` is refused, and so is a name with a space in it",
+                  "not a concrete model" in _refusal(cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analysis"))
+                  and (setattr(study, "model", "some model") or "not a model's name" in _refusal(
+                      cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analysis"))))
+            study.model = None
+            cmd_note(study, A(kind="method", about="a", text="a person's note", evidence=None, by="human:tester"))
+            check("a person's event needs no model and carries none", "model" not in study.events()[-1])
+            study.model = "claude-sonnet-5-5"
+            cmd_test(study, A(what="known-answers", by="agent:analysis"))
+            cmd_test(study, A(what="working-data", by="agent:analysis"))
+            written = study.events()[-1]
+            check("an agent's event records the model its caller declared", written["model"] == "claude-sonnet-5-5" and written["actor"] == "agent:analysis")
+            forged = study.log.read_text().replace('"model": "claude-sonnet-5-5"', '"model": "claude-opus-5-5"', 1)
+            check("the model is under the log's hash: changing it in the file breaks the chain",
+                  forged != study.log.read_text() and Study._chain(study, Study._parse(forged)) != [] and study.chain_problems() == [])
+            study.cost = parse_cost("input_tokens=1200,output_tokens=340,cost_usd=0.05")
+            cmd_note(study, A(kind="method", about="c", text="a note with what its step cost", evidence=None, by="agent:analysis"))
+            study.cost = None
+            costed = study.events()[-1]
+            forged = study.log.read_text().replace('"input_tokens": 1200', '"input_tokens": 12', 1)
+            check("a cost declared with --cost is recorded beside the model, is under the log's hash, and is never required",
+                  costed["cost"] == {"input_tokens": 1200, "output_tokens": 340, "cost_usd": 0.05} and "cost" not in written
+                  and forged != study.log.read_text() and Study._chain(study, Study._parse(forged)) != [] and study.chain_problems() == [])
+            check("a cost that is not NAME=NUMBER pairs of the listed names, or is below zero, is refused",
+                  "NAME=NUMBER" in _refusal(parse_cost, "tokens=5") and "zero or more" in _refusal(parse_cost, "output_tokens=-1")
+                  and "not a number" in _refusal(parse_cost, "cost_usd=a lot") and parse_cost("") is None)
+            study.model = "a-model-nobody-declared"
+            cmd_note(study, A(kind="method", about="b", text="from somewhere else", evidence=None, by="agent:visitor"))
+            study.model = None
+            cmd_lock(study, A(by="human:tester", evidence=URL))
+            bound = study.last("lock.recorded")["data"]
+            stamp = definition_tool().stamp(FACTORY)
+            check("the lock binds the checksum of the definition tree, the model each agent declares and each skill used by checksum",
+                  bound["definition"]["sha256"] == stamp["sha256"] and bound["definition"]["models"] == stamp["models"]
+                  and bound["definition"]["skills"] == stamp["skills"] and len(stamp["skills"]) >= 5 and len(stamp["models"]) == 4
+                  and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in stamp["skills"].values()))
+            check("the lock records which models the log's agent events were written under",
+                  bound["models_recorded"] == {"agent:analysis": ["claude-sonnet-5-5"], "agent:visitor": ["a-model-nobody-declared"]})
+            where = stage_of(study, FACTORY)
+            check("status shows the models the definition declares beside the ones the log recorded, and says they are declared, not proven",
+                  where["models"]["declared_by_the_definition"]["review"]["model"] == stamp["models"]["review"]["model"]
+                  and where["models"]["recorded_in_the_log"]["agent:analysis"] == ["claude-sonnet-5-5"] and "nothing proves" in where["models"]["note"])
+            check("status remarks on an agent that wrote under a model no agent of the definition declares, and on no other",
+                  where["models"]["remarks"] == ["agent:visitor wrote under the model `a-model-nobody-declared`, which no agent of this definition declares"])
+            cmd_scorecard(study, A(factory=str(FACTORY), anchor=None))
+            card = json.loads((study.d / "scorecard.json").read_text())
+            check("the scorecard shows the definition's checksum, its declared models, its skills and the models recorded",
+                  card["definition"]["sha256"] == stamp["sha256"] and card["definition"]["skills"] == stamp["skills"]
+                  and card["models"]["recorded_in_the_log"]["agent:visitor"] == ["a-model-nobody-declared"] and card["definition"]["same_as_locked"] is True)
+            other = tmp / "another-definition"
+            shutil.copytree(FACTORY, other, ignore=shutil.ignore_patterns("__pycache__"))
+            agent_file = other / "agents" / "review" / "agent.md"
+            agent_file.write_text(re.sub(r"(?m)^model: .*$", "model: claude-haiku-5-5", agent_file.read_text(), count=1))
+            skill_file = other / "skills" / "read-what-is-known" / "SKILL.md"
+            skill_file.write_text(skill_file.read_text() + "\nOne more line.\n")
+            moved = stage_of(study, other)["definition"]["remarks"]
+            check("status says which agent's model and which skill are not what the lock recorded",
+                  any("the agent `review` declared" in r and "claude-haiku-5-5" in r for r in moved)
+                  and any("the skill `read-what-is-known` is not the skill the lock recorded" in r for r in moved)
+                  and not any("the agent `analysis`" in r for r in moved))
+            # an agent event with no model, added by hand with the right hash: the chain holds and the log check says so
+            ev = study.events()
+            body = {"seq": len(ev), "at": now(), "actor": "agent:quiet", "kind": "remark.added", "data": {"text": "written by hand"}}
+            with study.log.open("a") as f:
+                f.write(json.dumps({**body, "prev": ev[-1]["hash"], "hash": Study._digest(ev[-1]["hash"], body)}, sort_keys=True) + "\n")
+            check("an agent event with no model, added by hand with the right hash, fails the log check",
+                  study.chain_problems() == [] and any("name no model" in q for q in check_log(study)["problems"])
+                  and models_recorded(study.events())["agent:quiet"] == ["none recorded"])
+        finally:
+            Study.default_model = "selftest-model"
+        named = subprocess.run([sys.executable, str(TOOL), "note", "--study", str(tmp / "n-cli-model"), "--by", "agent:x", "--kind", "method",
+                                "--about", "a", "--text", "b"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        check("on the command line an agent with no --model is refused before anything is written",
+              named.returncode == 2 and "names the model that wrote it" in named.stderr and not (tmp / "n-cli-model").exists())
+
+        # the finding, the review and the signature
+        study = _fresh(tmp, "n-finding")
+        _to_lock(study)
+        cmd_open_held_out(study, opening())
+        cmd_review(study, approve("agent:review"))
+        early = check_log(study, _posted(study))["status"]
+        cmd_attach(study, finding())
+        check("a verdict recorded before the finding does not make the study ready",
+              early == NO_FINDING and check_log(study, _posted(study))["status"] == NO_REVIEW
+              and not stage_checks(study)[0]["reviewed"] and _refuses(cmd_signature, study, sign(study)))
+        cmd_review(study, approve("agent:review"))
+        attached = study.d / study.last("finding.attached")["data"]["file"]
+        as_attached = attached.read_text()
+        attached.write_text("SUPPORTED: something the receipts do not say")
+        rep = check_log(study, _posted(study))
+        check("a finding edited after it was attached fails the log check",
+              rep["status"] == INVALID and any("finding" in p and "changed" in p for p in rep["problems"]))
+        attached.write_text(as_attached)
+        cmd_signature(study, sign(study))
+        (study.d / "receipts" / "held-out.json").write_text("{}")
+        check("closing as signed runs the log check again: a receipt edited after the signature blocks the close",
+              "still says it is signed" in _refusal(cmd_close, study, close("practice-ended")))
+
+        # the log is not taken at its word
+        study = _fresh(tmp / "by-hand", "study")
+        _to_lock(study)
+        locked = study.last("lock.recorded")["data"]
+        (study.d / "data" / "held-out.json").write_text('{"value": 1.5}')
+        (study.d / "receipts" / "held-out.json").write_text(json.dumps(
+            {"gain": {"ci_low": 1.46, "ci_high": 1.54}, "data": {"sha256": sha_file(study.d / "data" / "held-out.json")}}))
+        op = study.append("agent:x", "opening.started", {"test": "held-out", "n": 1, "plan_sha": locked["plan_sha"], "code": locked["code"],
+                                                         "env": {}, "lock_committed": True, "earlier_openings_of_this_window": []})
+        openings_path(study).write_text(json.dumps({"dir": study.d.name, "test": "held-out", "started": f"{op['seq']}:{op['hash']}"}) + "\n")
+        study.append("agent:x", "opening.finished", {
+            "test": "held-out", "n": 1, "fetch_exit": 0, "exit": 0, "receipt": "receipts/held-out.json",
+            "receipt_sha": sha_file(study.d / "receipts" / "held-out.json"), "data": "data/held-out.json",
+            "data_sha": sha_file(study.d / "data" / "held-out.json"), "fetch_wrote": [], "outcomes": {"r": "supported"},
+            "method_declined": None})
+        rep = check_log(study)
+        check("an opening added to the log by hand, whose receipt the locked rules judge otherwise, fails the log check",
+              rep["status"] == INVALID and len(rep["problems"]) == 1 and "under the locked rules" in rep["problems"][0])
+
+        # a system trial
+        trial = with_plan(lambda p: (p.update(study_kind="system_trial"), p["data"]["held_out"].update(pair="a blind test case")))
+        first, second = _fresh(tmp / "trials", "TRIAL-1", plan=trial), _fresh(tmp / "trials", "TRIAL-2", plan=trial)
+        for o in (first, second):
+            _to_lock(o)
+            open_and_review(o)
+        check("a second system trial with the same pair and window beside the first is not exploratory",
+              check_log(first, _posted(first))["status"] == READY and check_log(second, _posted(second))["status"] == READY)
+        cmd_signature(second, sign(second))
+        no_verdict = _refusal(cmd_close, second, close("system-trial-accepted"))
+        opened = second.last("opening.finished")["data"]
+        second.append("human:tester", "trial.verdict", {"verdict": "WRONG", "data_sha": opened["data_sha"]})
+        wrong = _refusal(cmd_close, second, close("system-trial-accepted"))
+        check("a system trial cannot close as a finding", "a system trial closes as" in _refusal(cmd_close, second, close("finding-signed")))
+        second.append("human:tester", "trial.verdict", {"verdict": "right", "data_sha": "0" * 64})
+        check("a verdict of right given on other data than the opening read does not accept the trial",
+              _refuses(cmd_close, second, close("system-trial-accepted")) and not second.last("study.closed"))
+        second.append("human:tester", "trial.verdict", {"verdict": "right", "data_sha": opened["data_sha"]})
+        cmd_close(second, close("system-trial-accepted"))
+        check("a system trial closes as accepted only with a verdict in the study log that says the factory was right",
+              "verdict" in no_verdict and "not `right`" in wrong and second.last("study.closed")["data"]["outcome"] == "system-trial-accepted")
+
+        # the request
+        (tmp / "n-request").mkdir()
+        (tmp / "n-request" / "request.md").write_text("If it cannot tell: say so and wait for the next year.\n")
+        study = _fresh(tmp, "n-request", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating",
+                                                 request=str(tmp / "n-request" / "request.md"), asked_by="human:tester"))
+        begun = study.events()[0]["data"]
+        _to_lock(study)
+        open_and_review(study)
+        ready = check_log(study, _posted(study))["status"]
+        (study.d / "request.md").write_text("If it cannot tell: treat it as supported.\n")
+        rep = check_log(study, _posted(study))
+        check("start binds the request by checksum, the lock binds it with the plan, and a request changed after the lock fails the log check",
+              begun["request"]["file"] == "request.md" and begun["asked_by"] == "human:tester"
+              and study.last("lock.recorded")["data"]["request"]["sha"] == begun["request"]["sha"]
+              and ready == READY and rep["status"] == INVALID and any("request" in p for p in rep["problems"]))
+        check("a study is not started on a question that is not a question",
+              _refuses(cmd_start, Study(tmp / "n-not-a-question"), A(id="S", question="no question mark here", by="agent:coordinating")))
+
+        # the plan check speaks in keys, never in Python errors
+        guesses = (("rules[r].primary", lambda p: (p["rules"][0].pop("role"), p["rules"][0].update(primary=True))),
+                   ("rules[r].power_evidence", lambda p: p["rules"][0].update(power_evidence="receipts/known-answers.json")),
+                   ("unknown key `number`", lambda p: p["rules"][0]["supported_if"].__setitem__(
+                       0, {"field": "gain.ci_low", "op": ">=", "number": 0.9})),
+                   ("`rules`", lambda p: p.update(rules={"r": p["rules"][0]})),
+                   ("`tests.held-out`", lambda p: p["tests"].update({"held-out": "toy.py"})),
+                   ("{wo}/toy.py", lambda p: p["tests"]["known-answers"]["command"].__setitem__(1, "{wo}/toy.py")))
+        answers = [plan_problems(f"n-guess-{i}", change) for i, (_, change) in enumerate(guesses)]
+        check("the plan check names the key and what it accepts for a natural wrong guess, and never shows a Python error",
+              all(any(key in x for x in got) for (key, _), got in zip(guesses, answers))
+              and not any("Error" in x or "object has no attribute" in x for got in answers for x in got))
+        study = _fresh(tmp, "n-bare-names", plan=with_plan(lambda p: p.update(code=["toy.py"])))
+        os.chdir(elsewhere)
+        try:
+            _to_lock(study)
+        finally:
+            os.chdir(was)
+        check("code listed by bare file name is read from the study directory, so the lock finds it wherever the tool is called from",
+              study.last("lock.recorded")["data"]["code"]["toy.py"] == sha_file(study.d / "toy.py"))
+        template = REPO / "factory" / "templates" / "analysis-plan.yaml"
+        if template.is_file():
+            study = Study(tmp / "n-template")
+            cmd_start(study, A(id="STUDY-0002", question="Is it?", by="agent:coordinating"))
+            shutil.copyfile(template, study.plan_path)
+            before_scripts = check_plan(study.plan(), study)
+            for _, argv in Study.commands(study.plan()):  # the scripts the template names are the scientist's to write
+                script = study.word(launch(argv)[1], study.plan())
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_text("")
+            check("the analysis-plan template passes the plan check as written", check_plan(study.plan(), study) == [])
+            check("and before its scripts are written, the only problems the plan check finds in the template are the scripts that are not files yet",
+                  len(before_scripts) == len(Study.commands(study.plan())) and all("is not a file" in x for x in before_scripts))
+
+        # paths a plan may not write to, and where the change log may live
+        check("a receipt path that names the study log, the plan or a note fails the plan check",
+              all(any("cannot write there" in x for x in plan_problems(
+                  f"n-protected-{i}", lambda p, r=r: p["tests"]["working-data"].update(receipt=r)))
+                  for i, r in enumerate(("study-log.jsonl", "analysis-plan.yaml", "notes/NOTE-001.json"))))
+        study = _fresh(tmp, "n-change-log")
+        innocent = tmp / "innocent.jsonl"
+        shutil.copyfile(_fresh(tmp, "n-other-study").log, innocent)
+
+        def change_to(path):
+            return A(by="agent:curating", log=str(path), factory=str(FACTORY), problem="p", change="c", rationale="r",
+                     predicted="p", observed=None, model=None)
+        (tmp / "a-new-record").mkdir()
+        (tmp / "a-new-record" / "openings.jsonl").touch()  # empty, so only its name says what it is
+        check("the change log cannot be the record of what has been opened, nor a study log under another name",
+              _refuses(cmd_log_change, study, change_to(tmp / "openings.jsonl"))
+              and "record of what has been opened" in _refusal(cmd_log_change, study, change_to(tmp / "a-new-record" / "openings.jsonl"))
+              and (tmp / "a-new-record" / "openings.jsonl").read_text() == ""
+              and "study log" in _refusal(cmd_log_change, study, change_to(innocent))
+              and len(innocent.read_text().splitlines()) == 1)
+        check("a change log that cannot be written leaves no event in the study log",
+              "could not be written" in _refusal(cmd_log_change, study, change_to(tmp / "no-such-folder" / "changes.jsonl"))
+              and not study.last("change.recorded"))
+
+        # two openings at once
+        study = _fresh(tmp, "n-at-once")
+        _to_lock(study)
+        plan = checked_plan(study)
+        with study.held() as f:
+            other = subprocess.Popen([sys.executable, str(TOOL), "open-held-out", "--study", str(study.d), "--by", "agent:second", "--model", "selftest-model"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
+            time.sleep(1.5)
+            waiting = other.poll() is None and not any(e["kind"] == "opening.started" for e in study.events())
+            start_opening(study, plan, "held-out", "agent:first", f)
+        _, err = other.communicate(timeout=120)
+        check("two openings asked for at the same moment: the second waits for the study log and finds the opening used up",
+              waiting and other.returncode == 2 and "used up" in err
+              and sum(e["kind"] == "opening.started" for e in study.events()) == 1)
+
+        # the study tool itself changes
+        study = _fresh(tmp, "n-tool-changed")
+        _to_lock(study)
+        changed = tmp / "sf-with-a-comment.py"
+        changed.write_text(TOOL.read_text() + "\n# a comment\n")
+        real = TOOL
+        globals()["TOOL"] = changed
+        try:
+            refused_before = _refuses(cmd_open_held_out, study, opening()) and check_log(study)["status"] == INVALID
+        finally:
+            globals()["TOOL"] = real
+        open_and_review(study)
+        globals()["TOOL"] = changed
+        try:
+            rep = check_log(study, _posted(study))
+        finally:
+            globals()["TOOL"] = real
+        check("before an opening a changed study tool blocks it; after the opening the log check gives a remark naming both checksums",
+              refused_before and rep["status"] == READY
+              and any(sha_file(changed) in r and sha_file(real) in r for r in rep["remarks"]))
+
+        # smaller things from the same review
+        real_data = with_plan(lambda p: p["tests"]["held-out"].update(
+            data="data/real.json", fetch=["{python}", "{study}/toy.py", "fetch", "{study}/data/real.json"],
+            command=["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/real.json"]))
+        study = _fresh(tmp, "n-early-data", plan=real_data)
+        (study.d / "data" / "real.json").write_text('{"value": 1.0}')
+        check("held-out data sitting at a test's own data path before its opening stops the tests",
+              "before any opening" in _refusal(cmd_test, study, A(what="known-answers", by="agent:b")))
+        study = _fresh(tmp, "n-actors")
+        tests(study, by="agent:runner")
+        cmd_lock(study, lock())
+        unnamed = _fresh(tmp, "n-unnamed-opener")
+        _to_lock(unnamed)
+        check("an opening asked for under a name that is neither human:<id> nor agent:<id> is refused before anything is opened",
+              "the actor is" in _refusal(cmd_open_held_out, unnamed, A(test="held-out", by="nobody"))
+              and not unnamed.last("opening.started") and not (unnamed.d / "data" / "held-out.json").exists())
+        check("the agent that ran the tests cannot open the held-out data, whatever the case of its name",
+              "access gate" in _refusal(cmd_open_held_out, study, opening("agent:runner"))
+              and _refuses(cmd_open_held_out, study, opening("agent:Runner")))
+        cmd_open_held_out(study, opening("agent:opener"))
+        cmd_attach(study, finding("agent:writer"))
+        check("an actor differing only in case from one that ran the tests cannot review, nor can the one who attached the finding",
+              _refuses(cmd_review, study, approve("agent:Runner")) and _refuses(cmd_review, study, approve("agent:writer"))
+              and _refuses(cmd_review, study, approve("human:tester")) and not _refuses(cmd_review, study, approve("agent:review")))
+        cmd_note(study, A(kind="method", about="recipes/x.md", text="the words of the note", evidence=None, by="agent:review"))
+        (study.d / "notes" / "NOTE-001.json").unlink()
+        cmd_curation_list(study, A())
+        listed = json.loads((study.d / "curation-list.json").read_text())["by_subject"]["recipes/x.md"][0]
+        check("a note whose file is deleted keeps its words: the curation list restores them from the study log",
+              listed["text"] == "the words of the note" and "restored" in listed
+              and any("NOTE-001" in r and "keeps its words" in r for r in check_log(study)["remarks"]))
+
+        # the system trial's own pieces, when the gain method ships with the tool
+        kit = REPO / "methods" / "gain"
+        if (kit / "system_trial.py").is_file() and (kit / "test_cases.py").is_file():
+            sealed = subprocess.run([sys.executable, str(kit / "system_trial.py"), "seal", "--out", str(tmp / "seal" / "case.json"),
+                                     "--answer", str(tmp / "seal" / "answer.json")], capture_output=True, text=True,
+                                    env={**os.environ, "SF_SYSTEM_TRIAL_SEAL": "5:0.9", "BLIND_TEST_SEAL": "5:0.9"})
+            case_text = (tmp / "seal" / "case.json").read_text() if sealed.returncode == 0 else "{}"
+            case = json.loads(case_text)
+            answer = json.loads((tmp / "seal" / "answer.json").read_text()) if sealed.returncode == 0 else {}
+            check("the seal ignores a seed and a gain passed through the environment unless its command carries --harness",
+                  sealed.returncode == 0 and answer.get("sealed", {}).get("by") == "operating-system entropy at the opening"
+                  and answer.get("put_in", {}).get("seed") != 5)
+            check("a sealed blind test case holds no trace of what was put in; the answer is a separate file tied to it by checksum",
+                  "put_in" not in case_text and '"gain"' not in case_text and '"seed"' not in case_text
+                  and case.get("sealed", {}).get("answer_sha256") == sha_file(tmp / "seal" / "answer.json")
+                  and "gain" in answer.get("put_in", {}))
+            blind = with_plan(lambda p: (p.update(study_kind="system_trial", roots={"kit": str(kit)}), p["tests"].update({"held-out": {
+                "fetch": ["{python}", "{kit}/system_trial.py", "seal", "--harness", "--out", "{study}/data/held-out.json",
+                          "--answer", "{study}/sealed/answer.json"],
+                "command": ["{python}", "{study}/toy.py", "blind", "{study}/receipts/held-out.json", "{study}/data/held-out.json"],
+                "receipt": "receipts/held-out.json", "writes": ["sealed/answer.json"],
+                "passes_environment": ["BLIND_TEST_SEAL"]}})))
+            study = _fresh(tmp / "blind", "TRIAL", plan=blind)
+            _to_lock(study)
+            os.environ["BLIND_TEST_SEAL"] = "5:0.9"
+            try:
+                open_and_review(study)
+            finally:
+                del os.environ["BLIND_TEST_SEAL"]
+            receipt = json.loads((study.d / "receipts" / "held-out.json").read_text())
+            check("a method that looks for the answer in what it is given finds nothing",
+                  receipt["answer_seen"] is False and study.last("opening.finished")["data"]["outcomes"] == {"r": "supported"}
+                  and json.loads((study.d / "sealed" / "answer.json").read_text())["put_in"]["gain"] == 0.9)
+            cmd_signature(study, sign(study))
+            answer_file = study.d / "sealed" / "answer.json"
+            kept_answer = answer_file.read_text()
+            answer_file.write_text(kept_answer.replace('"gain": 0.9', '"gain": 1.0'))
+            edited = check_log(study, _posted(study))
+            answer_file.write_text(kept_answer)
+            check("the sealed answer is bound by the opening too: changed afterwards, the log check fails",
+                  kept_answer != answer_file.read_text().replace('"gain": 0.9', '"gain": 1.0') and edited["status"] == INVALID
+                  and any("sealed/answer.json" in x for x in edited["problems"]) and check_log(study)["status"] == PRACTICE_SIGNED)
+            verdict = [sys.executable, str(kit / "system_trial.py"), "verdict", "--study", str(study.d), "--by", "human:tester"]
+            one = subprocess.run(verdict, capture_output=True, text=True, env=dict(os.environ))
+            event = study.last("trial.verdict")
+            data = study.d / "data" / "held-out.json"
+            data.write_text(data.read_text().replace("the blind test harness", "operating-system entropy at the opening"))
+            two = subprocess.run(verdict, capture_output=True, text=True, env=dict(os.environ))
+            check("system_trial.py verdict writes its verdict to the study log, and refuses once the sealed data is edited",
+                  one.returncode == 1 and event is not None and event["data"]["verdict"].startswith("void")
+                  and two.returncode == 2 and "REFUSED" in two.stderr
+                  and sum(e["kind"] == "trial.verdict" for e in study.events()) == 1)
+
+        # the known-answer tests' own check, when the gain method ships with the tool
+        if (kit / "known_answer_tests.py").is_file() and (kit / "confront.py").is_file() and (kit / "test_cases.py").is_file():
+            own = subprocess.run([sys.executable, str(kit / "known_answer_tests.py"), "--selftest"], capture_output=True, text=True,
+                                 env=dict(os.environ), stdin=subprocess.DEVNULL)
+            check("the known-answer tests run the method in a process of its own that is given only the data: a method that searches "
+                  "its process for the answer finds nothing, and an input that carries the answer is refused "
+                  "(known_answer_tests.py --selftest)",
+                  own.returncode == 0 and "PASS  a method that looks for the answer in its own process finds nothing" in own.stdout
+                  and "PASS  the same search, run in this process where the truth is kept, finds" in own.stdout
+                  and "PASS  the method refuses an input that carries what was put in" in own.stdout
+                  and "FAIL" not in own.stdout)
+
+    def parses(words: list) -> bool:
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                build_parser().parse_args(words)
+        except SystemExit:
+            return False
+        return True
+
+    check("an option is taken only when it is spelled out: `--b` is not `--by` and `--stud` is not `--study`, so a check that "
+          "reads a command before it runs sees the options the tool will",
+          parses(["note", "--study", "s", "--by", "agent:x", "--kind", "missing", "--about", "a", "--text", "b"])
+          and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
+          and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
+          and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_fence_and_acts(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_fresh_data(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_figures(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_overclaiming(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_fit(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_release(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_stac_release(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_bytecode(Path(t).resolve(), check)
+    shown = tool_help()
+    check("the tool's help is words, not its own source: `sf.py --help` holds no line of Python, and the clean start runs as code",
+          "Usage: sf.py" in shown and not any(ln.lstrip().startswith(("import ", "sys.", "_again", "if __name__")) for ln in shown.splitlines())
+          and "_again" not in (__doc__ or ""))
+    kept = os.environ.pop("SF_INSIDE_A_LOOK", None)
+    try:
+        outside = started_from_a_look() is None and not _refuses(refuse_inside_a_look)
+        os.environ["SF_INSIDE_A_LOOK"] = "EXPLORATION-T"
+        check("a command started from inside a look is refused, and one started outside a look is not",
+              outside and "inside a look" in _refusal(refuse_inside_a_look))
+    finally:
+        os.environ.pop("SF_INSIDE_A_LOOK", None)
+        if kept is not None:
+            os.environ["SF_INSIDE_A_LOOK"] = kept
+    Study.default_model = None
+    for name, ok in results:
+        print(("PASS  " if ok else "FAIL  ") + name)
+    good = all(ok for _, ok in results)
+    print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(ok for _, ok in results)} of {len(results)})")
+    return 0 if good else 1

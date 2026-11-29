@@ -1,0 +1,316 @@
+# Part of tools/sf.py: what explore.py uses too: the fit note, the overclaiming check, the contribution statement. Not a tool and not a module of its own: sf.py runs this file from its source
+# text in its own globals at the place it stood (`_part("shared")`), so every name here is the tool's and the tool's are its.
+
+# ---- the fit note: how well a question suits agents, written at intake ----------
+FIT_KEYS = {"answer_is": ("exact", "checkable", "a judgement"), "data_at_hand": ("yes", "partly", "no"),
+            "mostly": ("computation", "reading", "judgement"), "person_must_supply": None,
+            "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None}
+FIT_WORK_STARTED = ("look.run", "test.run", "rehearsal.run")  # a fit note is written before any of these
+
+
+def fit_words(fit):
+    """A fit note as words: YAML reads an unquoted yes or no as true or false, and the note means the word."""
+    if not isinstance(fit, dict):
+        return fit
+    return {k: ({True: "yes", False: "no"}[v] if isinstance(v, bool) and k == "data_at_hand" else v) for k, v in fit.items()}
+
+
+def fit_problems(fit) -> list:
+    """Why a fit note is not complete, in words. It is advice to a person: these are the parts it must have, and nothing more."""
+    fit = fit_words(fit)
+    if not isinstance(fit, dict):
+        return ["a fit note is a mapping with the keys " + ", ".join(FIT_KEYS)]
+    p = [f"`{k}` is missing" for k in FIT_KEYS if k not in fit] + [f"`{k}` is not a key of a fit note" for k in fit if k not in FIT_KEYS]
+    for k, allowed in FIT_KEYS.items():
+        if k not in fit:
+            continue
+        if allowed and fit[k] not in allowed:
+            p.append(f"`{k}` is one of {', '.join(allowed)}")
+        elif not allowed and (not isinstance(fit[k], str) or len(fit[k].split()) < 3):
+            p.append(f"`{k}` is a sentence, in words")
+    return p
+
+
+def record_fit(log_owner, ev: list, by: str, file: str) -> dict:
+    """Read a fit note, check it, and return what the event records. The note blocks nothing; it is refused only when it is
+    incomplete or late (once work has started it is no longer a note at intake)."""
+    started = [e for e in ev if e["kind"] in FIT_WORK_STARTED]
+    if started:
+        raise Refused(f"work has started ({started[0]['kind']} at event {started[0]['seq']}): a fit note is written at intake, before the first "
+                      "look or test. It is advice to the person and never blocks the work, so the work goes on without it")
+    try:
+        fit = fit_words(yaml.safe_load(Path(file).read_text()))
+    except (OSError, yaml.YAMLError) as e:
+        raise Refused(f"the fit note cannot be read as YAML ({e})")
+    problems = fit_problems(fit)
+    if problems:
+        raise Refused("the fit note is not complete: " + "; ".join(problems))
+    return {**{k: " ".join(str(fit[k]).split()) for k in FIT_KEYS}, "file_sha256": sha_file(Path(file)),
+            "is": "advice to the person from intake; it blocks nothing"}
+
+
+def fit_in_words(e: dict | None) -> list:
+    if not e:
+        return ["No fit note was written at intake: nothing records how well the question suits agents or what it needs from a person."]
+    d = e["data"]
+    return [f"**{d['verdict']}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
+            f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
+            f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
+            "This is advice from intake; it blocked nothing."]
+
+
+def cmd_fit(study: Study, a) -> None:
+    """The coordinating agent's fit note at intake: how well the question suits agents, a verdict, and what it needs from a person."""
+    study.check_actor(a.by)
+    ev = study.events()
+    if not ev:
+        raise Refused("the study is not started; start it with the request, then write the fit note before the first test")
+    data = record_fit(study, ev, a.by, a.file)
+    study.append(a.by, "fit.noted", data)
+    print("fit note recorded (advice, it blocks nothing): " + " ".join(fit_in_words(study.last("fit.noted"))[:1]))
+
+
+# ---- the overclaiming check: words that claim more than the work can show ----------
+UNCERTAINTY_KEYS = ("se", "stderr", "standard_error", "sd", "sigma", "uncertainty", "half_width")
+DECIMAL = re.compile(r"(?<![\d.])\d+\.\d+(?![\d.])")
+PLUS_MINUS = re.compile(r"(?<![\d.])(\d+\.\d+)\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?)(?![\d.])")
+TOOL_SECTION = "## Who did what, from the logs"  # what the tool adds to a finding: its own words, not the author's
+
+
+def overclaiming_listing(factory: Path, applies_to: str) -> tuple:
+    """(the scorer's name, its list of phrases) for the overclaiming check that applies to a study or an exploration; (None, None)
+    when the definition has none. The list is the factory's own file, which people may edit."""
+    for f in sorted((Path(factory) / "scorers").glob("*/scorer.md")):
+        try:
+            fm = definition_tool().front_matter(f.read_text())[0]
+        except (OSError, ValueError, yaml.YAMLError):
+            continue
+        if fm.get("check") == "overclaiming" and fm.get("applies_to", "study") == applies_to and fm.get("phrases"):
+            try:
+                return f.parent.name, yaml.safe_load((Path(factory) / "scorers" / str(fm["phrases"])).read_text()) or {}
+            except (OSError, yaml.YAMLError):
+                raise Refused(f"the overclaiming check {f.parent.name} names a list of phrases that cannot be read: run check_factory.py")
+    return None, None
+
+
+def decimals(number: str) -> int:
+    return len(number.partition(".")[2])
+
+
+def allowed_decimals(u: float, beyond: int) -> int:
+    return max(0, -math.floor(math.log10(abs(u)))) + beyond if u else 99
+
+
+def with_uncertainty(obj, out=None) -> list:
+    """(value, uncertainty) for every number a receipt gives beside an interval or an uncertainty, all the way down."""
+    out = [] if out is None else out
+    if isinstance(obj, dict):
+        u = next((float(obj[k]) for k in UNCERTAINTY_KEYS if is_num(obj.get(k)) and float(obj[k]) > 0), None)
+        if u is None and is_num(obj.get("ci_low")) and is_num(obj.get("ci_high")) and obj["ci_high"] > obj["ci_low"]:
+            u = (float(obj["ci_high"]) - float(obj["ci_low"])) / 2
+        if u is not None:
+            out += [(float(v), u) for k, v in obj.items() if is_num(v) and k not in UNCERTAINTY_KEYS]
+        for v in obj.values():
+            with_uncertainty(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            with_uncertainty(v, out)
+    return out
+
+
+def overclaiming_flags(text: str, listing: dict, supported: bool, what: str, receipts: tuple = ()) -> list:
+    """Every phrase of the list in the text, and every number stated more finely than its uncertainty supports, each with the
+    line it stands on: [{what, line, phrase, why}]. A warning: nothing is refused on it."""
+    out, beyond = [], int(((listing or {}).get("precision") or {}).get("digits_beyond_uncertainty") or 1)
+    pairs = [pv for r in receipts for pv in with_uncertainty(r)]
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.strip() == TOOL_SECTION:
+            break
+        for ph in (listing or {}).get("phrases") or []:
+            m = re.search(r"\b(?:" + str(ph["pattern"]) + r")\b", line, re.I)
+            if not m or (ph.get("when") == "not-supported" and supported) or (ph.get("unless") and re.search(str(ph["unless"]), line, re.I)):
+                continue
+            out.append({"what": what, "line": n, "phrase": m.group(0), "why": ph["why"]})
+        for m in PLUS_MINUS.finditer(line):
+            if decimals(m.group(1)) > allowed_decimals(float(m.group(2)), beyond):
+                out.append({"what": what, "line": n, "phrase": m.group(0),
+                            "why": f"stated to {decimals(m.group(1))} decimals beside an uncertainty of {m.group(2)}, which supports {allowed_decimals(float(m.group(2)), beyond)}"})
+        for m in DECIMAL.finditer(line):
+            t = m.group(0)
+            for v, u in pairs:
+                if abs(float(t) - v) <= 0.5 * 10 ** -decimals(t) + 1e-12 and decimals(t) > allowed_decimals(u, beyond):
+                    out.append({"what": what, "line": n, "phrase": t, "why": f"stated to {decimals(t)} decimals; the receipt's uncertainty beside it "
+                                f"({u:.3g}) supports {allowed_decimals(u, beyond)}"})
+                    break
+    return out
+
+
+def flags_in_words(flags: list) -> list:
+    return [f"{f['what']}, line {f['line']}: `{f['phrase']}`: {f['why']}" for f in flags]
+
+
+def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> dict | None:
+    """The overclaiming check of a study: the finding in force and the reviews after the opening. None when the definition has no
+    such check; `pending` when there is no finding yet."""
+    name, listing = overclaiming_listing(factory, "study")
+    if not name:
+        return None
+    ev = study.events() if ev is None else ev
+    att = attached_finding(ev)
+    if not att:
+        return {"scorer": name, "result": "pending", "flags": []}
+    finished = [e for e in ev if e["kind"] == "opening.finished"]
+    try:
+        primary = [r["id"] for r in study.plan()["rules"] if r.get("role", "secondary") == "primary"]
+    except (Refused, KeyError, TypeError):
+        primary = []
+    outcomes = finished[-1]["data"].get("outcomes") or {} if finished else {}
+    supported = bool(primary) and all(outcomes.get(r) == "supported" for r in primary)
+    receipts = []
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        receipts.append(json.loads((study.d / finished[-1]["data"]["receipt"]).read_text()))
+    flags = overclaiming_flags((study.d / att["data"]["file"]).read_text(errors="replace"), listing, supported, att["data"]["file"], tuple(receipts))
+    for e in ev:
+        if e["kind"] == "review.verdict" and e["seq"] > att["seq"] and (study.d / e["data"]["file"]).is_file():
+            flags += overclaiming_flags((study.d / e["data"]["file"]).read_text(errors="replace"), listing, supported, e["data"]["file"], tuple(receipts))
+    return {"scorer": name, "result": "warn" if flags else "pass", "flags": flags, "supported": supported}
+
+
+# ---- who did each step: a contribution statement drawn from the logs ----------
+WORK = (  # (the kind of work, in words; the kinds of event that are that work)
+    ("asking the question", ("study.started", "exploration.started")),
+    ("the fit note at intake", ("fit.noted",)),
+    ("choosing the fresh data", ("fresh-data.proposed",)),
+    ("exploring", ("knowledge.listed", "knowledge.read", "look.run", "look.refused", "choice.recorded", "lead.recorded", "lead.corrected")),
+    ("planning and testing the method", ("test.run", "rehearsal.run", "held-out.changed")),
+    ("reviewing", ("review.verdict",)),
+    ("the so what", ("so-what.asked", "so-what.recorded")),
+    ("coordinating", ("reviewer.named", "handed.over", "lock.requested", "signature.requested", "exploration.ended", "study.closed")),
+    ("the lock", ("lock.recorded",)),
+    ("the opening", ("opening.started", "opening.finished", "opening.voided")),
+    ("writing the finding", ("finding.attached",)),
+    ("the signature", ("signature.recorded",)),
+    ("raising notes and drafting knowledge", ("note.raised", "note.resolved")),
+    ("asking the platform", ("act.verification", "so-what.verification")),
+)
+LOG_CANNOT_SHOW = ("What the logs cannot show. They record who wrote each event and nothing else: the thinking that left no event (choosing "
+                   "the problem, the conversations, what was read outside the tools, a person steering an agent in its chat) is not in them. "
+                   "An agent's model is the name its caller declared, and nothing checks it. A person's name typed at a command line (practice) "
+                   "shows nothing about who acted; an act on the platform names the accounts the platform confirmed when asked now, and names a "
+                   "tool was handed are shown as handed, with their standing.")
+
+
+def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
+    """An event's actor as a reader of a paper would want it: a person by the account the platform confirmed when asked now,
+    names a tool was handed as handed (with the standing they have), or an agent by its role and the model it declared."""
+    actor, d = str(e["actor"]), e.get("data") or {}
+    answer = (live or {}).get(e.get("hash")) if e.get("hash") else None
+    if e.get("kind") in ("act.verification", "so-what.verification"):
+        base = (f"{actor} (an AI agent, model {e.get('model') or 'not recorded'} as declared)" if actor.startswith("agent:") else
+                f"{actor} (a person, by the name typed)" if actor.startswith("human:") else f"{actor} (the name the job runs under)")
+        return base + ", asking the platform: a note of what was asked and when, which proves nothing by itself"
+    if actor.startswith("platform:"):
+        if d.get("comment"):
+            return (f"{d['comment']['author']} (an account on {actor[9:]}, by a comment, " + ("confirmed by the platform asked now)" if counts(answer) else
+                    "as the job that recorded it was handed it, not confirmed by the platform; standing: comment recorded, person not verified)"))
+        if counts(answer):
+            people = [p.get("login") for p in (answer.get("told") or {}).get("approved_by") or []]
+            return (", ".join(people) or "nobody named") + f" (accounts on {actor[9:]}, by approving a pull request, confirmed by the platform asked now)"
+        people = ((d.get("merge") or {}).get("people") or {}).get("approved") or []
+        return ("names handed to the tool with the merge: " + (", ".join(people) or "none") + f" (said to be accounts on {actor[9:]} that approved "
+                f"a pull request; not confirmed by the platform; standing: {MERGE_FOUND})")
+    if actor.startswith("agent:"):
+        name = actor[6:]
+        role = next((r for r in roles if name == r or name.startswith((r + "-", r + "_"))), None)
+        return f"{actor} (an AI agent{', the ' + role + ' role' if role else ''}, model {e.get('model') or 'not recorded'} as declared)"
+    return f"{actor} (a person, by the name typed)"
+
+
+def contribution(logs: list, roles: tuple, extra: list | None = None, live: dict | None = None) -> dict:
+    """{"rows": [{work, who, events}], "paragraph": words, "cannot_show": words} from one or more logs, each (what, events).
+    `extra` are events that are not in a log but name who did a step (the proposal of the fresh data). `live` maps an
+    event's hash to the platform's answer about it asked now: only such an answer names a person as confirmed."""
+    events = [e for _what, ev in logs for e in ev] + list(extra or [])
+    rows = []
+    for work, kinds in WORK:
+        count_by = {}
+        for e in events:
+            if e["kind"] in kinds and not (e["kind"] == "note.resolved" and work != "raising notes and drafting knowledge"):
+                who = who_in_words(e, roles, live)
+                count_by[who] = count_by.get(who, 0) + 1
+        rows.append({"work": work, "who": [{"actor": w, "events": n} for w, n in count_by.items()]})
+    started = next((e for e in events if e["kind"] in ("study.started", "exploration.started")), None)
+    asked = (started or {}).get("data", {}).get("asked_by") if started else None
+    said = []
+    for r in rows:
+        if r["who"]:
+            said.append(f"{r['work']}: " + "; ".join(f"{w['actor']}, {w['events']} event{'s' if w['events'] != 1 else ''}" for w in r["who"]))
+    para = ("Contributions, from the logs. " + (f"The question was asked by {asked}. " if asked else
+                                               "The request names nobody as having asked; the logs show who started the work. ")
+            + ". ".join(x[0].upper() + x[1:] for x in said) + ". "
+            + "Steps with no event yet: " + (", ".join(r["work"] for r in rows if not r["who"]) or "none") + ".")
+    return {"rows": rows, "paragraph": para, "cannot_show": LOG_CANNOT_SHOW, "logs": [w for w, _ in logs]}
+
+
+def contribution_lines(c: dict, title: str) -> list:
+    out = [f"# Who did what: {title}", "", c["paragraph"], "", "| Kind of work | Who, as the log records them | Events |", "|---|---|---|"]
+    for r in c["rows"]:
+        for w in r["who"] or [{"actor": "no event yet", "events": 0}]:
+            out.append(f"| {r['work']} | {w['actor']} | {w['events']} |")
+    return out + ["", c["cannot_show"], "", "Drawn from: " + ", ".join(c["logs"]) + ".", ""]
+
+
+def roles_of(factory: Path) -> tuple:
+    return tuple(sorted((p.name for p in (Path(factory) / "agents").iterdir() if (p / "agent.md").is_file()), key=len, reverse=True)) \
+        if (Path(factory) / "agents").is_dir() else ()
+
+
+def exploration_log_of(study: Study, ev: list):
+    """The log of the exploration a study was handed over from, as its start recorded it, or None."""
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    came = (start or {}).get("data", {}).get("from_exploration") if start else None
+    if not came:
+        return None
+    log = Path(os.path.normpath(study.d / came["path_from_study"])) / "exploration-log.jsonl"
+    return (f"the exploration {came['id']}", Study._parse(log.read_text())) if log.is_file() else None
+
+
+def fresh_data_event(proposal: dict | None) -> list:
+    who = ((proposal or {}).get("proposed") or {})
+    return [{"kind": "fresh-data.proposed", "actor": who["by"], "model": who.get("model"), "data": {}}] if who.get("by") else []
+
+
+def study_contribution(study: Study, factory: Path) -> dict:
+    ev = study.events()
+    logs = [(f"the study {study.d.name}", ev)]
+    live = {e["hash"]: v for e, v in ((e, ask_now(study, ev, e, "lock" if e["kind"] == "lock.recorded" else "signature", factory))
+                                      for e in ev if e["kind"] in ACTS_BY_PEOPLE) if v}
+    x = exploration_log_of(study, ev)
+    if x:
+        logs.insert(0, x)
+        start = next((e for e in ev if e["kind"] == "study.started"), None)
+        xdir = Path(os.path.normpath(study.d / start["data"]["from_exploration"]["path_from_study"]))
+        ex = explore_tool()
+        for e in x[1]:
+            if e["kind"] == "so-what.recorded" and e["data"].get("route") == "comment":
+                v = ex.so_what_ask_now(ex.Exploration(xdir), e)
+                if v:
+                    live[e["hash"]] = v
+    extra = []
+    try:
+        fresh = fresh_data_of(study, study.plan())
+        extra = fresh_data_event(fresh["proposal"]) if fresh else []
+    except Refused:
+        pass
+    return contribution(logs, roles_of(factory), extra, live)
+
+
+def cmd_contribution(study: Study, a) -> None:
+    """Write who did each step of this study (and of the exploration it came from), drawn from the logs, as contribution.md
+    and contribution.json in the study: a paragraph a scientist can paste into a paper, and what the logs cannot show."""
+    c = study_contribution(study, Path(getattr(a, "factory", None) or FACTORY))
+    lines = contribution_lines(c, study.d.name)
+    if not getattr(a, "print_only", False):  # --print-only: the same statement, and no file written (the factory server's read tool)
+        (study.d / "contribution.md").write_text("\n".join(lines))
+        (study.d / "contribution.json").write_text(json.dumps(c, indent=1) + "\n")
+    print("\n".join(lines))

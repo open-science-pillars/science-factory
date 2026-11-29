@@ -108,3 +108,38 @@ def neighbour(name: str):
         sys.modules[name] = mod
         spec.loader.exec_module(mod)
     return sys.modules[name]
+
+
+def _part(name: str) -> None:
+    """A part of this tool, tools/parts/<this file's name>/<name>.py, run from its source text in this tool's own globals at
+    the place it stood in the file, so its names are the tool's and the tool's are its."""
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(_start)), "parts", _os.path.basename(__file__)[:-3], f"{name}.py")
+    with open(path, encoding="utf-8") as f:
+        code = compile(f.read(), path, "exec", dont_inherit=True)
+    exec(code, globals())
+
+
+def _selftests() -> dict:
+    """This tool's self-test, tools/selftests/<this file's name>, run once from its source text in this tool's own globals,
+    as it stood in the file before it was moved out; the globals are returned. A harness script has none here."""
+    if not globals().get("_selftests_loaded"):
+        path = _os.path.join(_os.path.dirname(_os.path.abspath(_start)), "selftests", _os.path.basename(__file__))
+        with open(path, encoding="utf-8") as f:
+            code = compile(f.read(), path, "exec", dont_inherit=True)
+        globals()["_selftests_loaded"] = True
+        exec(code, globals())
+    return globals()
+
+
+def __getattr__(name: str):
+    """A name of this tool's self-test that another tool's self-test or an example asks for (the study tool's `_fresh`,
+    for one) is there once the self-test is loaded; any other missing name is missing, as before."""
+    if name.startswith("__") or globals().get("_selftests_loaded") or "_start" not in globals():
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    if not _os.path.isfile(_os.path.join(_os.path.dirname(_os.path.abspath(_start)), "selftests", _os.path.basename(__file__))):
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    g = _selftests()
+    if name not in g:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return g[name]
+

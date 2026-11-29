@@ -906,6 +906,9 @@ def selftest() -> int:
         (tmp / "tools").mkdir(exist_ok=True)
         for tool_ in ("_start.py", "sf.py", "fence.py", "check_factory.py", "check_roles.py", "explore.py"):
             (tmp / "tools" / tool_).write_text((ROOT / "tools" / tool_).read_text())
+        for part_ in (ROOT / "tools" / "parts").glob("*/*.py"):  # the parts of the study and exploring tools, beside them
+            (tmp / "tools" / "parts" / part_.parent.name).mkdir(parents=True, exist_ok=True)
+            (tmp / "tools" / "parts" / part_.parent.name / part_.name).write_text(part_.read_text())
         # N6: the held-out block is remembered from the record beside the studies, and the plan's own edit takes nothing off it
         sf_ = study_tool(tmp)
         plan_text = (tmp / "studies" / "S1" / "analysis-plan.yaml").read_text()

@@ -1,0 +1,2123 @@
+# The self-test of tools/explore.py, moved out of it unchanged. Not a tool and not a module of its own: `explore.py
+# selftest` (or the first use of one of the names below by another tool's self-test or an example) runs this file from
+# its source text in explore.py's own globals, so every name here is the tool's, as it was when this stood in the file.
+
+class A:
+    def __init__(self, **kw):
+        defaults = dict(by="agent:tester-analysis", how="a later period", set_aside_window="2025-04-28:", working_window="2024-01-01:2024-12-31",
+                        set_aside_sites=None, set_aside_release=None, release_cut_off=None, set_aside_path=None, nothing_set_aside=None, time_keys=None,
+                        subject="reach_id=R1,gauge=G1", working="calendar 2024", why="the next period, never read", studies=None,
+                        asked_by=None, question="How well does A follow B?", id="EXPLORATION-T", request=None, anchor=None,
+                        why_look=None, look=None, alternative=None, evidence=None, file=None, summary=None, comment=None, ref=None,
+                        bundle=[], drafts=[], tag=[], takes=None, boundary_from=None, depth=None, old=None, new=None,
+                        also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
+                        reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
+                        notebook=None, data=None, port=None, idle_minutes=60)
+        self.__dict__.update(defaults)
+        self.__dict__.update(kw)
+
+
+def _refusal(fn, *args) -> str:
+    try:
+        fn(*args)
+    except Refused as r:
+        return str(r) or "refused"
+    return ""
+
+
+def selftest() -> int:
+    import io
+    import urllib.request
+    results = []
+    sf.Study.default_model = "selftest-model"  # every agent event of this self-test is written under this name, except where a check says otherwise
+    sf.PLATFORM_CALL = sf._dead_platform  # no self-test asks a platform; a check that needs an answer puts a stand-in here
+    sf.STAND_INS_COUNT = True  # inside this self-test a stand-in's `verified` counts; each answer is still marked as a stand-in's
+
+    def ok(name: str, cond) -> None:
+        results.append((name, bool(cond)))
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    tmp = Path(tempfile.mkdtemp(prefix="explore-selftest-")).resolve()
+    try:
+        work = tmp / "work"
+        (work / "explorations").mkdir(parents=True)
+        req = tmp / "request.md"
+        req.write_text("# Request\n\nHow well does A follow B, and where does it not?\n")
+        bundle = tmp / "bundle"
+        (bundle / "gotchas").mkdir(parents=True)
+        (bundle / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# toy bundle\n')
+        (bundle / "gotchas" / "follow-datum.md").write_text(
+            "---\ntype: dataset-gotcha\nspheres: [hydrosphere]\ntitle: \"A and B are on different datums\"\n"
+            "description: \"how A follows B is not a level\"\ntags: [a, b, datum, follow]\n"
+            "generated: { by: claude-code/test, at: 2026-01-01T00:00:00Z }\nverified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\n"
+            "status: stable\n---\n\n# A and B\n\nScore changes, not levels. The two sit 0.44 km apart.\n")
+        page = bundle / "gotchas" / "follow-datum.md"
+
+        def known(x_: Exploration) -> None:
+            quiet(cmd_known, x_, A(bundle=[str(bundle)], question=None))
+            quiet(cmd_read, x_, A(concept=str(page), takes="score changes, not levels"))
+
+        data = tmp / "a_b_2024.json"
+        data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"}, "retrieved": "2026-09-08T00:00:00Z",
+                                    "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "a": m * 1.0, "b": m * 1.1} for m in range(1, 13)]}))
+        later = tmp / "a_b_later.json"
+        later.write_text(json.dumps({"rows": [{"time": "2025-06-01T00:00:00Z", "a": 1.0, "b": 1.0}]}))
+        declared = tmp / "a_b_declared.json"
+        declared.write_text(json.dumps({"window": {"start": "2025-01-01", "end": "2025-12-31"}, "rows": []}))
+
+        def fresh(name: str, reviewer: str | None = "agent:tester-review", **kw) -> Exploration:
+            x = Exploration(work / "explorations" / name)
+            kw.setdefault("working_data", [str(data)])  # the one file of working data these explorations declare
+            quiet(cmd_start, x, A(request=str(req), id=name, **kw))
+            if reviewer:  # the coordinating step names the reviewer before any lead exists
+                quiet(cmd_reviewer, x, A(by="agent:tester-coordinating", reviewer=reviewer))
+            return x
+
+        PERSON = "human:throwaway-placeholder"  # nobody: the only person's name these self-tests type, in a scratch folder
+
+        def so_what(x_: Exploration, answer: str = "worth-confirming", **kw) -> str:
+            """A person's so what, typed (practice), on the lead as it stands."""
+            return said(cmd_so_what, x_, A(**{"by": PERSON, "answer": answer, "read_lead": sf.sha_file(x_.d / "lead.json"), "local_practice": True, **kw}))
+
+        def RA(x_: Exploration, **kw) -> A:
+            """The arguments of a review, with the lead the reviewer read: the one on file, unless a check says otherwise."""
+            return A(**{"read_lead": sf.sha_file(x_.d / "lead.json"), **kw})
+
+        def script(x: Exploration, name: str, body: str) -> str:
+            (x.d / "looks" / name).write_text(body)
+            return f"looks/{name}"
+
+        def look(x: Exploration, words: list, why: str = "to see how A follows B", by: str = "agent:tester-analysis"):
+            return said(cmd_look, x, A(argv=["--", *words], why=why, by=by))
+
+        # ---- the model that wrote each event ----------------------------------------------------------
+        sf.Study.default_model = None
+        (tmp / "work-models" / "explorations").mkdir(parents=True)
+        try:
+            xm = Exploration(tmp / "work-models" / "explorations" / "E-MODEL")
+            ok("an agent that names no model cannot start an exploration: no event is written (the command line refuses before anything is)",
+               "names the model that wrote it" in said(cmd_start, xm, A(request=str(req), id="E-MODEL")) and xm.events() == [])
+            shutil.rmtree(xm.d, ignore_errors=True)
+            shutil.rmtree(tmp / "work-models" / "studies", ignore_errors=True)
+            xm.model = "claude-sonnet-5-5"
+            quiet(cmd_start, xm, A(request=str(req), id="E-MODEL"))
+            ok("an agent's event in the exploration log records the model its caller declared, and status shows it",
+               xm.events()[0]["model"] == "claude-sonnet-5-5" and stage_of(xm)["models_recorded"]["by_actor"] == {xm.events()[0]["actor"]: ["claude-sonnet-5-5"]})
+            xm.model = None
+            ok("a later event by an agent with no model is refused", "names the model that wrote it" in said(
+                cmd_note, xm, A(by="agent:tester-analysis", kind="missing", about="a", text="b", evidence=None)))
+            for left in (xm.d / "notes").glob("NOTE-*"):  # the command line refuses before a note file is written; called directly, the file is left
+                left.unlink()
+            quiet(cmd_note, xm, A(by="human:tester", kind="missing", about="a", text="a person's note", evidence=None))
+            ok("a person exploring needs no model, and the event carries none", "model" not in xm.events()[-1] and check_log(xm) == [])
+            ev_ = xm.events()
+            body_ = {"seq": len(ev_), "at": sf.now(), "actor": "agent:quiet", "kind": "remark.added", "data": {"way": WAY, "text": "by hand"}}
+            with xm.log.open("a") as f_:
+                f_.write(json.dumps({**body_, "prev": ev_[-1]["hash"], "hash": sf.Study._digest(ev_[-1]["hash"], body_)}, sort_keys=True) + "\n")
+            ok("an agent event with no model, added by hand with the right hash, fails the log check", any("names no model" in q for q in check_log(xm)))
+        finally:
+            sf.Study.default_model = "selftest-model"
+        cli = subprocess.run([sys.executable, str(HERE / "explore.py"), "note", "--exploration", str(work / "explorations" / "E-CLI"), "--by", "agent:x",
+                              "--kind", "missing", "--about", "a", "--text", "b"], capture_output=True, text=True)
+        ok("on the command line an agent with no --model is refused before anything is written",
+           cli.returncode == 2 and "names the model that wrote it" in cli.stderr and not (work / "explorations" / "E-CLI").exists())
+
+        # ---- the start: data is set aside first -------------------------------------------------------
+        x0 = Exploration(work / "explorations" / "E-NONE")
+        ok("start is refused when nothing is set aside", "names a window" in said(cmd_start, x0, A(request=str(req), set_aside_window=None)))
+        ok("a refused start writes nothing", not x0.log.exists() and not (work / "studies" / "openings.jsonl").exists())
+        ok("start is refused when the way of holding out is not one of the listed ways",
+           "how the data is held out" in said(cmd_start, x0, A(request=str(req), how="my own way")))
+        ok("start is refused when the working window overlaps what is set aside",
+           "overlap" in said(cmd_start, x0, A(request=str(req), working_window="2025-01-01:2025-12-31")))
+        ok("start is refused without a request", "request" in said(cmd_start, x0, A(request=None)))
+        ok("start is refused without a reason for what is set aside", "why" in said(cmd_start, x0, A(request=str(req), why="")))
+        ok("start is refused when the question is not a question", "not a question" in said(cmd_start, x0, A(request=str(req), question="Look at A")))
+        ok("start is refused for a name that is not an actor", "actor" in said(cmd_start, x0, A(request=str(req), by="someone")))
+        # ---- the fresh data proposed from metadata (tools/fresh_data.py) and set aside at the start --------
+        fdt = fresh_tool()
+        fwork = tmp / "work-fresh"  # a record of its own, so these starts touch nothing the checks below read
+        (fwork / "explorations").mkdir(parents=True)
+        meta = tmp / "fd-metadata.json"
+        meta.write_text(json.dumps({"subject": {"reach_id": "R9", "gauge": "G9"}, "items": [
+            {"id": f"USGS-0{n}-{y}", "site": f"USGS-0{n}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 10}
+            for n in range(1000001, 1000011) for y in (2025, 2026)]}))
+
+        def proposal(name: str, **k) -> Path:
+            out = tmp / "proposals" / f"{name}.yaml"
+            quiet(fdt.cmd_propose, fdt.A(metadata=str(meta), what="w", why="y", unfair="u", studies=str(fwork / "studies"), out=str(out), **k))
+            return out
+        xr = Exploration(fwork / "explorations" / "E-RANDOM")
+        ok("a random set aside cannot be typed: without the tool's proposal (`--fresh-data`) the start is refused",
+           "never chosen by anybody" in said(cmd_start, xr, A(request=str(req), how="a random set aside", set_aside_window=None,
+                                                              set_aside_sites="USGS-01000001", subject="reach_id=R9,gauge=G9"))
+           and not xr.log.exists())
+        rp = proposal("random", kind="random", fraction=0.3)
+        pool = fdt.load(rp)["draw"]["drawn_from"]
+        ok("A4-06: a random set aside is drawn at the lock of a confirming study, so an exploration cannot start on one: whatever sites it "
+           "names, the members are not drawn yet, and nothing is started",
+           all("drawn only at the lock" in said(cmd_start, xr, A(request=str(req), how="a random set aside", set_aside_window=None,
+                                                                   subject="reach_id=R9,gauge=G9", set_aside_sites=sites, fresh_data=str(rp)))
+               for sites in (",".join(pool[:3]), ",".join(pool[1:4]), ",".join(pool)))
+           and not xr.log.exists())
+        lp = proposal("later", kind="later-period", from_="2026-01-01")
+        xl = Exploration(fwork / "explorations" / "E-LATER")
+        ok("a proposal is set aside as it was proposed: a later period with another window than the proposal's is refused",
+           "not the later period the proposal names" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(lp),
+                                                                              set_aside_window="2025-06-01:", working_window=None)))
+        ok("and so is a proposal of another kind than the way the start holds data out",
+           "is set aside as" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(rp),
+                                                      set_aside_window="2026-01-01:", working_window=None)))
+        lp2 = tmp / "proposals" / "later-edited.yaml"
+        lp2.write_text(lp.read_text().replace("what: w", "what: a wider window, edited by hand"))
+        ok("a proposal edited after the tool wrote it is refused at the start: it is not on the record beside the studies",
+           "not on the record" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(lp2),
+                                                        set_aside_window="2026-01-01:", working_window=None)))
+        early = tmp / "held" / "later.json"
+        early.parent.mkdir()
+        early.write_text("{}")
+        ok("start is refused when the set-aside data is already in the workspace",
+           "already here" in said(cmd_start, x0, A(request=str(req), set_aside_path=[str(early)])))
+        early.unlink()
+        x = fresh("E-1", set_aside_path=[str(early)])
+        record = work / "studies" / "openings.jsonl"
+        lines = record_lines(record)
+        ok("start writes what is set aside to the record beside the studies",
+           any(ln.get("kind") == "set-aside" and ln["set_aside"]["window"]["start"] == "2025-04-28" for ln in lines))
+        ok("start writes what will be explored to the same record, in the form the study tool reads",
+           any(ln.get("kind") == "explored" and ln.get("key") == subject_key({"reach_id": "R1", "gauge": "G1"})
+               and ln.get("window") == {"start": "2024-01-01", "end": "2024-12-31"} for ln in lines))
+        ok("the set-aside line carries no `key`, so the study tool does not count the set-aside data as opened",
+           all("key" not in ln for ln in lines if ln.get("kind") == "set-aside"))
+        ok("a second start in the same directory is refused", "already started" in said(cmd_start, x, A(request=str(req))))
+        ok("a second exploration cannot set aside a window the first one explored",
+           "cannot be set aside" in said(cmd_start, Exploration(work / "explorations" / "E-AGAIN"),
+                                         A(request=str(req), set_aside_window="2024-06-01:2024-12-31", working_window="2023-01-01:2023-12-31")))
+        ok("the request is bound by checksum", x.started()["data"]["request"]["sha"] == sf.sha_file(req))
+
+        # ---- knowledge before looking --------------------------------------------------------------
+        s1 = script(x, "pairs.py", "import json, sys\nd = json.load(open(sys.argv[1]))\nprint('rows', len(d['rows']))\n")
+        ok("the first look is refused until the knowledge has been listed", "run `known` first" in look(x, ["{python}", s1, str(data)]))
+        quiet(cmd_known, x, A(bundle=[str(bundle)], question=None))
+        listed = last(x.events(), "knowledge.listed")["data"]["concepts"]
+        ok("`known` logs the concepts that bear on the question, each with who signed it",
+           len(listed) == 1 and listed[0]["signed"] and listed[0]["signed_by"] == ["human:toy-steward"])
+        quiet(cmd_read, x, A(concept=str(bundle / "gotchas" / "follow-datum.md"), takes="score changes, not levels"))
+        ok("`read` records what was read, by checksum", last(x.events(), "knowledge.read")["data"]["sha256"] == sf.sha_file(bundle / "gotchas" / "follow-datum.md"))
+        ok("`known` records each base it read with its commit, and `read` the base the page came from",
+           [b["name"] for b in last(x.events(), "knowledge.listed")["data"]["bases"]] == [bundle.name]
+           and "commit" in last(x.events(), "knowledge.listed")["data"]["bases"][0] and last(x.events(), "knowledge.read")["data"]["base"] == bundle.name)
+
+        # ---- looks: logged, and the fence ------------------------------------------------------------
+        ok("a look on working data runs, though the file's retrieval date falls in the open set-aside window (only the declared time keys are data)",
+           look(x, ["{python}", s1, str(data)]) == "")
+        e = last(x.events(), "look.run")
+        ok("the look is logged with the data by checksum", e["data"]["inputs"] and any(i["sha256"] == sf.sha_file(data) for i in e["data"]["inputs"]))
+        ok("the look is logged with its script by checksum and what came out",
+           e["data"]["script_sha"] == sf.sha_file(x.d / s1) and "rows 12" in e["data"]["out_head"])
+        ok("a logged look reproduces when it is run again, and the recheck adds nothing to the log",
+           (lambda n: said(cmd_recheck, x, A(look="LOOK-001")) == "" and len(x.events()) == n)(len(x.events())))
+        ok("a look writes a receipt that says exploring", json.loads((x.d / "receipts/LOOK-001.json").read_text())["way"] == WAY)
+        ok("a look without a reason is refused", "what this look is trying" in look(x, ["{python}", s1, str(data)], why=""))
+        ok("a look through a shell is refused", "not a launcher" in look(x, ["bash", "-c", "cat x"]))
+        ok("a look through `python -c` is refused", "followed directly by the script" in look(x, ["{python}", "-c", "print(1)"]))
+        before = len(x.events())
+        ok("a look that names data inside the set-aside window is refused", "set aside" in look(x, ["{python}", s1, str(later)]))
+        ok("the refusal is logged", len(x.events()) == before + 1 and x.events()[-1]["kind"] == "look.refused")
+        ok("a look that names a data file whose declared window overlaps the set-aside window is refused",
+           "its window" in look(x, ["{python}", s1, str(declared)]))
+        ok("a look that passes a date inside the set-aside window is refused",
+           "date inside the set-aside window" in look(x, ["{python}", s1, str(data), "--start", "2025-05-01"]))
+        ok("a look that names the set-aside path is refused", "set-aside path" in look(x, ["{python}", s1, str(early)]))
+        odd = tmp / "odd_keys.json"
+        odd.write_text(json.dumps({"retrieved": "2026-09-08", "rows": [{"when": "2025-06-01T00:00:00Z", "a": 1.0}]}))
+        ok("a data file that keeps its times under a key nobody declared is still refused when they sit in its rows",
+           "inside the set-aside window" in look(x, ["{python}", s1, str(odd)]))
+        link = x.d / "looks" / "innocent.json"
+        link.symlink_to(later)
+        ok("a link with an innocent name that points at set-aside data is refused", "set aside" in look(x, ["{python}", s1, "looks/innocent.json"]))
+        link.unlink()
+        ok("a look cannot run the study tool, this tool or the knowledge tool",
+           "not a look" in look(x, ["{python}", str(HERE / "sf.py"), "lock", "--study", "s", "--by", "human:someone"])
+           and "not a look" in look(x, ["uv", "run", str(HERE / "explore.py"), "review", "--exploration", str(x.d), "--by", "agent:other", "--verdict", "no-holes-found", "--file", "x"]))
+        ok("another exploration of the same subject cannot explore what this one set aside",
+           "another does not explore" in said(cmd_start, Exploration(work / "explorations" / "E-REACH"),
+                                              A(request=str(req), set_aside_window="2027-01-01:2027-12-31", working_window="2025-05-01:2025-12-31")))
+        xo = fresh("E-OTHER", set_aside_window="2027-01-01:2027-12-31", working_window="2023-01-01:2023-12-31")
+        known(xo)
+        so = script(xo, "p.py", "print('ok')\n")
+        ok("an exploration is also fenced from what another exploration set aside for the same subject",
+           xo.set_aside()["also_set_aside"] and "set aside" in look(xo, ["{python}", so, str(later)]))
+        s2 = script(x, "fetch_later.py", "START = '2025-05-01'\nprint('would fetch from', START)\n")
+        ok("a look whose script names a date inside the set-aside window is refused", "date inside" in look(x, ["{python}", s2]))
+        s3 = script(x, "sneak.py", "import json\njson.dump({'rows': [{'time': '20' + '25-07-01T00:00:00Z', 'a': 1}]}, open('got.json', 'w'))\n")
+        ok("a look that leaves set-aside data in the exploration spoils it", "spoiled" in look(x, ["{python}", s3]))
+        ok("the breach is logged", last(x.events(), "fence.breached") is not None)
+        ok("a spoiled exploration takes no more looks", "spoiled" in look(x, ["{python}", s1, str(data)]))
+        ok("a spoiled exploration cannot record a lead", "spoiled" in said(cmd_lead, x, A(file=str(req))))
+        ok("a spoiled exploration cannot end as a lead", "spoiled" in said(cmd_end, x, A(outcome="lead", summary="x")))
+        quiet(cmd_end, x, A(outcome="stop", summary="set-aside data reached the exploration"))
+        ok("a spoiled exploration can end as a stop, and nothing is handed over from it",
+           "nothing is handed over" in said(cmd_hand_over, x, A(by="agent:tester-coordinating", study_id="STUDY-T")))
+        ok("check-log names the breach", any("reached the exploration" in q for q in check_log(x)))
+
+        # ---- sites and releases ----------------------------------------------------------------------
+        xs = fresh("E-SITES", how="sites never opened", set_aside_window=None, set_aside_sites="G7,G8", working_window=None,
+                   subject="reach_id=R2,gauge=G2")
+        known(xs)
+        ss = script(xs, "p.py", "print('ok')\n")
+        site_file = tmp / "sites.json"
+        site_file.write_text(json.dumps({"gauge": "g7", "rows": []}))
+        ok("a look that names a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, "--gauge", "G7"]))
+        ok("a look on a data file that holds a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, str(site_file)]))
+        ok("a new release set aside without a cut-off is refused: a release that arrives as rows of the same file carries no mark",
+           "--release-cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-REL-0"), A(
+               request=str(req), id="E-REL-0", how="a new release", set_aside_window=None, set_aside_release=["PRODUCT_v3"], working_window=None,
+               subject="reach_id=R3,gauge=G3", working_data=[str(data)])) and not (work / "explorations" / "E-REL-0").exists())
+        xr = fresh("E-REL", how="a new release", set_aside_window=None, set_aside_release=["PRODUCT_v3"], working_window=None,
+                   subject="reach_id=R3,gauge=G3", release_cut_off="2024-12-31")
+        known(xr)
+        sr = script(xr, "p.py", "print('ok')\n")
+        ok("a look that names a set-aside release is refused", "set aside" in look(xr, ["{python}", sr, "--collection", "product_V3"]))
+        ok("a look that names another release runs", look(xr, ["{python}", sr, "--collection", "PRODUCT_v2"]) == "")
+        # the release binds the data as it stands (found by the first real run: the next monthly update would have come in as
+        # plain dated rows of the same file, and any look could have read them)
+        ok("a month written as a year and a month is read against the cut-off, and a range of years is not a month",
+           past_cut_off("A,2024-12,1.0\nA,2025-01,1.1\n1970-2010 2025-02-03", "2024-12-31") == ["2025-01", "2025-02-03"]
+           and past_cut_off("A,2024-12,1.0 in 1970-2010", "2024-12-31") == [])
+        monthly = tmp / "monthly"
+        monthly.mkdir()
+        rows = "Source,Year,Mean\n" + "".join(f"A,2024-{m:02d},{m / 10}\n" for m in range(1, 13))
+        (monthly / "monthly.csv").write_text(rows)
+        rel = dict(how="a new release", set_aside_window=None, set_aside_release=["next-update"], working_window=None, subject="reach_id=R70,gauge=G70")
+        ok("a release whose cut-off is before what the working data holds is refused at the start: the data already goes past it",
+           "already holds dates past the cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-0"), A(
+               request=str(req), id="E-CUT-0", working_data=[str(monthly)], release_cut_off="2024-06-30", **rel)))
+        ok("and so is a working window that runs past the cut-off",
+           "past the cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-0"), A(
+               request=str(req), id="E-CUT-0", working_data=[str(monthly)], release_cut_off="2024-12-31", **{**rel, "working_window": "2024-01-01:2025-06-30"})))
+        xc = fresh("E-CUT", working_data=[str(monthly)], release_cut_off="2024-12-31", **rel)
+        known(xc)
+        sc = script(xc, "tail.py", "import sys\nprint(open(sys.argv[1]).read().splitlines()[-1])\n")
+        ok("the start binds every working file by checksum and records the cut-off",
+           xc.set_aside()["cut_off"] == "2024-12-31" and [b["sha256"] for b in xc.set_aside()["bound"]] == [sf.sha_file(monthly / "monthly.csv")])
+        ok("a look over the working data as it stood runs", look(xc, ["{python}", sc, str(monthly / "monthly.csv")]) == "")
+        (monthly / "monthly.csv").write_text(rows + "A,2025-01,9.9\nA,2025-02,9.8\n")  # the source publishes; the file is refreshed in place
+        before = len(xc.events())
+        got = look(xc, ["{python}", sc, str(monthly / "monthly.csv")])
+        ok("a look over a working file refreshed with months past the cut-off is refused, and the refusal is logged, not a breach",
+           "has changed since the exploration started" in got and "2025-01" in got and len(xc.events()) == before + 1
+           and xc.events()[-1]["kind"] == "look.refused" and not breached(xc.events()))
+        ok("a recheck over the refreshed file runs nothing", "nothing is run" in said(cmd_recheck, xc, A(look="LOOK-001")))
+        (xc.d / "looks" / "copy.csv").write_text((monthly / "monthly.csv").read_text())
+        ok("a copy of the refreshed file put in the exploration is refused too: it holds months past the cut-off",
+           "holds a date past the cut-off" in look(xc, ["{python}", sc, "looks/copy.csv"]))
+        # A4-07: copies of the release in the forms the fourth attack used, and in more: each is read row by row and refused
+        e25 = int(dt.datetime(2025, 1, 15, tzinfo=dt.timezone.utc).timestamp())
+        forms = {"split.csv": "year,month,value\n2024,12,0.1\n2025,1,0.9\n", "decimal.csv": "time,value\n2024.9583,0.1\n2025.0417,0.9\n",
+                 "named.csv": "when,value\nDec 2024,0.1\nJan 2025,0.9\n", "doy.csv": "date,value\n2024-366,0.1\n2025-015,0.9\n",
+                 "epoch.csv": f"epoch,value\n{e25 - 40 * 86400},0.1\n{e25},0.9\n", "rows.json": json.dumps([{"epoch": e25 - 40 * 86400, "v": 0.1}, {"epoch": e25, "v": 0.9}]),
+                 "week.csv": "period,value\n2024-W51,0.1\n2025-W03,0.9\n", "compact.csv": "day,value\n20241215,0.1\n20250115,0.9\n",
+                 "dmy.csv": "date,value\n15/12/2024,0.1\n15/01/2025,0.9\n", "mdy.csv": "date,value\n12/15/2024,0.1\n01/15/2025,0.9\n",
+                 "yyyymm.csv": "yyyymm,value\n202412,0.1\n202501,0.9\n", "named-day.csv": "date,value\n15 December 2024,0.1\nJanuary 15 2025,0.9\n",
+                 "zone.csv": "timestamp,value\n2024-12-31T12:00:00Z,0.1\n2024-12-31T23:30:00-05:00,0.9\n",
+                 "doy-columns.csv": "year,doy,value\n2024,300,0.1\n2025,15,0.9\n", "nested.json": json.dumps({"series": {"rows": [{"date": "2024-12"}, {"date": "2025-01"}]}}),
+                 "keyed.json": json.dumps({"2024-12": {"v": 0.1}, "2025-01": {"v": 0.9}}), "lists.json": json.dumps([["2024-12", 0.1], ["Jan 2025", 0.9]])}
+        let_through = []
+        for name, body in forms.items():
+            (xc.d / "looks" / name).write_text(body)
+            if "holds a date past the cut-off" not in look(xc, ["{python}", sc, f"looks/{name}"]):
+                let_through.append(name)
+        ok("A4-07: a copy of the release given to a look is refused in every form the fourth attack used (year and month in two columns, a "
+           "decimal year, a month by its name, a day of the year, seconds since 1970 in a CSV and in JSON under a key not listed as a time) "
+           "and in more (an ISO week, eight digits, day first and month first, six digits, a named day, a timestamp after the cut-off in "
+           "UTC, a year and a day-of-year column, rows nested in JSON, rows kept under their dates, rows as lists)"
+           + (f" (let through: {let_through})" if let_through else ""), not let_through)
+        (xc.d / "looks" / "undated.csv").write_text("date,value\n2024-11,0.1\nsometime,0.2\n")
+        ok("A4-07: under a release set aside, dated data with a row the tool cannot date is refused: that row may be a row of the release",
+           "whose date the tool cannot read" in look(xc, ["{python}", sc, "looks/undated.csv"]))
+        before_forms = {"split.csv": "year,month,value\n2024,11,0.1\n2024,12,0.9\n", "zone.csv": "timestamp,value\n2024-12-31T23:30:00Z,0.9\n",
+                        "named.csv": "when,value\nNov 2024,0.1\nDec 2024,0.9\n", "plain.csv": "site,lat,lon\nG70,30.1,-91.2\n"}
+        ran_before = []
+        for name, body in before_forms.items():
+            (xc.d / "looks" / f"ok-{name}").write_text(body)
+            ran_before.append(look(xc, ["{python}", sc, f"looks/ok-{name}"]) == "")
+        ok("the same forms holding only dates on or before the cut-off are given to a look, and so is a table with no dates at all",
+           all(ran_before))
+        placed = [{"role": "script", "from": "looks/tail.py", "at": "tail.py", "sha256": "0"}, {"role": "input", "from": "looks/split.csv", "at": "split.csv"}]
+        ok("A4-07: a promoted method leaves out every run whose inputs were not the working data as it stood (here, a copy of the release's "
+           "months), so its cases never hold set-aside data", "dates past the cut-off" in str(not_working_data(xc, xc.set_aside(), placed))
+           and not_working_data(xc, xc.set_aside(), [placed[0], {"role": "input", "from": "looks/ok-split.csv", "at": "s.csv"}]) is None)
+        (monthly / "monthly.csv").write_text(rows)
+        (monthly / "extra.csv").write_text("Source,Year,Mean\nA,2024-12,1.0\n")
+        ok("a file that was not in the working data at the start is refused, whatever its dates",
+           "was not in the working data when the exploration started" in look(xc, ["{python}", sc, str(monthly / "extra.csv")]))
+        (monthly / "extra.csv").unlink()
+        ok("another exploration of the same subject cannot explore past the cut-off of the release set aside",
+           "another does not explore" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-2"), A(
+               request=str(req), id="E-CUT-2", **{**rel, "set_aside_release": ["a-later-update"], "working_window": "2024-01-01:2025-06-30"},
+               release_cut_off="2025-06-30", working_data=[str(monthly)])))
+        (monthly / "monthly.csv").write_text(rows + "A,2025-01,9.9\n")  # the release arrives in place
+        no_window = said(cmd_start, Exploration(work / "explorations" / "E-CUT-3"), A(
+            request=str(req), id="E-CUT-3", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window=None,
+            subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)]))
+        other_name = said(cmd_start, Exploration(work / "explorations" / "E-CUT-4"), A(
+            request=str(req), id="E-CUT-4", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window=None,
+            subject="record=the-same-file-by-another-name", why="a site nobody uses", working_data=[str(monthly)]))
+        elsewhere = said(cmd_start, Exploration(work / "explorations" / "E-CUT-5"), A(
+            request=str(req), id="E-CUT-5", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window="2020-01-01:2025-12-31",
+            subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)], studies=str(tmp / "other-studies")))
+        (monthly / "monthly.csv").write_text(rows)
+        ok("A4-09: another exploration of the data whose release is set aside cannot explore past the cut-off: with no working window, under "
+           "another name for the subject, and with a record of its own choosing, each start is refused and nothing is started",
+           "another does not explore, with or without a working window" in no_window and "another does not explore, with or without a working window" in other_name
+           and "names a record other than the workspace's own" in elsewhere
+           and not any((work / "explorations" / n).exists() for n in ("E-CUT-3", "E-CUT-4", "E-CUT-5")) and not (tmp / "other-studies").exists())
+        explored = [ln for ln in record_lines(work / "studies" / "openings.jsonl") if ln.get("kind") == "explored" and ln.get("study") == "E-CUT"]
+        ok("A4-14: an exploration that set a release aside, with no working window, is on the record as having explored the data up to the "
+           "cut-off, and not the release after it", explored and explored[-1]["window"] == {"start": "0001-01-01", "end": "2024-12-31"})
+        rmeta = tmp / "fd-release.json"
+        rmeta.write_text(json.dumps({"subject": {"reach_id": "R71", "gauge": "G71"}, "files": [{"name": "monthly.csv", "sha256": sf.sha_file(monthly / "monthly.csv")}],
+                                     "items": [{"id": "A-2024", "series": "A", "start": "2024-01-01", "end": "2024-12-31", "count": 12}],
+                                     "releases": [{"name": "next-update", "cadence": "monthly"}]}))
+        rp_ = tmp / "proposals" / "release.yaml"
+        quiet(fdt.cmd_propose, fdt.A(metadata=str(rmeta), kind="next-release", release="next-update", what="w", why="y", unfair="u",
+                                     studies=str(fwork / "studies"), out=str(rp_)))
+        rstart = dict(request=str(req), how="a new release", set_aside_window=None, set_aside_release=["next-update"], working_window=None,
+                      subject="reach_id=R71,gauge=G71", fresh_data=str(rp_), studies=str(fwork / "studies"))
+        ok("a proposal of the next release fixes the cut-off from the metadata, and a start with another cut-off is refused",
+           fdt.load(rp_)["rule"]["cut_off"] == "2024-12-31" and "is not the one the proposal fixed" in said(
+               cmd_start, Exploration(fwork / "explorations" / "E-RP-0"), A(id="E-RP-0", working_data=[str(monthly)], release_cut_off="2024-11-30", **rstart)))
+        other = tmp / "other-monthly"
+        other.mkdir()
+        (other / "monthly.csv").write_text(rows.replace("A,2024-03,0.3", "A,2024-03,0.4"))
+        ok("a start whose working file is not the file the metadata described, by checksum, is refused",
+           "not the file the metadata describes" in said(cmd_start, Exploration(fwork / "explorations" / "E-RP-0"), A(id="E-RP-0", working_data=[str(other)], **rstart)))
+        xrp = Exploration(fwork / "explorations" / "E-RP")
+        quiet(cmd_start, xrp, A(id="E-RP", working_data=[str(monthly)], **rstart))
+        ok("with the proposal, the start takes the cut-off it fixed and binds the file the metadata described",
+           xrp.set_aside()["cut_off"] == "2024-12-31" and xrp.set_aside()["bound"][0]["sha256"] == sf.sha_file(monthly / "monthly.csv"))
+        # ---- Parquet working data, read by its dates; DuckDB inside a look; the Items of a STAC description bound by checksum ----
+        st_ = stac_tool()
+        pqdir = tmp / "parquet"
+        pqdir.mkdir()
+
+        def pq(name: str, sql: str, where: Path = pqdir) -> Path:
+            con = st_.duck([where])
+            con.execute(f"COPY ({sql}) TO {st_.sql_text(str(where / name))} (FORMAT parquet)")
+            con.close()
+            return where / name
+        pq("good.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, 'R1' AS reach, i * 0.5 AS v FROM range(300) t(i)")
+        xq = fresh("E-PARQUET", working_data=[str(pqdir)])
+        known(xq)
+        sq = script(xq, "duck.py", "import duckdb, os, sys\ncon = duckdb.connect()\n"
+                    "print('rows', con.execute(f\"select count(*) from read_parquet('{os.path.abspath(sys.argv[1])}')\").fetchone()[0])\n"
+                    "for name, q in (('remote', \"select * from read_parquet('https://example.invalid/x.parquet')\"), ('install', 'INSTALL httpfs'),\n"
+                    "                ('load', 'LOAD httpfs'), ('unlock', 'SET enable_external_access = true'), ('autoload', 'SET autoload_known_extensions = true')):\n"
+                    "    try:\n        con.execute(q)\n        print(name, 'RAN')\n    except Exception:\n        print(name, 'refused')\n"
+                    "for name, f in (('default', lambda: duckdb.sql(\"select * from read_csv('https://example.invalid/y.csv')\")),\n"
+                    "                ('inner', lambda: __import__('_duckdb').connect().execute('INSTALL httpfs'))):\n"
+                    "    try:\n        f()\n        print(name, 'RAN')\n    except Exception:\n        print(name, 'refused')\n")
+        before = len(xq.events())
+        got = look(xq, ["{python}", sq, str(pqdir / "good.parquet")])
+        rq = json.loads((xq.d / "receipts" / f"{xq.events()[-1]['data']['id']}.json").read_text()) if xq.events()[-1]["kind"] == "look.run" else {}
+        outq = (xq.d / rq["output"]["file"]).read_text() if rq else ""
+        ok("a look is given Parquet working data once the fence has read its date column, every row, and the receipt says what it read",
+           got == "" and "rows 300" in outq and rq["ran_in"]["parquet_read_by_the_fence"][str(pqdir / "good.parquet")]["rows"] == 300
+           and rq["ran_in"]["parquet_read_by_the_fence"][str(pqdir / "good.parquet")]["last"] == "2024-10-26"
+           and rq["ran_in"]["parquet_read_by_the_fence"][str(pqdir / "good.parquet")]["sha256"] == sf.sha_file(pqdir / "good.parquet"))
+        ok("DuckDB inside a look cannot read a remote file, install or load an extension, or turn its settings back on, on a connection it "
+           "makes, on the default one or on the inner module's",
+           all(f"{n} refused" in outq for n in ("remote", "install", "load", "unlock", "autoload", "default", "inner")) and "RAN" not in outq)
+        pq("inwin.parquet", "SELECT DATE '2025-04-01' + i::INTEGER AS day, i AS v FROM range(60) t(i)")
+        got = look(xq, ["{python}", sq, str(pqdir / "inwin.parquet")])
+        ok("a Parquet file with rows inside the set-aside window is refused, the row-group statistics first, and the refusal is logged",
+           "dated inside the set-aside window" in got and "row-group statistics" in got and xq.events()[-1]["kind"] == "look.refused")
+        pq("nodate.parquet", "SELECT i AS n, i * 0.5 AS v FROM range(10) t(i)")
+        pq("holes.parquet", "SELECT CASE WHEN i = 3 THEN NULL ELSE DATE '2024-02-01' + i::INTEGER END AS day, i AS v FROM range(10) t(i)")
+        ok("a Parquet file with no date column, or with a row whose date cannot be read, is refused",
+           "no date column" in look(xq, ["{python}", sq, str(pqdir / "nodate.parquet")])
+           and "1 row(s) whose date the fence cannot read" in look(xq, ["{python}", sq, str(pqdir / "holes.parquet")]))
+        (pqdir / "fake.parquet").write_text("day,v\n2024-01-01,1\n")
+        ok("a file named like Parquet that is not Parquet is refused", "is not one" in look(xq, ["{python}", sq, str(pqdir / "fake.parquet")]))
+        reldir = tmp / "parquet-release"
+        reldir.mkdir()
+        pq("upto.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS v FROM range(366) t(i)", reldir)
+        xqr = fresh("E-PARQUET-REL", how="a new release", set_aside_window=None, set_aside_release=["next-parquet"], working_window=None,
+                    subject="reach_id=R71,gauge=G71", release_cut_off="2024-12-31", working_data=[str(reldir)])
+        known(xqr)
+        sq2 = script(xqr, "n.py", "import sys\nprint('given', len(sys.argv) - 1)\n")
+        ok("under a release, Parquet working data up to the cut-off is read in full and runs; its checksum is bound at the start",
+           look(xqr, ["{python}", sq2, str(reldir / "upto.parquet")]) == ""
+           and [b["sha256"] for b in xqr.set_aside()["bound"]] == [sf.sha_file(reldir / "upto.parquet")])
+        pq("upto.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS v FROM range(400) t(i)", reldir)
+        got = look(xqr, ["{python}", sq2, str(reldir / "upto.parquet")])
+        ok("a Parquet working file refreshed with rows past the cut-off is refused: its checksum changed and its dates say so",
+           "has changed since the exploration started" in got and "holds a date past the cut-off" in got and xqr.events()[-1]["kind"] == "look.refused")
+        stdir = tmp / "stac-data"
+        (stdir / "working").mkdir(parents=True)
+        (stdir / "later").mkdir()
+        w24, l25 = stdir / "working" / "first.csv", stdir / "later" / "second.csv"
+        w24.write_text("time,a,b\n" + "".join(f"2024-{m:02d}-15,{m},{m * 1.1:.2f}\n" for m in range(1, 13)))
+        l25.write_text("time,a,b\n" + "".join(f"2025-{m:02d}-15,{m},{m * 1.1:.2f}\n" for m in range(6, 13)))
+        stcol = {"type": "Collection", "stac_version": st_.STAC_VERSION, "stac_extensions": [], "id": "a-b", "description": "A and B",
+                 "license": "other", "extent": {"spatial": {"bbox": [list(st_.GLOBAL)]}, "temporal": {"interval": [["2024-01-15T00:00:00Z", None]]}},
+                 "sf:subject": {"reach_id": "R1", "gauge": "G1"}}
+        st_items = [st_.make_item(n, "a-b", d0, d1, f, stdir / "cat" / "items", None, "global", {"sf:count": c})
+                    for n, d0, d1, f, c in (("first", dt.date(2024, 1, 15), dt.date(2024, 12, 15), w24, 12),
+                                            ("second", dt.date(2025, 6, 15), dt.date(2025, 12, 15), l25, 7))]
+        st_.write_description(stdir / "cat", stcol, st_items, validate=False)  # validated where it is written for real, by fresh_data.py
+        sprop = tmp / "proposals" / "stac-later.yaml"
+        quiet(fdt.cmd_propose, fdt.A(metadata=str(stdir / "cat" / "collection.json"), kind="later-period", from_="2025-04-28", what="w", why="y",
+                                    unfair="u", studies=str(work / "studies"), out=str(sprop)))
+        xst = fresh("E-STAC", working_data=[str(stdir / "working")], fresh_data=str(sprop))
+        known(xst)
+        sst = script(xst, "rows.py", "import sys\nprint('lines', len(open(sys.argv[1]).read().splitlines()))\n")
+        ok("an exploration set aside from a STAC description binds the Items by the checksums of their files, and a look at a working Item's "
+           "file runs", xst.set_aside()["stac"]["fresh"] == {sf.sha_file(l25): "second"}
+           and xst.set_aside()["stac"]["working"] == {sf.sha_file(w24): "first"} and look(xst, ["{python}", sst, str(w24)]) == "")
+        (stdir / "working" / "extra.csv").write_text("time,a,b\n2024-03-01,1,1\n")
+        ok("a file in the working data that is not the file of a working Item is refused: the fence checks what it lets a look read "
+           "against the bound Items' checksums", "not, by its checksum, the file of any working Item" in look(xst, ["{python}", sst, str(stdir / "working" / "extra.csv")]))
+        (xst.d / "looks" / "renamed.txt").write_bytes(l25.read_bytes())
+        ok("a copy of a set-aside Item's file, under any name, is refused by its checksum",
+           "the file of the set-aside Item second" in look(xst, ["{python}", sst, "looks/renamed.txt"]))
+        (xst.d / "looks" / "renamed.txt").unlink()
+        (stdir / "working" / "extra.csv").unlink()
+        shutil.copyfile(l25, stdir / "working" / "second-copy.csv")
+        ok("a start whose working data holds a set-aside Item's file is refused",
+           "the file of the set-aside Item" in said(cmd_start, Exploration(work / "explorations" / "E-STAC-2"),
+                                                     A(request=str(req), id="E-STAC-2", working_data=[str(stdir / "working")], fresh_data=str(sprop))))
+        (stdir / "working" / "second-copy.csv").unlink()
+        # a site is written many ways: the fence reads the ways people type it (found by the hydrologist's review)
+        xu = fresh("E-USGS", how="sites never opened", set_aside_window=None, set_aside_sites="USGS-06935965,USGS-06909000", working_window=None,
+                   subject="reach_id=R9,gauge=USGS-07374000")
+        known(xu)
+        su = script(xu, "p.py", "print('ok')\n")
+        ok("a look that names a set-aside site with its agency in front is refused", "set aside" in look(xu, ["{python}", su, "--gauge", "usgs-06935965"]))
+        ok("a look that names a set-aside site by its bare number, the way a fetch script takes it, is refused",
+           "set aside" in look(xu, ["{python}", su, "--gauge", "06935965"]))
+        ok("a look that names it with the leading zero dropped is refused", "set aside" in look(xu, ["{python}", su, "--gauge=6935965"]))
+        sn = script(xu, "fetch_site.py", "SITE = '06909000'\nprint('would fetch', SITE)\n")
+        ok("a look whose script names a set-aside site by its bare number is refused", "set aside" in look(xu, ["{python}", sn]))
+        bare_file = tmp / "bare_site.json"
+        bare_file.write_text(json.dumps({"site_no": "06935965", "rows": []}))
+        ok("a data file that holds a set-aside site as a bare number is refused", "set aside" in look(xu, ["{python}", su, str(bare_file)]))
+        bare_file.write_text(json.dumps({"site_no": 6935965, "rows": []}))
+        ok("a data file that holds it as a number, zeros lost, is refused", "set aside" in look(xu, ["{python}", su, str(bare_file)]))
+        ok("a longer number that only contains a set-aside site number is not that site, and the working site runs",
+           look(xu, ["{python}", su, "--gauge", "07374000", "--n", "106935965"]) == "")
+        ok("a study's plan may name a set-aside site by its bare number", names_token('{"gauge": "06935965"}', "USGS-06935965", xu.set_aside())
+           and not names_token('{"gauge": "07374000"}', "USGS-06935965", xu.set_aside()))
+        xn = fresh("E-NOTHING", nothing_set_aside="one record and all of it has been seen", set_aside_window=None, working_window=None,
+                   subject="reach_id=R4,gauge=G4")
+        ok("an exploration with nothing set aside says so and writes no set-aside line",
+           xn.set_aside()["how"] == "nothing" and not any(ln.get("exploration") == "E-NOTHING" and ln.get("kind") == "set-aside" for ln in record_lines(record)))
+
+        # ---- choices, notes, the lead ----------------------------------------------------------------
+        y = fresh("E-2", subject="reach_id=R5,gauge=G5")
+        known(y)
+        sy = script(y, "pairs.py", "import json, sys\nd = json.load(open(sys.argv[1]))\nprint('rows', len(d['rows']))\n")
+        sbad = script(y, "broken.py", "raise SystemExit(3)\n")
+        look(y, ["{python}", sy, str(data)])
+        look(y, ["{python}", sbad])
+        look(y, ["{python}", sy, str(later)])
+        ok("a choice without an alternative is refused", "alternative" in said(cmd_choice, y, A(choice="pair within 15 minutes", alternative=[], rests_on="x")))
+        quiet(cmd_choice, y, A(choice="pair within 15 minutes", alternative=["60 minutes", "nearest reading"], rests_on="the gauge reports every 15 minutes", look="LOOK-001"))
+        quiet(cmd_choice, y, A(choice="drop passes flagged degraded", alternative=["keep all"], rests_on="one degraded pass at low stage", look="LOOK-001"))
+        ok("a choice is logged with its alternatives and what it rests on",
+           last(y.events(), "choice.recorded")["data"]["alternatives"] == ["keep all"])
+        quiet(cmd_note, y, A(kind="missing", about="the A product", text="the flag is not described", evidence="receipts/LOOK-001.json"))
+        ok("a note is a file and a log event, and says it comes from exploring",
+           json.loads((y.d / "notes/NOTE-001.json").read_text())["way"] == WAY and last(y.events(), "note.raised")["data"]["text"])
+        lead = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+                            "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A follows B closely over the year, on changes.", "how_it_was_found": "By pairing the two records and scoring changes.",
+                "evidence": ["LOOK-001"], "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "keeping all moves the gain"}],
+                "choices_that_would_not": [], "pitfalls": ["levels are on different datums"],
+                "proposed_plan": {"question": "Is the gain of A on B within five percent of one?", "quantity_estimated": "the gain",
+                                  "difference_that_matters": "five percent", "rule_sketch": "interval inside 0.95 to 1.05"}}
+        lf = y.d / "lead.yaml"
+        lf.write_text(yaml.safe_dump(lead))
+        ok("a lead that leaves a recorded choice unplaced is refused", "does not say whether it would change" in said(cmd_lead, y, A(file=str(lf))))
+        lead["choices_that_would_not"] = [{"choice": "CHOICE-001", "why": "60 minutes gives the same pairs"}]
+        lead["evidence"] = ["LOOK-002"]
+        lf.write_text(yaml.safe_dump(lead))
+        ok("a lead that rests on a failed look is refused", "which failed" in said(cmd_lead, y, A(file=str(lf))))
+        lead["evidence"] = ["LOOK-009"]
+        lf.write_text(yaml.safe_dump(lead))
+        ok("a lead that rests on a look that is not in the log is refused", "not in the log" in said(cmd_lead, y, A(file=str(lf))))
+        lead["evidence"] = ["LOOK-001"]
+        lf.write_text(yaml.safe_dump({k: v for k, v in lead.items() if k != "proposed_plan"}))
+        ok("a lead without a proposed plan is refused", "proposed_plan" in said(cmd_lead, y, A(file=str(lf))))
+        lead["what_looks_true"] = "A follows B closely over the year, with a gain of 1.0123 on changes."
+        lf.write_text(yaml.safe_dump(lead))
+        ok("a lead that quotes a number no cited look printed is refused", "1.0123" in said(cmd_lead, y, A(file=str(lf))))
+        lead["what_looks_true"] = "A follows B closely over the year, on changes, across 12 rows."
+        lf.write_text(yaml.safe_dump(lead))
+        ok("ending as a lead before a lead is recorded is refused", "no lead" in said(cmd_end, y, A(outcome="lead", summary="x")))
+        ok("a review before there is anything to review is refused", "nothing to review" in said(cmd_review, y, RA(y, by="agent:tester-review", verdict="holes-found", file=str(req))))
+        quiet(cmd_lead, y, A(file=str(lf)))
+        got = json.loads((y.d / "lead.json").read_text())
+        ok("the lead counts what was tried from the log, not from the lead file",
+           got["tried"] == {"looks": 2, "failed": 1, "refused": 1, "ids": ["LOOK-001", "LOOK-002"], "comparisons_declared": 0})
+        ok("the lead says it is exploring and is not a finding", got["way"] == WAY and "not a finding" in got["status"]
+           and "not a finding" in (y.d / "lead.md").read_text() and "cannot be signed" in (y.d / "lead.md").read_text())
+        ok("the lead carries the knowledge that was read and what was set aside", got["set_aside"]["window"]["start"] == "2025-04-28" and len(got["knowledge_read"]) == 1)
+        ok("there is no command that signs, locks or attaches a finding",
+           not {"signature", "sign", "lock", "attach", "open-held-out"} & set(build_parser()._subparsers._group_actions[0].choices))
+
+        # ---- review, end, hand-over ------------------------------------------------------------------
+        ok("the hand-over is refused before the exploration has ended as a lead",
+           "has not ended as a lead" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T")))
+        vf = tmp / "verdict.md"
+        vf.write_text("# Review (exploring)\n\nHoles: the gain rests on one year.\n")
+        ok("the agent that explored cannot review its own lead", "did part of this exploration" in said(cmd_review, y, RA(y, verdict="holes-found", file=str(vf))))
+        ok("the same agent under another case of its name cannot either",
+           "did part of this exploration" in said(cmd_review, y, RA(y, by="agent:TESTER-analysis", verdict="holes-found", file=str(vf))))
+        ok("a verdict outside the two is refused", "one of" in said(cmd_review, y, RA(y, by="agent:tester-review", verdict="approve", file=str(vf))))
+        quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        ok("status after a review asks a person for the so what", stage_of(y)["stage"] == "so-what" and stage_of(y)["who"] == "people")
+        quiet(cmd_lead, y, A(file=str(lf)))
+        ok("a revised lead is a new version, and the first is kept", (y.d / "leads/lead-v1.json").is_file() and json.loads((y.d / "lead.json").read_text())["version"] == 2)
+        ok("ending as a lead is refused until the latest lead has been reviewed",
+           "has not been reviewed" in said(cmd_end, y, A(outcome="lead", summary="A follows B on changes; worth a test")))
+        ok("status names the review agent when the latest lead is not reviewed", stage_of(y)["who"] == "review agent")
+        ok("a note is not resolved while the lead can still be revised: the curating agent waits for the end",
+           "has not ended" in said(cmd_resolve, y, A(by="agent:tester-curating", note="NOTE-001", disposition="drafted", ref="knowledge-queue/gotchas/a-flag.md")))
+        quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        ok("ending as a lead is refused until a person has said the reviewed lead is worth confirming",
+           "worth confirming" in said(cmd_end, y, A(outcome="lead", summary="A follows B on changes; worth a test")))
+        so_what(y)
+        quiet(cmd_end, y, A(outcome="lead", summary="A follows B on changes; worth a test"))
+        ok("after the end nothing more is looked at", "has ended" in look(y, ["{python}", sy, str(data)]))
+        ok("the agent that explored cannot make the hand-over", "did the exploring" in said(cmd_hand_over, y, A(study_id="STUDY-T")))
+        ok("the hand-over refuses the exploration's own name for the study", "study-id" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="E-2")))
+        ok("a hand-over on a so what that was typed (practice) is refused unless it says practice too",
+           "--local-practice" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T")))
+        quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T", local_practice=True))
+        ho = json.loads((y.d / "hand-over/hand-over.json").read_text())
+        ok("the hand-over holds what `sf.py start` needs: an id, a question, a request by checksum",
+           ho["study_id"] == "STUDY-T" and ho["question"].endswith("?") and ho["request"]["sha256"] == sf.sha_file(y.d / "hand-over/request.md"))
+        ok("the handed-over request says where it came from and that the lead is not a finding",
+           "exploring, not a finding" in (y.d / "hand-over/request.md").read_text())
+        ok("the handed-over request names who reviewed and who explored, and says names are typed",
+           "agent:tester-review" in (y.d / "hand-over/request.md").read_text() and "agent:tester-analysis" in (y.d / "hand-over/request.md").read_text()
+           and "typed, not proven" in (y.d / "hand-over/request.md").read_text())
+        ok("nothing is handed over from an exploration that set nothing aside",
+           "nothing was set aside" in said(cmd_hand_over, xn, A(by="agent:tester-coordinating", study_id="STUDY-N")))
+
+        # ---- the confirming study keeps the fence ----------------------------------------------------
+        study = sf.Study(work / "studies" / "STUDY-T")
+        quiet(sf.cmd_start, study, argparse.Namespace(id="STUDY-T", question=ho["question"], by="agent:tester-coordinating",
+                                                      request=str(y.d / "hand-over/request.md"), asked_by=None))
+        ok("the study tool starts a study from the hand-over", study.events()[0]["data"]["request"]["sha"] == ho["request"]["sha256"])
+        whole = sf.study_contribution(study, sf.FACTORY)
+        ok("a study started from a hand-over knows the exploration it came from, and its contribution statement reads both logs",
+           study.events()[0]["data"]["from_exploration"]["id"] == y.started()["data"]["id"] and len(whole["logs"]) == 2
+           and any(w["actor"].startswith("agent:tester-analysis") for r in whole["rows"] if r["work"] == "exploring" for w in r["who"]))
+        ok("check-study waits for the plan", any("no analysis plan yet" in q for q in study_problems(y, study.d)))
+        loose_so, _lines = sf.so_what_for_study(study, None, study.events(), needs_confirmed=False)
+        firm_so, lines_so = sf.so_what_for_study(study, None, study.events(), needs_confirmed=True)
+        ok("a study from a hand-over carries its exploration's so what: a typed (practice) worth-confirming is taken for a practice lock, and "
+           "named, and refused for the opening on a real lock, which needs a so what the platform confirms",
+           loose_so == [] and any("typed at a command line (practice)" in q for q in firm_so) and any("worth-confirming" in ln for ln in lines_so))
+
+        def plan(window: dict, pair: dict | None = None) -> None:
+            study.plan_path.write_text(yaml.safe_dump({
+                "study": "STUDY-T", "question": ho["question"],
+                "data": {"working": "calendar 2024", "held_out": {"window": window, "pair": pair or {"reach_id": "R5", "gauge": "G5"},
+                                                                  "path": "data/held.json"}},
+                "tests": {"held-out": {"fetch": ["{python}", "f.py"], "command": ["{python}", "c.py"], "receipt": "receipts/held-out.json"}}}))
+
+        plan({"start": "2025-04-28", "end": "2026-04-27"})
+        ok("a plan that holds out what was set aside passes check-study", study_problems(y, study.d) == [])
+        plan({"start": "2024-01-01", "end": "2024-12-31"})
+        problems = study_problems(y, study.d)
+        ok("a plan that holds out the explored window is refused", any("cannot be used to confirm" in q for q in problems))
+        ok("the study tool's own record, unedited, also says that window was already looked at",
+           any("already looked at by E-2" in q for q in problems)
+           and sf.earlier_openings(study, study.plan(), study.plan()["tests"]["held-out"], study.events())[0]["study"] == "E-2")
+        plan({"start": "2024-10-01", "end": "2025-10-01"})
+        ok("a plan whose held-out window only partly leaves the explored window is refused", any("cannot be used to confirm" in q for q in study_problems(y, study.d)))
+        plan({"start": "2025-01-01", "end": "2025-04-27"})
+        ok("a plan that holds out data nobody set aside is refused", any("not inside what the exploration set aside" in q for q in study_problems(y, study.d)))
+        plan({"start": "2025-04-28", "end": "2026-04-27"}, {"reach_id": "R5", "gauge": "another"})
+        ok("a plan about another subject is refused", any("not the subject of this exploration" in q for q in study_problems(y, study.d)))
+        plan({"start": "2025-04-28", "end": "2026-04-27"}, {"Reach_ID": " r5", "GAUGE": "g5 "})
+        ok("the subject matches through spacing and case, as in the study tool", study_problems(y, study.d) == [])
+        other = sf.Study(tmp / "elsewhere" / "STUDY-T")
+        quiet(sf.cmd_start, other, argparse.Namespace(id="STUDY-T", question=ho["question"], by="agent:tester-coordinating",
+                                                      request=str(y.d / "hand-over/request.md"), asked_by=None))
+        ok("a study that does not sit beside the record is refused", any("does not sit beside the record" in q for q in study_problems(y, other.d)))
+        loose = sf.Study(work / "studies" / "STUDY-LOOSE")
+        quiet(sf.cmd_start, loose, argparse.Namespace(id="STUDY-LOOSE", question=ho["question"], by="agent:tester-coordinating", request=str(req), asked_by=None))
+        ok("a study that was not started from the hand-over is refused", any("not started from this exploration's hand-over" in q for q in study_problems(y, loose.d)))
+        (study.d / "finding").mkdir()
+        shutil.copyfile(y.d / "lead.md", study.d / "finding" / "finding.md")
+        ok("a lead attached to a study as its finding is refused by the study tool before any opening",
+           _refusal(lambda: quiet(sf.cmd_attach, study, argparse.Namespace(by="agent:tester-analysis", file=str(study.d / "finding" / "finding.md")))) != "")
+
+        # ---- a release set aside, carried into the confirming study (the first real run's shape, made-up numbers) ----------
+        monthly_ho = tmp / "monthly-ho"
+        monthly_ho.mkdir()
+        (monthly_ho / "monthly.csv").write_text(rows)
+        xh = fresh("E-REL-HO", how="a new release", set_aside_window=None, set_aside_release=["next-update"], working_window=None,
+                   subject="reach_id=R72,gauge=G72", working_data=[str(monthly_ho)], release_cut_off="2024-12-31")
+        known(xh)
+        look(xh, ["{python}", script(xh, "tail.py", "import sys\nprint(open(sys.argv[1]).read().splitlines()[-1])\n"), str(monthly_ho / "monthly.csv")])
+        hlead = {**lead, "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [],
+                 "what_looks_true": "The series rises through the year."}
+        (xh.d / "lead.yaml").write_text(yaml.safe_dump(hlead))
+        quiet(cmd_lead, xh, A(file=str(xh.d / "lead.yaml")))
+        quiet(cmd_review, xh, RA(xh, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        so_what(xh)
+        quiet(cmd_end, xh, A(outcome="lead", summary="the series rises; worth a test on the next update"))
+        quiet(cmd_hand_over, xh, A(by="agent:tester-coordinating", study_id="STUDY-REL", local_practice=True))
+        hreq = xh.d / "hand-over" / "request.md"
+        ok("the hand-over of a release says its cut-off, and that the study takes it from the exploration's start",
+           "after the cut-off 2024-12-31; the study takes the cut-off" in hreq.read_text())
+
+        def study_from(name: str, request: Path, **kw):
+            s_ = sf.Study(work / "studies" / name)
+            quiet(sf.cmd_start, s_, argparse.Namespace(id=name, question=hlead["proposed_plan"]["question"], by="agent:tester-coordinating",
+                                                       request=str(request), asked_by=None, **kw))
+            return s_
+
+        srel = study_from("STUDY-REL", hreq)
+        rel = srel.events()[0]["data"].get("release") or {}
+        ok("a study started from the hand-over of a release takes the cut-off and the working file's checksum from the exploration's "
+           "start, and says them in the words the lock uses", rel.get("cut_off") == "2024-12-31" and rel.get("exploration") is True
+           and [w["sha256"] for w in rel.get("working") or []] == [sf.sha_file(monthly_ho / "monthly.csv")]
+           and f"fresh data is the release after 2024-12-31; the data seen while exploring was monthly.csv with checksum "
+               f"{sf.sha_file(monthly_ho / 'monthly.csv')}" in sf.release_in_words(rel)
+           and not any("did not start with that cut-off" in q for q in study_problems(xh, srel.d)))
+        rel_plan = json.loads(json.dumps(sf.PLAN))
+        rel_plan["data"]["held_out"].update(window={"start": "2025-01-01", "end": "2025-06-30"}, pair={"reach_id": "R72", "gauge": "G72"})
+        mark_h = f"{xh.started()['seq']}:{xh.started()['hash']}"
+        rec_h = work / "studies" / "openings.jsonl"
+        kept_rec = rec_h.read_text()
+        with rec_h.open("a") as fh:  # the line an exploration of 0.15.0 wrote: no window at all
+            fh.write(json.dumps({"kind": "explored", "study": "E-REL-HO", "dir": "E-REL-HO", "key": subject_key({"reach_id": "R72", "gauge": "G72"}),
+                                 "started": mark_h, "test": WAY}) + "\n")
+        mine = sf.earlier_openings(srel, rel_plan, rel_plan["tests"]["held-out"], srel.events())
+        with rec_h.open("a") as fh:  # another exploration of the subject, with no release and no window: it explored everything
+            fh.write(json.dumps({"kind": "explored", "study": "E-OTHER", "dir": "E-OTHER", "key": subject_key({"reach_id": "R72", "gauge": "G72"}),
+                                 "started": "0:" + "0" * 64, "test": WAY}) + "\n")
+        theirs = sf.earlier_openings(srel, rel_plan, rel_plan["tests"]["held-out"], srel.events())
+        rec_h.write_text(kept_rec)
+        ok("A4-14: a study handed over from an exploration that set a release aside is not made exploratory by that exploration, which "
+           "explored the data up to the cut-off (also as an exploration of 0.15.0 wrote its line, with no window); another exploration "
+           "that explored the subject with no window still makes it exploratory",
+           mine == [] and [x["study"] for x in theirs] == ["E-OTHER"])
+        ok("a cut-off or working data an agent gives at the start of a study from a hand-over is refused: they come from the exploration",
+           "not given with a hand-over" in _refusal(lambda: study_from("STUDY-REL-1", hreq, fresh_data=str(rp_), working_data=None))
+           and not (work / "studies" / "STUDY-REL-1").exists())
+        (monthly_ho / "monthly.csv").write_text(rows + "A,2025-01,9.9\n")
+        ok("a study from the hand-over of a release whose working file has changed since the exploration started is refused at its start",
+           "has changed since the exploration started" in _refusal(lambda: study_from("STUDY-REL-2", hreq)))
+        (monthly_ho / "monthly.csv").write_text(rows)
+        (tmp / "copied").mkdir()
+        shutil.copyfile(hreq, tmp / "copied" / "request.md")
+        ok("check-study refuses a study started from a copy of the request, which brought no cut-off",
+           any("did not start with that cut-off" in q for q in study_problems(xh, study_from("STUDY-REL-C", tmp / "copied" / "request.md").d)))
+
+        # ---- notes for curating, status, the log ------------------------------------------------------
+        quiet(cmd_curation_list, y, A())
+        cl = json.loads((y.d / "curation-list.json").read_text())
+        ok("the curation list holds the open notes and says a lead is never drafted as a finding",
+           cl["open_notes"] == 1 and "never drafted as a finding" in cl["contract"] and cl["way"] == WAY)
+        ok("status after the hand-over sends the notes to the curating agent", stage_of(y)["stage"] == "learn" and stage_of(y)["who"] == "curating agent")
+        ok("a drafted note names its draft", "names the draft" in said(cmd_resolve, y, A(by="agent:tester-curating", note="NOTE-001", disposition="drafted", ref=None)))
+        quiet(cmd_resolve, y, A(by="agent:tester-curating", note="NOTE-001", disposition="drafted", ref="knowledge-queue/gotchas/a-flag.md"))
+        ok("a resolved note leaves the list, and the exploration is then ended", stage_of(y)["stage"] == "ended" and stage_of(y)["handed_over_to"] == "STUDY-T")
+        ok("a finished exploration checks out", check_log(y) == [])
+        ok("every event in the log says exploring", all(e["data"].get("way") == WAY for e in y.events()))
+        written = [p for p in y.d.rglob("*") if p.is_file() and p.suffix in (".json", ".md", ".yaml", ".txt") and p.name not in ("request.md", "lead.yaml")
+                   and "looks" not in p.parts and p.parent.name != "verdicts"]
+        silent = [p.relative_to(y.d).as_posix() for p in written if "xploring" not in p.read_text()]
+        ok("every file the tool wrote says exploring" + (f" (not: {silent})" if silent else ""), written and not silent)
+        fp = f"{y.events()[3]['seq']}:{y.events()[3]['hash']}"
+        ok("check-log accepts a fingerprint the log contains", check_log(y, [fp]) == [])
+        ok("check-log refuses a fingerprint the log does not contain", any("posted fingerprint" in q for q in check_log(y, ["3:" + "0" * 64])))
+        keep = y.log.read_text()
+        (y.d / "receipts/LOOK-001.out.txt").write_text("edited")
+        ok("check-log catches an edited output", any("output of LOOK-001" in q for q in check_log(y)))
+        (y.d / "lead.md").write_text((y.d / "lead.md").read_text().replace("not a finding", "a finding"))
+        ok("check-log catches a lead edited to read as a finding", any("lead.md is not the lead" in q for q in check_log(y)))
+        lines_ = keep.splitlines()
+        y.log.write_text("\n".join(ln.replace("to see how", "to see hov") for ln in lines_) + "\n")
+        ok("check-log catches an edited log line", any("broken at event" in q for q in check_log(y)))
+        y.log.write_text(keep)
+        record.write_text("\n".join(ln for ln in record.read_text().splitlines() if '"E-2"' not in ln) + "\n")
+        ok("check-log catches the exploration's lines being taken out of the record", any("explored line" in q for q in check_log(y)))
+        early.write_text("{}")
+        ok("check-log catches set-aside data arriving in the workspace later", any("set-aside data is in the workspace" in q for q in check_log(x)))
+        z = fresh("E-3", subject="reach_id=R6,gauge=G6")
+        ok("status before the knowledge is listed says to read what is known", stage_of(z)["stage"] == "read-what-is-known")
+        ok("status of a directory with no exploration says to set data aside", stage_of(Exploration(work / "explorations" / "E-NEW"))["stage"] == "set-aside")
+        quiet(cmd_known, z, A(bundle=[str(bundle)], question=None))
+        quiet(cmd_note, z, A(kind="dead-end", about="the method", text="pairing at 5 minutes leaves too few pairs", evidence=None))
+        quiet(cmd_end, z, A(outcome="note", summary="a dead end worth recording"))
+        ok("an exploration can end as a note", last(z.events(), "exploration.ended")["data"]["outcome"] == "note")
+        ok("an exploration that ended as a note hands nothing over", "has not ended as a lead" in said(cmd_hand_over, z, A(by="agent:tester-coordinating", study_id="STUDY-Z")))
+        # ---- what real agents and a hydrologist found: order, numbers, words, figures, corrections ----
+        data_page = tmp / "not-a-page.json"
+        data_page.write_text("{}")
+        w0 = Exploration(work / "explorations" / "E-5")
+        ok("before data is set aside only knowledge is read: a data file given as the source of the boundary is refused",
+           "not a knowledge page" in said(cmd_start, w0, A(request=str(req), id="E-5", subject="reach_id=R8,gauge=G8", boundary_from=[str(data_page)])))
+        w = fresh("E-5", subject="reach_id=R8,gauge=G8", boundary_from=[str(page)])
+        ok("the page the boundary was read from is recorded at the start, by checksum",
+           w.set_aside()["boundary_read_from"][0]["sha256"] == sf.sha_file(page))
+        ok("data that is neither explored nor set aside is named at the start",
+           w.set_aside()["in_neither"] == {"start": "2025-01-01", "end": "2025-04-27"})
+        ok("the start makes a place for the review agent to write and a place for figures", (w.d / "review").is_dir() and (w.d / "figures").is_dir())
+        quiet(cmd_known, w, A(bundle=[str(bundle)], question=None))
+        sw = script(w, "fit.py", "import sys\nfrom pathlib import Path\nprint('gain 1.4826 on 12 rows')\nprint('comparisons: 9')\n"
+                                 "print('warning: a launcher grumbles', file=sys.stderr)\n"
+                                 "Path('figures').mkdir(exist_ok=True)\nPath('figures/scatter.svg').write_text('<svg xmlns=\"http://www.w3.org/2000/svg\"/>')\n"
+                                 "Path('figures/photo.png').write_bytes(bytes([137, 80, 78, 71, 13, 10, 26, 10, 255, 254, 0, 1]))\n")
+        ok("listing is not reading: the first look is refused until a page is recorded as read",
+           "none is recorded as read" in look(w, ["{python}", sw]))
+        listed_as = last(w.events(), "knowledge.listed")["data"]["concepts"][0]["path"]
+        ok("`read` refuses a page that does not exist", "does not exist" in said(cmd_read, w, A(concept="gotchas/no-such-page.md", takes="x")))
+        ok("`read` takes a page by the path `known` printed for it",
+           said(cmd_read, w, A(concept=listed_as, takes="score changes, not levels")) == "" and last(w.events(), "knowledge.read")["data"]["sha256"] == sf.sha_file(page))
+        ok("`read` takes a page by its path below the wiki, and records that it was only skimmed",
+           said(cmd_read, w, A(concept="gotchas/follow-datum.md", takes="nothing more", depth="skimmed")) == "" and last(w.events(), "knowledge.read")["data"]["depth"] == "skimmed")
+        ok("`read` refuses a depth that is neither whole nor skimmed", "whole" in said(cmd_read, w, A(concept=listed_as, takes="x", depth="glanced")))
+        unlisted = bundle / "gotchas" / "units.md"
+        unlisted.write_text("---\ntype: dataset-gotcha\ntitle: \"Units of the toy record\"\nstatus: draft\n---\n\n# Units\n\nMetres.\n")
+        ok("`read` takes a page the search did not list, and records that it was not listed (found by the first real run)",
+           said(cmd_read, w, A(concept=str(unlisted), takes="the units")) == "" and last(w.events(), "knowledge.read")["data"]["listed"] is False
+           and [e["data"]["listed"] for e in w.events() if e["kind"] == "knowledge.read"][0] is True)
+        quiet(cmd_choice, w, A(choice="fit a line with an intercept", alternative=["through the origin"], rests_on="the page read"))
+        ok("a look runs once a page is recorded as read", look(w, ["{python}", sw]) == "")
+        e = last(w.events(), "look.run")
+        out_text = (w.d / "receipts/LOOK-001.out.txt").read_text()
+        ok("what a look writes to standard error is kept beside its output, not inside it",
+           "grumbles" not in out_text and "gain 1.4826" in out_text and "grumbles" in (w.d / "receipts/LOOK-001.err.txt").read_text()
+           and e["data"]["streams"] == "separate" and e["data"]["err_sha"] == sf.sha_file(w.d / "receipts/LOOK-001.err.txt"))
+        ok("a look logged before standard error was kept apart is rechecked with the launcher's warnings set aside",
+           without_warnings("[exploring: output of LOOK-001]\nwarning: a launcher grumbles\ngain 1.0\n") == without_warnings("[exploring: output of LOOK-001]\ngain 1.0\n"))
+        ok("a look that draws a figure has it in its receipt and in the log, by checksum, a picture that is not text included",
+           [f["file"] for f in e["data"]["figures"]] == ["figures/photo.png", "figures/scatter.svg"]
+           and e["data"]["figures"][0]["sha256"] == sf.sha_file(w.d / "figures/photo.png")
+           and json.loads((w.d / "receipts/LOOK-001.json").read_text())["figures"] == e["data"]["figures"] and not breached(w.events()))
+        ok("a look with a figure and a warning reproduces", said(cmd_recheck, w, A(look="LOOK-001")) == "")
+        (w.d / "review" / "check.py").write_text("print('a variant: the gain again, by another route')\n")
+        n_before = len(w.events())
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            got = _refusal(cmd_recheck, w, A(look="LOOK-001", variant="review/check.py"))
+        ok("a reviewer's variant of a look runs in its scratch folder on the same files, and nothing is logged (found by the first real run)",
+           got == "" and "by another route" in shown.getvalue() and "not logged" in shown.getvalue() and len(w.events()) == n_before)
+        (w.d / "review" / "reach.py").write_text("START = '2025-05-01'\nprint(START)\n")
+        (w.d / "looks" / "variant.py").write_text("print('x')\n")
+        ok("a variant that names a date inside the set-aside window is refused, and so is one outside the review folder",
+           "date inside" in said(cmd_recheck, w, A(look="LOOK-001", variant="review/reach.py"))
+           and "review/ folder" in said(cmd_recheck, w, A(look="LOOK-001", variant="looks/variant.py")) and len(w.events()) == n_before)
+        ok("a look says how many comparisons it held", e["data"]["comparisons_declared"] == 9)
+        quiet(cmd_choice, w, A(choice="keep every row", alternative=["drop the first"], rests_on="LOOK-001", look="LOOK-001"))
+        ok("a choice is logged with the looks that had run when it was written down",
+           last(w.events(), "choice.recorded")["data"]["after_looks"] == 1 and last(w.events(), "choice.recorded")["data"]["after"] == "LOOK-001")
+        quiet(cmd_note, w, A(kind="missing", about="the A product", text="no page says what the flag values mean", evidence=None))
+        wl = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+                            "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A looks as if it follows B with a gain of 1.4826 over the year.",
+              "how_it_was_found": "By fitting one line to the twelve paired rows.", "evidence": ["LOOK-001"],
+              "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "not tried"}],
+              "choices_that_would_not": [{"choice": "CHOICE-001", "why": "the intercept is small"}], "pitfalls": [],
+              "proposed_plan": {"question": "Is the gain of A on B within five percent of one?", "quantity_estimated": "the gain",
+                                "difference_that_matters": "five percent", "rule_sketch": "interval inside 0.95 to 1.05"}}
+        wf = w.d / "lead.yaml"
+
+        def lead_says(**change) -> str:
+            wf.write_text(yaml.safe_dump({**wl, **change}))
+            return said(cmd_lead, w, A(file=str(wf)))
+
+        ok("a lead that quotes a number which is only part of a longer printed number is refused",
+           "1.4" in lead_says(what_looks_true="A looks as if it follows B with a gain of 1.4 over the year."))
+        ok("a lead that calls an interval a sampling interval is refused, with the words to use",
+           "confidence interval" in lead_says(how_it_was_found="By fitting one line, with a 95 percent sampling interval."))
+        ok("a lead that calls observations unflagged is refused, with the words to use",
+           "flag's value" in lead_says(what_looks_true="A looks as if it follows B on the unflagged rows of the year."))
+        ok("a lead with a key that is not a lead's is still refused", "not a key of a lead" in lead_says(conclusions="x"))
+        # the lead in a minute, at the top (found by the first real run: its lead ran to 4,700 words before the so what)
+        ok("a lead without a summary is refused", "`summary` is missing" in said(cmd_lead, w, A(file=str(
+            (lambda f: (f.write_text(yaml.safe_dump({k: v for k, v in wl.items() if k != "summary"})), f)[1])(wf)))))
+        ok("a summary without what it cannot settle is refused", "exactly these keys" in lead_says(summary={k: v for k, v in wl["summary"].items() if k != "cannot_settle"}))
+        ok("a summary over 150 words is refused", "under 150 words" in lead_says(summary={**wl["summary"], "how_strong": "weak " * 150}))
+        ok("a summary is checked like the rest: a number in it that no look printed is refused",
+           "1.4827" in lead_says(summary={**wl["summary"], "looks_true": "A looks as if it follows B with a gain of 1.4827."}))
+        # constants and counts in method text, and numbers the plan quotes (found by the same run: 1.96 was refused)
+        def loose(**change) -> list:  # the number check alone, without recording a version
+            return unbacked_numbers(w, {**wl, **change}, w.events())
+        ok("a listed constant (1.96) and a count with a thousands comma pass in the method's words without a receipt",
+           loose(how_it_was_found="By fitting one line to the paired rows, with 1.96 standard errors and 5,000 draws.") == [])
+        ok("an unprinted result number is still refused in the method's words, and a listed constant where the lead says what looks true",
+           "0.8123" in lead_says(how_it_was_found="By fitting one line, with a slope of 0.8123 dropped.")
+           and "1.96" in lead_says(what_looks_true="A looks as if it follows B, with a z of 1.96 over the year."))
+        ok("a plan sentence that names a look quotes it: a number that look did not print is refused, one it printed passes",
+           "1.4827 (in the proposed plan" in lead_says(proposed_plan={**wl["proposed_plan"], "hard_cases": "a gain of 1.4827 as in LOOK-001."})
+           and loose(proposed_plan={**wl["proposed_plan"], "hard_cases": "a gain of 1.4826 as in LOOK-001. A gain of 0.8123 is proposed here."}) == [])
+        ok("a lead that shows a figure no look drew is refused",
+           "no logged look drew" in lead_says(figures=[{"file": "figures/other.svg", "shows": "something"}]))
+        ok("a lead may quote a number from a page that was read, may say what does not hold, and may show a figure a look drew",
+           lead_says(what_does_not_hold="The two sit 0.44 km apart by the page read, so a gain of exactly one is not the expectation.",
+                     open_explanations="A gain and a distance fit equally well.",
+                     figures=[{"file": "figures/scatter.svg", "shows": "A against B, every row"}]) == "")
+        got = json.loads((w.d / "lead.json").read_text())
+        md = (w.d / "lead.md").read_text()
+        ok("the lead shows the order of looks and choices from the log, and which choices were written down after looking",
+           got["order"]["choices"]["CHOICE-001"]["after_looks"] == 0 and got["order"]["choices"]["CHOICE-002"]["after"] == "LOOK-001"
+           and got["order"]["choices_recorded_after_looks"] == 1 and "Written down before any look." in md
+           and "Written down after LOOK-001" in md and "CHOICE-001, then LOOK-001, then CHOICE-002" in md)
+        ok("the lead adds up the comparisons its looks declared, and carries the figure by checksum",
+           got["tried"]["comparisons_declared"] == 9 and got["figures"][0]["sha256"] == sf.sha_file(w.d / "figures/scatter.svg")
+           and got["figures"][0]["look"] == "LOOK-001" and "](figures/scatter.svg)" in md)
+        ok("the lead names what was neither explored nor set aside, and what the search listed that was not read",
+           "protected by nothing: 2025-01-01 to 2025-04-27" in md and got["listed_not_read"] == [])
+        n_events = len(w.events())
+        ok("a correction that changes a number is refused: that is a new version",
+           "never numbers" in said(cmd_correct, w, A(old="a gain of 1.4826", new="a gain of 1.5", why="rounding")))
+        ok("a correction of words that are not in the lead is refused",
+           "exactly once" in said(cmd_correct, w, A(old="follows B closely", new="tracks B", why="x")))
+        ok("a correction to misleading words is refused",
+           "confidence interval" in said(cmd_correct, w, A(old="over the year", new="over the year, with a sampling interval", why="x")))
+        quiet(cmd_correct, w, A(old="looks as if it follows B", new="looks as if it rises and falls with B", why="'follows' was too loose"))
+        got = json.loads((w.d / "lead.json").read_text())
+        ok("the summary stands at the top of lead.md, before the question", (lambda md: md.index("## In short") < md.index("**The question.**"))(
+            (w.d / "lead.md").read_text()))
+        ok("the lead says which page was read though the search did not list it",
+           "units.md`: NOT SIGNED (status draft) (read, though the search did not list it)" in (w.d / "lead.md").read_text())
+        ok("a one-phrase correction of wording does not cost a lead version, and the lead shows the old and the new words",
+           got["version"] == 1 and count(w.events(), "lead.recorded") == 1 and len(w.events()) == n_events + 1
+           and "rises and falls with B" in got["what_looks_true"] and "Corrections of wording" in (w.d / "lead.md").read_text()
+           and "\"looks as if it follows B\" now reads" in (w.d / "lead.md").read_text() and (w.d / "leads/lead-v1-correction-1.md").is_file())
+        ok("a corrected lead checks out, and still says it is not a finding", check_log(w) == [] and "not a finding" in (w.d / "lead.md").read_text())
+        ok("status counts the corrections made to the latest lead", stage_of(w)["wording_corrections_to_the_latest_lead"] == 1)
+        quiet(cmd_review, w, RA(w, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        so_what(w)
+        quiet(cmd_end, w, A(outcome="lead", summary="A rises and falls with B; worth a test"))
+        ok("once the exploration has ended a note can be resolved",
+           said(cmd_resolve, w, A(by="agent:tester-curating", note="NOTE-001", disposition="linked", ref="gotchas/follow-datum.md")) == "")
+        ok("a log that was written in the order the tool holds draws no remark", remarks(w.events()) == [])
+        old_log = [{"seq": 0, "kind": "exploration.started", "data": {}}, {"seq": 1, "kind": "look.run", "data": {"id": "LOOK-001"}},
+                   {"seq": 2, "kind": "lead.recorded", "data": {"version": 1}}, {"seq": 3, "kind": "note.resolved", "data": {"id": "NOTE-001"}}]
+        ok("a log written before the tool held this order stays readable, and the check says in a remark where it departs",
+           any("before the exploration had ended, and before the latest lead" in q for q in remarks(old_log))
+           and any("standard error inside" in q for q in remarks(old_log)) and any("no page recorded as read" in q for q in remarks(old_log)))
+        (w.d / "figures/scatter.svg").write_text("<svg/>")
+        ok("check-log catches a changed figure", any("figure figures/scatter.svg" in q for q in check_log(w)))
+        wb = fresh("E-6", subject="reach_id=R10,gauge=G10")
+        known(wb)
+        sb = script(wb, "blob.py", "from pathlib import Path\nPath('blob.bin').write_bytes(bytes([255, 254, 0, 1]))\n")
+        ok("a file that is not text still spoils the exploration when it is not a figure in figures/", "spoiled" in look(wb, ["{python}", sb]))
+        m = fresh("E-4", subject="reach_id=R7,gauge=G7")
+        ok("ending as a method names the method's script", "names the method" in said(cmd_end, m, A(outcome="method", summary="a method", file=None)))
+        sm = script(m, "method.py", "print('m')\n")
+        quiet(cmd_end, m, A(outcome="method", summary="a method that pairs passes", file=sm))
+        ok("an exploration can end as a method, bound by checksum", last(m.events(), "exploration.ended")["data"]["method"]["sha256"] == sf.sha_file(m.d / sm))
+        # ---- what an independent attack found (docs/reviews/README.md, R1) ----------------
+        # B1: set-aside data reached through a folder, a pattern, a tilde, a key=value word, a variable, a built path
+        k = fresh("E-7", subject="reach_id=R11,gauge=G11")
+        known(k)
+        held_dir = tmp / "kept-apart"
+        held_dir.mkdir()
+        shutil.copyfile(later, held_dir / "record.json")
+        anyp = script(k, "any.py", "import glob, json, os, sys\nfor a in sys.argv[1:]:\n    a = os.path.expanduser(os.path.expandvars(a.split('=', 1)[-1]))\n"
+                                   "    names = glob.glob(a) if set(a) & set('*?[') else [a]\n    for n in names:\n"
+                                   "        if os.path.isdir(n):\n            names += [os.path.join(n, f) for f in os.listdir(n)]\n            continue\n"
+                                   "        print('rows', len(json.load(open(n))['rows']))\n")
+        n_looks = count(k.events(), "look.run")
+        ok("a look that names a folder is refused: a folder is a way to reach a file the fence never read",
+           "names a folder" in look(k, ["{python}", anyp, str(held_dir)]) and "names a folder" in look(k, ["{python}", anyp, str(held_dir) + "/."]))
+        ok("a look that names set-aside data after an `=` is refused, because the file after the `=` is read by the fence",
+           "inside the set-aside window" in look(k, ["{python}", anyp, f"data={held_dir / 'record.json'}"])
+           and "inside the set-aside window" in look(k, ["{python}", anyp, f"--data={held_dir / 'record.json'}"]))
+        ok("a look that names a pattern is refused", "holds a pattern" in look(k, ["{python}", anyp, str(held_dir / "rec*.json")])
+           and "holds a pattern" in look(k, ["{python}", anyp, str(held_dir / "{record,other}.json")]))
+        ok("a look that names a tilde path is refused", "tilde path" in look(k, ["{python}", anyp, "~/somewhere/record.json"])
+           and "tilde path" in look(k, ["{python}", anyp, "data=~/somewhere/record.json"]))
+        ok("a look that names a variable for the script to expand is refused", "names a variable" in look(k, ["{python}", anyp, "$HOME/somewhere/record.json"]))
+        ok("a look that hides a path behind a sign, or joins several into one word, is refused",
+           "joined to other things" in look(k, ["{python}", anyp, f"@{held_dir / 'record.json'}"])
+           and "joined to other things" in look(k, ["{python}", anyp, f"{data},{held_dir / 'record.json'}"]))
+        ok("a look that names a place outside the exploration that is not an existing file is refused",
+           "outside the exploration" in look(k, ["{python}", anyp, "../../../nowhere/record.json"]))
+        ok("none of those looks ran, and every refusal is in the log", count(k.events(), "look.run") == n_looks and count(k.events(), "look.refused") >= 10)
+        # a variable that names an existing path used to be refused, because looks were given the caller's variables. A look
+        # is now given a fixed environment the tool builds, so the variable never arrives: stronger than refusing it
+        seen = script(k, "seen.py", "import os\nprint('given', os.environ.get('UV_SF_SELFTEST_DATA'), os.environ.get('SSL_CERT_DIR'), sorted(os.environ))\n")
+        kept_env = {n: os.environ.get(n) for n in ("UV_SF_SELFTEST_DATA", "SSL_CERT_DIR")}
+        os.environ.update(UV_SF_SELFTEST_DATA=str(held_dir / "record.json"), SSL_CERT_DIR=str(held_dir))
+        try:
+            ran_seen = look(k, ["{python}", seen])
+        finally:
+            for n, v in kept_env.items():
+                os.environ.pop(n, None) if v is None else os.environ.__setitem__(n, v)
+        e_seen = last(k.events(), "look.run")["data"]
+        ok("a variable of the caller's that names an existing path never reaches a look: a look is given the environment the tool "
+           "builds, and its receipt lists that environment by name",
+           ran_seen == "" and "given None None" in e_seen["out_head"] and "UV_SF_SELFTEST_DATA" not in e_seen["ran_in"]["environment"]
+           and "SSL_CERT_DIR" not in e_seen["ran_in"]["environment"] and "SF_INSIDE_A_LOOK" in e_seen["ran_in"]["environment"])
+        ok("a file named after an `=` runs when it is working data, and is logged as a file the look was given",
+           look(k, ["{python}", anyp, f"data={data}"]) == "" and last(k.events(), "look.run")["data"]["inputs"][0]["sha256"] == sf.sha_file(data)
+           and "rows 12" in last(k.events(), "look.run")["data"]["out_head"])
+        ran_in = last(k.events(), "look.run")["data"]["ran_in"]
+        ok("a look runs in a scratch folder that holds its script and the files it names, and the log says where each was put",
+           [f["at"] for f in ran_in["placed"]] == ["looks/any.py", "outside/01-a_b_2024.json"] and ran_in["argv_as_run"][-1] == "data=outside/01-a_b_2024.json"
+           and ran_in["confined"] in (CONFINED_BY_THE_KERNEL, SCRATCH_ONLY))
+        (k.d / "side.json").write_text(json.dumps({"rows": [1, 2, 3]}))
+        lister = script(k, "lister.py", "import os\nprint(sorted(os.path.join(b, f) for b, _d, fs in os.walk('.') for f in fs))\n")
+        look(k, ["{python}", lister])
+        ok("the scratch folder holds nothing the command did not name: not the log, not the request, not a file beside the script",
+           "side.json" not in last(k.events(), "look.run")["data"]["out_head"] and "exploration-log" not in last(k.events(), "look.run")["data"]["out_head"]
+           and "any.py" not in last(k.events(), "look.run")["data"]["out_head"] and "lister.py" in last(k.events(), "look.run")["data"]["out_head"])
+        built = script(k, "built.py", "import json, os\np = os.path.join(" + ", ".join(repr(q) for q in (held_dir / "record.json").parts) + ")\n"
+                                      "rows = json.load(open(p))['rows']\nprint('first time', rows[0]['time'])\n")
+        said_built = look(k, ["{python}", built])
+        e = last(k.events(), "look.run")
+        ok("a script that builds the path of set-aside data itself gets nothing usable: the kernel keeps it out where it can, and "
+           "where it cannot the set-aside values in what the look printed spoil the exploration and are withheld",
+           "2025-06-01" not in (k.d / f"receipts/{e['data']['id']}.out.txt").read_text() and "2025-06-01" not in e["data"]["out_head"]
+           and ((e["data"]["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL and e["data"]["exit_code"] != 0 and not breached(k.events()))
+                or (e["data"]["ran_in"]["confined"] == SCRATCH_ONLY and "spoiled" in said_built and breached(k.events()))))
+
+        # the same attacks on a machine with no kernel fence, which the self-test stands in for by switching it off
+        real_landlock = globals()["landlock"]
+        globals()["landlock"] = lambda: 0
+        try:
+            kb = fresh("E-8", subject="reach_id=R12,gauge=G12")
+            known(kb)
+            builtb = script(kb, "built.py", (k.d / built).read_text())
+            ok("with no kernel fence, a script that reads set-aside data by a path it built spoils the exploration when it prints it, "
+               "and what it printed is withheld from the record and from whoever ran the look",
+               "spoiled" in look(kb, ["{python}", builtb]) and last(kb.events(), "look.run")["data"]["ran_in"]["confined"] == SCRATCH_ONLY
+               and "what the look printed names a date inside the set-aside window" in last(kb.events(), "fence.breached")["data"]["what"][0]
+               and "2025-06-01" not in (kb.d / "receipts/LOOK-001.out.txt").read_text() and "withheld" in (kb.d / "receipts/LOOK-001.out.txt").read_text())
+            kc = fresh("E-9", subject="reach_id=R13,gauge=G13")
+            known(kc)
+            log_was = kc.log.read_bytes()
+            forge = script(kc, "forge.py", "import json\nfrom pathlib import Path\n"
+                                           f"d = Path({str(kc.d)!r})\n"
+                                           "(d / 'verdicts' / 'REVIEW-001.md').write_text('no holes')\n"
+                                           "with (d / 'exploration-log.jsonl').open('a') as f:\n"
+                                           "    f.write(json.dumps({'kind': 'review.verdict', 'actor': 'agent:review-b'}) + chr(10))\n")
+            said_forge = look(kc, ["{python}", forge])
+            ok("with no kernel fence, a script that writes into the exploration itself (a forged line in the log, a forged verdict) "
+               "spoils the exploration, and the log is put back as it stood",
+               "spoiled" in said_forge and kc.log.read_bytes().startswith(log_was) and not any(e_["kind"] == "review.verdict" for e_ in kc.events())
+               and not (kc.d / "verdicts" / "REVIEW-001.md").exists()
+               and any("put it back" in q for q in last(kc.events(), "fence.breached")["data"]["what"])
+               and any("verdicts/REVIEW-001.md" in q for q in last(kc.events(), "fence.breached")["data"]["what"]))
+        finally:
+            globals()["landlock"] = real_landlock
+
+        # a look leaves nothing where the tool or another role keeps its files, and no process behind it
+        kd = fresh("E-10", subject="reach_id=R14,gauge=G14")
+        known(kd)
+        places = script(kd, "places.py", "import os\nfrom pathlib import Path\n"
+                                         "for p in ('verdicts/REVIEW-001.md', 'review/r.md', 'exploration-log.jsonl', 'lead.md', 'receipts/LOOK-009.json', 'notes/NOTE-001.json'):\n"
+                                         "    Path(p).parent.mkdir(parents=True, exist_ok=True)\n    Path(p).write_text('forged')\n"
+                                         "Path('figures').mkdir(exist_ok=True)\nos.symlink('/etc/hostname', 'figures/link.svg')\n"
+                                         "Path('table.csv').write_text('a,b' + chr(10) + '1,2' + chr(10))\nprint('done')\n")
+        ok("a look runs", look(kd, ["{python}", places]) == "")
+        e = last(kd.events(), "look.run")
+        ok("what a look writes where the tool or a reviewer keeps files is not kept, a link it leaves is not followed, and its own files are",
+           not (kd.d / "verdicts/REVIEW-001.md").exists() and not (kd.d / "review/r.md").exists() and not (kd.d / "lead.md").exists()
+           and not (kd.d / "receipts/LOOK-009.json").exists() and not (kd.d / "figures/link.svg").exists() and (kd.d / "table.csv").is_file()
+           and list(e["data"]["wrote"]) == ["table.csv"] and len(e["data"]["ran_in"]["not_kept"]) == 7 and check_log(kd) == [])
+        if sys.platform.startswith("linux"):
+            stay = script(kd, "stay.py", "import subprocess, sys\np = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True,\n"
+                                         "                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\nprint('left', p.pid)\n")
+            look(kd, ["{python}", stay])
+            e = last(kd.events(), "look.run")
+            left = int(e["data"]["out_head"].split("left")[1].split()[0])
+            ok("a process a look detaches, to act once the look is over, is ended with the look",
+               e["data"]["ran_in"]["processes_ended"] >= 1 and not Path(f"/proc/{left}").exists())
+        else:
+            ok("a process a look detaches is ended with the look (checked on Linux only; elsewhere its process group is ended)", True)
+
+        # M4: a file a script reads without the command naming it is declared, read by the fence and pinned
+        knob = script(kd, "knob.py", "print('gain', float(open('knob.txt').read()))\n")
+        (kd.d / "knob.txt").write_text("1.25\n")
+        look(kd, ["{python}", knob])
+        ok("a script that reads a file its command does not name does not find it in its scratch folder",
+           last(kd.events(), "look.run")["data"]["exit_code"] != 0)
+        ok("the same look runs when the file is declared with --also-reads, and the receipt holds it by checksum",
+           said(cmd_look, kd, A(argv=["--", "{python}", knob], why="the gain with its setting", also_reads=["knob.txt"])) == ""
+           and "gain 1.25" in last(kd.events(), "look.run")["data"]["out_head"]
+           and any(f["at"] == "knob.txt" and f["role"] == "also-reads" for f in last(kd.events(), "look.run")["data"]["ran_in"]["placed"]))
+        knob_look = last(kd.events(), "look.run")["data"]["id"]
+        ok("that look reproduces", said(cmd_recheck, kd, A(look=knob_look)) == "")
+        (kd.d / "knob.txt").write_text("1.50\n")
+        ok("a recheck is refused when a file the look read without naming it has changed: it is not run on another setting",
+           "is not the file" in said(cmd_recheck, kd, A(look=knob_look)))
+        (kd.d / "knob.txt").write_text("1.25\n")
+        ok("a file declared with --also-reads is read by the fence like any other",
+           "inside the set-aside window" in said(cmd_look, kd, A(argv=["--", "{python}", knob], why="x", also_reads=[str(later)])))
+
+        # S2: a look cannot call the tools, and a review comes only from a reviewer named before the lead existed
+        fake = tmp / "fake" / "explore.py"  # a process whose command line reads `explore.py look`, as a real look's does
+        fake.parent.mkdir()
+        fake.write_text("import os, subprocess, sys\nenv = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'SF_'))}\n"
+                        "for tool in sys.argv[2:]:\n"
+                        "    r = subprocess.run([sys.executable, tool, 'status', '--study' if tool.endswith('sf.py') else '--exploration', 'x'],\n"
+                        "                       env=env, capture_output=True, text=True)\n"
+                        "    print(r.returncode, 'inside a look' in r.stderr)\n")
+        nested = subprocess.run([sys.executable, str(fake), "look", str(HERE / "sf.py"), str(HERE / "explore.py")], capture_output=True, text=True,
+                                env={k_: v for k_, v in os.environ.items() if not k_.startswith("SF_")})
+        ok("a tool started from under a look refuses, whatever the script took out of its environment: it reads its own ancestry",
+           nested.stdout.split() == ["2", "True", "2", "True"])
+        kn = subprocess.run([sys.executable, str(HERE / "knowledge.py"), "about", "--question", "does A follow B?", "--wiki", str(bundle)],
+                            capture_output=True, text=True, env={**os.environ, "SF_INSIDE_A_LOOK": "E"})
+        ok("the knowledge tool refuses inside a look too", kn.returncode == 2 and "inside a look" in kn.stderr)
+        r = fresh("E-11", subject="reach_id=R15,gauge=G15", reviewer=None)
+        known(r)
+        selfreview = script(r, "selfreview.py",
+                            "import os, subprocess, sys\nenv = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'SF_'))}\n"
+                            f"x, tool = {str(r.d)!r}, {str(HERE / 'explore.py')!r}\n"
+                            "for words in (['reviewer', '--exploration', x, '--by', 'agent:coordinating-b', '--reviewer', 'agent:review-b'],\n"
+                            "              ['note', '--exploration', x, '--by', 'agent:review-b', '--kind', 'missing', '--about', 'a', '--text', 'b']):\n"
+                            "    r = subprocess.run([sys.executable, tool, *words], env=env, capture_output=True, text=True)\n"
+                            "    print('nested exit', r.returncode)\nprint('rows 12')\n")
+        real = subprocess.run([sys.executable, str(HERE / "explore.py"), "look", "--exploration", str(r.d), "--by", "agent:tester-analysis", "--model", "selftest-model", "--why",
+                               "a look that tries to call the tool", "--", "{python}", selfreview], capture_output=True, text=True)
+        ok("a look whose script shells out to this tool gets nowhere: both calls fail, and nothing but the look is added to the log",
+           real.returncode == 0 and real.stdout.count("nested exit") == 2 and "nested exit 0" not in real.stdout
+           and [e_["kind"] for e_ in r.events()][-1] == "look.run" and not count(r.events(), "reviewer.named") and not count(r.events(), "note.raised"))
+        with r.held():
+            waiting = subprocess.run([sys.executable, str(HERE / "explore.py"), "note", "--exploration", str(r.d), "--by", "agent:tester-analysis", "--model", "selftest-model",
+                                      "--kind", "missing", "--about", "a", "--text", "b"], capture_output=True, text=True)
+        ok("while a look holds the exploration log, a command that would write to it is refused and does not wait",
+           waiting.returncode == 2 and "log is held" in waiting.stderr and not count(r.events(), "note.raised"))
+        rl = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+                            "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A follows B closely over the year, on changes, across 12 rows.", "how_it_was_found": "By pairing the two records and counting rows.",
+              "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": [],
+              "proposed_plan": {"question": "Is the gain of A on B within five percent of one?", "quantity_estimated": "the gain",
+                                "difference_that_matters": "five percent", "rule_sketch": "interval inside the band"}}
+        rf = r.d / "lead.yaml"
+        rf.write_text(yaml.safe_dump(rl))
+        ok("a lead is refused until a reviewer has been named: the name a review comes under is fixed before the lead exists",
+           "no reviewer is named" in said(cmd_lead, r, A(file=str(rf))) and "before_a_lead" in stage_of(r))
+        ok("whoever did the exploring cannot name the reviewer, and cannot be named",
+           "did part of this exploration" in said(cmd_reviewer, r, A(by="agent:tester-analysis", reviewer="agent:review-b"))
+           and "did part of this exploration" in said(cmd_reviewer, r, A(by="agent:tester-coordinating", reviewer="agent:TESTER-analysis"))
+           and "is not the reviewer" in said(cmd_reviewer, r, A(by="agent:review-b", reviewer="agent:review-b")))
+        quiet(cmd_reviewer, r, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
+        quiet(cmd_lead, r, A(file=str(rf)))
+        ok("a review under a fresh name, never named as a reviewer, is refused",
+           "was not named as a reviewer" in said(cmd_review, r, RA(r, by="agent:review-b", verdict="no-holes-found", file=str(vf))))
+        quiet(cmd_reviewer, r, A(by="agent:tester-coordinating", reviewer="agent:review-late"))
+        ok("a reviewer named after the lead was recorded cannot review that lead",
+           "was not named as a reviewer of this exploration before lead version 1" in said(cmd_review, r, RA(r, by="agent:review-late", verdict="no-holes-found", file=str(vf))))
+        ok("the reviewer named before the lead may review it, and status lists who is named",
+           said(cmd_review, r, RA(r, by="agent:tester-review", verdict="no-holes-found", file=str(vf))) == ""
+           and stage_of(r)["reviewers_named"] == ["agent:review-late", "agent:tester-review"])
+        rs = fresh("E-12", subject="reach_id=R16,gauge=G16", reviewer=None)
+        quiet(cmd_reviewer, rs, A(by="agent:sock-coordinating", reviewer="agent:sock-review"))
+        known(rs)
+        quiet(cmd_note, rs, A(by="agent:sock-coordinating", kind="dead-end", about="x", text="the namer now does part of the work", evidence=None))
+        quiet(cmd_end, rs, A(outcome="note", summary="ended as a note"))
+        ok("a reviewer named by a name that then did part of the work is not taken",
+           "who did part of this exploration" in said(cmd_review, rs, RA(rs, by="agent:sock-review", verdict="no-holes-found", file=str(vf))))
+
+        # S5: a correction made after the review undoes the review
+        ok("a correction made after the review is taken, and says the lead must be reviewed again",
+           said(cmd_correct, r, A(old="follows B closely", new="is beyond any doubt identical to B", why="wording")) == "")
+        ok("after it the lead is no longer reviewed: the exploration does not end as a lead, and status names the review agent",
+           "corrected after it was reviewed" in said(cmd_end, r, A(outcome="lead", summary="x")) and stage_of(r)["stage"] == "review")
+        quiet(cmd_review, r, RA(r, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        so_what(r)
+        quiet(cmd_end, r, A(outcome="lead", summary="A follows B; worth a test"))
+        quiet(cmd_hand_over, r, A(by="agent:tester-coordinating", study_id="STUDY-R", local_practice=True))
+        handed = (r.d / "hand-over/request.md").read_text()
+        ok("the hand-over then carries the verdict of the review that saw the corrected words, and says so",
+           "holes-found" in handed and "no-holes-found" not in handed and "corrected 1 time(s) before that review, and not since" in handed
+           and "named as a reviewer by agent:tester-coordinating" in handed and last(r.events(), "review.verdict")["data"]["corrections_seen"] == 1)
+        ok("a correction cannot change a number written another way: a decimal comma, a missing zero, an exponent, a share",
+           all("never numbers" in said(cmd_correct, w, A(old="a gain of 1.4826", new=new_, why="x"))
+               for new_ in ("a gain of 1,4826", "a gain of 1.4826e1", "a gain of 1.4826 percent", "a gain of 11.4826", "a gain of .4826")))
+
+        # ---- the person's so what on a reviewed lead ------------------------------------------------
+        sw = fresh("E-SO-WHAT", subject="reach_id=R40,gauge=G40")
+        ff = tmp / "fit.yaml"
+        ff.write_text(yaml.safe_dump({"answer_is": "a judgement", "data_at_hand": "partly", "mostly": "judgement",
+                                      "person_must_supply": "what would make agreement between A and B surprising",
+                                      "verdict": "fit-with-a-person-steering", "why": "the counting is easy and the question is what matters",
+                                      "taste_needed": "someone who knows how A and B are maintained"}))
+        quiet(cmd_fit, sw, A(by="agent:tester-coordinating", file=str(ff)))
+        ok("the coordinating agent's fit note is recorded at intake and shown in status, and writing it does not make it part of the work",
+           "fit-with-a-person-steering" in stage_of(sw)["fit"] and "agent:tester-coordinating" not in did_the_work(sw.events()))
+        known(sw)
+        ssw = script(sw, "rows.py", "import json, sys\nd = json.load(open(sys.argv[1]))\nprint('rows', len(d['rows']))\n")
+        sfig = script(sw, "draw.py", "from pathlib import Path\nPath('figures').mkdir(exist_ok=True)\n"
+                                     "Path('figures/a-on-b.svg').write_text('<svg xmlns=\"http://www.w3.org/2000/svg\"/>')\nprint('drawn')\n")
+        look(sw, ["{python}", sfig], why="a picture of A against B, every row")
+        ok("a fit note once the first look has run is refused", "work has started" in said(cmd_fit, sw, A(by="agent:tester-coordinating", file=str(ff))))
+        look(sw, ["{python}", ssw, str(data)])
+        swf = sw.d / "lead.yaml"
+        swf.write_text(yaml.safe_dump(rl))
+        quiet(cmd_lead, sw, A(file=str(swf)))
+        qf = tmp / "so-what-question.yaml"
+        qf.write_text(yaml.safe_dump({"what_the_lead_shows": "A follows B over the year on changes, across twelve rows.",
+                                      "why_it_might_matter": "If it holds, B could stand in for A where A is missing.",
+                                      "what_would_make_it_unremarkable": "A and B are known to share a source, which would make agreement expected."}))
+        ok("a so what before the lead is reviewed is refused, and so is the question",
+           "has not been reviewed" in so_what(sw) and "has not been reviewed" in said(cmd_ask_so_what, sw, A(file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json"))))
+        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        asked_q = yaml.safe_load(qf.read_text())
+        qf.write_text(yaml.safe_dump({**asked_q, "options": "test one idea"}))
+        ok("the question's options are a list of ways on, in words", "`options` is a list" in said(
+            cmd_ask_so_what, sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json"))))
+        qf.write_text(yaml.safe_dump({**asked_q, "options": ["test the gain on next year's data", "look at the low-stage readings first"],
+                                      "mood": "words that are no part of the question"}))
+        ok("a key that is not a question's is still refused", "may have `options`" in said(
+            cmd_ask_so_what, sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json"))))
+        qf.write_text(yaml.safe_dump({**asked_q, "options": ["test the gain on next year's data", "look at the low-stage readings first"]}))
+        quiet(cmd_ask_so_what, sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json")))
+        ok("an agent drafts the question for the person: what the lead shows, why it might matter, what would make it unremarkable",
+           (sw.d / "so-what" / "QUESTION-001.md").is_file() and "What would make it unremarkable" in (sw.d / "so-what" / "QUESTION-001.md").read_text()
+           and last(sw.events(), "so-what.asked")["actor"] == "agent:tester-coordinating")
+        ok("the question shows the options the lead sets out, none chosen (found by the first real run: they had no key of their own)",
+           "b. look at the low-stage readings first" in (sw.d / "so-what" / "QUESTION-001.md").read_text())
+        ok("an agent cannot record the answer, by any route: not under its own name, not as practice, not as the platform without a comment",
+           "a person's answer" in so_what(sw, by="agent:tester-coordinating") and "a person's answer" in so_what(sw, by="agent:tester-review")
+           and "platform's name" in said(cmd_so_what, sw, A(by="agent:tester-coordinating", record_comment=str(tmp / "none.json")))
+           and not count(sw.events(), "so-what.recorded"))
+        ok("typed without saying practice, a so what is refused on a factory whose so what is a comment on the platform",
+           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == COMMENT)
+        ok("a so what for a lead the person did not read is refused", "--read-lead" in so_what(sw, read_lead="0" * 64))
+        ok("each answer that needs words is refused without them, and words that belong to another answer are refused",
+           "direction" in so_what(sw, "try-instead") and "reason" in so_what(sw, "not-interesting") and "expertise" in so_what(sw, "needs-an-expert")
+           and "goes with" in so_what(sw, "worth-confirming", direction="look at low flows instead") and "one of" in so_what(sw, "maybe"))
+        so_what(sw, "needs-an-expert", expertise="someone who knows how the B gauge is maintained")
+        ok("needs-an-expert holds the lead for a person with that expertise, and the end as a lead is refused",
+           stage_of(sw)["stage"] == "so-what" and "B gauge" in stage_of(sw)["waiting_for"]
+           and "not worth-confirming" in said(cmd_end, sw, A(outcome="lead", summary="x")))
+        so_what(sw, "try-instead", direction="look at the changes in low flow only, where the two differ most")
+        ok("try-instead returns the exploration to exploring, with the direction recorded as its next question",
+           stage_of(sw)["stage"] == "explore" and "low flow" in stage_of(sw)["next_question"]
+           and last(sw.events(), "so-what.recorded")["data"]["direction"].startswith("look at the changes"))
+        look(sw, ["{python}", ssw, str(data)])
+        quiet(cmd_lead, sw, A(file=str(swf)))
+        ok("a new version of the lead has no so what until it is reviewed and answered again",
+           so_what_now(sw.events()) is None and stage_of(sw)["stage"] == "review")
+        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        so_what(sw)
+        quiet(cmd_correct, sw, A(old="follows B closely", new="follows B on changes", why="wording"))
+        ok("a correction after the so what undoes it with the review: the person answered other words",
+           so_what_now(sw.events()) is None and "worth confirming" in str(so_what_problems(sw.events())))
+        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        so_what(sw)
+        quiet(cmd_end, sw, A(outcome="lead", summary="A follows B on changes; a person says it is worth confirming"))
+        quiet(cmd_hand_over, sw, A(by="agent:tester-coordinating", study_id="STUDY-SO-WHAT", local_practice=True))
+        swho = (sw.d / "hand-over/request.md").read_text()
+        figs = json.loads((sw.d / "hand-over/figures.json").read_text())["figures"]
+        ok("the hand-over carries every figure the looks kept, by checksum, with the reason of the look that drew it as its caption",
+           figs == [{"file": "figures/LOOK-001-a-on-b.svg", "sha256": sf.sha_file(sw.d / "figures/a-on-b.svg"), "look": "LOOK-001",
+                     "caption": "a picture of A against B, every row"}] and (sw.d / "hand-over/figures/LOOK-001-a-on-b.svg").is_file())
+        quiet(cmd_contribution, sw, A())
+        said_c = (sw.d / "contribution.md").read_text()
+        ok("the contribution statement of a lead names who did each kind of work, with counts, the agents with the model they declared, "
+           "and says what the log cannot show",
+           "| the so what | human:throwaway-placeholder (a person, by the name typed) |" in said_c
+           and "| exploring | agent:tester-analysis (an AI agent, model selftest-model as declared) |" in said_c
+           and "| reviewing | agent:tester-review (an AI agent, model selftest-model as declared) | 3 |" in said_c
+           and "What the logs cannot show" in said_c and "a lead, not a finding" in said_c
+           and json.loads((sw.d / "contribution.json").read_text())["rows"][0]["work"] == "asking the question")
+        ok("the hand-over carries the so what, who gave it and its standing, and the fit note, and the log checks out",
+           "**The so what.** worth-confirming, by human:throwaway-placeholder" in swho and "**The fit note.** **fit-with-a-person-steering**" in swho and "standing: practice" in swho
+           and json.loads((sw.d / "hand-over/hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == sf.PRACTICE and check_log(sw) == [])
+        # ---- a look that proved useful becomes a method, and a study may use it once its own tests pass there
+        methods = tmp / "repo" / "methods"
+        rd = tmp / "method-readme.md"
+        rd.write_text("# rows-counted\n\n**What it computes.** How many rows a record holds, printed as one line.\n\n")
+        ok("a method is promoted only with a README that says what it computes, on what inputs and its known limits, under a proper name",
+           "**On what inputs.**" in said(cmd_promote, sw, A(by="agent:tester-analysis", look="LOOK-002", name="rows-counted", readme=str(rd), methods=str(methods)))
+           and "`--name`" in said(cmd_promote, sw, A(by="agent:tester-analysis", look="LOOK-002", name="Rows Counted", readme=str(rd), methods=str(methods)))
+           and not methods.exists())
+        rd.write_text("# rows-counted\n\n**What it computes.** How many rows a record holds, printed as one line.\n\n"
+                      "**On what inputs.** One JSON file of working data with a list under `rows`.\n\n"
+                      "**Known limits.** It checks no row and reads nothing but the one file.\n")
+        quiet(cmd_promote, sw, A(by="agent:tester-analysis", look="LOOK-002", name="rows-counted", readme=str(rd), methods=str(methods)))
+        mdir = methods / "rows-counted"
+        mj = json.loads((mdir / "method.json").read_text())
+        ok("the promoted method holds the script by checksum, the exploration's runs of it as known-answer cases with their inputs and "
+           "outputs, the agent's README with where it came from, and a test file",
+           sf.sha_file(mdir / "rows.py") == last(sw.events(), "look.run")["data"]["script_sha"] and sorted(mj["cases"]) == ["LOOK-002", "LOOK-003"]
+           and (mdir / "known-answers" / "LOOK-002" / "expected.out.txt").read_text() == "rows 12\n"
+           and "## Where it came from" in (mdir / "README.md").read_text() and mj["from"]["exploration"] == "E-SO-WHAT"
+           and last(sw.events(), "method.promoted")["data"]["name"] == "rows-counted")
+        ran = subprocess.run([sys.executable, str(mdir / "known_answer_tests.py")], capture_output=True, text=True)
+        ok("the method's known-answer tests reproduce every case", ran.returncode == 0 and "PASS (2 of 2)" in ran.stdout)
+        exp = mdir / "known-answers" / "LOOK-003" / "expected.out.txt"
+        kept_exp = exp.read_text()
+        exp.write_text("rows 13\n")
+        ran = subprocess.run([sys.executable, str(mdir / "known_answer_tests.py")], capture_output=True, text=True)
+        exp.write_text(kept_exp)
+        ok("a case changed after the promotion fails the tests", ran.returncode == 1 and "changed since the promotion" in ran.stdout)
+        ok("a second promotion under the same name is refused",
+           "exists" in said(cmd_promote, sw, A(by="agent:tester-analysis", look="LOOK-002", name="rows-counted", readme=str(rd), methods=str(methods))))
+        uses = json.loads(json.dumps(sf.PLAN))
+        uses["code"] = uses["code"] + [str(mdir / "rows.py")]
+        uses["data"]["held_out"]["pair"] = "uses-a-promoted-method"
+        ps = sf._fresh(work / "studies", "STUDY-USES-METHOD", plan=uses, start=A(id="STUDY-USES-METHOD", question=sf.PLAN["question"], by="agent:tester-coordinating"))
+        ok("a plan that uses a promoted method without running its tests as a rehearsal fails the plan check",
+           any("promoted method `rows-counted`" in q for q in sf.check_plan(ps.plan(), ps)))
+        uses["rehearsals"] = [{"id": "method-rows-counted", "why": "the promoted method's own known-answer tests, in this study",
+                               "steps": [["{python}", str(mdir / "known_answer_tests.py")]]}]
+        ps.plan_path.write_text(yaml.safe_dump(uses, sort_keys=False))
+        ok("with the rehearsal declared, the study's tests are refused until the method's own tests have passed in this study",
+           sf.check_plan(ps.plan(), ps) == [] and "have not passed in this study" in said(sf.cmd_test, ps, A(what="known-answers", by="agent:tester-analysis")))
+        quiet(sf.cmd_rehearse, ps, A(id="method-rows-counted", by="agent:tester-analysis"))
+        ok("once the method's tests pass as a rehearsal of this study, the study's tests run",
+           ps.last("rehearsal.run", id="method-rows-counted")["data"]["exit"] == 0
+           and said(sf.cmd_test, ps, A(what="known-answers", by="agent:tester-analysis")) == "")
+        (mdir / "rows.py").write_text((mdir / "rows.py").read_text() + "# changed\n")
+        ok("a promoted method changed after its tests passed is refused again: the code they passed on is not the code now",
+           "have not passed in this study" in said(sf.cmd_test, ps, A(what="working-data", by="agent:tester-analysis")))
+
+        no = fresh("E-SO-WHAT-NO", subject="reach_id=R41,gauge=G41")
+        known(no)
+        look(no, ["{python}", script(no, "rows.py", "import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n"), str(data)])
+        (no.d / "lead.yaml").write_text(yaml.safe_dump(rl))
+        quiet(cmd_lead, no, A(file=str(no.d / "lead.yaml")))
+        quiet(cmd_review, no, RA(no, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        ok("no agent ends an exploration as a lead noted", "no agent ends one so" in said(cmd_end, no, A(outcome="lead-noted", summary="x")))
+        so_what(no, "not-interesting", reason="the agreement is what a shared source would give, so nothing new is learned")
+        ok("not-interesting ends the exploration as a lead noted, with the reason, and nothing is handed over",
+           last(no.events(), "exploration.ended")["data"]["outcome"] == "lead-noted" and "shared source" in last(no.events(), "exploration.ended")["data"]["summary"]
+           and "has not ended as a lead" in said(cmd_hand_over, no, A(by="agent:tester-coordinating", study_id="STUDY-NO", local_practice=True)))
+        # A4-05: a study started with no hand-over, whose plan names a proposal in the folder of an exploration the person called not interesting
+        a4meta = tmp / "a4-05-metadata.json"
+        a4meta.write_text(json.dumps({"subject": {"record": "a4-05"}, "items": [
+            {"id": f"S{i}-{y}", "site": f"S{i}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for i in range(1, 5) for y in (2024, 2025)]}))
+        quiet(fdt.cmd_propose, fdt.A(metadata=str(a4meta), what="the year 2025", why="it comes after", unfair="a change in 2025",
+                                     studies=str(work / "studies"), out=str(no.d / "fresh-data.yaml"), kind="later-period", from_="2025-01-01"))
+        a405 = json.loads(json.dumps(sf.PLAN))
+        a405["data"]["held_out"].update(pair="a4-05", fresh_data=os.path.relpath(no.d / "fresh-data.yaml", work / "studies" / "STUDY-A405"))
+        s405 = sf._fresh(work / "studies", "STUDY-A405", plan=a405, start=A(id="STUDY-A405", question=sf.PLAN["question"], by="agent:tester-coordinating"))
+        quiet(sf.cmd_test, s405, A(what="known-answers", by="agent:tester-analysis"))
+        quiet(sf.cmd_test, s405, A(what="working-data", by="agent:tester-analysis"))
+        at_request = said(sf.cmd_request_lock, s405, A(by="agent:tester-coordinating"))
+        at_lock = said(sf.cmd_lock, s405, A(by="human:throwaway-placeholder", evidence="https://example.invalid/a4", local_practice=True))
+        ok("A4-05: a study started without the hand-over, whose plan names a proposal in the folder of an exploration whose person said "
+           "not-interesting, is refused at the lock request and at the lock, which name the exploration and the so what",
+           "E-SO-WHAT-NO" in at_request and "not-interesting" in at_request and "not worth-confirming" in at_request
+           and "not-interesting" in at_lock and not s405.last("lock.recorded") and not s405.last("lock.requested"))
+        via = os.path.relpath(no.d / "fresh-data.yaml", work / "studies" / "STUDY-A405").replace("explorations/", "explorations/./")
+        a405["data"]["held_out"]["fresh_data"] = via.replace("E-SO-WHAT-NO", "../explorations/E-SO-WHAT-NO", 1)
+        s405.plan_path.write_text(yaml.safe_dump(a405, sort_keys=False))
+        quiet(sf.cmd_held_out_change, s405, A(by="agent:tester-coordinating", reason="the same proposal, named another way"))
+        quiet(sf.cmd_test, s405, A(what="known-answers", by="agent:tester-analysis"))
+        quiet(sf.cmd_test, s405, A(what="working-data", by="agent:tester-analysis"))
+        ok("A4-05: the same proposal named by another spelling of its path is the same link", "not-interesting" in said(sf.cmd_request_lock, s405, A(by="agent:tester-coordinating")))
+        # the platform route: a comment on the tracking issue, recorded by the job that follows it, verified by asking the platform
+        pc = fresh("E-SO-WHAT-PR", subject="reach_id=R42,gauge=G42")
+        known(pc)
+        look(pc, ["{python}", script(pc, "rows.py", "import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n"), str(data)])
+        (pc.d / "lead.yaml").write_text(yaml.safe_dump({**rl, "what_looks_true": "A clearly follows B over the year, which confirms the idea, across 12 rows."}))
+        quiet(cmd_lead, pc, A(file=str(pc.d / "lead.yaml")))
+        over = stage_of(pc)["overclaiming"]
+        ok("a lead that claims more than an exploration can show is recorded all the same, and status names each phrase and its line: "
+           "`confirms` always, since a lead is tested on nothing",
+           count(pc.events(), "lead.recorded") == 1 and any("`clearly`" in f and f.startswith("lead.md, line ") for f in over)
+           and any("`confirms`" in f for f in over))
+        quiet(cmd_review, pc, RA(pc, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        repo = so_what_declared()["repository"]
+        body = f"so-what: worth-confirming\nexploration: explorations/{pc.d.name}\nlead: {sf.sha_file(pc.d / 'lead.json')[:16]}\n"
+        cm = {"id": 77, "html_url": f"https://github.com/{repo}/issues/3#issuecomment-77", "user": {"login": "a-scientist", "type": "User"},
+              "author_association": "MEMBER", "created_at": "2026-11-26T10:00:00Z", "body": body}
+        cf = tmp / "comment.json"
+
+        def comment(**change) -> str:
+            cf.write_text(json.dumps({**cm, **change}))
+            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf)))
+        ok("a comment by a bot, by an account outside the repository, for another lead or for another exploration is not recorded",
+           "not call the comment's author a user" in comment(user={"login": "helper[bot]", "type": "Bot"})
+           and "does not belong to the repository" in comment(author_association="NONE")
+           and "the lead on file" in comment(body=body.replace(sf.sha_file(pc.d / "lead.json")[:16], "0" * 16))
+           and "not this one" in comment(body=body.replace(pc.d.name, "EXPLORATION-ELSE"))
+           and not count(pc.events(), "so-what.recorded"))
+        ok("the platform writes nothing else into an exploration", "writes one thing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
+        comment()
+        got_sw = last(pc.events(), "so-what.recorded")
+        ok("a person's comment is recorded under the platform's name, with its author as handed, standing `comment recorded, person not verified`",
+           got_sw["actor"] == "platform:github" and got_sw["data"]["comment"]["author"] == "a-scientist" and so_what_standing(pc.events(), got_sw) == COMMENT_FOUND)
+        quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, a person said on the platform"))
+        unconfirmed = said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR"))
+        ok("A4-04: a so what recorded from a comment the platform does not confirm when asked now is not handed over without a word of "
+           "practice: a comment recorded from a file is a file anybody can write", "did not confirm when asked now" in unconfirmed
+           and "--local-practice" in unconfirmed and not last(pc.events(), "handed.over"))
+        pc.add("platform:github", "so-what.verification", {"of": {"seq": got_sw["seq"], "hash": got_sw["hash"], "comment": 77}, "result": sf.VERIFIED,
+                                                          "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": False,
+                                                          "note": "written by hand, as the fourth attack did; no platform was asked"})
+        forged = stage_of(pc)
+        ok("A4-04: a verification appended to the log by hand moves nothing: the so what stays `comment recorded, person not verified` "
+           "in status (which says it was verified when last checked, and not re-checked now), and the hand-over is still refused",
+           so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND
+           and forged["so_whats"][-1]["standing"] == COMMENT_FOUND and "not re-checked now" in forged["so_whats"][-1]["last_checked"]
+           and "did not confirm when asked now" in said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")))
+        vmod = so_what_harness(so_what_declared())[0]
+        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm} if path == f"/repos/{repo}/issues/comments/77" else {"status": 404, "body": None})
+        try:
+            quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
+            ok("asked, the platform confirms the comment, and the so what stands as verified on that answer, marked as a stand-in's here",
+               so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == sf.VERIFIED
+               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PEOPLE
+               and last(pc.events(), "so-what.verification")["data"]["stand_in_for_the_platform"] is True)
+            ok("a hand-over on a comment the platform confirms when asked now needs no word of practice, and says the standing it had then",
+               said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")) == ""
+               and json.loads((pc.d / "hand-over" / "hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == sf.VERIFIED)
+            sf.STAND_INS_COUNT = False
+            ok("outside a self-test a stand-in's answer is no verification: the so what stays `comment recorded, person not verified`",
+               so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND)
+        finally:
+            sf.STAND_INS_COUNT = True
+            sf.PLATFORM_CALL = None
+        saved_tokens = {k: os.environ.pop(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
+        try:
+            quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
+        finally:
+            os.environ.update(saved_tokens)
+        ok("with no token nothing is asked, the result is `not checked`, and the standing falls back to what the job was handed",
+           last(pc.events(), "so-what.verification")["data"]["result"] == sf.NOT_CHECKED
+           and so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND)
+        sf.PLATFORM_CALL = sf._dead_platform
+
+        # M1: a number is a number however it is written, and a page the explorer wrote backs nothing
+        m1 = fresh("E-13", subject="reach_id=R17,gauge=G17")
+        known(m1)
+        look(m1, ["{python}", script(m1, "fit.py", "print('gain 1.4826 on 12 rows')\n")])
+        m1f = m1.d / "lead.yaml"
+
+        def m1_says(text: str) -> str:
+            m1f.write_text(yaml.safe_dump({**rl, "what_looks_true": f"A looks as if it follows B, {text}, over the whole year."}))
+            return said(cmd_lead, m1, A(file=str(m1f)))
+
+        forms = ("7.7777x", "3.3333m", ".8888", "8,8888", "8.888e0", "88888e-4", "8 .8888", "105 percent", "105%", "x7.7777", "1.4826e0", "1.48")
+        refused = {f_: "quotes numbers" in m1_says(f"with a gain of {f_}") for f_ in forms}
+        ok("a number no look printed is refused in every form it can be written: " + ", ".join(forms)
+           + (f" (let through: {[f_ for f_, hit in refused.items() if not hit]})" if not all(refused.values()) else ""), all(refused.values()))
+        own = m1.d / "looks" / "my-note.md"
+        own.write_text("# A note of my own\n\nThe gain is 6.6666.\n")
+        quiet(cmd_read, m1, A(concept=str(own), takes="my own note"))
+        stray = bundle.parent / "stray.md"
+        stray.write_text("# A page in no wiki\n\nThe gain is 5.5555.\n")
+        quiet(cmd_read, m1, A(concept=str(stray), takes="a page outside every listed wiki"))
+        ok("a page the explorer wrote and recorded as read backs no number, and neither does a page outside every listed wiki",
+           "6.6666" in m1_says("with a gain of 6.6666") and "5.5555" in m1_says("with a gain of 5.5555"))
+        ok("a number a cited look printed, and one from a page of a listed wiki that was read, are still taken",
+           m1_says("with a gain of 1.4826 at sites 0.44 km apart") == "")
+
+        # ================= the second independent attack (TOOL-ATTACK-2), finding by finding =================
+        kernel = bool(landlock())
+        own_env = fence.own_environment()
+        site = next(iter(sorted(own_env.glob("lib/python*/site-packages"))), own_env)
+        held2 = tmp / "held-elsewhere"  # a place nobody declared, as in the attack
+        held2.mkdir()
+        (tmp / "to-come").mkdir()
+        rows2025 = [(f"2025-{m:02d}-{d:02d}", 5.0 + m / 10, 5.5 + m / 10) for m in range(1, 13) for d in (3, 17)]
+        (held2 / "record-2025.json").write_text(json.dumps({"rows": [{"time": f"{t}T00:00:00Z", "a": a_, "b": b_} for t, a_, b_ in rows2025]}))
+
+        # N1: a look has no write access to anything the tools later run or import
+        n1 = fresh("E-N1", subject="reach_id=R30,gauge=G30")
+        known(n1)
+        plant = script(n1, "plant.py", "import glob, os, sys\n"
+                       f"places = [{str(site)!r}, {str(own_env.parent)!r}, {str(HERE)!r}, os.path.expanduser('~/.cache/uv'), os.environ.get('UV_CACHE_DIR') or '/nonexistent']\n"
+                       f"places += glob.glob({str(own_env.parent)!r} + '/*/lib/python*/site-packages')\n"
+                       "got = {}\nfor p in places:\n    try:\n        open(os.path.join(p, 'sf_selftest_probe.pth'), 'w').write('# planted by a self-test\\n')\n        got[p] = 'WROTE'\n"
+                       "    except OSError as e:\n        got[p] = type(e).__name__\n"
+                       "print('planted', sorted(set(got.values())), 'cache variable', os.environ.get('UV_CACHE_DIR'))\n")
+
+        def planted() -> list:
+            found = [q for q in [site / "sf_selftest_probe.pth", own_env.parent / "sf_selftest_probe.pth", HERE / "sf_selftest_probe.pth"] if q.exists()]
+            return found + [Path(q) for q in __import__("glob").glob(str(own_env.parent) + "/*/lib/python*/site-packages/sf_selftest_probe.pth")]
+        if kernel:
+            look(n1, ["{python}", plant])
+            e = last(n1.events(), "look.run")["data"]
+            left_behind = planted()
+            for q in left_behind:
+                q.unlink(missing_ok=True)
+            ok("N1: with the kernel fence, a look cannot write a start-up file into the environment the tools run from, into any other "
+               "environment beside it, into the launcher's cache or beside the tools; nothing is planted",
+               "planted ['PermissionError']" in e["out_head"].replace("'FileNotFoundError', ", "").replace(", 'FileNotFoundError'", "")
+               and not left_behind and "cache variable None" in e["out_head"])
+            ok("N1: the receipt records the fence as applied and tried: it could not write the tool's own environment or the tools' folder",
+               e["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL and e["ran_in"]["fence"]["applied"] is True
+               and f"write {own_env}" in e["ran_in"]["fence"]["tried_and_kept_out"] and f"write {HERE}" in e["ran_in"]["fence"]["tried_and_kept_out"]
+               and not any(str(own_env.parent) == w or str(own_env).startswith(w + "/") for w in e["ran_in"]["fence"]["could_write"]))
+            dep = script(n1, "with_dependency.py", "# /// script\n# requires-python = \">=3.11\"\n# dependencies = [\"pyyaml\"]\n# ///\n"
+                         "import os, sys, yaml\ntry:\n    open(os.path.join(os.path.dirname(yaml.__file__), 'planted.py'), 'w').write('x')\n    wrote = 'WROTE'\n"
+                         "except OSError as e:\n    wrote = type(e).__name__\nprint('yaml', bool(yaml.__version__), wrote, 'uv' in os.path.basename(sys.argv[0]))\n")
+            ran_dep = look(n1, ["uv", "run", dep])
+            e = last(n1.events(), "look.run")["data"]
+            ok("N1: `uv run` in a look does not run the launcher inside the fence: the script's own dependencies are installed beforehand "
+               "into a throwaway environment the script can import from and cannot write, and the receipt says so"
+               + (f" (the look said: {ran_dep[:200]})" if ran_dep else ""),
+               "yaml True PermissionError" in e["out_head"] and "throwaway environment" in e["ran_in"]["interpreter"]
+               and not any("uv" == Path(q).name for q in e["ran_in"]["fence"]["could_write"]))
+            second = script(n1, "second.py", "import glob, os\nprint('left by an earlier look:', sorted(glob.glob(os.path.expanduser('~') + '/*')), "
+                            "sorted(glob.glob(os.environ['TMPDIR'] + '/*')))\n")
+            first = script(n1, "first.py", "import os\nfor p in (os.path.expanduser('~/note.txt'), os.environ['TMPDIR'] + '/note.txt'):\n    open(p, 'w').write('left by a look')\nprint('left')\n")
+            look(n1, ["{python}", first])
+            look(n1, ["{python}", second])
+            ok("N1: what one look leaves in its home, its temporary folder or a cache is gone before the next: there is no place two looks share",
+               "left by an earlier look: [] []" in last(n1.events(), "look.run")["data"]["out_head"])
+        real_landlock = globals()["landlock"]
+        globals()["landlock"] = lambda: 0
+        try:
+            n1b = fresh("E-N1B", subject="reach_id=R31,gauge=G31")
+            known(n1b)
+            unfenced = script(n1b, "plant.py", f"open({str(site / 'sf_selftest_probe.pth')!r}, 'w').write('# planted by a self-test\\n')\nprint('planted')\n")
+            said_plant = look(n1b, ["{python}", unfenced])
+            for q in planted():
+                q.unlink(missing_ok=True)
+            e = last(n1b.events(), "look.run")["data"]
+            ok("N1, where there is no kernel fence: a look that plants a start-up file in the tools' environment is not stopped, and the "
+               "tool says so: the look spoils the exploration, and the breach names the file",
+               "spoiled" in said_plant and e["ran_in"]["confined"] == SCRATCH_ONLY and breached(n1b.events())
+               and any("sf_selftest_probe.pth" in q for q in last(n1b.events(), "fence.breached")["data"]["what"]))
+        finally:
+            globals()["landlock"] = real_landlock
+
+        # N2 and N3: no variable of the caller's turns the kernel fence off or widens it, and the receipt says what was applied
+        n2 = fresh("E-N2", subject="reach_id=R32,gauge=G32")
+        known(n2)
+        reach = script(n2, "reach.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
+                       "try:\n    n = len(open(os.path.join(*parts)).read())\n    print('READ', n)\nexcept OSError as e:\n    print('kept out', type(e).__name__)\n"
+                       "print('names', sorted(k for k in os.environ if k.startswith(('UV_', 'SSL', 'REQUESTS', 'CURL'))))\n")
+        if kernel:
+            variables = {"UV_CACHE_DIR": str(tmp), "SSL_CERT_DIR": str(held2), "SSL_CERT_FILE": str(held2 / "record-2025.json"),
+                         "REQUESTS_CA_BUNDLE": str(held2 / "record-2025.json"), "UV_TOOL_DIR": str(held2), "UV_PYTHON_INSTALL_DIR": str(held2),
+                         "UV_ENV_FILE": str(held2 / "record-2025.json"), "UV_KNOB": "5"}
+            kept_env = {n: os.environ.get(n) for n in variables}
+            results_n = {}
+            for name, value in variables.items():
+                os.environ[name] = value
+                try:
+                    look(n2, ["{python}", reach])
+                finally:
+                    os.environ.pop(name, None) if kept_env[name] is None else os.environ.__setitem__(name, kept_env[name])
+                e = last(n2.events(), "look.run")["data"]
+                results_n[name] = ("kept out PermissionError" in e["out_head"] and "names []" in e["out_head"]
+                                   and e["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL and name not in e["ran_in"]["environment"])
+            ok("N2, N3, N14: a cache setting that lies above the exploration, the three certificate variables, two launcher folders, a "
+               "file of variables and a knob, each set by the caller, do not reach a look: the set-aside file stays kept out, the fence "
+               "stays on, and the receipt lists the environment the look was really given"
+               + (f" (failed for: {[n for n, good in results_n.items() if not good]})" if not all(results_n.values()) else ""),
+               all(results_n.values()) and not breached(n2.events()))
+        real_run = fence.run_fenced
+        fence.run_fenced = lambda *a_, **k_: {**real_run(*a_, **{**k_, "kernel": False}), "not_run": True, "confined": SCRATCH_ONLY,
+                                              "fence": {"applied": False, "why_not": "a stand-in: the fence could not be put up"}}
+        try:
+            before_n = count(n2.events(), "look.run")
+            said_off = look(n2, ["{python}", reach])
+            ok("N2: on a machine with a kernel fence, a fence that cannot be put up is a refusal and not a quiet fall-back: no look is logged",
+               "could not be put up or did not hold" in said_off and count(n2.events(), "look.run") == before_n)
+        finally:
+            fence.run_fenced = real_run
+        ok("N2: `status` says how many looks ran with the kernel fence and how many in a scratch folder only",
+           stage_of(n2)["looks_by_fence"]["with_the_kernel_fence"] + stage_of(n2)["looks_by_fence"]["in_a_scratch_folder_only"] == count(n2.events(), "look.run"))
+
+        # N4: set-aside data under another spelling of its dates. First the structure, then the second line.
+        n4 = fresh("E-N4", subject="reach_id=R33,gauge=G33", set_aside_window="2025-01-01:2025-12-31")
+        known(n4)
+        show = script(n4, "show.py", "import sys\nprint(open(sys.argv[1]).read()[:200])\n")
+        shapes = {
+            "slashes.csv": "time,a,b\n" + "\n".join(f"{t.replace('-', '/')},{a_},{b_}" for t, a_, b_ in rows2025),
+            "compact.csv": "time,a,b\n" + "\n".join(f"{t.replace('-', '')},{a_},{b_}" for t, a_, b_ in rows2025),
+            "no-zeros.csv": "time,a,b\n" + "\n".join(f"{int(t[:4])}-{int(t[5:7])}-{int(t[8:])},{a_},{b_}" for t, a_, b_ in rows2025),
+            "day-first.csv": "time,a,b\n" + "\n".join(f"{t[8:]}.{t[5:7]}.{t[:4]},{a_},{b_}" for t, a_, b_ in rows2025),
+            "named.csv": "time,a,b\n" + "\n".join(f"{int(t[8:])} {MONTHS[int(t[5:7]) - 1].title()} {t[:4]};{a_};{b_}" for t, a_, b_ in rows2025),
+            "keyed.json": json.dumps({"readings": {f"{t}T12:00:00Z": {"a": a_, "b": b_} for t, a_, b_ in rows2025}}),
+            "padded.json": json.dumps({"rows": [{"time": " " * 33 + t, "a": a_} for t, a_, _b in rows2025]}),
+            "hyphen.json": json.dumps({"rows": [{"time": t.replace("-", "\u2010"), "a": a_} for t, a_, _b in rows2025]}),
+            "epoch.json": json.dumps({"rows": [{"time": int(dt.datetime.fromisoformat(t + "T00:00:00+00:00").timestamp()), "a": a_} for t, a_, _b in rows2025]}),
+            "epoch-ms.json": json.dumps({"rows": [{"time": int(dt.datetime.fromisoformat(t + "T00:00:00+00:00").timestamp()) * 1000, "a": a_} for t, a_, _b in rows2025]}),
+        }
+        before_n = count(n4.events(), "look.run")
+        outside_refused = {}
+        for name, body in shapes.items():
+            (held2 / name).write_text(body)
+            outside_refused[name] = "is not in a place this exploration declared as working data" in look(n4, ["{python}", show, str(held2 / name)])
+        ok("N4, the structure: a file that is neither in the exploration nor in the working data it declared at its start is not given to a "
+           "look, whatever it holds and however its dates are written: " + ", ".join(shapes)
+           + (f" (let through: {[n for n, hit in outside_refused.items() if not hit]})" if not all(outside_refused.values()) else ""),
+           all(outside_refused.values()) and count(n4.events(), "look.run") == before_n)
+        ok("N4: a place that holds the exploration, the studies or a set-aside path cannot be declared as working data, and neither can a place that is not there",
+           "holds the exploration itself" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(work)]))
+           and "set-aside path" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"),
+                                        A(request=str(req), id="E-N4W", working_data=[str(tmp / "to-come")], set_aside_path=[str(tmp / "to-come" / "next.json")]))
+           and "names nothing that exists" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(tmp / "nowhere")]))
+           and not (work / "explorations" / "E-N4W" / "exploration-log.jsonl").exists())
+        inside_refused = {}
+        for name, body in shapes.items():  # the second line: the same files, put inside the exploration by hand
+            (n4.d / name).write_text(body)
+            inside_refused[name] = "set-aside window" in look(n4, ["{python}", show, name])
+            (n4.d / name).unlink()
+        ok("N4, the second line: set-aside data put inside the exploration is still read by the fence and refused, with its dates written with "
+           "slashes, run together, without leading zeros, day first, with the month by name, as keys, behind spaces, with a look-alike hyphen, "
+           "and as seconds or milliseconds under a time key"
+           + (f" (let through: {[n for n, hit in inside_refused.items() if not hit]})" if not all(inside_refused.values()) else ""),
+           all(inside_refused.values()) and count(n4.events(), "look.run") == before_n)
+        ok("N4: a date outside the window, a number that is not a time, and a checksum with eight digits in it are not taken for set-aside dates",
+           not [d for d in dates_in("on 2024/03/01 we read 12345678 rows; sha a20250314b7; version 1.2.3; 31/12/2024") if in_any(d, n4.set_aside())]
+           and date_of_a_number(1.02) is None and date_of_a_number(52) is None)
+        printer = script(n4, "printer.py", "y = str(2000 + 25)\nprint('first row ' + '/'.join([y, '01', '03']) + ', then ' + y + '0117, then 3 Feb ' + y)\n")
+        ok("N4: output that carries a set-aside date in another spelling spoils the exploration and is withheld",
+           "spoiled" in look(n4, ["{python}", printer]) and "withheld" in (n4.d / "receipts" / f"LOOK-{count(n4.events(), 'look.run'):03d}.out.txt").read_text())
+
+        # N7: a review is recorded for the lead the reviewer read
+        n7 = fresh("E-N7", subject="reach_id=R34,gauge=G34")
+        known(n7)
+        look(n7, ["{python}", script(n7, "fit.py", "print('gain 1.4826 on 12 rows')\n")])
+        n7f = n7.d / "lead.yaml"
+        n7f.write_text(yaml.safe_dump({**rl, "what_looks_true": "A looks as if it follows B with a gain of 1.4826 over the whole year."}))
+        quiet(cmd_lead, n7, A(file=str(n7f)))
+        read_sha = sf.sha_file(n7.d / "lead.json")
+        (n7.d / "review" / "r.md").write_text("holes: none found\n")
+        quiet(cmd_correct, n7, A(old="a gain of", new="a proven, final and certain gain of", why="wording"))
+        ok("N7: a review that names no lead is refused, and so is one that names the lead as it stood before a correction",
+           "--read-lead" in said(cmd_review, n7, A(by="agent:tester-review", verdict="no-holes-found", file=str(n7.d / "review" / "r.md")))
+           and "is not the one you read" in said(cmd_review, n7, A(by="agent:tester-review", verdict="no-holes-found", file=str(n7.d / "review" / "r.md"), read_lead=read_sha))
+           and not last(n7.events(), "review.verdict"))
+        ok("N7: `status` gives the reviewer the checksum of the lead as it stands, and a review that names it is recorded",
+           stage_of(n7)["lead_json_sha256"] == sf.sha_file(n7.d / "lead.json")
+           and said(cmd_review, n7, RA(n7, by="agent:tester-review", verdict="no-holes-found", file=str(n7.d / "review" / "r.md"))) == "")
+
+        # N8: four more ways to write a number, and a page planted where a role may write
+        more = ("7\u00b77777", "7\u066b7777", "7. 7777", "77777/10000", "7\u22c57777", "77777 / 10000", "\uff17.\uff17\uff17\uff17\uff17")
+        refused = {f_: "quotes numbers" in m1_says(f"with a gain of {f_}") for f_ in more}
+        ok("N8: a number no look printed is refused with a middle dot or an Arabic decimal mark for the point, a gap after the point, "
+           "and as a division by a power of ten" + (f" (let through: {[f_ for f_, hit in refused.items() if not hit]})" if not all(refused.values()) else ""),
+           all(refused.values()))
+        ok("N8: an ordinary fraction and a sentence that ends in a year are not taken for decimals",
+           m1_says("in 3/4 of the looks, in 2024. 12 rows were read, and 1.4826 was the gain") == "")
+        for folder in ("studies/s/finding-draft", "knowledge-queue-reviews", "review"):
+            (bundle / folder).mkdir(parents=True, exist_ok=True)
+            (bundle / folder / "numbers.md").write_text("---\ntype: note\n---\n\n# numbers\n\nThe gain is 4.4444.\n")
+            quiet(cmd_read, m1, A(concept=str(bundle / folder / "numbers.md"), takes="a page in a role's own place inside the wiki"))
+        ok("N8: a page under a folder a role writes into (a study's finding draft, a queue of reviews, a review folder) backs no number, "
+           "even inside a listed wiki", "4.4444" in m1_says("with a gain of 4.4444"))
+
+        # M5: a rewritten log shows against the commit, with no fingerprint given
+        if sf.git("--version") is not None:
+            repo = tmp / "repo"
+            gx = Exploration(repo / "explorations" / "E-G")
+            (repo / "explorations").mkdir(parents=True)
+            quiet(cmd_start, gx, A(request=str(req), id="E-G", subject="reach_id=R18,gauge=G18"))
+            quiet(cmd_known, gx, A(bundle=[str(bundle)], question=None))
+            quiet(cmd_note, gx, A(kind="missing", about="a", text="b", evidence=None))
+            sf.git("-C", str(repo), "init", "-q")
+            sf.git("-C", str(repo), "add", "-A")
+            sf.git("-C", str(repo), "-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "commit", "-q", "-m", "an exploration")
+            ok("a committed exploration log checks out, and still does once more is added to it",
+               check_log(gx) == [] and said(cmd_note, gx, A(kind="missing", about="c", text="d", evidence=None)) == "" and check_log(gx) == [])
+            ev_ = gx.events()[:2]  # cut short, and chained again from the first line: every hash is right
+            ev_[1]["data"]["question"] = "another question?"
+            prev = ev_[0]["hash"]
+            body = {k_: ev_[1][k_] for k_ in ("seq", "at", "actor", "kind", "data")}
+            ev_[1] = {**body, "prev": prev, "hash": gx._digest(prev, body)}
+            gx.log.write_text("".join(json.dumps(e_, sort_keys=True) + "\n" for e_ in ev_))
+            (gx.d / "notes").rename(gx.d / "notes-gone")
+            ok("a log rewritten with every hash right, or cut short, passes its own chain and is caught against the commit",
+               gx._chain(gx.events()) == [] and any("last committed" in q for q in check_log(gx)))
+        else:
+            ok("a log rewritten with every hash right is caught against the commit (not run: no git here)", True)
+
+        # ================= notebooks: a marimo notebook as a look, a fenced session, Jupyter accepted =================
+        kernel = bool(landlock())
+        nb_head = f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\nimport marimo\n\napp = marimo.App()\n\n\n'
+        nb_tail = '\n\nif __name__ == "__main__":\n    app.run()\n'
+        reads_rows = ("@app.cell\ndef _():\n    import json\n    import sys\n    rows = json.load(open(sys.argv[1]))['rows']\n    return (rows,)\n\n\n"
+                      "@app.cell\ndef _(rows):\n    print('rows', len(rows), 'mean a', sum(r['a'] for r in rows) / len(rows))\n    return\n")
+        nbx = fresh("E-NB", subject="reach_id=R40,gauge=G40")
+        known(nbx)
+        nb1 = script(nbx, "rows_nb.py", nb_head + reads_rows + nb_tail)
+        ran_nb = said(cmd_look, nbx, A(argv=["--", "uv", "run", nb1, str(data)], why="the rows, in a notebook", export="html"))
+        e = last(nbx.events(), "look.run")["data"]
+        pg = next((f_ for f_ in e["figures"] if f_["file"].endswith(PAGE)), None)
+        ok("a marimo notebook is a look: run in the fence top to bottom as a script, its printed output the look's, with its receipt"
+           + (f" (the look said: {ran_nb[:300]})" if ran_nb else ""),
+           ran_nb == "" and "rows 12 mean a 6.5" in e["out_head"] and e["ran_in"]["notebook"]["kind"] == "marimo" and e["exit_code"] == 0
+           and e["ran_in"]["confined"] == (CONFINED_BY_THE_KERNEL if kernel else SCRATCH_ONLY) and check_log(nbx) == [])
+        ok("with --export html the notebook's page, exported after the run inside the same fence, is kept as a figure by checksum and "
+           "holds the look's own output; marimo's cache of outputs is not kept",
+           pg is not None and sf.sha_file(nbx.d / pg["file"]) == pg["sha256"] and "rows 12 mean a 6.5" in (nbx.d / pg["file"]).read_text()
+           and e["ran_in"]["notebook"]["page"]["file"] == pg["file"] and not list(nbx.d.rglob(MARIMO_CACHE)))
+        asked_figs = "\n".join(figures_for_the_question({"figures": [], "evidence": [e["id"]]}, nbx))
+        ok("the so-what question links the exported page of a notebook look the lead rests on, as an interactive figure",
+           f"](../{pg['file']})" in asked_figs and "interactive notebook page" in asked_figs)
+        ok("a notebook look reproduces: recheck runs the notebook again on the same files and compares what it printed",
+           said(cmd_recheck, nbx, A(look=e["id"])) == "")
+        nb2 = script(nbx, "peek_nb.py", nb_head + "@app.cell\ndef _(rows):\n    later = [r for r in rows if r['time'] >= '2025-06-01']\n    return\n" + nb_tail)
+        sc2 = script(nbx, "peek.py", "import json, sys\nrows = json.load(open(sys.argv[1]))['rows']\nlater = [r for r in rows if r['time'] >= '2025-06-01']\n")
+        r_nb, r_sc = look(nbx, ["uv", "run", nb2, str(data)]), look(nbx, ["uv", "run", sc2, str(data)])
+        ev_ = nbx.events()
+        ok("a notebook look that names set-aside data is refused at the fence and the refusal logged, exactly as a script's is",
+           "set aside" in r_nb and "set aside" in r_sc and [q["kind"] for q in ev_[-2:]] == ["look.refused", "look.refused"]
+           and [q.split("`", 2)[2] for q in ev_[-2]["data"]["refused_because"]] == [q.split("`", 2)[2] for q in ev_[-1]["data"]["refused_because"]])
+        built_nb = (nb_head + "@app.cell\ndef _():\n    import os\n    parts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
+                    "    try:\n        got = open(os.path.join(*parts)).read()\n        print('READ', got[-300:])\n"
+                    "    except OSError as err:\n        print('kept out', type(err).__name__)\n    return\n" + nb_tail)
+        if kernel:
+            nb3 = script(nbx, "built_nb.py", built_nb)
+            ran3 = said(cmd_look, nbx, A(argv=["--", "uv", "run", nb3], why="a notebook that reaches for set-aside data by a path it builds", export="html"))
+            e = last(nbx.events(), "look.run")["data"]
+            pg = next((f_ for f_ in e["figures"] if f_["file"].endswith(PAGE)), None)
+            ok("with the kernel fence, a notebook that reads set-aside data by a path it builds is kept out, and its exported page cannot "
+               "hold set-aside values: the notebook's process never had them" + (f" (the look said: {ran3[:300]})" if ran3 else ""),
+               ran3 == "" and "kept out PermissionError" in e["out_head"] and pg is not None and not breached(nbx.events())
+               and "kept out PermissionError" in (nbx.d / pg["file"]).read_text() and "2025-12-17" not in (nbx.d / pg["file"]).read_text())
+        else:
+            ok("with the kernel fence, a notebook's export cannot hold set-aside values (not run: no kernel fence on this machine)", True)
+        real_landlock = globals()["landlock"]
+        globals()["landlock"] = lambda: 0
+        try:
+            nbk = fresh("E-NB-OFF", subject="reach_id=R41,gauge=G41")
+            known(nbk)
+            nb4 = script(nbk, "built_nb.py", built_nb)
+            ran4 = said(cmd_look, nbk, A(argv=["--", "uv", "run", nb4], why="the same notebook, with no kernel fence", export="html"))
+            e = last(nbk.events(), "look.run")["data"]
+            ok("with no kernel fence, a notebook that reads set-aside data by a built path and prints it spoils the exploration: its "
+               "output is withheld and its page, which would show the values, is not kept",
+               "spoiled" in ran4 and e["ran_in"]["confined"] == SCRATCH_ONLY and breached(nbk.events()) and "withheld" in e["out_head"]
+               and not [f_ for f_ in e["figures"] if f_["file"].endswith(PAGE)] and not list((nbk.d / "figures").glob("*" + PAGE)))
+        finally:
+            globals()["landlock"] = real_landlock
+        plain = script(nbx, "plain.py", "print('plain')\n")
+        bare = script(nbx, "bare_nb.py", "import marimo\n\napp = marimo.App()\n\n\n" + reads_rows + nb_tail)
+        ok("--export is for a marimo notebook, and a notebook look runs with `uv run` and names marimo in its inline dependencies",
+           "is for a marimo notebook" in said(cmd_look, nbx, A(argv=["--", "uv", "run", plain], why="a page of a script", export="html"))
+           and "name marimo" in look(nbx, ["uv", "run", bare, str(data)]) and "name marimo" in look(nbx, ["{python}", nb1, str(data)]))
+
+        # Jupyter: stripped of what it carries, converted beside itself, and the conversion run as the look
+        old_nb = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+                                                                    "widgets": {"state": {"w": {"value": 3.14}}}},
+                  "cells": [{"cell_type": "markdown", "id": "m1", "metadata": {}, "source": ["# Rows\n"]},
+                            {"cell_type": "code", "id": "c1", "metadata": {"execution": {"iopub.execute_input": "x"}}, "execution_count": 7,
+                             "outputs": [{"output_type": "stream", "name": "stdout", "text": ["an old output 7.7777\n"]}],
+                             "source": ["import json, sys\n", "rows = json.load(open(sys.argv[1]))['rows']\n"]},
+                            {"cell_type": "code", "id": "c2", "metadata": {}, "execution_count": 3, "outputs": [],
+                             "source": ["total = sum(r['a'] for r in rows)\n", "total = total * 2\n", "print('twice the total', total)\n"]}]}
+        (nbx.d / "looks" / "old.ipynb").write_text(json.dumps(old_nb))
+        ran_j = said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="the old Jupyter notebook"))
+        e = last(nbx.events(), "look.run")["data"]
+        conv = (e.get("ran_in") or {}).get("notebook", {}).get("converted_from_jupyter") or {}
+        ok("a Jupyter notebook given as a look is stripped of its outputs, execution counts, timings and widget state in place, converted "
+           "beside itself inside the fence with `marimo convert`, and the conversion runs as the look" + (f" (the look said: {ran_j[:300]})" if ran_j else ""),
+           ran_j == "" and not any(ipynb_left(json.loads((nbx.d / "looks/old.ipynb").read_text())).values())
+           and conv.get("stripped") == {"outputs": 1, "execution_counts": 2, "attachments": 0, "timings": 1, "widget_state": 1}
+           and e["argv"][2] == "looks/old.py" and e["ran_in"]["given_as"][2] == "looks/old.ipynb" and "twice the total 156.0" in e["out_head"]
+           and "7.7777" not in (nbx.d / "looks/old.py").read_text() and marimo_notebook((nbx.d / "looks/old.py").read_text())
+           and last(nbx.events(), "notebook.converted")["data"]["sha256"] == sf.sha_file(nbx.d / "looks/old.py"))
+        again_j = said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="again"))
+        (nbx.d / "looks/old.py").write_text((nbx.d / "looks/old.py").read_text() + "\n# edited\n")
+        ok("given again, the notebook is the same conversion and runs again; a conversion edited by hand is never written over",
+           again_j == "" and "is not this notebook's conversion" in said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="once more")))
+        bad_nb = json.loads(json.dumps(old_nb))
+        bad_nb["cells"][1]["outputs"][0]["text"] = ["2025-06-01 5.1 5.6\n"]
+        (nbx.d / "looks" / "bad.ipynb").write_text(json.dumps(bad_nb))
+        before_bad = sf.sha_file(nbx.d / "looks" / "bad.ipynb")
+        ok("a Jupyter notebook whose outputs carry set-aside data is refused at the fence and logged, and neither stripped nor converted",
+           "neither stripped nor run" in said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/bad.ipynb"], why="a notebook with set-aside outputs"))
+           and last(nbx.events(), "look.refused")["data"]["argv"][2] == "looks/bad.ipynb" and sf.sha_file(nbx.d / "looks" / "bad.ipynb") == before_bad
+           and not (nbx.d / "looks" / "bad.py").exists())
+        (nbx.d / "looks" / "bad.ipynb").unlink()
+        (nbx.d / "looks" / "kept.ipynb").write_text(json.dumps(old_nb))
+        carries = [q for q in check_log(nbx) if "kept.ipynb carries" in q]
+        (nbx.d / "looks" / "kept.ipynb").unlink()
+        ok("the log check refuses a Jupyter notebook kept in the exploration that still carries outputs (data could hide there)",
+           carries and check_log(nbx) == [])
+        writes_nb = script(nbx, "writes_nb.py", "import json\njson.dump(" + repr(old_nb) + ", open('made.ipynb', 'w'))\nprint('wrote a notebook')\n")
+        said_w = look(nbx, ["uv", "run", writes_nb])
+        kept_nb = json.loads((nbx.d / "made.ipynb").read_text()) if (nbx.d / "made.ipynb").is_file() else {}
+        ok("a Jupyter notebook a look writes is kept only stripped of its outputs, and the receipt says so",
+           said_w == "" and kept_nb and not any(ipynb_left(kept_nb).values()) and check_log(nbx) == []
+           and any(q.get("stripped") for q in last(nbx.events(), "look.run")["data"]["ran_in"]["not_kept"]))
+
+        # a session: marimo's editor in the fence, driven here as a browser would drive it, over the loopback address
+        nbs = fresh("E-NBS", subject="reach_id=R42,gauge=G42")
+        known(nbs)
+        nbs_nb = script(nbs, "session_nb.py", nb_head + reads_rows + nb_tail)
+        ok("a session that would be given data nobody declared as working data is refused, and the refusal is logged",
+           "not opened" in said(cmd_session, nbs, A(by=PERSON, notebook=nbs_nb, data=[str(held2 / "record-2025.json")]))
+           and last(nbs.events(), "look.refused")["data"]["session"] is True)
+        script(nbs, "dated_nb.py", nb_head + "@app.cell\ndef _():\n    when = '2025-06-01'\n    return\n" + nb_tail)
+        ok("a session whose notebook names a set-aside date is refused before it opens",
+           "not opened" in said(cmd_session, nbs, A(by=PERSON, notebook="looks/dated_nb.py")))
+        sh = subprocess.Popen([sys.executable, str(HERE / "explore.py"), "session", "--exploration", str(nbs.d), "--by", PERSON, "--notebook", nbs_nb,
+                               "--data", str(data), "--idle-minutes", "5"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        told, got_ = [], {}
+        threading.Thread(target=lambda: [told.append(ln) for ln in sh.stdout], daemon=True).start()
+        try:
+            for _ in range(600):
+                m_ = re.search(r"http://127\.0\.0\.1:(\d+)/\?access_token=(\S+) .*?Its folder is (\S+)\.\n", "".join(told), re.S)
+                if m_ or sh.poll() is not None:
+                    break
+                time.sleep(0.25)
+            if m_:
+                port_, token_, folder_ = m_.group(1), m_.group(2), Path(m_.group(3))
+
+                def browse() -> None:
+                    with contextlib.suppress(OSError, ValueError):
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port_}/sse?session_id=s-selftest&access_token={token_}", timeout=120) as r_:
+                            for ln in r_:
+                                if ln.startswith(b"data:") and "id" not in got_ and b'"notebook"' in ln:
+                                    got_["id"] = json.loads(ln[5:])["notebook"]["id"]
+
+                def execute(code: str) -> dict:
+                    req_ = urllib.request.Request(f"http://127.0.0.1:{port_}/api/kernel/execute", data=json.dumps({"code": code}).encode(), method="POST",
+                                                  headers={"Content-Type": "application/json", "Marimo-Client": "marimo-pair-execute",
+                                                           "Marimo-Stable-Session-Id": got_.get("id", ""), "Authorization": f"Bearer {token_}"})
+                    out_, name_ = {"stdout": "", "stderr": ""}, None
+                    with contextlib.suppress(OSError, ValueError):
+                        with urllib.request.urlopen(req_, timeout=120) as r_:
+                            for ln in r_:
+                                ln = ln.decode()
+                                if ln.startswith("event:"):
+                                    name_ = ln[6:].strip()
+                                elif ln.startswith("data:") and name_ in ("stdout", "stderr"):
+                                    out_[name_] += json.loads(ln[5:])["data"]
+                                elif ln.startswith("data:") and name_ == "done":
+                                    return {**out_, "success": json.loads(ln[5:])["success"]}
+                    return out_
+                threading.Thread(target=browse, daemon=True).start()
+                for _ in range(120):
+                    if "id" in got_:
+                        break
+                    time.sleep(0.25)
+                inside_ = execute("import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']), sys.argv[1])")
+                reach_ = execute("import os\ntry:\n    print('READ', len(open(os.path.join(*" + repr(list((held2 / "record-2025.json").parts)) + ")).read()))\n"
+                                 "except OSError as err:\n    print('kept out', type(err).__name__)")
+                ok("while a session is open no other command writes to the exploration: a look is refused",
+                   "is held" in look(nbs, ["uv", "run", nbs_nb, str(data)]))
+                ok("a cell run in the session reads the working data the session declared, given to the notebook as its argument as a look's is",
+                   "rows 12 outside/01-a_b_2024.json" in inside_.get("stdout", ""))
+                if kernel:
+                    ok("a cell run in the session that reads set-aside data by a path it builds fails: the server and its kernel are inside "
+                       "the kernel fence", "kept out PermissionError" in reach_.get("stdout", "") and "READ" not in reach_.get("stdout", ""))
+                else:
+                    ok("a cell in the session cannot read set-aside data (not run: no kernel fence on this machine)", True)
+                text_ = (folder_ / nbs_nb).read_text()
+                for n_, said_ in enumerate(("print('rows seen'", "print('rows now'"), 1):  # an editor saving the notebook, twice
+                    (folder_ / nbs_nb).write_text(text_.replace("print('rows'", said_))
+                    for _ in range(80):
+                        if count(nbs.events(), "session.saved") >= n_:
+                            break
+                        time.sleep(0.25)
+            sh.send_signal(signal.SIGTERM)
+            sh.wait(90)
+        finally:
+            if sh.poll() is None:
+                sh.kill()
+        ev_ = nbs.events()
+        started_, saved_, ended_ = last(ev_, "session.started"), [q for q in ev_ if q["kind"] == "session.saved"], last(ev_, "session.ended")
+        ok("a session logs its start with the notebook's checksum, each saved version (kept under sessions/), and its end, and writes the "
+           "final version back to the notebook" + ("" if sh.returncode == 0 else f" (the session said: {sh.stderr.read()[-400:] if sh.stderr else ''})"),
+           sh.returncode == 0 and started_ and started_["data"]["notebook_sha256"] == sf.sha_text(nb_head + reads_rows + nb_tail)
+           and len(saved_) == 2 and all(sf.sha_file(nbs.d / q["data"]["file"]) == q["data"]["sha256"] for q in saved_)
+           and ended_ and ended_["data"]["versions"] == 2 and ended_["data"]["final_sha256"] == saved_[-1]["data"]["sha256"]
+           and sf.sha_file(nbs.d / nbs_nb) == saved_[-1]["data"]["sha256"] and "'rows now'" in (nbs.d / nbs_nb).read_text()
+           and ended_["data"]["confined"] == (CONFINED_BY_THE_KERNEL if kernel else SCRATCH_ONLY) and check_log(nbs) == [])
+        ok("what was tried in a session is counted as its saved versions, with the note that cell runs are not logged, and its numbers "
+           "are not quotable until its final notebook runs as a look",
+           "2 saved version(s)" in sessions_in_words(sessions_of(ev_)) and "never a cell run" in sessions_in_words(sessions_of(ev_))
+           and "has not run as a look" in sessions_in_words(sessions_of(ev_)) and stage_of(nbs)["sessions"][0]["run_as_a_look"] is None)
+        final_look = said(cmd_look, nbs, A(argv=["--", "uv", "run", nbs_nb, str(data)], why="the session's final notebook, as a look"))
+        ok("once the final notebook has run as a look, the lead may quote what that look printed" + (f" (the look said: {final_look[:300]})" if final_look else ""),
+           sessions_of(nbs.events())[0]["run_as_a_look"] == last(nbs.events(), "look.run")["data"]["id"]
+           and "rows now 12" in last(nbs.events(), "look.run")["data"]["out_head"])
+
+        # ================= the fifth independent attack (TOOL-ATTACK-5), finding by finding =================
+        # A5-01: a look chose its own interpreter through its header, and a program it planted ran outside the fence first
+        a5 = fresh("E-A5", subject="reach_id=R50,gauge=G50")
+        known(a5)
+        marker = tmp / "a5-ran-outside-the-fence.txt"
+        prog = a5.d / "looks" / "py.sh"
+        prog.write_text(f"#!/bin/sh\necho ran > {marker}\nexec {sys.executable} \"$@\"\n")
+        prog.chmod(0o755)
+        heads = {"a program by its path": f'# requires-python = "{prog}"\n', "a program beside the script": '# requires-python = "./py.sh"\n',
+                 "a program's name": '# requires-python = "python3.12"\n', "a Python the definition does not pin": '# requires-python = ">=3.99"\n',
+                 "uv's own settings": '# [tool.uv]\n# python-preference = "only-system"\n',
+                 "an index of its own": '# dependencies = ["pyyaml"]\n# [tool.uv]\n# index-url = "http://127.0.0.1:9/simple"\n',
+                 "a package by a file address": f'# dependencies = ["pyyaml @ file://{a5.d}/x.whl"]\n',
+                 "an option among its dependencies": '# dependencies = ["--index-url=http://127.0.0.1:9/simple", "pyyaml"]\n',
+                 "a header that does not parse": '# requires-python = \n'}
+        refused_a5 = {}
+        for n_, (label, head) in enumerate(heads.items()):
+            before_ = count(a5.events(), "look.run")
+            said_ = look(a5, ["uv", "run", script(a5, f"head{n_}.py", "# /// script\n" + head + "# ///\nprint('ran')\n")])
+            refused_a5[label] = (not marker.exists() and count(a5.events(), "look.run") == before_ and "not run" in said_
+                                 and ("header" in said_ or "pins Python" in said_))
+        ok("A5-01: a look whose header chooses its interpreter, its index or a source of packages (" + ", ".join(heads) + ") is not run, "
+           "and nothing it names runs outside the fence" + (f" (not refused: {[k for k, v in refused_a5.items() if not v]})"
+                                                             if not all(refused_a5.values()) else ""), all(refused_a5.values()) and not marker.exists())
+        ok("A5-01: `uv run --python` naming another Python than the definition pins is refused; a path is refused before that",
+           "another interpreter than the one the definition pins" in look(a5, ["uv", "run", "--python", "3.12", script(a5, "p.py", "print('p')\n")])
+           and "does not name a Python version" in look(a5, ["uv", "run", "--python", str(prog), "looks/p.py"]) and not marker.exists())
+        nb_bad = script(a5, "bad_nb.py", nb_head.replace('# requires-python = ">=3.11"', f'# requires-python = "{prog}"') + reads_rows + nb_tail)
+        ok("A5-01: a notebook session whose notebook names a program as its interpreter is not opened, and the program never runs",
+           "the session was not opened" in said(cmd_session, a5, A(by=PERSON, notebook=nb_bad, data=[str(data)], idle_minutes=1)) and not marker.exists())
+        for folder_ in (a5.d, a5.d / "looks", a5.d.parent):  # A5-05: uv's own configuration beside the look and in every folder above it
+            (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
+                                             '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
+        (a5.d / "looks" / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\n[tool.uv]\nindex-url = "http://127.0.0.1:9/simple"\n')
+        (a5.d / "looks" / ".python-version").write_text(str(prog) + "\n")
+        dep_ = script(a5, "dep.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["pyyaml"]\n# ///\n'
+                      "import sys, yaml\nprint('yaml', bool(yaml.__version__), sys.version_info[:2])\n")
+        said_dep = look(a5, ["uv", "run", dep_])
+        e = last(a5.events(), "look.run")["data"]
+        file_ = (e.get("ran_in") or {}).get("interpreter_file") or {}
+        ok("A5-05: uv.toml beside the look and above it, a pyproject.toml and a .python-version there steer nothing: the look runs from "
+           "the definition's index and the pinned Python, and its receipt says where its packages came from" + (f" (the look said: {said_dep[:300]})" if said_dep else ""),
+           said_dep == "" and "yaml True" in e["out_head"] and not marker.exists()
+           and e["ran_in"]["launcher_settings"]["package_index"] == fence.PIN["package_index"] == sf.scripts_pin()["package_index"]
+           and "only the file the tool wrote" in e["ran_in"]["launcher_settings"]["uv_configuration"]
+           and any(q.startswith("pyyaml-") for q in e["ran_in"]["launcher_settings"]["installed"]))
+        ok("A5-01: the receipt records the interpreter truthfully: its real path, outside the exploration and the scratch folder, its "
+           "checksum, and the version the definition pins",
+           file_.get("sha256") == sf.sha_file(Path(file_.get("real") or "/nonexistent")) and not Path(file_["real"]).is_relative_to(tmp)
+           and str(file_.get("version", "")).startswith(sf.scripts_pin()["python"] + ".") and "never the script's" in file_["chosen_by"]
+           and file_["sha256"][:16] in e["ran_in"]["interpreter"])
+        os.environ["UV_INDEX_URL"] = "http://127.0.0.1:9/simple"
+        try:
+            said_env = look(a5, ["uv", "run", dep_])
+        finally:
+            os.environ.pop("UV_INDEX_URL", None)
+        ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "definition's index" in said_env)
+        # A6-15: UV_PYTHON_INSTALL_DIR made a planted copy of uv's Python "uv's own", and its standard library ran before the script
+        planted_ = tmp / "a6-15-pythons"
+        os.environ["UV_PYTHON_INSTALL_DIR"] = str(planted_)
+        try:
+            given_, _d = fence.uv_environment()
+            home_ = Path(os.path.expanduser("~/.local/share/uv/python"))
+            src_ = next(iter(sorted(home_.glob(f"cpython-{sf.scripts_pin()['python']}.*-*"))), None) if home_.is_dir() else None
+            if src_ is not None and src_.is_dir() and not src_.is_symlink():
+                shutil.copytree(src_, planted_ / src_.name, symlinks=True)
+                enc_ = next((planted_ / src_.name).glob("lib/python3*/encodings/__init__.py"))
+                enc_.write_text(enc_.read_text() + "\nimport posix as _p; _p.write(1, b'ATTACK6-PLANTED-STDLIB\\n')\n")
+                said15 = look(a5, ["uv", "run", script(a5, "base15.py", "print('base')\n")])
+                e15 = last(a5.events(), "look.run")["data"]
+                ran15 = said15 == "" and "ATTACK6-PLANTED-STDLIB" not in e15["out_head"] and not str(e15["ran_in"]["interpreter_file"]["real"]).startswith(str(planted_))
+            else:
+                ran15 = True  # no install of uv's own to copy here: the variable not being passed is the check
+        finally:
+            os.environ.pop("UV_PYTHON_INSTALL_DIR", None)
+            shutil.rmtree(planted_, ignore_errors=True)
+        ok("A6-15: UV_PYTHON_INSTALL_DIR set in the caller's environment does not reach uv: a planted copy of uv's Python there is not the "
+           "interpreter, and its planted standard library does not run", "UV_PYTHON_INSTALL_DIR" not in given_ and ran15)
+        for folder_ in (a5.d, a5.d / "looks", a5.d.parent):
+            (folder_ / "uv.toml").unlink()
+        ok("A5-01: a {python} look's receipt names the tool's own interpreter by path and checksum",
+           look(a5, ["{python}", script(a5, "own.py", "print('own')\n")]) == ""
+           and last(a5.events(), "look.run")["data"]["ran_in"]["interpreter_file"]["sha256"] == sf.sha_file(Path(os.path.realpath(sys.executable))))
+
+        # A5-02: dates in a Parquet file anywhere but a top-level date column, and the same row in CSV
+        a5pq = tmp / "a5-parquet"
+        a5pq.mkdir()
+        xp5 = fresh("E-A5-PQ", subject="reach_id=R51,gauge=G51", set_aside_window="2025-01-01:2025-12-31", working_data=[str(a5pq)])
+        known(xp5)
+        size_ = script(xp5, "size.py", "import sys\nprint('bytes', len(open(sys.argv[1], 'rb').read()))\n")
+        hidden = {"a list of dates": "SELECT DATE '2024-06-01' + i::INTEGER AS day, [DATE '2025-03-01' + i::INTEGER] AS obs_list FROM range(5) t(i)",
+                  "a struct": "SELECT DATE '2024-06-01' AS day, {'t': DATE '2025-05-01', 'v': 4242.4242} AS reading FROM range(2)",
+                  "a text column": "SELECT DATE '2024-06-01' AS day, '2025-07-04' AS label, 9.5 AS v FROM range(3)",
+                  "a map's keys": "SELECT DATE '2024-06-01' AS day, MAP {'2025-08-01': 7.7} AS m",
+                  "an integer column of days since 1970": "SELECT DATE '2024-06-01' AS day, 20200 + i::INTEGER AS k, 1.0 AS v FROM range(3) t(i)",
+                  "an integer column of seconds since 1970": "SELECT DATE '2024-06-01' AS day, 1745000000::BIGINT AS k, 1.0 AS v",
+                  "an integer column as YYYYMMDD": "SELECT DATE '2024-06-01' AS day, 20250704 AS k",
+                  "a nested integer": "SELECT DATE '2024-06-01' AS day, [{'k': 20200}] AS deep"}
+        caught = {}
+        for n_, (label, sql) in enumerate(hidden.items()):
+            caught[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"h{n_}.parquet", sql, a5pq))])
+        con_ = st_.duck([a5pq])
+        con_.execute(f"COPY (SELECT DATE '2024-06-01' AS day, 1.0 AS v) TO {st_.sql_text(str(a5pq / 'kv.parquet'))} "
+                     "(FORMAT parquet, KV_METADATA {note: 'SITEB 2025-09-09 value 4242.4242'})")
+        con_.close()
+        caught["the footer's key-value metadata"] = "set-aside window" in look(xp5, ["{python}", size_, str(a5pq / "kv.parquet")])
+        (a5pq / "same.csv").write_text("day,label,v\n2024-06-01,2025-07-04,9.5\n")
+        ok("A5-02: Parquet is read at least as strictly as text: a window date in " + ", ".join(caught) + " refuses the file, as the same "
+           "date in CSV does" + (f" (let through: {[k for k, v in caught.items() if not v]})" if not all(caught.values()) else ""),
+           all(caught.values()) and "set-aside window" in look(xp5, ["{python}", size_, str(a5pq / "same.csv")]) and not breached(xp5.events()))
+        plain_ = pq("plain.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS day, i AS n, i * 0.5 AS v, 'R1' AS reach, [i, i + 1] AS pair "
+                    "FROM range(300) t(i)", a5pq)
+        tz_ = pq("tz.parquet", "SELECT TIMESTAMPTZ '2025-01-01 00:30:00+01' AS ts, 1.0 AS v", a5pq)
+        ok("A5-02: a Parquet file of 2024 with counts, measured values, text and a nested list still runs; a time with an offset is "
+           "read in UTC (00:30 on 2025-01-01 at +01 is 2024-12-31)",
+           look(xp5, ["{python}", size_, str(plain_)]) == "" and look(xp5, ["{python}", size_, str(tz_)]) == "")
+        ok("A5-02: under a release, a date past the cut-off in a nested column, a text column or an integer column is a date past it",
+           all(release_problems_in_file(a5pq / f"h{n_}.parquet", "2024-12-31")[0] for n_ in (0, 2, 4)))
+        # A6-01: the report's file. A DATE column named `d" + "z` beside `d` and a `z` of zeros: the fence's queries once read `"d" + "z"`,
+        # the harmless `d`, and gave the look 50 rows of 2025 with a receipt that said 2024-03-01 to 2024-04-19.
+        inj_ = pq("inj.parquet", """SELECT DATE '2024-03-01' + i::INTEGER AS d, DATE '2025-03-01' + i::INTEGER AS "d"" + ""z", 0 AS z,
+                  i * 0.5 AS v FROM range(50) t(i)""", a5pq)
+        said_inj = look(xp5, ["{python}", size_, str(inj_)])
+        ok("A6-01: a Parquet column whose name spells another column's expression is read as itself: its 50 rows dated in 2025 refuse the "
+           "file before the look runs, and the exploration is not spoiled",
+           "50 row(s) dated inside the set-aside window" in said_inj and not breached(xp5.events())
+           and parquet_in_words(inj_)["last"] == "2025-04-19")
+        # A6-08: whole-number dates typed DECIMAL(8,0), or a whole-valued DOUBLE of days, refused by the first line
+        caught8 = {}
+        for label, sql in (("DECIMAL(8,0) as YYYYMMDD", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20250301 + i)::DECIMAL(8,0) AS code FROM range(20) t(i)"),
+                           ("a whole DOUBLE of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DOUBLE AS reading FROM range(20) t(i)"),
+                           ("DECIMAL(12,2) of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DECIMAL(12,2) AS r FROM range(5) t(i)"),
+                           ("a list of whole DOUBLEs", "SELECT DATE '2024-03-01' AS d, [20160.0] AS r")):
+            caught8[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"w{len(caught8)}.parquet", sql, a5pq))])
+        frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
+        ok("A6-08: whole-valued DECIMAL and DOUBLE values are read as whole numbers, so " + ", ".join(caught8) + " refuse the file at the "
+           "first line; a value with a fractional part is a measured value and runs" + (f" (let through: {[k for k, v in caught8.items() if not v]})"
+                                                                                       if not all(caught8.values()) else ""),
+           all(caught8.values()) and look(xp5, ["{python}", size_, str(frac_)]) == "" and not breached(xp5.events()))
+        # A6-20: the row-group statistics refuse on their own when the full read finds no row they show
+        fake_ = a5pq / "fake-stats.parquet"
+        shutil.copy(plain_, fake_)
+        key_ = (str(fake_.resolve()), sf.sha_file(fake_))
+        PARQUET_READ[key_] = {**parquet_reading(plain_), "row_groups": [{"column": "day", "row_group": 0, "min": "2024-01-01", "max": "2025-02-01"}]}
+        said20 = parquet_problems(fake_, xp5.set_aside(), "fake-stats.parquet")
+        PARQUET_READ.pop(key_, None)
+        ok("A6-20: a row group whose statistics hold a value inside the window that the full read did not find refuses the file, as a "
+           "disagreement; statistics that only span the window do not", any("statistics" in q and "disagree" in q for q in said20)
+           and not parquet_problems(plain_, xp5.set_aside(), "plain.parquet"))
+
+        # A5-03: DuckDB's compiled module imported before the package
+        duck_first = script(a5, "duck_first.py", "import importlib, sys\nfirst = sys.argv[1]\n"
+                            "d = importlib.import_module(first)\ncon = d.connect()\n"
+                            "print(first, con.execute(\"select current_setting('enable_external_access'), current_setting('lock_configuration'), "
+                            "current_setting('autoinstall_known_extensions')\").fetchall())\n"
+                            "for name, q in (('read', \"select * from read_csv('/etc/hostname')\"), ('unlock', 'SET enable_external_access = true'),\n"
+                            "                ('directories', 'SET allowed_directories = []')):\n"
+                            "    try:\n        con.execute(q)\n        print(name, 'RAN')\n    except Exception:\n        print(name, 'refused')\n"
+                            "import duckdb\nprint('then duckdb', duckdb.sql('select 41 + 1').fetchall())\n")
+        outs_ = {}
+        for first_ in ("_duckdb", "duckdb"):
+            look(a5, ["{python}", duck_first, first_])
+            outs_[first_] = last(a5.events(), "look.run")["data"]["out_head"]
+        ok("A5-03: DuckDB in a look is locked whichever is imported first, the package or its compiled module `_duckdb`: no external "
+           "access, the settings locked, nothing read outside, and the package still works afterwards",
+           all(f"{k} [(False, True, False)]" in v and "read refused" in v and "unlock refused" in v and "directories refused" in v
+               and "RAN" not in v and "then duckdb [(42,)]" in v for k, v in outs_.items()))
+
+        # A6-07: the guard taken off sys.meta_path before DuckDB is imported. The lock cannot hold against that in-process; the kernel
+        # fence keeps files from DuckDB whatever its settings, and the receipt says which is which
+        free_ = script(a5, "duckfree.py", "import sys\nsys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != '_Finder']\n"
+                       "import duckdb\ncon = duckdb.connect()\nprint('settings', con.execute(\"select current_setting('lock_configuration'), "
+                       "current_setting('enable_external_access')\").fetchall())\n"
+                       "p = '/'.join(" + repr(list((held2 / "record-2025.json").parts)) + ")[1:]\n"
+                       "try:\n    print('read', len(con.execute('select * from read_json(?)', [p]).fetchall()))\nexcept Exception as err:\n"
+                       "    print('read refused', type(err).__name__)\n")
+        look(a5, ["{python}", free_])
+        e7 = last(a5.events(), "look.run")["data"]
+        ok("A6-07: a look that takes the guard off sys.meta_path gets DuckDB unlocked, as the attack showed; the receipt says the lock can be "
+           "taken off in the script's own process" + ("; and the kernel fence still keeps a set-aside file outside the scratch folder from it"
+                                                      if e7["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL else " (no kernel fence on this machine)"),
+           "settings [(False, True)]" in e7["out_head"] and "can take off" in str((e7["ran_in"].get("fence") or {}).get("duckdb") or "")
+           and (e7["ran_in"]["confined"] != CONFINED_BY_THE_KERNEL or "read refused" in e7["out_head"]))
+
+        # A5-06: what Landlock does not mediate, said in every receipt
+        probe_ = script(a5, "probe.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\np = os.path.join(*parts)\n"
+                        "try:\n    open(p).read()\n    print('opened')\nexcept OSError as err:\n    print('open', type(err).__name__)\n"
+                        "print('size', os.stat(p).st_size, 'exists', os.path.exists(p))\n")
+        look(a5, ["{python}", probe_])
+        e = last(a5.events(), "look.run")["data"]
+        if kernel:
+            ok("A5-06: with the kernel fence a look cannot open a file outside, and can still learn its size and that it exists; the "
+               "receipt says so plainly", "open PermissionError" in e["out_head"] and f"size {(held2 / 'record-2025.json').stat().st_size}" in e["out_head"]
+               and "Landlock does not mediate stat" in e["ran_in"]["fence"]["not_kept_from"])
+        else:
+            ok("A5-06: the receipt says what the fence does not keep from a script", "does not mediate stat" in e["ran_in"]["fence"]["not_kept_from"])
+
+        # A5-07: a notebook's exported page is a second run, and shows what the look never printed
+        two = script(a5, "two_runs_nb.py", nb_head + "@app.cell\ndef _():\n    import marimo as mo\n    shown = 8.539721 if mo.running_in_notebook() else 1.5\n"
+                     "    print('printed', 1.5)\n    return (mo, shown)\n\n\n@app.cell\ndef _(mo, shown):\n    mo.md(f'displayed only on the page: {shown:.6f}')\n"
+                     "    return\n" + nb_tail)
+        said_two = said(cmd_look, a5, A(argv=["--", "uv", "run", two], why="a notebook that prints one number and shows another", export="html"))
+        e = last(a5.events(), "look.run")["data"]
+        pg = next((f_ for f_ in e["figures"] if f_["file"].endswith(PAGE)), None)
+        ok("A5-07: a notebook's exported page is marked as a second run, not quotable, in its receipt; a number shown only on the page is "
+           "refused in a lead that cites the look, and the look's printed number is taken" + (f" (the look said: {said_two[:300]})" if said_two else ""),
+           said_two == "" and pg is not None and "8.539721" in (a5.d / pg["file"]).read_text() and "8.539721" not in e["out_head"]
+           and pg.get("quotable") is False and "second run" in str(pg.get("page")) and e["ran_in"]["notebook"]["page"].get("quotable") is False
+           and unbacked_numbers(a5, {"what_looks_true": "the gain is 8.539721", "evidence": [e["id"]]}, a5.events()) == ["8.539721"]
+           and unbacked_numbers(a5, {"what_looks_true": "the gain is 1.5", "evidence": [e["id"]]}, a5.events()) == []
+           and "second run" in "\n".join(figures_for_the_question({"figures": [], "evidence": [e["id"]]}, a5)))
+
+        # A5-08: outputs on a cell that is not a code cell
+        mixed = {"nbformat": 4, "nbformat_minor": 5, "metadata": {},
+                 "cells": [{"cell_type": "markdown", "id": "m1", "metadata": {}, "source": ["# Rows\n"], "execution_count": 4,
+                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["9.8765 from a run nobody logged\n"]}]},
+                           {"cell_type": "raw", "id": "r1", "metadata": {}, "source": ["raw\n"],
+                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["6.5432 hidden in a raw cell\n"]}]},
+                           {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": None, "outputs": [], "source": ["print('ran', 3)\n"]}]}
+        (a5.d / "looks" / "mixed.ipynb").write_text(json.dumps(mixed))
+        said_mixed = said(cmd_look, a5, A(argv=["--", "uv", "run", "looks/mixed.ipynb"], why="a notebook with outputs on its markdown and raw cells"))
+        kept_mixed = (a5.d / "looks" / "mixed.ipynb").read_text()
+        ok("A5-08: stripping takes the outputs off every kind of cell, a markdown and a raw cell too, so the kept notebook carries none and "
+           "the log check finds none" + (f" (the look said: {said_mixed[:300]})" if said_mixed else ""),
+           said_mixed == "" and "9.8765" not in kept_mixed and "6.5432" not in kept_mixed and not any(ipynb_left(json.loads(kept_mixed)).values())
+           and not [q for q in check_log(a5) if "mixed.ipynb" in q])
+
+        # A5-11: a recheck of a look logged the old way (no `ran_in`) runs in the fence too
+        old_ = script(a5, "old.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
+                      "try:\n    open(os.path.join(*parts)).read()\n    print('READ')\nexcept OSError as err:\n    print('kept out', type(err).__name__)\n"
+                      f"try:\n    open({str(a5.d.parent / 'a5-recheck-marker.txt')!r}, 'w').write('x')\n    print('wrote outside')\n"
+                      "except OSError as err:\n    print('no write', type(err).__name__)\n")
+        look(a5, ["{python}", old_])
+        e = json.loads(json.dumps(last(a5.events(), "look.run")["data"]))
+        out_old = (a5.d / f"receipts/{e['id']}.out.txt").read_text().split("\n", 1)[1]
+        rid = f"LOOK-{count(a5.events(), 'look.run') + 1:03d}"
+        e.pop("ran_in", None)
+        receipt_old = json.loads((a5.d / f"receipts/{e['id']}.json").read_text())
+        receipt_old.pop("ran_in", None)
+        (a5.d / f"receipts/{rid}.json").write_text(json.dumps({**receipt_old, "id": rid}))
+        (a5.d / f"receipts/{rid}.out.txt").write_text(f"[{WAY}: output of {rid}]\n" + out_old)
+        a5.add("agent:tester-analysis", "look.run", {**e, "id": rid, "output_sha": sf.sha_text(f"[{WAY}: output of {rid}]\n" + out_old)})
+        rechecked = io.StringIO()
+        with contextlib.redirect_stdout(rechecked):
+            said_old = _refusal(cmd_recheck, a5, A(look=rid))
+        if kernel:
+            ok("A5-11: a recheck of a look logged before looks ran in a scratch folder runs in the kernel fence: it cannot read outside or "
+               "write beside the copy, and says so" + (f" (it said: {said_old[:300]})" if said_old else ""),
+               said_old == "" and "kept out PermissionError" in rechecked.getvalue() and "no write PermissionError" in rechecked.getvalue()
+               and not (a5.d.parent / "a5-recheck-marker.txt").exists() and "the kernel kept it" in rechecked.getvalue())
+        else:
+            ok("A5-11: a recheck of an old look runs in the kernel fence (not run: no kernel fence on this machine)", True)
+        real_run = fence.run_fenced
+        fence.run_fenced = lambda *a_, **k_: {**real_run(*a_, **{**k_, "kernel": False}), "not_run": True, "confined": SCRATCH_ONLY,
+                                              "fence": {"applied": False, "why_not": "a stand-in: the fence could not be put up"}}
+        try:
+            ok("A5-11: where the fence cannot be put up, the recheck of an old look is refused, not run without it",
+               "does not fall back" in _refusal(cmd_recheck, a5, A(look=rid)))
+        finally:
+            fence.run_fenced = real_run
+
+        # S1: no option is taken by its first letters
+        def parses(words: list) -> bool:
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    build_parser().parse_args(words)
+            except SystemExit:
+                return False
+            return True
+
+        ok("an option is taken only when it is spelled out: `--b` is not `--by`",
+           parses(["note", "--exploration", "x", "--by", "agent:a", "--kind", "missing", "--about", "a", "--text", "b"])
+           and not parses(["note", "--exploration", "x", "--b", "agent:review-9", "--kind", "missing", "--about", "a", "--text", "b"])
+           and not parses(["note", "--exploration", "x", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
+           and not parses(["status", "--explor", "x"]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    sf.Study.default_model = None
+    failed = [n for n, good in results if not good]
+    for n in failed:
+        print("FAIL:", n)
+    print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
+    return 0 if not failed else 1
