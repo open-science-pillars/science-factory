@@ -3077,6 +3077,17 @@ def selftest() -> int:
         _selftest_bytecode(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_history_indirection(Path(t).resolve(), check)
+    chooses = ("UV_PYTHON_PREFERENCE", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_PYTHON", "UV_PROJECT", "UV_OVERRIDE")
+    kept_uv = {k: os.environ.get(k) for k in chooses}
+    os.environ.update({k: "x" for k in chooses})
+    try:
+        given_uv = fence.uv_environment()[0]
+    finally:
+        for k, v in kept_uv.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    check("A7-08: no uv setting that chooses packages, an index, the Python or a project is in what the tools hand to uv when they "
+          "prepare a look's or a step's interpreter, and the names passed hold none that the tools' own start refuses",
+          not set(chooses) & set(given_uv) and not _uv_choosing({n: "x" for n in fence.UV_PASSED}) and not _uv_choosing(fence._uv_env({}, None)))
     shown = tool_help()
     check("the tool's help is words, not its own source: `sf.py --help` holds no line of Python, and the clean start runs as code",
           "Usage: sf.py" in shown and not any(ln.lstrip().startswith(("import ", "sys.", "_again", "if __name__")) for ln in shown.splitlines())
