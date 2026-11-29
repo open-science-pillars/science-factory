@@ -185,14 +185,14 @@ def selftest() -> int:
                   call(66, "submit_request", workspace="alpha", name="R6", **{**req_words, "by": "agent:x --local-practice"}),
                   call(67, "submit_request", workspace="alpha", name="R7", **{**req_words, "model": "m\n--by=" + people}),
                   call(70, "propose_fresh_data", workspace="alpha", step="describe", csv="source/series.csv", date_column="Date", series_column="Source",
-                       period="month", subject="record=toy,case=X2", what="a toy monthly series of y against x", out="metadata/series.yaml"),
-                  call(71, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series.yaml", kind="later-period", **{"from": "2025-01-01"},
+                       period="month", subject="record=toy,case=X2", what="a toy monthly series of y against x", stac="metadata/series", place="none"),
+                  call(71, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series/collection.json", kind="later-period", **{"from": "2025-01-01"},
                        until="2025-12-31", what="the whole of 2025", why="only 2024 has been looked at", unfair="a change of the record at the new year",
                        by="agent:analysis-s", model="selftest-model", out="proposals/X2-fresh-data.yaml"),
-                  call(72, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series.yaml", kind="later-period", **{"from": "2025-01-01"},
+                  call(72, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series/collection.json", kind="later-period", **{"from": "2025-01-01"},
                        what="w", why="w", unfair="w", by=people, model="m", out="proposals/X3.yaml"),
-                  call(73, "propose_fresh_data", workspace="alpha", step="describe", csv="../secret.md", date_column="Date", subject="a=b", what="w", out="m2.yaml"),
-                  call(74, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series.yaml", kind="later-period", **{"from": "2025-01-01"},
+                  call(73, "propose_fresh_data", workspace="alpha", step="describe", csv="../secret.md", date_column="Date", subject="a=b", what="w", stac="m2"),
+                  call(74, "propose_fresh_data", workspace="alpha", step="propose", metadata="metadata/series/collection.json", kind="later-period", **{"from": "2025-01-01"},
                        what="w", why="w", unfair="w", by="agent:analysis-s", model="m", out="proposals/X2-fresh-data.yaml"),
                   call(75, "propose_fresh_data", workspace="alpha", step="describe", csv="source/series.csv", date_column="Date", series_column="Source",
                        period="month", subject="record=toy,case=X5", what="the toy series as STAC", stac="stac/series", place="none"),
@@ -230,7 +230,10 @@ def selftest() -> int:
         got = {r["id"]: r for r in (json.loads(ln) for ln in done.stdout.splitlines() if ln.strip())}
 
         def cli(*argv):
-            d = subprocess.run([sys.executable, str(HERE / argv[0]), *argv[1:]], capture_output=True, text=True, env=environment(True), cwd=str(alpha))
+            # the command line as the server is run here, with no token whatever the caller's environment holds: the answers
+            # compared must not depend on whether GH_TOKEN happens to be set where the self-test runs
+            d = subprocess.run([sys.executable, str(HERE / argv[0]), *argv[1:]], capture_output=True, text=True,
+                               env={k: v for k, v in environment(True).items() if k not in TOKENS}, cwd=str(alpha))
             return d.stdout
 
         own_factory = str((PACKAGE / "factory").resolve())
@@ -451,7 +454,7 @@ def selftest() -> int:
         check("an intake tool refuses a person's name, the platform's, a name with an option in it and a model on two lines",
               all(err(i) and "REFUSED by the factory server" in text(i) for i in (63, 65, 66, 67)) and not (alpha / "requests" / "R3.md").exists())
         check("propose_fresh_data describes a CSV from its date column and proposes from that metadata, as fresh_data.py does",
-              not err(70) and (alpha / "metadata" / "series.yaml").is_file() and not err(71) and "proposal written" in text(71)
+              not err(70) and (alpha / "metadata" / "series" / "collection.json").is_file() and not err(71) and "proposal written" in text(71)
               and (alpha / "proposals" / "X2-fresh-data.yaml").is_file())
         check("propose_fresh_data describes the CSV as a STAC Collection and Items, and proposes from it, asking the registry first",
               not err(75) and (alpha / "stac" / "series" / "collection.json").is_file() and "STAC description written" in text(75)

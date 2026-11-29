@@ -186,43 +186,41 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
                 q = Path(base) / name
                 before[q.relative_to(work).as_posix()] = os.readlink(q) if q.is_symlink() else sha_file(q)
         try:
-            ready = fence.prepare_interpreter([str(w) for w in argv[:at]], study.word(script, plan), scratch / "private",
-                                              pin=scripts_pin(), untrusted=[study.d, work])
+            ready = fence.Prepared([str(w) for w in argv[:at]], study.word(script, plan), scratch, pin=scripts_pin(), untrusted=[study.d, work],
+                                   mark=("SF_INSIDE_A_STEP", study.d.name), passes={k: os.environ[k] for k in passes or () if k in os.environ
+                                                                                    and not k.upper().startswith(("PYTHON", "SF_"))})
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
-        words = [ready["python"], *[study.expand(t, plan, study_dir=work) for t in argv[at:]]]
-        read = list(ready["read"]) + [str(scratch / "private")]
+        words = [study.expand(t, plan, study_dir=work) for t in argv[at:]]
+        bound = []
         for key in study.code_hashes(plan):  # what the lock binds is what the command may read: a script's folder, or one file
             if key.startswith("("):
                 continue
             f = study.word(key, plan)
             if f.resolve().is_relative_to(study.d):
                 continue
-            read.append(str(f.resolve().parent if f.suffix in IMPORTABLE else f.resolve()))
-        env = fence.minimal_environment(scratch, ready["python"], {k: os.environ[k] for k in passes or () if k in os.environ
-                                                                    and not k.upper().startswith(("PYTHON", "SF_"))},
-                                        mark=("SF_INSIDE_A_STEP", study.d.name))
+            bound.append(str(f.resolve().parent if f.suffix in IMPORTABLE else f.resolve()))
+        read = [*ready.read, *bound]
         never = [str(p) for p in (study.log, TOOL) if not any(Path(p).resolve().is_relative_to(Path(r).resolve()) for r in read)]
         try:
-            ran = fence.run_fenced(words, work, env, scratch, read, [str(scratch / s) for s in ("work", "tmp", "cache", "home")],
-                                   never_read=never, never_write=[str(study.d)], inherit=True)
+            ran = ready.run(words, work, also_read=bound, never_read=never, never_write=[str(study.d)], inherit=True)
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
         code = ran["code"]
-        RUNS.append({"confined": ran["confined"], "fence": ran["fence"], "ended": ran["ended"], "interpreter": ready["how"],
-                     "settings": ready["settings"], "interpreter_file": ready.get("interpreter")})
-        if ran["not_run"]:
+        RUNS.append({"confined": ran["confined"], "fence": ran["fence"], "ended": ran["ended"], "interpreter": ready.how,
+                     "settings": ready.settings, "interpreter_file": ready.interpreter})
+        wrong = fence.judged(ran, "this command", shown=4)
+        if wrong["not_run"] is not None:
             print("this command was not run: this machine has a kernel fence and it could not be put up or did not hold ("
-                  + str(ran["fence"].get("why_not")) + ")", file=sys.stderr)
+                  + wrong["not_run"] + ")", file=sys.stderr)
             return code or 120
-        if ran["left_alive"]:
-            print(f"this command left {ran['left_alive']} process(es) running that could not be ended; the run is a failure", file=sys.stderr)
+        if wrong["left_alive"]:
+            print(wrong["left_alive"] + "; the run is a failure", file=sys.stderr)
             code = code or 97
-        if ran["fence"].get("tools_changed"):
-            print("this command ran without a kernel fence, and what the tools run from changed while it ran ("
-                  + ", ".join(ran["fence"]["tools_changed"][:4]) + "); the run is a failure", file=sys.stderr)
+        if wrong["tools_changed"]:
+            print(wrong["tools_changed"] + "; the run is a failure", file=sys.stderr)
             code = code or 98
         kept = []
         after = set()

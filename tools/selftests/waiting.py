@@ -103,13 +103,15 @@ def selftest() -> int:
         months = [f"{y}-{m:02d}" for y in range(2020, 2027) for m in range(1, 13) if f"{y}-{m:02d}" <= "2026-07"]
         csv = src / "monthly.csv"
         csv.write_text("Source,Year,Mean\n" + "".join(f"A,{mo},{(i % 7) / 10:.4f}\n" for i, mo in enumerate(months)))
-        meta = tmp / "metadata.yaml"
-        fd.cmd_describe(fd.A(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
-                             what="a made-up monthly series", release="next-update", cadence="monthly", out=str(meta)))
+        meta = fd.describe_here(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
+                                what="a made-up monthly series", release="next-update", cadence="monthly", stac=str(tmp / "described"), place="global")
+        # the provider's catalog, asked once the dates say the release can be out: it lists the release's months
+        published = sf.neighbour("stac").as_stac(tmp / "published", {"subject": {"record": "toy-monthly"}, "items": [
+            {"id": "A-2026-08-to-10", "series": "A", "start": "2026-08-01", "end": "2026-10-31", "count": 3}]})
         prop = tmp / "proposals" / "next.yaml"
         fd.cmd_propose(fd.A(metadata=str(meta), what="the next monthly updates", why="they come after every month explored",
                             unfair="a reprocessing of the old months would make it unfair", studies=str(ws / "studies"), out=str(prop),
-                            kind="next-release", release="next-update", periods=3))
+                            kind="next-release", release="next-update", periods=3, catalog=str(published)))
         r = sf.Study(ws / "studies" / "RELEASE")
         sf.cmd_start(r, A(id="RELEASE", question=sf.PLAN["question"], by="agent:coordinating", fresh_data=str(prop), working_data=[str(csv)]))
         plan = json.loads(json.dumps(sf.PLAN))

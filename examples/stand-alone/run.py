@@ -119,7 +119,7 @@ def main() -> int:
                    "--by", me, "--studies", studies)
         step("the fresh data is proposed from metadata only: the record's own data file, offered as metadata, is refused",
              "this looks like data" in tool(*propose, "--metadata", data, "--out", work / "refused.yaml", expect=2))
-        said = tool(*propose, "--metadata", HERE / "metadata.yaml", "--out", proposal)
+        said = tool(*propose, "--metadata", HERE / "stac" / "collection.json", "--out", proposal)
         step("the proposal says in words which data, why, what would make it unfair and how large a test it allows, from the metadata",
              all(w in said for w in ("A later period.", "**Why it suits the question.**", "**What would make it unfair.**",
                                      "Fresh: 12 items, 52 observations", "Not computed here")))
@@ -512,7 +512,7 @@ def main() -> int:
         here_tools = mine / "tools"
         ran(["uv", "run", str(here_tools / "sf.py"), "log-change", "--study", str(mine / "studies" / "SETUP"), "--by", person,
              "--log", str(mine / "factory" / "change-log.jsonl"), "--factory", str(mine / "factory"), "--problem", "the definition names the example repository",
-             "--change", f"repository: under both acts names owner/my-science, as version {version}+local.1",
+             "--change", f"repository: the platform the acts share names owner/my-science, as version {version}+local.1",
              "--rationale", "the acts are verified on the repository where the studies live", "--predicted", "check_factory.py says VALID"])
         ran(["uv", "run", str(here_tools / "factory_update.py"), "pin", "--repo", str(mine), "--source", str(upstream)])
         git_in(mine, "add", "-A")
@@ -530,7 +530,7 @@ def main() -> int:
         status = json.loads(ran(["uv", "run", str(here_tools / "factory_update.py"), "status", "--repo", str(mine), "--source", str(upstream), "--json"], answer=True))
         step("the study repository's pin sees that the science factory has moved, and that the update keeps the repository's own name",
              status["moved"] and status["update_needed"] and not status["refused"]
-             and {"field": "procedure.acts_by_people.lock.repository", "value": '"owner/my-science"'} in status["factory"]["fields_kept_here"])
+             and {"field": "procedure.platform.repository", "value": '"owner/my-science"'} in status["factory"]["fields_kept_here"])
         body = pair / "PULL_REQUEST.md"
         ran(["uv", "run", str(here_tools / "factory_update.py"), "update", "--repo", str(mine), "--source", str(upstream), "--by", person,
              "--body-out", str(body), "--git-identity", "stand-alone <stand-alone@example.invalid>"])
@@ -539,7 +539,7 @@ def main() -> int:
              "pull request description with the summary of the change and the change-log record between the two versions",
              git_in(mine, "rev-parse", "--abbrev-ref", "HEAD").strip() == "factory-update/99.0.0"
              and "Read the request before the plan." in (mine / "factory" / "agents" / "review" / "agent.md").read_text()
-             and merged["procedure"]["acts_by_people"]["lock"]["repository"] == "owner/my-science" and merged["version"] == "99.0.0+local.1"
+             and merged["procedure"]["platform"]["repository"] == "owner/my-science" and merged["version"] == "99.0.0+local.1"
              and yaml.safe_load((mine / "factory-pin.yaml").read_text())["version"] == "99.0.0"
              and "Definition 99.0.0: the review agent reads the request first." in body.read_text() and "**valid**" in body.read_text()
              and "check-factory: VALID" in ran(["uv", "run", str(here_tools / "check_factory.py")], answer=True))

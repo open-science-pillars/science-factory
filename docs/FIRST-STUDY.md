@@ -26,12 +26,12 @@ cp -r science-factory/tools science-factory/factory science-factory/methods my-s
 mkdir -p my-science/examples/stand-alone
 cp -r science-factory/examples/stand-alone/system-trial my-science/examples/stand-alone/
 cd my-science
-sed -e 's|example-org/example-studies|OWNER/REPO|' -e 's|^version: 0\.20\.0 |version: 0.20.0+local.1 |' \
+sed -e 's|example-org/example-studies|OWNER/REPO|' -e 's|^version: 0\.34\.0 |version: 0.34.0+local.1 |' \
   factory/factory.yaml > factory.yaml.new
 mv factory.yaml.new factory/factory.yaml
 uv run tools/sf.py log-change --study studies/SETUP --by human:YOUR-ID --log factory/change-log.jsonl \
   --problem "the definition names the example repository" \
-  --change "repository: under both acts names OWNER/REPO, as version 0.20.0+local.1" \
+  --change "repository: the platform the acts share (procedure.platform) names OWNER/REPO, as version 0.34.0+local.1" \
   --rationale "the acts are verified on the repository where the studies live" \
   --predicted "check_factory.py says VALID"
 uv run tools/check_factory.py
@@ -160,10 +160,10 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## A study of your own: the fresh data proposed
 
-A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data, which the analysis agent proposes from metadata before the first test (skill `propose-fresh-data`):
+A real study differs in its plan, written from `factory/templates/analysis-plan.yaml` with your method, and in its fresh data, which the analysis agent proposes from a STAC description of the data before the first test (skill `propose-fresh-data`; `fresh_data.py describe --stac DIR` writes one from a file's date column):
 
 ```
-uv run tools/fresh_data.py propose --metadata YOUR-METADATA.yaml --kind later-period --from 2025-01-01 \
+uv run tools/fresh_data.py propose --metadata YOUR-STAC/collection.json --kind later-period --from 2025-01-01 \
   --what "WHICH DATA" --why "WHY IT SUITS THE QUESTION" --unfair "WHAT WOULD MAKE IT UNFAIR" \
   --by agent:analysis --model $M --out studies/STUDY-1-fresh-data.yaml --studies studies
 ```

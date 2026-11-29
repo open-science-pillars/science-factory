@@ -10,11 +10,12 @@ it, so it can check an idea that was found by looking at other data. The
 tools call it held-out data. Most people do not arrive with any, so an agent
 proposes it, and people approve the choice when they lock the plan.
 
-The agent proposes from metadata only: a file that lists what data exists
-(an identifier, a site or region, dates, a release, a count of observations
-for each item) and no measured value. This tool reads that one file and
-nothing else, and refuses a file that carries any other field, because a
-field it does not know may be a value. It runs no language model.
+The agent proposes from metadata only: a STAC description of the data (a
+Collection and its Items: an identifier, a time, a place, a site, a release,
+a count of observations for each Item, each file by its checksum) and no
+measured value. This tool reads that description and nothing else, and
+refuses one that carries any other field, because a field it does not know
+may be a value. It runs no language model.
 
 There are four kinds of fresh data:
 
@@ -47,12 +48,13 @@ chosen, and the study says so.
 
 Commands.
 
-  describe  write the metadata of one long CSV file from its date column (and
-            a column that names each series): one item for each series and
-            year or month, with its count, the file by its sha256, and the
-            release the file grows by, with its cadence. It keeps no other
-            column. It is the step before a proposal, done at intake
-  propose   write a proposal from a metadata file; add it to the record
+  describe  describe data as STAC (`--stac DIR`) from its date column: one
+            long CSV file (one Item for each series and year or month) or
+            several files (one Item each), each Item with its time, its count,
+            its file by checksum and its place, and the release the data grows
+            by, with its cadence. It keeps no other column. It is the step
+            before a proposal, done at intake
+  propose   write a proposal from a STAC description; add it to the record
             beside the studies
   show      a proposal in plain words
   reveal    draw a random set aside from a merge commit (`--merge-commit`),
@@ -93,6 +95,7 @@ import importlib.util  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TOOL = Path(__file__).resolve()
+common = neighbour("common")  # what the tools share: checksums, the time, records one mapping to a line
 
 
 class Refused(Exception):
@@ -152,7 +155,7 @@ KINDS = {
                "Neighbouring sites and times are not independent: a random part of one record checks less than it seems, and "
                "least of all when the items are close in time or space to the working data.", "a random set aside", None),
 }
-TOP_KEYS = ("what", "subject", "items", "releases", "files", "source", "note")  # a metadata file has these keys and no others
+TOP_KEYS = ("what", "subject", "items", "releases", "files", "source", "note")  # the shape a STAC description is read into
 ITEM_KEYS = ("id", "site", "region", "series", "start", "end", "time", "date", "release", "version", "count", "lat", "lon", "name", "note")
 TEXT_ITEM_KEYS = ("id", "site", "region", "series", "release", "version", "name", "note")
 RELEASE_KEYS = ("name", "date", "cadence", "after", "per_period", "expected_items", "expected_count", "note")
@@ -170,21 +173,11 @@ NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; i
 DRAW = "every item ranked by the sha256 of the seed, a line break and the item's identifier; the first k taken"
 DRAWN_AT = ("the opening, after the lock: the seed is the sha256 of `science-factory random set aside`, the merge commit GitHub created "
             "for the lock request (as the platform says when asked then) and this proposal's sha256, each on its own line")
-VARIABILITY = (". Nor does it use the record's own variability: that is a measured value, which a metadata file never holds and a "
+VARIABILITY = (". Nor does it use the record's own variability: that is a measured value, which a description never holds and a "
                "proposal never reads. Take it from the working data in the method's known-answer tests, at the size counted here")
 
 
-def now() -> str:
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def sha_file(p: Path) -> str | None:
-    p = Path(p)
-    return sha_bytes(p.read_bytes()) if p.is_file() else None
+now, sha_bytes, sha_file = common.now, common.sha_bytes, common.sha_file
 
 
 def subject_key(subject) -> str:
@@ -196,42 +189,35 @@ def subject_key(subject) -> str:
 
 # ---- metadata, and nothing else ----------------------------------------------------
 def read_metadata(path, drop=()) -> dict:
-    """The one description this tool reads to make a proposal. It is metadata only: what exists, never what was measured.
-    Any key the form does not have is refused, because a field nobody named may hold values. A STAC description (the default
-    way to describe data) is read through tools/stac.py into the same form, its own refusals first: a property or asset field
-    a proposal does not read is refused unless named in `drop`."""
+    """The one description this tool reads to make a proposal: a STAC description, metadata only (what exists, never what was
+    measured), read through tools/stac.py into the tool's own shape (subject, items, files, releases), its refusals first: a
+    property or asset field a proposal does not read is refused unless named in `drop`, because a field nobody named may hold
+    values. Anything that is not a STAC description is refused."""
     f = Path(path)
     if not f.is_file():
         raise Refused(f"`--metadata {path}` names no file")
-    if is_stac(f):
-        st = _stac()
-        try:
-            desc = st.read_description(f)
-            got = st.to_metadata(desc, drop)
-        except st.Refused as r:
-            raise Refused(f"the STAC description {f.name}: {r}")
-        _check_meta(got["meta"])
-        return {"meta": got["meta"], "sha256": desc["sha256"], "path": str(f.resolve()), "stac": got["stac"], "read": desc["files"]}
-    if drop:
-        raise Refused("`--drop-properties` names properties of a STAC description; this metadata file is the factory's own form")
-    raw = f.read_bytes()
+    if not is_stac(f):
+        raise Refused(f"`--metadata {path}` is not a STAC description (a Collection's or Catalog's JSON, a FeatureCollection or NDJSON "
+                      "of Items, or stac-geoparquet): this looks like data, not a description of data. A proposal is made from metadata "
+                      "only: identifiers, sites, regions, dates, releases and counts, never a measured value. Describe the data first "
+                      "(`fresh_data.py describe --stac DIR`)")
+    st = _stac()
     try:
-        meta = json.loads(raw) if f.suffix.lower() == ".json" else yaml.safe_load(raw)
-    except (ValueError, yaml.YAMLError):
-        raise Refused(f"`--metadata {path}` is not JSON or YAML that parses")
-    _check_meta(meta)
-    return {"meta": meta, "sha256": sha_bytes(raw), "path": str(f.resolve())}
+        desc = st.read_description(f)
+        got = st.to_metadata(desc, drop)
+    except st.Refused as r:
+        raise Refused(f"the STAC description {f.name}: {r}")
+    _check_meta(got["meta"])
+    return {"meta": got["meta"], "sha256": desc["sha256"], "path": str(f.resolve()), "stac": got["stac"], "read": desc["files"]}
 
 
 def _check_meta(meta) -> None:
-    """The form of a metadata file, whichever way it was written."""
+    """The shape a STAC description is read into, checked whole: what a proposal counts is identifiers, dates and counts."""
     if not isinstance(meta, dict):
-        raise Refused("a metadata file is a mapping with `subject` and `items`")
+        raise Refused("the description is read into a mapping with `subject` and `items`")
     other = sorted(set(map(str, meta)) - set(TOP_KEYS))
     if other:
-        raise Refused(f"`{other[0]}` is not a key of a metadata file (it has {', '.join(TOP_KEYS)}): this looks like data, not a "
-                      "description of data. A proposal is made from metadata only: identifiers, sites, regions, dates, releases "
-                      "and counts, never a measured value")
+        raise Refused(f"`{other[0]}` is not a key of the shape a description is read into (it has {', '.join(TOP_KEYS)})")
     if not isinstance(meta.get("subject"), dict) or not meta["subject"]:
         raise Refused("`subject` says what the data is about, as key: value (the same keys a later plan's `pair` carries)")
     items = meta.get("items")
@@ -334,7 +320,7 @@ def observations(items: list) -> int | None:
 
 # ---- the proposal ----------------------------------------------------------------
 def propose(a) -> dict:
-    """Make a proposal. Returns {proposal, seed or None}; writes nothing. Reads the metadata file and nothing else."""
+    """Make a proposal. Returns {proposal, seed or None}; writes nothing. Reads the STAC description and nothing else."""
     if a.kind not in KINDS:
         raise Refused(f"`--kind` is one of {', '.join(KINDS)}")
     for name, text in (("--what", a.what), ("--why", a.why), ("--unfair", a.unfair)):
@@ -352,8 +338,6 @@ def propose(a) -> dict:
     items = meta["items"]
     box = None
     if getattr(a, "bbox", None):
-        if not got.get("stac"):
-            raise Refused("`--bbox` narrows a STAC description by place; this metadata file is the factory's own form, which has no place")
         st = _stac()
         try:
             box = st.parse_bbox(a.bbox)
@@ -420,8 +404,8 @@ def propose(a) -> dict:
         # same file carries no mark of its own, so the cut-off and the files' checksums are what the start binds.
         cut = str(declared[0].get("after") or last_date(working) or "")
         if not cut:
-            raise Refused("a release set aside is fixed by the last date of the data as it stands, and no item of the working data "
-                          "has a date (`start` and `end`, `time` or `date`) and the release no `after`: the metadata cannot fix it")
+            raise Refused("a release set aside is fixed by the last date of the data as it stands, and the description lists no Item "
+                          "outside the release and the release declares no `after`: the metadata cannot fix it")
         later = [it["id"] for it in working if span(it) and span(it)[1] > cut]
         if later:
             raise Refused(f"the release `{name}` comes after {cut}, and the metadata lists working data after that ({later[0]})")
@@ -498,8 +482,7 @@ def propose(a) -> dict:
         "set_aside_as": KINDS[a.kind][2], "held_out_for_the_plan": held,
         "proposed": {"by": a.by, "model": a.model, "at": now(), "tool_sha256": sha_file(TOOL)},
     }
-    if got.get("stac"):
-        proposal["stac"] = stac_block(a, got, rule, fresh, working, box)
+    proposal["stac"] = stac_block(a, got, rule, fresh, working, box)
     if a.kind == "random":
         size.update(fresh_items=rule["k"], working_items=None, fresh_observations=None, working_observations=None,
                     to_be_drawn=f"{rule['k']} of {rule['of']} ({unit}s), drawn at the lock")
@@ -536,7 +519,7 @@ def stac_block(a, got: dict, rule: dict, fresh: list, working: list, box) -> dic
             "working_items": [bound(it) for it in working], "without_checksums": unsummed, "dropped_unread": sx["dropped"]}
 
 
-# ---- describe: the metadata of one long file, from its date column ------------------
+# ---- describe: data as STAC, from its date column ------------------
 WHEN = re.compile(r"^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$")   # a year, a month (YYYY-MM) or a day (YYYY-MM-DD)
 
 
@@ -555,105 +538,6 @@ def span_of_cell(text: str) -> tuple | None:
         return dt.date(y, 1, 1), dt.date(y, 12, 31)
     except ValueError:
         return None
-
-
-def describe(path, date_column: str, series_column: str | None, period: str) -> dict:
-    """The items of one CSV file by series and period, with counts, and the file by checksum. Only the date column and the
-    series column are kept; every other column is read past and kept nowhere, so the metadata holds no measured value."""
-    import csv
-    f = Path(path)
-    if not f.is_file():
-        raise Refused(f"`--csv {path}` names no file")
-    if period not in ("year", "month"):
-        raise Refused("`--period` is year or month: one item for each series and period")
-    raw = f.read_bytes()
-    rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig", errors="replace"))))
-    if not rows:
-        raise Refused(f"{f.name} is empty")
-    head = [c.strip() for c in rows[0]]
-    for col in [date_column] + ([series_column] if series_column else []):
-        if col not in head:
-            raise Refused(f"`{col}` is not a column of {f.name} (its header names {', '.join(head)})")
-    di, si = head.index(date_column), (head.index(series_column) if series_column else None)
-    groups, bad, names = {}, 0, set()
-    for r in rows[1:]:
-        if not any(c.strip() for c in r):
-            continue
-        got = span_of_cell(r[di]) if di < len(r) else None
-        if got is None:
-            bad += 1
-            continue
-        name = r[si].strip() if si is not None and si < len(r) else ""
-        if si is not None:
-            try:
-                float(name)
-                raise Refused(f"the column `{series_column}` holds numbers ({name!r}): a series is named, not measured, so this "
-                              "is not a series column, and nothing was written")
-            except ValueError:
-                pass
-            if not name:
-                bad += 1
-                continue
-            names.add(name)
-        key = (name, got[0].strftime("%Y" if period == "year" else "%Y-%m"))
-        first, final, n = groups.get(key, (got[0], got[1], 0))
-        groups[key] = (min(first, got[0]), max(final, got[1]), n + 1)
-    if bad:
-        raise Refused(f"{bad} row(s) of {f.name} have no date in `{date_column}` that reads as YYYY, YYYY-MM or YYYY-MM-DD"
-                      + (f", or no name in `{series_column}`" if series_column else "") + ": this file cannot be described this way")
-    if len(names) > 100:
-        raise Refused(f"`{series_column}` names {len(names)} series: more than a hundred is a column of values, not of names")
-    if not groups:
-        raise Refused(f"{f.name} has no rows to describe")
-    items = []
-    for (name, label), (first, final, n) in sorted(groups.items()):
-        it = {"id": f"{name}-{label}" if name else label}
-        if name:
-            it["series"] = name
-        items.append({**it, "start": first.isoformat(), "end": final.isoformat(), "count": n})
-    return {"items": items, "file": {"name": f.name, "sha256": sha_bytes(raw), "rows": sum(g[2] for g in groups.values())},
-            "series": sorted(names)}
-
-
-def cmd_describe(a) -> None:
-    if getattr(a, "stac", None):
-        if getattr(a, "out", None):
-            raise Refused("describe writes STAC (`--stac DIR`) or the factory's own form (`--out FILE`), not both")
-        return cmd_describe_stac(a)
-    for k in ("files", "lat_column", "lon_column", "place", "collection", "license"):
-        if getattr(a, k, None):
-            raise Refused(f"`--{k.replace('_', '-')}` goes with `--stac`")
-    if not a.csv or not a.out:
-        raise Refused("describe takes `--stac DIR` (a STAC Collection and Items, the default way) or `--csv FILE --out FILE.yaml`")
-    out = Path(os.path.abspath(a.out))
-    if out.suffix.lower() not in (".yaml", ".yml"):
-        raise Refused("`--out` is the metadata file to write, a .yaml file")
-    if out.exists():
-        raise Refused(f"{out} already exists: describe writes a new metadata file and never changes one")
-    subject = {}
-    for part in str(a.subject or "").split(","):
-        k, eq, v = part.partition("=")
-        if not eq or not k.strip() or not v.strip():
-            raise Refused("`--subject` is key=value,key=value: what the data is about, the keys a later plan's `pair` carries")
-        subject[k.strip()] = v.strip()
-    if a.release and a.cadence not in CADENCES:
-        raise Refused(f"a release this file will grow by has a cadence: `--cadence` is one of {', '.join(CADENCES)}")
-    got = describe(a.csv, a.date_column, a.series_column, a.period)
-    meta = {"what": " ".join(str(a.what).split()), "subject": subject,
-            "source": f"written by tools/fresh_data.py describe from the column `{a.date_column}`"
-                      + (f" and the series column `{a.series_column}`" if a.series_column else "")
-                      + f" of {got['file']['name']}; no other column was kept, and no measured value is here",
-            "files": [got["file"]], "items": got["items"]}
-    if a.release:
-        meta["releases"] = [{"name": a.release, "cadence": a.cadence, "after": max(it["end"] for it in got["items"]),
-                             "note": f"the {a.cadence} update that adds rows after the last date of {got['file']['name']} as it stands"}]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("# Metadata only, written by tools/fresh_data.py describe: what exists, never a measured value.\n"
-                   + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=110))
-    read_metadata(out)  # what it wrote is a metadata file the proposing step accepts
-    print(f"metadata written: {out}: {len(got['items'])} item(s) by {a.period}" + (f" for {len(got['series'])} series ({', '.join(got['series'])})" if got["series"] else "")
-          + f", {got['file']['rows']} rows, the last date {max(it['end'] for it in got['items'])}, {got['file']['name']} sha256 {got['file']['sha256'][:16]}"
-          + (f"; release `{a.release}` declared, {a.cadence}" if a.release else ""))
 
 
 def catalog_of(p: dict, proposal_path) -> str | None:
@@ -731,7 +615,7 @@ def describe_rows(f: Path, date_column: str, series_column, lat_column, lon_colu
     return out
 
 
-def cmd_describe_stac(a) -> None:
+def cmd_describe(a) -> None:
     """Describe data as STAC: a Collection, and one Item for each series and period of one long file (`--csv`), or for each file
     (`--files`), each with its time (start and end), its file by File Info checksum and size, and its place from the data's own
     positions where named, or the whole globe or none as the person states it. Validated against the shipped schemas."""
@@ -819,16 +703,7 @@ def seed_path(proposal_path: Path) -> Path:
 
 
 def record_lines(studies: Path) -> list:
-    out, f = [], Path(studies) / RECORD
-    if f.is_file():
-        for ln in f.read_text().splitlines():
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if isinstance(e, dict):
-                out.append(e)
-    return out
+    return common.json_lines(Path(studies) / RECORD, keep_unreadable=False)
 
 
 def cmd_propose(a) -> None:
@@ -840,15 +715,13 @@ def cmd_propose(a) -> None:
     studies = Path(os.path.abspath(a.studies))
     got = propose(a)
     p, seed = got["proposal"], got["seed"]
-    reg = getattr(a, "registry", None) or (neighbour("openings").registry_of_definition() if p.get("stac") else None)
+    reg = getattr(a, "registry", None) or neighbour("openings").registry_of_definition()
     if reg:  # the shared registry of openings (given, or the one the definition names): data another study opened is not fresh
-        if not p.get("stac"):
-            raise Refused("`--registry` checks a proposal made from a STAC description, and this one is made from the factory's own form")
         said = neighbour("openings").check(reg, p)
         if said["before"]:
             raise Refused("nothing was proposed: " + said["words"])
         p["registry"] = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"], "at": now()}
-    if p.get("stac") and not re.match(r"^https?://", str(p["stac"]["catalog"]), re.I):  # a local catalog, from where the proposal is
+    if not re.match(r"^https?://", str(p["stac"]["catalog"]), re.I):  # a local catalog, from where the proposal is
         p["stac"]["catalog"] = os.path.relpath(os.path.abspath(p["stac"]["catalog"]), out.parent)
     out.parent.mkdir(parents=True, exist_ok=True)
     body = ("# A proposal of the fresh data for a confirming study, written by tools/fresh_data.py from metadata only.\n"
@@ -966,7 +839,7 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                   + (f", {q['datetime']}" if q.get("datetime") else "") + (f", within the box {q['bbox']} (west, south, east, north)" if q.get("bbox") else "")
                   + f", asked of {stx.get('catalog')}. "
                   + (f"{len(bound)} Item(s) are published and the lock binds each by ID and the checksum of its files: "
-                     + ", ".join(f"{i['id']} ({', '.join(str(v.get('sha256') or 'NO CHECKSUM')[:12] for v in i['assets'].values())})" for i in bound[:6])
+                     + ", ".join(f"{i['id']} ({', '.join(str(v.get('sha256') or 'NO CHECKSUM')[:12] for v in i['assets'].values()) or 'NO FILE'})" for i in bound[:6])
                      + (f", and {len(bound) - 6} more" if len(bound) > 6 else "") + "."
                      if bound else "No Item of it is published yet: the lock binds the query itself, and the opening asks the catalog.")
                   + f" The working data is {len(stx.get('working_items') or [])} Item(s), each bound by checksum: a look is given their files and no others."
@@ -975,9 +848,9 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
     prop = p.get("proposed") or {}
     meta = p.get("metadata") or {}
     lines += [f"**Who chose it, and from what.** Proposed by {prop.get('by')}" + (f" (model {prop.get('model')})" if prop.get("model") else "")
-              + f" at {prop.get('at')}, from the metadata file {meta.get('file')} (sha256 {str(meta.get('sha256'))[:16]}, {meta.get('items')} items, "
-              f"fields {', '.join(meta.get('fields') or [])}). No measured value was read: the tool reads only that file, and refuses one with "
-              "any other field."]
+              + f" at {prop.get('at')}, from the STAC description {meta.get('file')} (sha256 {str(meta.get('sha256'))[:16]}, {meta.get('items')} items, "
+              f"fields {', '.join(meta.get('fields') or [])}). No measured value was read: the tool reads only that description, and refuses one "
+              "with any other field."]
     if p.get("kind") == "random":
         d = p.get("draw") or {}
         lines += ["", f"**Nobody can choose the members.** They are to be drawn at the lock: {rule.get('k')} of the {len(d.get('drawn_from') or [])} "
@@ -1055,15 +928,15 @@ def selftest(*args, **kwargs) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("propose", allow_abbrev=False, help="write a proposal from a metadata file")
-    p.add_argument("--metadata", required=True, help="the description of the data: a STAC Collection's or Catalog's JSON, NDJSON of "
-                   "Items or stac-geoparquet (the default way), or the factory's own metadata form (JSON or YAML: subject, items, releases); no values")
+    p = sub.add_parser("propose", allow_abbrev=False, help="write a proposal from a STAC description")
+    p.add_argument("--metadata", required=True, help="the description of the data, as STAC: a Collection's or Catalog's JSON, NDJSON of "
+                   "Items or stac-geoparquet; no values")
     p.add_argument("--drop-properties", dest="drop_properties", default=None,
-                   help="STAC: properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
-    p.add_argument("--bbox", default=None, help="STAC, a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
-    p.add_argument("--registry", default=None, help="STAC, an override (by default the registry the definition names, `home.registry`, if any): a clone of the shared registry of openings, asked whether these Items or this query "
+                   help="properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
+    p.add_argument("--bbox", default=None, help="a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
+    p.add_argument("--registry", default=None, help="an override (by default the registry the definition names, `home.registry`, if any): a clone of the shared registry of openings, asked whether these Items or this query "
                    "were opened before; a proposal of opened data is refused")
-    p.add_argument("--catalog", default=None, help="STAC: where the catalog is asked at the opening and by `waiting` (a path, or a STAC API's "
+    p.add_argument("--catalog", default=None, help="where the catalog is asked at the opening and by `waiting` (a path, or a STAC API's "
                    "https address); default: the description itself")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
     p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
@@ -1083,24 +956,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True, help="where the proposal is written (a .yaml file; a random draw's seed goes beside it)")
     p.add_argument("--studies", default="studies", help="the folder of studies, where the record of proposals is kept (default: studies)")
     p.set_defaults(fn=cmd_propose)
-    p = sub.add_parser("describe", allow_abbrev=False, help="describe data from its date column: as STAC (--stac), or in the factory's own form (--out)")
-    p.add_argument("--csv", default=None, help="one long data file; only its date column and its series column are kept")
-    p.add_argument("--files", nargs="+", default=None, help="--stac only: data files (CSV or Parquet), one Item for each")
-    p.add_argument("--stac", default=None, help="write a STAC Collection and its Items into this new folder (the default way to describe data)")
-    p.add_argument("--lat-column", dest="lat_column", default=None, help="--stac: a column of latitudes, for each Item's place")
-    p.add_argument("--lon-column", dest="lon_column", default=None, help="--stac: a column of longitudes, for each Item's place")
-    p.add_argument("--place", default=None, help="--stac, for data with no position: global (the whole globe) or none (no geometry)")
-    p.add_argument("--collection", default=None, help="--stac: the Collection's identifier (default: from the subject)")
-    p.add_argument("--license", default=None, help="--stac: the Collection's license, an SPDX identifier or other (default: other)")
-    p.add_argument("--ndjson", action="store_true", help="--stac: write the Items as one NDJSON file (the default above 1000 Items)")
+    p = sub.add_parser("describe", allow_abbrev=False, help="describe data as STAC from its date column")
+    p.add_argument("--csv", default=None, help="one long data file, one Item for each series and period; only its date, series and position columns are kept")
+    p.add_argument("--files", nargs="+", default=None, help="data files (CSV or Parquet), one Item for each")
+    p.add_argument("--stac", required=True, help="write a STAC Collection and its Items into this new folder")
+    p.add_argument("--lat-column", dest="lat_column", default=None, help="a column of latitudes, for each Item's place")
+    p.add_argument("--lon-column", dest="lon_column", default=None, help="a column of longitudes, for each Item's place")
+    p.add_argument("--place", default=None, help="for data with no position: global (the whole globe) or none (no geometry)")
+    p.add_argument("--collection", default=None, help="the Collection's identifier (default: from the subject)")
+    p.add_argument("--license", default=None, help="the Collection's license, an SPDX identifier or other (default: other)")
+    p.add_argument("--ndjson", action="store_true", help="write the Items as one NDJSON file (the default above 1000 Items)")
     p.add_argument("--date-column", dest="date_column", required=True, help="the column of dates: YYYY, YYYY-MM or YYYY-MM-DD")
     p.add_argument("--series-column", dest="series_column", default=None, help="a column that names the series a row belongs to")
-    p.add_argument("--period", default="year", help="year (the default) or month: one item for each series and period")
+    p.add_argument("--period", default="year", help="--csv: year (the default) or month, one Item for each series and period")
     p.add_argument("--subject", required=True, help="key=value,key=value: what the data is about")
     p.add_argument("--what", required=True, help="what the file holds, in words")
-    p.add_argument("--release", default=None, help="the name of the update the file grows by, declared under `releases`")
+    p.add_argument("--release", default=None, help="the name of the update the data grows by, declared under `sf:releases`")
     p.add_argument("--cadence", default=None, help="the release's cadence: " + ", ".join(CADENCES))
-    p.add_argument("--out", default=None, help="the metadata file to write (.yaml), in the factory's own form")
     p.set_defaults(fn=cmd_describe)
     p = sub.add_parser("show", allow_abbrev=False, help="a proposal in plain words")
     p.add_argument("--proposal", required=True)
@@ -1122,9 +994,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     a = build_parser().parse_args()
     try:
-        why = _fence().started_under()
+        why = common.inside_a_look(_fence(), "; a script the tools run does not call them")
         if why:
-            raise Refused(f"this command was started from inside a look or a step of a plan ({why}); a script the tools run does not call them")
+            raise Refused(why)
         if a.cmd == "selftest":
             return selftest()
         a.fn(a)

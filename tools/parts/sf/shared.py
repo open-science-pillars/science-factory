@@ -1,4 +1,4 @@
-# Part of tools/sf.py: what explore.py uses too: the fit note, the overclaiming check, the contribution statement. Not a tool and not a module of its own: sf.py runs this file from its source
+# Part of tools/sf.py: what explore.py uses too: the fit note, the overclaiming check, the contribution statement, notes. Not a tool and not a module of its own: sf.py runs this file from its source
 # text in its own globals at the place it stood (`_part("shared")`), so every name here is the tool's and the tool's are its.
 
 # ---- the fit note: how well a question suits agents, written at intake ----------
@@ -314,3 +314,102 @@ def cmd_contribution(study: Study, a) -> None:
         (study.d / "contribution.md").write_text("\n".join(lines))
         (study.d / "contribution.json").write_text(json.dumps(c, indent=1) + "\n")
     print("\n".join(lines))
+
+
+# ---- notes: what the work saw that the knowledge should hear, for a study and an exploration alike ----------
+# A note is raised by the work, listed for the curating agent and resolved: drafted (a page at status draft in the queue,
+# or a pull request a person merges), linked (to the page or change that already says it) or declined, with the reason. A
+# note is never deleted: the log keeps its words, and its resolution is one more event, made once.
+NOTE_KINDS = ("missing", "wrong", "stale", "contradiction", "method", "dead-end")
+NOTE_DISPOSITIONS = ("drafted", "linked", "declined")
+NOTE_ROUTES = {"missing": "draft the page at status draft in the queue of drafts; a person decides whether it joins the wiki",
+               "wrong": "amend the named page by pull request; a signed page keeps its signature only once the steward signs it again",
+               "stale": "check the named page against its source again and move its stale_after",
+               "contradiction": "open a steward review; never resolve by editing either side",
+               "method": "amend the recipe or the computation by pull request with the known-answer test evidence attached; a signed "
+                         "recipe stays stable and owes a signature",
+               "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
+NOTE_OPTIONS = ((["--kind"], {"required": True, "help": ", ".join(NOTE_KINDS)}), (["--about"], {"required": True, "help": "what the note is about: a page, a field, a step"}),
+                (["--text"], {"required": True, "help": "what was seen, in words"}),
+                (["--evidence"], {"default": None, "help": "a file that shows it, read from the study's or exploration's folder; it must exist"}))
+RESOLVE_OPTIONS = ((["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
+                   (["--disposition"], {"required": True, "help": ", ".join(NOTE_DISPOSITIONS)}),
+                   (["--ref"], {"default": None, "help": "for drafted: the draft's path in the queue or the pull request; for linked: the page's "
+                                                         "path below the wiki or the change that already says it"}),
+                   (["--comment"], {"default": None, "help": "for declined: why; for a linked note about a stale or wrong signed page: what "
+                                                             "the steward should do"}))
+
+
+def open_notes(ev: list) -> list:
+    """The `note.raised` events of a log that no `note.resolved` answers, in order."""
+    done = {e["data"]["id"] for e in ev if e["kind"] == "note.resolved"}
+    return [e for e in ev if e["kind"] == "note.raised" and e["data"]["id"] not in done]
+
+
+def json_file(p: Path, obj: dict) -> str:
+    """Write a JSON file of a study's and return its checksum."""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(obj, indent=1) + "\n")
+    return sha_file(p)
+
+
+def raise_note(work: Study, ev: list, a, append, write=json_file, extra: dict | None = None) -> dict:
+    """Raise a note in a study or an exploration: one of the kinds, numbered by the log, its evidence a file by checksum, read
+    from the work's own folder. The note's file is written first and the log's event keeps its words and the file's checksum,
+    so a file that is lost or changed loses nothing; when the log refuses the event, the file goes too. `append(actor, kind,
+    data)` writes the work's log and `write(path, obj)` its files."""
+    if a.kind not in NOTE_KINDS:
+        raise Refused(f"kind is one of {NOTE_KINDS}")
+    nid = f"NOTE-{sum(1 for e in ev if e['kind'] == 'note.raised') + 1:03d}"
+    evidence = None
+    if a.evidence:
+        f = (work.d / a.evidence).resolve()
+        if not f.is_file():
+            raise Refused(f"the evidence file {a.evidence} does not exist (paths are read from the folder of the study or exploration)")
+        evidence = {"path": os.path.relpath(f, work.d), "sha256": sha_file(f)}
+    fp = work.d / "notes" / f"{nid}.json"
+    if fp.exists():
+        raise Refused(f"{fp.name} already exists and is not in the log")
+    note = {"id": nid, "at": now(), "by": a.by, "kind": a.kind, "about": a.about, "text": a.text, "evidence": evidence, "status": "open",
+            **(extra or {})}
+    sha = write(fp, note)
+    try:
+        append(a.by, "note.raised", {"id": nid, "kind": a.kind, "about": a.about, "text": a.text, "evidence": evidence, "sha": sha})
+    except Refused:
+        fp.unlink(missing_ok=True)
+        raise
+    return note
+
+
+def curation_notes(work: Study, ev: list) -> dict:
+    """The open notes of a study or an exploration for the curating agent, in the log's words, grouped by what each is about,
+    each with where a note of its kind goes. A note whose file is missing, or is not the file the log names, is listed as it
+    was raised, and says so."""
+    by_subject = {}
+    for e in open_notes(ev):
+        d = e["data"]
+        note = {"id": d["id"], "at": e["at"], "by": e["actor"], "kind": d["kind"], "about": d["about"], "text": d.get("text"),
+                "evidence": d.get("evidence"), "route": NOTE_ROUTES.get(d["kind"], "steward review")}
+        if sha_file(work.d / "notes" / f"{d['id']}.json") != d.get("sha"):
+            note["restored"] = "the note file is missing or is not the file the log names; these words are the log's copy"
+        by_subject.setdefault(str(d["about"]), []).append(note)
+    return {"open_notes": sum(len(v) for v in by_subject.values()), "by_subject": by_subject}
+
+
+def resolve_note(work: Study, ev: list, a, append, where: str, guard=None) -> dict:
+    """Resolve an open note of a study or an exploration: drafted or linked, naming where it went, or declined, saying why. A
+    note is never deleted, and is resolved once. `guard()` is the work's own condition (an exploration's notes wait for its
+    end), checked once the note is known to be open."""
+    if a.disposition not in NOTE_DISPOSITIONS:
+        raise Refused(f"the disposition is one of {', '.join(NOTE_DISPOSITIONS)}")
+    if a.note not in {e["data"]["id"] for e in open_notes(ev)}:
+        raised = any(e["kind"] == "note.raised" and e["data"]["id"] == a.note for e in ev)
+        raise Refused(f"{a.note} is not an open note of this {where}: " + ("it is resolved already, and a note is resolved once" if raised
+                                                                             else "it was never raised here"))
+    if guard:
+        guard()
+    if a.disposition != "declined" and not str(a.ref or "").strip():
+        raise Refused("a drafted or linked note names the draft, the pull request or the page it went to (`--ref`)")
+    if a.disposition == "declined" and not str(a.comment or "").strip():
+        raise Refused("a declined note says why (`--comment`)")
+    return append(a.by, "note.resolved", {"id": a.note, "disposition": a.disposition, "ref": a.ref, "comment": a.comment})

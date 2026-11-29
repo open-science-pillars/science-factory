@@ -132,6 +132,7 @@ import importlib.util  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+common = neighbour("common")  # what the tools share: checksums, YAML read once a key, the code of a tree, git by policy
 SCHEMAS = ("science-factory/v1alpha1",)
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/-]{1,99}$")
@@ -182,25 +183,7 @@ class NotValidated(Exception):
 
 
 # ---------------------------------------------------------------- reading
-class _NoDuplicateKeys(yaml.SafeLoader):
-    pass
-
-
-def _mapping(loader, node, deep=False):
-    seen = set()
-    for k, _ in node.value:
-        key = loader.construct_object(k, deep=deep)
-        if key in seen:
-            raise yaml.YAMLError(f"the key `{key}` is given twice")
-        seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep)
-
-
-_NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
-
-
-def load_yaml(text: str):
-    return yaml.load(text, Loader=_NoDuplicateKeys)
+load_yaml = common.load_yaml  # a key given twice is a YAML error
 
 
 def front_matter(text: str) -> tuple:
@@ -214,8 +197,7 @@ def front_matter(text: str) -> tuple:
     return fm, text[end + 5:]
 
 
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
+sha_bytes = common.sha_bytes
 
 
 def files_of(root: Path) -> list:
@@ -227,10 +209,10 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "common.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
-TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "fence.py"))
+TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
 TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared")) + tuple(
     f"parts/explore/{p}.py" for p in ("dates", "looks", "lead", "so_what"))
@@ -279,19 +261,7 @@ USE_ITS_CODE_HELP = ("run the code of a definition or of tools that are not this
                      "you trust; the output then says so in capitals")
 
 
-def code_of(tree: Path) -> dict:
-    """Every file of a tree that a tool could run or load (a .py file, a shell script, bytecode, anything executable), by
-    path, with its checksum; a link counts, as a link."""
-    out, tree = {}, Path(tree)
-    if not tree.is_dir():
-        return out
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc", ".pyo") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = sha_bytes(f.read_bytes())
-    return out
+code_of = common.code_of  # every file a tool could run or load, by path, with its checksum; a link as a link
 
 
 def foreign_code(definition: Path | None, repository: Path | None = None) -> list:
@@ -299,13 +269,11 @@ def foreign_code(definition: Path | None, repository: Path | None = None) -> lis
     is not this package's own, that differ from this package's own, by path. Empty when there are none."""
     out = []
     if definition is not None and Path(definition).resolve() != (REPO / "factory").resolve():
-        mine, theirs = code_of((REPO / "factory").resolve()), code_of(Path(definition).resolve())
-        out += [f"factory/{k}" for k in sorted(set(mine) | set(theirs)) if mine.get(k) != theirs.get(k)]
+        out += [f"factory/{k}" for k in common.code_differing((REPO / "factory").resolve(), Path(definition).resolve())]
         if Path(definition).is_symlink():
             out.append("factory/: a link")
     if repository is not None and Path(repository).resolve() != REPO.resolve() and (Path(repository) / "tools").exists():
-        mine, theirs = code_of(HERE), code_of((Path(repository) / "tools").resolve())
-        out += [f"tools/{k}" for k in sorted(set(mine) | set(theirs)) if mine.get(k) != theirs.get(k)]
+        out += [f"tools/{k}" for k in common.code_differing(HERE, (Path(repository) / "tools").resolve())]
     return out
 
 
@@ -320,8 +288,8 @@ def foreign_code_words(found: list, where: str, allowed: bool) -> str:
 
 
 def acts_change_problems(root: Path, spec: dict | None = None) -> list:
-    """Why the definition's acts by people (`procedure.acts_by_people`) are not a recorded change, in words; empty when
-    they are. A record of the change log names them by checksum (`sf.py log-change` writes it) under the version the
+    """Why the definition's acts by people (`procedure.acts_by_people`, with the `procedure.platform` they share) are not a
+    recorded change, in words; empty when they are. A record of the change log names them by checksum (`sf.py log-change` writes it) under the version the
     definition gives, and no record names other acts under that same version: who approves an act, how many, and whether
     held-out data may be opened on a lock nobody verified change only with the version, on the record."""
     root = Path(root)
@@ -339,7 +307,7 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
                     records.append(r["context"])
     want, version, out = acts_sha256(spec), str((spec or {}).get("version")), []
     if not any(c.get("acts_sha256") == want for c in records):
-        out.append(f"factory.yaml: `procedure.acts_by_people` (sha256 {want[:16]}) is not the block any record of the change log names. "
+        out.append(f"factory.yaml: `procedure.acts_by_people`, with the `procedure.platform` they share (sha256 {want[:16]}), is not the block any record of the change log names. "
                    "Who approves an act, how many, and whether held-out data may be opened on a lock nobody verified are changes people "
                    "approve: give the definition a new version and record the change (`sf.py log-change`, which names this block by "
                    "checksum), so the summary of the change and the lock request show it")
@@ -352,8 +320,12 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
 
 
 def acts_sha256(spec) -> str:
-    """The checksum of the definition's acts by people (`procedure.acts_by_people`), as a change-log record names it."""
+    """The checksum of the definition's acts by people as the tools read them (`procedure.acts_by_people`, each pull request
+    with the fields of `procedure.platform` in it), as a change-log record names it: a change to the platform the acts read
+    is a change to the acts."""
     acts = ((spec or {}).get("procedure") or {}).get("acts_by_people") if isinstance(spec, dict) else None
+    if isinstance(acts, dict):
+        acts = common.acts_declared(spec)
     return sha_bytes(json.dumps(acts, sort_keys=True, default=str).encode())
 
 
@@ -491,13 +463,12 @@ FACTORY = {
         "agents!": ("map", {"does!": TEXT, "may_not": TEXT, "must": TEXT, "never_sees": STRINGS, "runs": TEXT}),
         "separations": ("map", {"rule!": TEXT, "held_by!": TEXT, "not_held_by_the_tool": TEXT}),
         "stages!": [{"id!": TEXT, "done_by!": ANY, "done_when!": STRINGS, "does!": TEXT, "ends_early_when": STRINGS}],
-        "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "harness": TEXT,
-                                    "protected_branch": TEXT, "repository": TEXT, "merge_methods": [("one", MERGE_METHODS)],
-                                    "approvals": WHOLE, "opening_needs": ("one", OPENING_NEEDS),
+        "platform": {"harness": TEXT, "repository": TEXT, "protected_branch": TEXT, "merge_methods": [("one", MERGE_METHODS)], "approvals": WHOLE},
+        "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "opening_needs": ("one", OPENING_NEEDS),
                                     "opening_without_verification": ("one", UNVERIFIED_OPENING), "shows": STRINGS, "evidence!": TEXT,
                                     "not_held_by_the_tool": TEXT}),
-        "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", SO_WHAT_ROUTES), "harness": TEXT, "repository": TEXT,
-                    "answers!": STRINGS, "evidence!": TEXT, "not_held_by_the_tool": TEXT},
+        "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", SO_WHAT_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
+                    "not_held_by_the_tool": TEXT},
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
     "knowledge": {"own": TEXT},
@@ -579,9 +550,7 @@ def conforms(obj, spec, where: str) -> list:
     return p
 
 
-def sha_of(f: Path) -> str | None:
-    """The sha256 of a plain file, or None when there is none."""
-    return hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() and not f.is_symlink() else None
+sha_of = common.sha_plain_file  # the sha256 of a plain file, or None when there is none
 
 
 def model_problem(model) -> str | None:
@@ -658,12 +627,12 @@ def check_roles_module():
 def git_has(ref: str, cwd: Path) -> bool | None:
     """Does this commit exist? None when git cannot say here."""
     try:
-        done = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=cwd, capture_output=True, text=True)
+        done = common.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", policy="inherited", cwd=cwd, text=True)
     except OSError:
         return None
     if done.returncode == 0:
         return True
-    inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=cwd, capture_output=True, text=True)
+    inside = common.git("rev-parse", "--is-inside-work-tree", policy="inherited", cwd=cwd, text=True)
     return False if inside.returncode == 0 and inside.stdout.strip() == "true" else None
 
 
@@ -865,35 +834,47 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         for name, fm in agents.items():
             if fm and cmd and cmd in [str(c) for c in fm.get("may_call") or []]:
                 bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {act}: an act of people, and no agent may call it")
-        if not isinstance(a, dict):
-            continue
-        if a.get("route") == "pull-request":
-            if a.get("harness") not in harnesses:
-                bad("acts", f"factory.yaml: the {act} is a pull request, and its `harness` ({a.get('harness')}) is not a folder in harnesses/: "
-                            "the harness is what carries the request and records the merge")
-            if not str(a.get("protected_branch") or "").strip():
-                bad("acts", f"factory.yaml: the {act} is a pull request and names no `protected_branch` for the merge to land on")
-            if not isinstance(a.get("approvals"), int) or isinstance(a.get("approvals"), bool) or a["approvals"] < 1:
-                bad("acts", f"factory.yaml: the {act} is a pull request and `approvals` is not a whole number of at least 1: an act by "
-                            "people needs somebody other than the pull request's author to approve it")
-            if not a.get("shows"):
-                bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
-            if not REPOSITORY.fullmatch(str(a.get("repository") or "")):
-                bad("acts", f"factory.yaml: the {act} is a pull request and `repository` does not name the repository on the platform where "
-                            "the studies live, as owner/name: the verification asks the platform about that repository and no other, so "
-                            "it is declared here, under the checksum, and not read from a clone's own settings")
-            if not a.get("merge_methods"):
-                bad("acts", f"factory.yaml: the {act} is a pull request and `merge_methods` is empty: it lists how the platform may bring "
-                            "the approved request onto the protected branch (merge, squash); the study tool accepts no other shape of commit")
-            api = ((harnesses.get(a.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(a.get("harness")), dict) else None
-            if a.get("harness") in harnesses and not str(api or "").startswith("https://"):
-                bad("acts", f"factory.yaml: the {act} is a pull request, and its harness ({a.get('harness')}) names no `platform.api` that begins "
-                            "with https://: without it nothing can ask the platform who approved, and an act stays at `merge found, people not verified`")
-        elif a.get("route") == "practice":
-            if any(k in a for k in ("harness", "protected_branch", "approvals", "repository", "merge_methods", "opening_needs",
-                                    "opening_without_verification")):
-                bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still names a harness, a branch or "
-                            "approvals: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
+        if isinstance(a, dict) and a.get("route") == "pull-request" and not a.get("shows"):
+            bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
+        if isinstance(a, dict) and a.get("route") == "practice" and any(k in a for k in ("opening_needs", "opening_without_verification")):
+            bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still says what the opening needs of "
+                        "a lock on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
+    # ---- the platform: where the acts are carried and asked about, written once (`procedure.platform`); every act that is a
+    # pull request reads all of it, so no two acts can name different repositories, branches or numbers of approvals
+    platform = proc.get("platform") if isinstance(proc.get("platform"), dict) else None
+    routes = {a.get("route") for a in acts.values() if isinstance(a, dict)}
+    so_route = (proc.get("so_what") or {}).get("route") if isinstance(proc.get("so_what"), dict) else None
+    if "pull-request" in routes:
+        plat = platform or {}
+        if platform is None:
+            bad("acts", "factory.yaml: the acts are pull requests and the definition has no `procedure.platform`: it names the harness, "
+                        "the repository, the protected branch, the merge methods and the approvals the acts are carried and asked about by")
+        if plat.get("harness") not in harnesses:
+            bad("acts", f"factory.yaml: the acts are pull requests, and the platform's `harness` ({plat.get('harness')}) is not a folder in "
+                        "harnesses/: the harness is what carries the request and records the merge")
+        if not str(plat.get("protected_branch") or "").strip():
+            bad("acts", "factory.yaml: the acts are pull requests and the platform names no `protected_branch` for the merge to land on")
+        if not isinstance(plat.get("approvals"), int) or isinstance(plat.get("approvals"), bool) or plat["approvals"] < 1:
+            bad("acts", "factory.yaml: the acts are pull requests and the platform's `approvals` is not a whole number of at least 1: an "
+                        "act by people needs somebody other than the pull request's author to approve it")
+        if not REPOSITORY.fullmatch(str(plat.get("repository") or "")):
+            bad("acts", "factory.yaml: the acts are pull requests and the platform's `repository` does not name the repository on the "
+                        "platform where the studies live, as owner/name: the verification asks the platform about that repository and "
+                        "no other, so it is declared here, under the checksum, and not read from a clone's own settings")
+        if not plat.get("merge_methods"):
+            bad("acts", "factory.yaml: the acts are pull requests and the platform's `merge_methods` is empty: it lists how the platform "
+                        "may bring the approved request onto the protected branch (merge, squash); the study tool accepts no other shape of commit")
+        api = ((harnesses.get(plat.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(plat.get("harness")), dict) else None
+        if plat.get("harness") in harnesses and not str(api or "").startswith("https://"):
+            bad("acts", f"factory.yaml: the acts are pull requests, and their harness ({plat.get('harness')}) names no `platform.api` that begins "
+                        "with https://: without it nothing can ask the platform who approved, and an act stays at `merge found, people not verified`")
+    elif platform is not None:
+        if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
+            bad("acts", "factory.yaml: the acts are declared as practice (typed at a command line) and the platform still names a branch, "
+                        "approvals or merge methods: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
+        if so_route != "comment":
+            bad("acts", "factory.yaml: the acts and the so what are declared as practice (typed) and `procedure.platform` still names a "
+                        "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
         if act != "lock" and isinstance(a, dict) and "opening_without_verification" in a:
             bad("acts", f"factory.yaml: the {act} says `opening_without_verification`, which belongs to the lock: only the lock opens "
@@ -921,14 +902,14 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         if list(so.get("answers") or []) != list(SO_WHAT_ANSWERS):
             bad("acts", f"factory.yaml: `so_what.answers` are the four the exploring tool takes, in order: {', '.join(SO_WHAT_ANSWERS)}")
         if so.get("route") == "comment":
-            api = ((harnesses.get(so.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(so.get("harness")), dict) else None
+            plat = platform or {}
+            api = ((harnesses.get(plat.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(plat.get("harness")), dict) else None
             if not str(api or "").startswith("https://"):
-                bad("acts", f"factory.yaml: the so what is a comment on the platform, and its `harness` ({so.get('harness')}) is not a folder in "
-                            "harnesses/ that names a `platform.api` beginning with https://: nothing could ask the platform about the comment")
-            if not REPOSITORY.fullmatch(str(so.get("repository") or "")):
-                bad("acts", "factory.yaml: the so what is a comment on the platform, and `repository` does not name the repository as owner/name")
-        elif so.get("route") == "practice" and any(k in so for k in ("harness", "repository")):
-            bad("acts", "factory.yaml: the so what is declared as practice (typed) and still names a harness or a repository: say one or the other")
+                bad("acts", f"factory.yaml: the so what is a comment on the platform, and the platform's `harness` ({plat.get('harness')}) is not "
+                            "a folder in harnesses/ that names a `platform.api` beginning with https://: nothing could ask the platform about the comment")
+            if not REPOSITORY.fullmatch(str(plat.get("repository") or "")):
+                bad("acts", "factory.yaml: the so what is a comment on the platform, and the platform's `repository` does not name the "
+                            "repository as owner/name")
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):
@@ -1009,7 +990,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                     bad("references", f"{where}: `phrases` names {s['phrases']}, which is not a phrases.yaml in a scorer's folder")
                 else:
                     try:
-                        listed = yaml.load(listing.read_text(encoding="utf-8"), Loader=_NoDuplicateKeys)
+                        listed = load_yaml(listing.read_text(encoding="utf-8"))
                     except (yaml.YAMLError, UnicodeDecodeError) as e:
                         listed = None
                         bad("form", f"scorers/{s['phrases']}: does not parse ({type(e).__name__})")
@@ -1393,7 +1374,7 @@ def materialise(name: str, tmp: Path) -> Path | None:
     if not name.startswith("git:"):
         return Path(name)
     _, ref, sub = (name.split(":", 2) + ["factory"])[:3]
-    done = subprocess.run(["git", "archive", "--format=tar", ref, sub], capture_output=True)
+    done = common.git("archive", "--format=tar", ref, sub, policy="inherited")
     if done.returncode != 0:
         return None
     out = tmp / re.sub(r"[^A-Za-z0-9]+", "-", ref)
@@ -1432,7 +1413,7 @@ def describe(root: Path) -> dict:
     return {"version": spec.get("version"), "schemaVersion": spec.get("schemaVersion"),
             "stages": {s.get("id"): s for s in proc.get("stages") or [] if isinstance(s, dict)},
             "stage_order": [s.get("id") for s in proc.get("stages") or [] if isinstance(s, dict)],
-            "acts": proc.get("acts_by_people") if isinstance(proc.get("acts_by_people"), dict) else {},
+            "acts": common.acts_declared(spec),
             "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")},
                            **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes", "mcp_servers")}}
                        for a, fm in agents_of(root).items()},

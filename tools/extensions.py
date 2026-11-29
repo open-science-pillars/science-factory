@@ -96,6 +96,7 @@ import importlib.util  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+common = neighbour("common")  # what the tools share: checksums, YAML read once a key, git by policy
 VENDOR = "vendor"
 MANIFEST = "VENDORED.json"
 SCHEMA = "science-factory/vendored/v1"
@@ -106,7 +107,7 @@ DEFAULT_PATH = {"skills": "skills", "methods": "methods"}
 REF_KEYS = {"source", "path", "commit", "include", "replaces", "why"}
 SOURCE_FORMS = ({"repository"}, {"this-repository"}, {"marketplace", "plugin"})
 MOST_FILES, MOST_BYTES = 5000, 50_000_000   # a vendored copy larger than this is refused: a reference names a few skills, a base or a method
-DROPPED_FROM_GIT = ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS")
+DROPPED_FROM_GIT = common.NO_CREDENTIALS_DROPPED  # git runs under the policy `no-credentials` (row 1.42), never another
 METHOD_README = ("**What it computes.**", "**On what inputs.**", "**Known limits.**")
 
 
@@ -114,25 +115,8 @@ class Refused(Exception):
     pass
 
 
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def load_yaml(text: str):
-    """YAML with a key given twice refused, as the validator reads every file of the definition."""
-    class _Once(yaml.SafeLoader):
-        pass
-
-    def _mapping(loader, node, deep=False):
-        seen = set()
-        for k, _ in node.value:
-            key = loader.construct_object(k, deep=deep)
-            if key in seen:
-                raise yaml.YAMLError(f"the key `{key}` is given twice")
-            seen.add(key)
-        return yaml.SafeLoader.construct_mapping(loader, node, deep)
-    _Once.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
-    return yaml.load(text, Loader=_Once)
+sha_bytes = common.sha_bytes
+load_yaml = common.load_yaml  # a key given twice refused, as the validator reads every file of the definition
 
 
 # ---------------------------------------------------------------- where references and copies sit
@@ -663,18 +647,15 @@ def method_problems(factory: Path) -> list:
 # ---------------------------------------------------------------- fetching
 def git_env() -> dict:
     """The environment git runs in: nothing of the caller's that would point it at another repository, hand it a
-    token or a helper that asks for one, or let it ask at a prompt."""
-    env = {k: v for k, v in os.environ.items() if k not in DROPPED_FROM_GIT and not (k.startswith("GIT_") and k != "GIT_SSL_CAINFO")}
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    return env
+    token or a helper that asks for one, or let it ask at a prompt (the policy `no-credentials` of tools/common.py)."""
+    return common.git_environment("no-credentials")[0]
 
 
-GIT_SAFE = ["-c", "credential.helper=", "-c", "core.askPass=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
-            "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+GIT_SAFE = common.NO_CREDENTIALS_OPTIONS  # the options that policy puts before every command
 
 
 def git(*args, cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
-    done = subprocess.run(["git", *GIT_SAFE, *args], cwd=cwd, capture_output=True, env=git_env(), stdin=subprocess.DEVNULL, timeout=600)
+    done = common.git(*args, policy="no-credentials", cwd=cwd, stdin=subprocess.DEVNULL, timeout=600)
     if check and done.returncode != 0:
         raise Refused(f"git {' '.join(a for a in args[:2])} failed: {done.stderr.decode(errors='replace').strip()[:300]}")
     return done
@@ -733,8 +714,8 @@ def archive(repo: Path, commit: str, path: str, out: Path) -> Path:
         taken.append((mode, sha, name))
     if not taken:
         raise Refused(f"the commit {commit[:12]} has no files in `{path}`")
-    blobs = subprocess.run(["git", *GIT_SAFE, "cat-file", "--batch"], cwd=repo, input="".join(f"{sha}\n" for _m, sha, _n in taken).encode(),
-                           capture_output=True, env=git_env(), timeout=600)
+    blobs = common.git("cat-file", "--batch", policy="no-credentials", cwd=repo, input="".join(f"{sha}\n" for _m, sha, _n in taken).encode(),
+                       timeout=600)
     if blobs.returncode != 0:
         raise Refused(f"git cat-file failed: {blobs.stderr.decode(errors='replace').strip()[:200]}")
     data, at = blobs.stdout, 0
@@ -1047,9 +1028,9 @@ def main() -> int:
         if a.cmd == "selftest":
             return selftest()
         sf = neighbour("sf")
-        why = sf.started_from_a_look()
+        why = common.inside_a_look(sf.fence)
         if why:  # a script the tools run works on data; it does not change the definition or read it for an agent
-            raise Refused(f"this command was started from inside a look or a step of a plan ({why})")
+            raise Refused(why)
         sf.refuse_dirty_environment()
         if a.cmd == "fetch":
             for rec in fetch(a.factory, a.reference):

@@ -40,21 +40,21 @@ def selftest() -> int:
         g(up, "init", "-q", "-b", "main")
         commit(up, "upstream at its current version")
 
-        def study_repo(name: str, local: bool = True) -> Path:
+        def study_repo(name: str, local: bool = True, src: Path | None = None) -> Path:
             """A study repository made the way docs/FIRST-STUDY.md says: a copy, its repository named, a local version, recorded, pinned."""
-            r = t / name
-            here_version = str(yaml.safe_load((up / "factory" / "factory.yaml").read_text())["version"])
+            r, src = t / name, src or up
+            here_version = str(yaml.safe_load((src / "factory" / "factory.yaml").read_text())["version"])
             for part in ("factory", "tools", "methods"):
-                shutil.copytree(up / part, r / part)
-            shutil.copytree(up / "examples", r / "examples")
+                shutil.copytree(src / part, r / part)
+            shutil.copytree(src / "examples", r / "examples")
             g(r, "init", "-q", "-b", "main")
             if local:
                 fy = r / "factory" / "factory.yaml"
                 fy.write_text(fy.read_text().replace("example-org/example-studies", "owner/my-science"))
                 edit(fy, f"version: {here_version} ", f"version: {here_version}+local.1 ")
                 record(r / "factory" / LOG, f"{here_version}+local.1", "the repository is named")
-            head = g(up, "rev-parse", "HEAD").stdout.decode().strip()
-            got = cmd_pin(argparse.Namespace(repo=str(r), source=str(up), at=None))
+            head = g(src, "rev-parse", "HEAD").stdout.decode().strip()
+            got = cmd_pin(argparse.Namespace(repo=str(r), source=str(src), at=None))
             check(f"{name}: the pin names the source, the version, the commit and both checksums", got["pin"]["commit"] == head and got["pin"]["version"] == here_version
                   and len(got["pin"]["definition_sha256"]) == 64 and not got["tools_differ_here"])
             commit(r, "the factory, copied and pinned")
@@ -81,7 +81,7 @@ def selftest() -> int:
         s = cmd_status(args(plain_repo))
         check("status: the source has moved, the agent's file comes from upstream, the repository's name is kept, and nothing conflicts",
               s["moved"] and s["update_needed"] and "agents/review/agent.md" in s["factory"]["from_upstream"] and not s["refused"]
-              and {"field": "procedure.acts_by_people.lock.repository", "value": '"owner/my-science"'} in s["factory"]["fields_kept_here"]
+              and {"field": "procedure.platform.repository", "value": '"owner/my-science"'} in s["factory"]["fields_kept_here"]
               and s["version_after"] == "0.90.0+local.1" and [r["version"] for r in s["change_log"]["upstream_records"]] == ["0.90.0"])
         done = cmd_update(args(plain_repo))
         fy = yaml.safe_load((plain_repo / "factory" / "factory.yaml").read_text())
@@ -89,7 +89,7 @@ def selftest() -> int:
         check("update with no conflict: on a new branch, the agent's file is upstream's, the acts name this repository, the version is local "
               "to upstream's, and the pin moved", not done["refused"] and done["branch"] == "factory-update/0.90.0"
               and (plain_repo / "factory" / "agents" / "review" / "agent.md").read_bytes() == review.read_bytes()
-              and fy["procedure"]["acts_by_people"]["lock"]["repository"] == "owner/my-science" and fy["version"] == "0.90.0+local.1"
+              and fy["procedure"]["platform"]["repository"] == "owner/my-science" and fy["version"] == "0.90.0+local.1"
               and pin["commit"] == v1 and pin["version"] == "0.90.0"
               and g(plain_repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip() == "factory-update/0.90.0")
         check("the merged definition is valid, said by its own tools", done["check"]["result"] == "valid")
@@ -102,10 +102,59 @@ def selftest() -> int:
         check("the description is the summary of old against new and the change-log records between the two, in plain words",
               "## What this change does to the definition" in body and "The definition's version goes from" in body
               and "agents/review/agent.md" in body and "**0.90.0**" in body and "Definition 0.90.0: a change upstream." in body
-              and "`procedure.acts_by_people.lock.repository` stays \"owner/my-science\"" in body and "**valid**" in body)
+              and "`procedure.platform.repository` stays \"owner/my-science\"" in body and "**valid**" in body)
         check("the work tree is clean after the update: everything is in one commit on the branch", not g(plain_repo, "status", "--porcelain").stdout.strip())
         g(plain_repo, "switch", "-q", "main")
         check("an update is not made twice for the same version", any("exists" in r for r in cmd_update(args(plain_repo))["refused"]))
+
+        # 1b. a study repository copied before definition 0.34.0, whose lock, signature and so what each named its repository:
+        # the update carries this repository's own values into the one platform block, and refuses values that differ
+        old_up = t / "upstream-before-the-platform-block"
+        shutil.copytree(up, old_up, ignore=shutil.ignore_patterns(".git"))
+        ofy = old_up / "factory" / "factory.yaml"
+        now_text = ofy.read_text()
+        head_, rest_ = now_text.split("\n  platform:\n", 1)
+        plat_lines, after_ = rest_.split("\n  acts_by_people:\n", 1)
+        plat_lines = plat_lines.split("\n")
+        old_text = head_ + "\n  acts_by_people:\n" + after_
+        as_act = "".join("  " + ln + "\n" for ln in plat_lines)
+        lock_route = next(ln for ln in old_text.split("\n") if ln.startswith("      route: pull-request ")) + "\n"
+        old_text = old_text.replace(lock_route, lock_route + as_act, 1)
+        old_text = old_text.replace("      route: pull-request\n      shows: [the question, what the opening showed",
+                                    "      route: pull-request\n" + as_act + "      shows: [the question, what the opening showed", 1)
+        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: comment ")) + "\n"
+        old_text = old_text.replace(so_route, so_route + "".join(ln + "\n" for ln in plat_lines if ln.lstrip().startswith(("harness:", "repository:"))), 1)
+        old_text = set_version(old_text, "0.80.0")
+        ofy.write_text(old_text)
+        old_spec = yaml.safe_load(old_text)
+        record(old_up / "factory" / LOG, "0.80.0", "Definition 0.80.0: the acts each name their platform.")
+        g(old_up, "init", "-q", "-b", "main")
+        commit(old_up, "upstream before the platform block")
+        carried = study_repo("before-the-platform-block", src=old_up)
+        acts_here = cf.acts_sha256(yaml.safe_load((carried / "factory" / "factory.yaml").read_text()))
+        differ = study_repo("before-the-platform-block-differing", src=old_up)
+        dfy = differ / "factory" / "factory.yaml"
+        dfy.write_text(dfy.read_text().replace("      approvals: 1 ", "      approvals: 2 ", 1))
+        commit(differ, "two approvals for the lock here, one for the signature")
+        ofy.write_text(set_version(now_text, "0.81.0"))
+        record(old_up / "factory" / LOG, "0.81.0", "Definition 0.81.0: one platform block.")
+        commit(old_up, "upstream with one platform block")
+        done = cmd_update(args(carried, source=str(old_up)))
+        cfy_ = yaml.safe_load((carried / "factory" / "factory.yaml").read_text())
+        check("a study repository on the layout before the platform block, its repository named under the lock, the signature and the "
+              "so what: the update writes it once in procedure.platform, keeps nothing else, and the merged definition is valid with the "
+              "same acts' checksum as before the update",
+              old_spec["procedure"]["acts_by_people"]["lock"]["repository"] == "example-org/example-studies" and "platform" not in old_spec["procedure"]
+              and not done["refused"] and done["factory"]["fields_kept_here"] == [{"field": "procedure.platform.repository", "value": '"owner/my-science"'}]
+              and cfy_["procedure"]["platform"]["repository"] == "owner/my-science"
+              and not any("repository" in a_ for a_ in cfy_["procedure"]["acts_by_people"].values()) and "repository" not in cfy_["procedure"]["so_what"]
+              and done["check"]["result"] == "valid" and cf.acts_sha256(cfy_) == acts_here
+              and "`procedure.platform.repository` stays \"owner/my-science\"" in done["body"])
+        s = cmd_status(args(differ, source=str(old_up)))
+        check("one whose lock and signature named different approvals is refused, naming the field and each value, and writes nothing",
+              s["refused"] and any("`procedure.platform.approvals` is written once" in c["why"] and "`procedure.acts_by_people.lock.approvals` 2" in c["why"]
+                                   and "`procedure.acts_by_people.signature.approvals` 1" in c["why"] for c in s["factory"]["conflicts"])
+              and g(differ, "status", "--porcelain").stdout.strip() == b"")
 
         # 2. a local edit kept: this repository edited a skill; upstream changed something else
         kept_repo = study_repo("kept")
@@ -129,7 +178,7 @@ def selftest() -> int:
         v3 = upstream_moves("0.92.0", lambda: edit(up / "factory" / "factory.yaml", "approvals: 1 ", "approvals: 3 "))
         was = cfy.read_bytes()
         done = cmd_update(args(clash_repo))
-        c = [x for x in done["factory"]["conflicts"] if x.get("field") == "procedure.acts_by_people.lock.approvals"]
+        c = [x for x in done["factory"]["conflicts"] if x.get("field") == "procedure.platform.approvals"]
         check("update with a conflict is refused, naming the field and its three values, and writes nothing and makes no branch",
               done["refused"] and len(c) == 1 and (c[0]["base"], c[0]["here"], c[0]["upstream"]) == ("1", "2", "3") and done["branch"] is None
               and cfy.read_bytes() == was and g(clash_repo, "branch", "--list", "factory-update/*").stdout.strip() == b"")

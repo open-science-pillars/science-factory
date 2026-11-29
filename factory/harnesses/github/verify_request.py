@@ -74,8 +74,8 @@ def uv_env() -> dict:
 
 
 def git(repo: Path, *words, text: bool = True):
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LC_ALL") if k in os.environ}
-    return subprocess.run(["git", "-C", str(repo), *words], capture_output=True, text=text, env=env, stdin=subprocess.DEVNULL)
+    return neighbour("common").git("-C", str(repo), *words, policy="names", names=("PATH", "HOME", "LANG", "LC_ALL"), text=text,
+                                   stdin=subprocess.DEVNULL)
 
 
 def flat(reviews) -> list:
@@ -111,8 +111,8 @@ def requests_touched(repo: Path, base: str, head: str) -> tuple:
 
 
 def declared(factory: Path) -> dict:
-    spec = yaml.safe_load((factory / "factory.yaml").read_text())
-    return (spec.get("procedure") or {}).get("acts_by_people") or {}
+    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform)."""
+    return neighbour("common").acts_declared(yaml.safe_load((factory / "factory.yaml").read_text()))
 
 
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")

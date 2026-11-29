@@ -289,6 +289,7 @@ def _load(name: str, path: Path):
 
 
 sf = _load("sf", HERE / "sf.py")  # the log chain, the record of what has been opened, the launcher rule
+common = sf.common  # what the tools share, the study tool's one copy
 Refused = sf.Refused
 
 WAY = "exploring"
@@ -315,7 +316,6 @@ NAMED = re.compile(r"(?<![0-9A-Za-z])(?:(\d{1,2})(?:st|nd|rd|th)?[\s.-]*(" + "|"
                    r"|(" + "|".join(MONTHS) + r")[a-z]*[\s.-]*(\d{1,2})(?:st|nd|rd|th)?[\s.,-]*(\d{4})"
                    r"|(\d{4})[\s.-]*(" + "|".join(MONTHS) + r")[a-z]*[\s.-]*(\d{1,2}))(?![0-9])", re.I)
 HYPHENS = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d\u2043"), "-")
-NOTE_KINDS = ("missing", "wrong", "stale", "contradiction", "method", "dead-end")
 OUTCOMES = ("lead", "note", "method", "stop", "lead-noted")  # lead-noted: a person said the reviewed lead is not interesting; not a failure
 SO_WHAT = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # a person's answer to a reviewed lead
 SO_WHAT_NEEDS = {"try-instead": "direction", "not-interesting": "reason", "needs-an-expert": "expertise"}  # what each answer says in words
@@ -325,7 +325,7 @@ SO_WHAT_STANDINGS = (sf.PRACTICE, COMMENT_FOUND, sf.VERIFIED)
 QUESTION_KEYS = ("what_the_lead_shows", "why_it_might_matter", "what_would_make_it_unremarkable")
 QUESTION_OPTIONAL = ("options",)  # the ways on the lead sets out for the person, none chosen
 VERDICTS = ("holes-found", "no-holes-found")
-DISPOSITIONS = ("drafted", "linked", "declined")
+open_notes = sf.open_notes  # notes are held once, in the study tool (tools/parts/sf/shared.py), for both ways of working
 FIGURES = (".svg", ".png", ".pdf", ".jpg", ".jpeg")  # what a look may leave in figures/ as a picture
 # Notebooks. A marimo notebook is a Python file that runs as a script; the tool names this marimo when it converts a Jupyter
 # notebook and when it makes a new notebook for a session, so that what it writes is the same on every machine.
@@ -952,12 +952,11 @@ def cmd_look(x: Exploration, a) -> None:
         withheld = bool(crossing)  # set-aside data that came back in the output is not kept and is not shown to whoever ran the look
         if ran["log_changed"]:
             crossing.append("the exploration log was changed while the look ran, and the tool put it back as it stood: a look does not call the tools")
-        if ran["left_alive"]:
-            crossing.append(f"the look left {ran['left_alive']} process(es) running that could not be ended")
-        if ran["fence"].get("tools_changed"):
-            crossing.append("the look ran without a kernel fence, and what the tools run from changed while it ran ("
-                            + ", ".join(ran["fence"]["tools_changed"][:5]) + "): look at those files before any tool of this "
-                            "package is run again")
+        wrong = fence.judged(ran, "the look")
+        if wrong["left_alive"]:
+            crossing.append(wrong["left_alive"])
+        if wrong["tools_changed"]:
+            crossing.append(wrong["tools_changed"] + ": look at those files before any tool of this package is run again")
         if ran["meddled"]:
             crossing.append("the look changed files in the exploration itself, outside its scratch folder ("
                             + ", ".join(ran["meddled"][:5]) + "): a look writes only into its own folder. A file it added was "
@@ -1129,15 +1128,14 @@ def cmd_session(x: Exploration, a) -> None:
                 raise Refused(f"`{tok}` changed while it was copied into the session's folder; nothing is opened")
             placed.append({"word": tok, "at": at, "sha256": sf.sha_file(g), "bytes": g.stat().st_size})
         try:
-            ready = fence.prepare_interpreter(["uv", "run"], work / nb_at, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
+            ready = fence.Prepared(["uv", "run"], work / nb_at, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
         except fence.Cannot as why:
             raise Refused(f"the session was not opened: {why}")
         token, port = secrets.token_urlsafe(24), int(a.port) if a.port else free_port()
         (scratch / "private" / "token").write_text(token)
-        argv = [ready["python"], "-m", "marimo", "-q", "edit", nb_at, "--headless", "--host", "127.0.0.1", "--port", str(port),
+        words = ["-m", "marimo", "-q", "edit", nb_at, "--headless", "--host", "127.0.0.1", "--port", str(port),
                 "--token-password-file", str(scratch / "private" / "token"), "--skip-update-check", "--no-sandbox", "--timeout", str(a.idle_minutes),
                 *(["--", *(p_["at"] for p_ in placed)] if placed else [])]
-        env = fence.minimal_environment(scratch, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name))
         never_read = [str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []]
         kernel = bool(landlock())
         before = x.listing()
@@ -1149,16 +1147,15 @@ def cmd_session(x: Exploration, a) -> None:
                 return x._append(held, a.by, kind, {"way": WAY, **data})
             first = sf.sha_file(f)
             put("session.started", {"session": sid, "notebook": word, "notebook_sha256": first, "new_notebook": new, "data": placed,
-                                    "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready["python"]),
-                                    "interpreter": ready["how"], "interpreter_file": ready.get("interpreter"),
-                                    "packages_from": ready.get("settings"), "fence": "kernel" if kernel else SCRATCH_ONLY})
+                                    "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready.python),
+                                    "interpreter": ready.how, "interpreter_file": ready.interpreter,
+                                    "packages_from": ready.settings, "fence": "kernel" if kernel else SCRATCH_ONLY})
             box, keeper, stop = {}, {}, {}
 
             def serve() -> None:
                 try:
-                    box["ran"] = fence.run_fenced(argv, work, env, scratch, [*ready["read"], str(scratch / "private")],
-                                                  [str(scratch / sub) for sub in ("work", "tmp", "cache", "home")], never_read=never_read,
-                                                  never_write=[str(x.d)], kernel=kernel, on_start=lambda pid: keeper.setdefault("pid", pid))
+                    box["ran"] = ready.run(words, work, never_read=never_read, never_write=[str(x.d)], kernel=kernel,
+                                           on_start=lambda pid: keeper.setdefault("pid", pid))
                 except fence.Cannot as why:
                     box["cannot"] = str(why)
             server = threading.Thread(target=serve, daemon=True)
@@ -1237,11 +1234,8 @@ def cmd_session(x: Exploration, a) -> None:
             ours = {word, *(v["file"] for v in versions)}
             meddled = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and k not in ours)
             crossing = text_problems(ran["out"], sa, "what the session's server printed") + text_problems(ran["err"], sa, "what the session's server wrote to standard error")
-            if ran["left_alive"]:
-                crossing.append(f"the session left {ran['left_alive']} process(es) running that could not be ended")
-            if ran["fence"].get("tools_changed"):
-                crossing.append("the session ran without a kernel fence, and what the tools run from changed while it ran ("
-                                + ", ".join(ran["fence"]["tools_changed"][:5]) + ")")
+            wrong = fence.judged(ran, "the session")
+            crossing += [wrong[k] for k in ("left_alive", "tools_changed") if wrong[k]]
             if meddled:
                 crossing.append("the session changed files in the exploration itself, outside its scratch folder (" + ", ".join(meddled[:5]) + ")")
             ended = put("session.ended", {
@@ -1364,25 +1358,11 @@ def cmd_choice(x: Exploration, a) -> None:
 
 
 def cmd_note(x: Exploration, a) -> None:
-    ev = x.events()
+    """A note raised while exploring: what it says was seen while exploring and is not a tested claim."""
     x.started()
-    if a.kind not in NOTE_KINDS:
-        raise Refused(f"kind is one of {NOTE_KINDS}")
-    nid = f"NOTE-{count(ev, 'note.raised') + 1:03d}"
-    evidence = None
-    if a.evidence:
-        f = (x.d / a.evidence).resolve()
-        if not f.is_file():
-            raise Refused(f"the evidence file {a.evidence} does not exist (paths are read from the exploration directory)")
-        evidence = {"path": os.path.relpath(f, x.d), "sha256": sf.sha_file(f)}
-    fp = x.d / "notes" / f"{nid}.json"
-    if fp.exists():
-        raise Refused(f"{fp.name} already exists and is not in the log")
-    note = {"id": nid, "at": sf.now(), "by": a.by, "kind": a.kind, "about": a.about, "text": a.text, "evidence": evidence,
-            "status": "open", "from": "an exploration: what it says was seen while exploring and is not a tested claim"}
-    sha = write_json(fp, note)
-    x.add(a.by, "note.raised", {"id": nid, "kind": a.kind, "about": a.about, "text": a.text, "evidence": evidence, "sha": sha})
-    print(f"note {nid} recorded ({WAY}; {a.kind}: {a.about})")
+    note = sf.raise_note(x, x.events(), a, x.add, write_json,
+                         {"from": "an exploration: what it says was seen while exploring and is not a tested claim"})
+    print(f"note {note['id']} recorded ({WAY}; {a.kind}: {a.about})")
 
 
 _part("lead")  # tools/parts/explore/lead.py: the lead: its numbers checked against the looks, its words, and a correction
@@ -1731,39 +1711,34 @@ def cmd_check_study(x: Exploration, a) -> None:
 
 
 def cmd_curation_list(x: Exploration, a) -> None:
+    """The exploration's open notes for the curating agent (tools/parts/sf/shared.py), with the lead they came beside."""
     ev = x.events()
     start = x.started()
-    notes = []
-    for e in open_notes(ev):
-        notes.append({"id": e["data"]["id"], "at": e["at"], "by": e["actor"], "kind": e["data"]["kind"], "about": e["data"]["about"],
-                      "text": e["data"]["text"], "evidence": e["data"].get("evidence"),
-                      "route": "draft a concept at status draft for the steward's queue, link it to the concept that already says it, or decline it with a reason"})
     lead = last(ev, "lead.recorded")
+    listed = sf.curation_notes(x, ev)
     sha = write_json(x.d / "curation-list.json", {
-        "exploration": start["data"]["id"], "generated": sf.now(), "open_notes": len(notes), "notes": notes,
+        "exploration": start["data"]["id"], "generated": sf.now(), **listed,
         "lead": {"file": "lead.json", "version": lead["data"]["version"], "status": LEAD_STATUS} if lead else None,
         "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}",
         "contract": "the curating agent drafts at status draft with its own generated event; it never merges and never "
                     "signs. A lead is never drafted as a finding: what may be drafted from it is its pitfalls and what it "
                     "learned about the data, each marked as seen while exploring"})
-    print(f"curation list ({WAY}): {len(notes)} open note(s); curation-list.json sha256 {sha[:12]}")
+    print(f"curation list ({WAY}): {listed['open_notes']} open note(s); curation-list.json sha256 {sha[:12]}")
 
 
-def cmd_resolve(x: Exploration, a) -> None:
-    ev = x.events()
-    if a.disposition not in DISPOSITIONS:
-        raise Refused(f"the disposition is one of {DISPOSITIONS}")
-    if a.note not in {e["data"]["id"] for e in open_notes(ev)}:
-        raise Refused(f"{a.note} is not an open note of this exploration")
+def not_yet_ended(ev: list) -> None:
+    """AG-S4: an exploration's notes are resolved only once it has ended, since until then they can still change and its lead can
+    still be revised after a review."""
     if not last(ev, "exploration.ended"):
         raise Refused("this exploration has not ended: its notes can still change and its lead can still be revised after a "
                       "review. The curating agent waits until `status` says the exploration has ended (stage `learn`, "
                       "`hand-over` or `ended`), then resolves each note")
-    if a.disposition != "declined" and not a.ref:
-        raise Refused("a drafted or linked note names the draft or the concept (`--ref`)")
-    if a.disposition == "declined" and not str(a.comment or "").strip():
-        raise Refused("a declined note says why (`--comment`)")
-    x.add(a.by, "note.resolved", {"id": a.note, "disposition": a.disposition, "ref": a.ref, "comment": a.comment})
+
+
+def cmd_resolve(x: Exploration, a) -> None:
+    """A note is never deleted: drafted, linked or declined (tools/parts/sf/shared.py), and only once the exploration has ended."""
+    ev = x.events()
+    sf.resolve_note(x, ev, a, x.add, "exploration", guard=lambda: not_yet_ended(ev))
     print(f"{a.note}: {a.disposition} ({WAY})")
 
 
@@ -2277,8 +2252,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                   "in its scratch folder; logged nowhere, and listed in the review"}))
     add("choice", cmd_choice, by, (["--choice"], {"required": True}), (["--alternative"], {"action": "append", "default": None}),
         (["--rests-on"], {"required": True, "dest": "rests_on"}), (["--look"], {"default": None}))
-    add("note", cmd_note, by, (["--kind"], {"required": True}), (["--about"], {"required": True}), (["--text"], {"required": True}),
-        (["--evidence"], {"default": None}))
+    add("note", cmd_note, by, *sf.NOTE_OPTIONS)
     add("lead", cmd_lead, by, (["--file"], {"required": True, "help": "the lead file (YAML)"}))
     add("correct", cmd_correct, by, (["--old"], {"required": True, "help": "the words as they stand in the lead, exactly once"}),
         (["--new"], {"required": True, "help": "the words to put in their place; the numbers in them are the same"}),
@@ -2305,9 +2279,7 @@ def build_parser() -> argparse.ArgumentParser:
                                 "help": "hand over on a so what that was typed (practice); the request and the lock say so"}))
     add("check-study", cmd_check_study, (["--study"], {"required": True}))
     add("curation-list", cmd_curation_list)
-    add("resolve", cmd_resolve, by, (["--note"], {"required": True}), (["--disposition"], {"required": True, "help": ", ".join(DISPOSITIONS)}),
-        (["--ref"], {"default": None, "help": "for drafted: the draft's path in the queue; for linked: the page's path below the wiki"}),
-        (["--comment"], {"default": None, "help": "for declined: why; for a linked note about a stale or wrong signed page: what the steward should do"}))
+    add("resolve", cmd_resolve, by, *sf.RESOLVE_OPTIONS)
     add("status", cmd_status)
     add("check-log", cmd_check_log, (["--anchor"], {"action": "append", "default": None, "help": "SEQ:HASH posted outside the workspace; repeatable"}))
     add("fingerprint", cmd_fingerprint)

@@ -74,7 +74,6 @@ exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit
 
 import argparse  # noqa: E402
 import base64  # noqa: E402
-import datetime as dt  # noqa: E402
 import hashlib  # noqa: E402
 import importlib.util  # noqa: E402
 import json  # noqa: E402
@@ -117,7 +116,7 @@ ALLOW = {
     ("explore.py", "status"): {"options": {"--exploration"}, "reads": True},
     ("explore.py", "contribution"): {"options": {"--exploration"}, "flags": {"--print-only"}, "required_flags": {"--print-only"}, "reads": True},
     ("fresh_data.py", "describe"): {"options": {"--csv", "--date-column", "--series-column", "--period", "--subject", "--what", "--release",
-                                                "--cadence", "--out", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
+                                                "--cadence", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
                                                 "--license"}, "flags": {"--ndjson"}},
     ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
@@ -211,19 +210,6 @@ def run_tool(argv: list, cwd: Path) -> dict:
     return {"command": as_typed(argv), "exit": done.returncode, "stdout": done.stdout, "stderr": stderr.strip()}
 
 
-def code_of(tree: Path) -> dict:
-    """Every file of a definition tree that a tool could run or load (a .py file, a shell script, bytecode, anything
-    executable), by path, with its checksum; a link counts, as a link."""
-    out = {}
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = hashlib.sha256(f.read_bytes()).hexdigest()
-    return out
-
-
 class Workspace:
     """A folder the server reaches. Its own definition (factory/) is used when it has one, and only when every file of it a
     tool could run or load is this server's own, byte for byte: the tools load a definition's harness code (the verifier),
@@ -237,8 +223,7 @@ class Workspace:
                             and (own / "factory.yaml").is_file())
         self.factory = own if self.own_factory else (PACKAGE / "factory").resolve()
         if self.own_factory and self.factory.resolve() != (PACKAGE / "factory").resolve():
-            mine, theirs = code_of((PACKAGE / "factory").resolve()), code_of(self.factory)
-            differ = sorted(k for k in set(mine) | set(theirs) if mine.get(k) != theirs.get(k))
+            differ = common.code_differing((PACKAGE / "factory").resolve(), self.factory)  # the validator's reading of code
             if differ:
                 raise Refusal(f"the workspace {self.name} has its own definition whose code is not this server's ({', '.join(differ[:4])}"
                               f"{' and more' if len(differ) > 4 else ''}): this server would run that code in its name. Start a server from "
@@ -301,6 +286,9 @@ def _source_module(name: str, path: Path):
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+common = _source_module("factory_server_common", HERE / "common.py")  # what the tools share: the code of a tree, the words inside a look
 
 
 # ---------------------------------------------------------------- the tools' schemas
@@ -378,15 +366,15 @@ TOOLS = [
            **{k: _s(f"the person's words for: {v}") for k, v in REQUEST_FIELDS.items() if k != "what_i_will_do"},
            **{k: _s(f"the person's words for: What I will do with each answer, {v}") for k, v in LIST_FIELDS.items()}},
           ["name", "what_i_want_to_know", "by", "model"]),
-    _tool("propose_fresh_data", "From metadata only: describe a CSV file by its date column (step describe), as a STAC Collection and Items "
-          "(give stac, a new folder) or in the factory's own form (give out), or propose the fresh data that will check an idea from a "
-          "description (step propose, from a STAC description or a metadata file: the next release, a later period, another site, or a "
-          "random set aside, drawn at the lock). Wraps tools/fresh_data.py; never opens fresh data.",
+    _tool("propose_fresh_data", "From metadata only: describe a CSV file by its date column as a STAC Collection and Items (step "
+          "describe; give stac, a new folder), or propose the fresh data that will check an idea from a STAC description (step propose: "
+          "the next release, a later period, another site, or a random set aside, drawn at the lock). Wraps tools/fresh_data.py; never "
+          "opens fresh data.",
           {"workspace": WS, "step": {"type": "string", "enum": ["describe", "propose"]}, "by": BY, "model": MODEL,
            "csv": _s("describe: the data file below the workspace; only its date and series columns are read"),
            "date_column": _s("describe"), "series_column": _s("describe"), "period": _s("describe: year or month"),
            "subject": _s("describe: key=value,key=value"), "cadence": _s("describe: the release's cadence"),
-           "metadata": _s("propose: the metadata file below the workspace"),
+           "metadata": _s("propose: the STAC description below the workspace (its collection.json)"),
            "kind": _s("propose: one of the kinds of tools/fresh_data.py (next-release, later-period, contrasting-conditions, another-site, "
                        "another-record, forecasts-scored-later, random)"), "from": _s("propose, a period's first day: YYYY-MM-DD"),
            "until": _s("propose, the end of that period"), "sites": _s("propose, another-site"), "regions": _s("propose, another-site"),
@@ -394,7 +382,7 @@ TOOLS = [
            "release": _s("the release's name"), "periods": {"type": "integer", "description": "propose, next-release"},
            "fraction": {"type": "number", "description": "propose, random"}, "draw_over": _s("propose, random: site or id"),
            "what": _s("exactly what data, in words"), "why": _s("propose: why it suits the question"),
-           "unfair": _s("propose: what would make it unfair"), "out": _s("the .yaml file to write, below the workspace"),
+           "unfair": _s("propose: what would make it unfair"), "out": _s("propose: the .yaml file to write, below the workspace"),
            "stac": _s("describe: a new folder below the workspace for the STAC Collection and Items"),
            "lat_column": _s("describe, stac"), "lon_column": _s("describe, stac"), "place": _s("describe, stac, with no position: global or none"),
            "collection": _s("describe, stac: the Collection's id"), "license": _s("describe, stac"),
@@ -748,7 +736,7 @@ class Server:
                 out.append(ln)
         if seen != set(REQUEST_FIELDS):
             raise Refusal("the template does not have the fields this server knows; nothing is written")
-        when = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        when = common.now()
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip() + (
             f"\n\n*Written at {when} by tools/factory_server.py from the template, in the words a person gave {by} (model {model}, as "
             "declared). Nothing is started: a study or an exploration binds this file by checksum when it starts.*\n")
@@ -778,16 +766,16 @@ class Server:
         ws = self.ws(a)
         step = a.get("step")
         out = str(a.get("out") or "")
-        if step == "describe" and a.get("stac"):
-            if out:
-                raise Refusal("describe writes STAC (stac) or the factory's own form (out), not both")
+        if step == "describe":
+            if out or not a.get("stac"):
+                raise Refusal("describe writes a STAC description into a new folder below the workspace: give stac, and no out")
             if inside(ws.root, a["stac"], "stac").exists():
                 raise Refusal(f"{a['stac']} already exists: a description is written into a new folder, never over one")
         else:
             if not out.endswith((".yaml", ".yml")):
                 raise Refusal("out is a .yaml file below the workspace")
             if inside(ws.root, out, "out").exists():
-                raise Refusal(f"{out} already exists: a proposal or metadata file is written once, never over")
+                raise Refusal(f"{out} already exists: a proposal is written once, never over")
         argv = []
         if step == "describe":
             for k in ("csv", "date_column", "subject"):
@@ -795,7 +783,7 @@ class Server:
                     raise Refusal(f"describe needs {k}")
             argv = ["fresh_data.py", "describe", f"--csv={inside(ws.root, a['csv'], 'csv')}", f"--date-column={a['date_column']}",
                     f"--subject={a['subject']}", f"--what={a['what']}"]
-            argv += [f"--stac={inside(ws.root, a['stac'], 'stac')}"] if a.get("stac") else [f"--out={inside(ws.root, out, 'out')}"]
+            argv += [f"--stac={inside(ws.root, a['stac'], 'stac')}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("series_column", "period", "release", "cadence", "lat_column", "lon_column",
                                                                   "place", "collection", "license") if a.get(k) not in (None, "")]
             argv += ["--ndjson"] if a.get("ndjson") is True else []
@@ -817,8 +805,8 @@ class Server:
                 argv += [f"--registry={self.registry}"]
         else:
             raise Refusal("step is describe or propose")
-        return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one metadata file (or, to describe, one CSV file's "
-                                                   "date and series columns) and opens no fresh data"}
+        return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one STAC description (or, to describe, one CSV file's "
+                                                   "date, series and position columns) and opens no fresh data"}
 
     def t_start_exploration(self, a):
         ws = self.ws(a)
@@ -943,10 +931,9 @@ class Server:
 
 def refuse_inside_a_look() -> None:
     fence = _source_module("factory_server_fence", HERE / "fence.py")
-    why = fence.started_under()
+    why = common.inside_a_look(fence, "; a script the tools run does not start this server", start="factory_server:")
     if why:
-        raise SystemExit(f"factory_server: started from inside a look or a step of a plan ({why}); a script the tools run does not "
-                         "start this server")
+        raise SystemExit(why)
 
 
 def hub_places(hub: Path) -> tuple:

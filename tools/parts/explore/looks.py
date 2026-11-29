@@ -131,28 +131,23 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
                 raise Refused(f"`{f['word']}` changed between the fence's reading of it and its copy into the look's folder; nothing was run")
         script = next((work / f["at"] for f in placed if f.get("role") == "script"), work / placed[0]["at"])
         try:
-            ready = fence.prepare_interpreter(list(launcher_words), script, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
+            ready = fence.Prepared(launcher_words, script, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
         except fence.Cannot as why:
             raise Refused(f"the look was not run: {why}")
-        words = [ready["python"], *argv_as_run[len(launcher_words):]]
-        env = fence.minimal_environment(scratch, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name))
-        never_read = [str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []]
+        kept_from = {"never_read": [str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []],
+                     "never_write": [str(x.d)]}
         before = x.listing()
         with x.held():  # the log is held for as long as the script runs: a tool called from inside it cannot add to the log
             log_before = x.log.read_bytes()
             try:
-                ran = fence.run_fenced(words, work, env, scratch, [*ready["read"], str(scratch / "private")],
-                                       [str(scratch / sub) for sub in ("work", "tmp", "cache", "home")], never_read=never_read,
-                                       never_write=[str(x.d)], kernel=bool(landlock()), merged=merged)
+                ran = ready.run(argv_as_run[len(launcher_words):], work, kernel=bool(landlock()), merged=merged, **kept_from)
             except fence.Cannot as why:
                 raise Refused(f"the look was not run: {why}")
             log_changed = not x.log.is_file() or x.log.is_symlink() or x.log.read_bytes() != log_before
             second = None
             if then and not ran["not_run"] and ran["code"] == 0 and not log_changed:
                 try:
-                    second = fence.run_fenced([ready["python"], *then], work, env, scratch, [*ready["read"], str(scratch / "private")],
-                                              [str(scratch / sub) for sub in ("work", "tmp", "cache", "home")], never_read=never_read,
-                                              never_write=[str(x.d)], kernel=bool(landlock()))
+                    second = ready.run(then, work, kernel=bool(landlock()), **kept_from)
                 except fence.Cannot as why:
                     second = {"code": 127, "out": "", "err": str(why), "not_run": True, "left_alive": 0, "ended": 0, "fence": {"why_not": str(why)}}
                 log_changed = not x.log.is_file() or x.log.is_symlink() or x.log.read_bytes() != log_before
@@ -160,9 +155,10 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
             if x.log.is_symlink() or x.log.is_dir():
                 x.log.unlink() if x.log.is_symlink() else shutil.rmtree(x.log)
             x.log.write_bytes(log_before)
-        if ran["not_run"]:
+        why_not = fence.judged(ran, "the look")["not_run"]
+        if why_not is not None:
             raise Refused("the look was not run: this machine has a kernel fence, and it could not be put up or did not hold ("
-                          + str(ran["fence"].get("why_not")) + "). A look does not fall back to running without it")
+                          + why_not + "). A look does not fall back to running without it")
         code, out, err, ended = ran["code"], ran["out"], ran["err"], ran["ended"]
         after = x.listing()
         meddled = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
@@ -190,8 +186,8 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
             if (second.get("fence") or {}).get("tools_changed"):
                 ran["fence"]["tools_changed"] = sorted(set(ran["fence"].get("tools_changed") or []) | set(second["fence"]["tools_changed"]))
         return {"code": code, "out": out, "err": err, "ended": ended, "confined": ran["confined"], "fence": ran["fence"],
-                "left_alive": ran["left_alive"], "interpreter": ready["how"], "settings": ready["settings"], "environment": sorted(env),
-                "interpreter_file": ready.get("interpreter"),
+                "left_alive": ran["left_alive"], "interpreter": ready.how, "settings": ready.settings, "environment": sorted(ready.env),
+                "interpreter_file": ready.interpreter,
                 "log_changed": log_changed, "meddled": meddled, "new": new, "changed": changed, "odd": odd, "scratch": scratch,
                 "then": None if second is None else {k: second.get(k) for k in ("code", "out", "err", "not_run", "confined")}
                 | {"why_not": (second.get("fence") or {}).get("why_not")}}
@@ -306,17 +302,14 @@ def run_marimo(x: Exploration, sa: dict, files: dict, words: list) -> tuple:
         stub.write_text(f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\n')
         for name, src in files.items():
             shutil.copyfile(src, scratch / "work" / name)
-        ready = fence.prepare_interpreter(["uv", "run"], stub, scratch / "private", pin=sf.scripts_pin(), untrusted=[x.d])
-        env = fence.minimal_environment(scratch, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name))
+        ready = fence.Prepared(["uv", "run"], stub, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
         with x.held():
-            ran = fence.run_fenced([ready["python"], "-m", "marimo", *words], scratch / "work", env, scratch,
-                                   [*ready["read"], str(scratch / "private")], [str(scratch / sub) for sub in ("work", "tmp", "cache", "home")],
-                                   never_read=[str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []],
-                                   never_write=[str(x.d)], kernel=bool(landlock()))
-        if ran["not_run"]:
-            raise Refused("marimo was not run: this machine has a kernel fence, and it could not be put up or did not hold ("
-                          + str(ran["fence"].get("why_not")) + ")")
-        ran["marimo"] = marimo_installed(ready["python"])
+            ran = ready.run(["-m", "marimo", *words], scratch / "work", kernel=bool(landlock()), never_write=[str(x.d)],
+                            never_read=[str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []])
+        why_not = fence.judged(ran, "marimo")["not_run"]
+        if why_not is not None:
+            raise Refused("marimo was not run: this machine has a kernel fence, and it could not be put up or did not hold (" + why_not + ")")
+        ran["marimo"] = marimo_installed(ready.python)
         return ran, scratch
     except fence.Cannot as why:
         shutil.rmtree(scratch, ignore_errors=True)

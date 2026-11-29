@@ -607,17 +607,7 @@ def set_aside_present(sa: dict) -> list:
     return [str(p) for p in sa.get("paths") or [] if Path(p).exists()]
 
 
-def record_lines(path: Path) -> list:
-    out = []
-    if path.is_file():
-        for ln in path.read_text().splitlines():
-            if ln.strip():
-                try:
-                    e = json.loads(ln)
-                    out.append(e if isinstance(e, dict) else {"unreadable": ln[:200]})
-                except ValueError:
-                    out.append({"unreadable": ln[:200]})
-    return out
+record_lines = common.json_lines  # one mapping per line; a line that does not parse is kept as unreadable
 
 
 def did_the_work(ev: list) -> set:
@@ -730,8 +720,3 @@ def sessions_in_words(sessions: list) -> str:
 
 def count(ev: list, kind: str) -> int:
     return sum(1 for e in ev if e["kind"] == kind)
-
-
-def open_notes(ev: list) -> list:
-    done = {e["data"]["id"] for e in ev if e["kind"] == "note.resolved"}
-    return [e for e in ev if e["kind"] == "note.raised" and e["data"]["id"] not in done]

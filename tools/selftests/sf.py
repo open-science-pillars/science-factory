@@ -368,10 +368,9 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
     global PLATFORM_CALL
     fd = fresh_tool()
     studies, proposals = tmp / "studies", tmp / "proposals"
-    meta = tmp / "metadata.json"
-    meta.write_text(json.dumps({"subject": {"record": "toy"}, "items": [
+    meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
         {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
-        for i in range(1, 11) for y in (2030, 2031)]}))
+        for i in range(1, 11) for y in (2030, 2031)]})
 
     def propose(name: str, **k) -> Path:
         out = proposals / f"{name}.yaml"
@@ -511,14 +510,17 @@ def _selftest_release(tmp: Path, check) -> None:
     csv = source / "monthly.csv"
     csv.write_text(as_stood)
     appended = as_stood + "A,2026-08,0.9100\nA,2026-09,0.9200\nA,2026-10,0.9300\n"  # the provider's update, in place
-    meta = tmp / "metadata.yaml"
-    fd.cmd_describe(fd.A(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
-                         what="a made-up monthly series", release="next-update", cadence="monthly", out=str(meta)))
+    meta = fd.describe_here(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
+                            what="a made-up monthly series", release="next-update", cadence="monthly", stac=str(tmp / "described"), place="global")
+    # the provider's catalog, which the opening asks once the dates say the release can be out: it lists the release's months
+    published = neighbour("stac").as_stac(tmp / "published", {"subject": {"record": "toy-monthly"}, "items": [
+        {"id": "A-2026-08-to-10", "series": "A", "start": "2026-08-01", "end": "2026-10-31", "count": 3}]})
 
     def propose(name: str, **k) -> Path:
         out = tmp / "proposals" / f"{name}.yaml"
         fd.cmd_propose(fd.A(metadata=str(meta), what="the next monthly updates", why="they come after every month explored",
-                            unfair="a reprocessing of the old months would make it unfair", studies=str(studies), out=str(out), **k))
+                            unfair="a reprocessing of the old months would make it unfair", studies=str(studies), out=str(out),
+                            catalog=str(published), **k))
         return out
 
     prop = propose("next-update", kind="next-release", release="next-update", periods=3)
@@ -1678,6 +1680,12 @@ def selftest() -> int:
         check("a declined note needs its reason",
               _refuses(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="declined", ref=None, comment=None)))
         cmd_resolve(study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/9", comment=None))
+        check("a note is never deleted and is resolved once: a second resolution is refused, and accepted, the word a study used before "
+              "0.35.0, is not a disposition (a note is drafted, linked or declined)",
+              "resolved once" in _refusal(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/10", comment=None))
+              and "is one of drafted, linked, declined" in _refusal(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="accepted",
+                                                                                          ref="https://example.invalid/pr/10", comment=None))
+              and [e["data"]["disposition"] for e in study.events() if e["kind"] == "note.resolved"] == ["linked"])
         check("a study that is not a system trial cannot close as one",
               "only a system trial does" in _refusal(cmd_close, study, close("system-trial-accepted")))
         check("a study whose lock and signature were typed at a command line cannot close as a signed finding, of either kind",
@@ -2360,7 +2368,7 @@ def selftest() -> int:
         beside = tmp / "tool-copy"
         beside.mkdir()
         shutil.copyfile(TOOL, beside / "sf.py")
-        for kept_ in ("_start.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
+        for kept_ in ("_start.py", "common.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
             shutil.copyfile(TOOL.parent / kept_, beside / kept_)
         shutil.copytree(TOOL.parent / "parts" / "sf", beside / "parts" / "sf")  # and its parts, run where they stood
         for name in ("json", "argparse", "hashlib", "ctypes", "signal"):
@@ -2845,6 +2853,14 @@ def selftest() -> int:
         check("a note whose file is deleted keeps its words: the curation list restores them from the study log",
               listed["text"] == "the words of the note" and "restored" in listed
               and any("NOTE-001" in r and "keeps its words" in r for r in check_log(study)["remarks"]))
+        cmd_note(study, A(kind="stale", about="recipes/y.md", text="the words as raised", evidence=None, by="agent:review"))
+        nf = study.d / "notes" / "NOTE-002.json"
+        nf.write_text(json.dumps({**json.loads(nf.read_text()), "status": "closed", "text": "other words"}))
+        cmd_curation_list(study, A())
+        edited = (json.loads((study.d / "curation-list.json").read_text())["by_subject"].get("recipes/y.md") or [{}])[0]
+        check("a note file edited after it was raised, to say it is closed, does not hide the note: the curation list gives it in the "
+              "log's words and says the file is not the one the log names",
+              edited.get("id") == "NOTE-002" and edited.get("text") == "the words as raised" and "not the file the log names" in edited.get("restored", ""))
 
         # the system trial's own pieces, when the gain method ships with the tool
         kit = REPO / "methods" / "gain"

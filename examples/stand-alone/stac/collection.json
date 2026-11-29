@@ -1,0 +1,46 @@
+{
+ "type": "Collection",
+ "stac_version": "1.1.0",
+ "stac_extensions": [],
+ "id": "two-sensor-second",
+ "description": "Monthly files of the two-sensor record, passes listed by the provider: metadata only, no measured value. The counts of 2024 are the passes in record-2024.json, which each 2024 Item names by checksum; those of 2025 are the passes the provider lists for the year that is not yet opened, which has no file here. The data names no position: its Items carry no geometry, and the Collection's spatial extent is the whole globe, which STAC requires.",
+ "license": "other",
+ "extent": {
+  "spatial": {
+   "bbox": [
+    [
+     -180.0,
+     -90.0,
+     180.0,
+     90.0
+    ]
+   ]
+  },
+  "temporal": {
+   "interval": [
+    [
+     "2024-01-01T00:00:00Z",
+     "2025-12-31T23:59:59Z"
+    ]
+   ]
+  }
+ },
+ "sf:subject": {
+  "record": "two-sensor",
+  "sensor": "second"
+ },
+ "sf:written_by": "by hand, from the provider's listing of passes; this is the description an agent proposes the fresh data from (tools/fresh_data.py propose)",
+ "links": [
+  {
+   "rel": "root",
+   "href": "./collection.json",
+   "type": "application/json"
+  },
+  {
+   "rel": "items",
+   "href": "./items.ndjson",
+   "type": "application/x-ndjson",
+   "title": "the Items, one on each line (NDJSON is not a form of STAC core)"
+  }
+ ]
+}

@@ -3,12 +3,12 @@
 
 # ---- the person's so what on a reviewed lead -------------------------------
 def so_what_declared(factory=None) -> dict:
-    """The definition's `procedure.so_what` block: who answers, by which route, through which harness, for which repository."""
+    """The definition's `procedure.so_what` block: who answers, by which route, and, for a comment, through which harness and
+    for which repository (the definition's `procedure.platform`)."""
     try:
-        block = sf.definition_of(Path(factory or sf.FACTORY))["procedure"].get("so_what")
+        return common.so_what_declared(sf.definition_of(Path(factory or sf.FACTORY)))
     except (Refused, KeyError, TypeError, AttributeError):
         return {}
-    return block if isinstance(block, dict) else {}
 
 
 def so_what_standing(ev: list, e: dict | None, live: dict | None = None) -> str | None:
@@ -278,7 +278,7 @@ def so_what_harness(declared: dict):
     try:
         return sf.harness_of(str(declared.get("harness") or ""))
     except Refused:
-        raise Refused("the definition names no harness for the so what that can ask a platform (`procedure.so_what.harness`)")
+        raise Refused("the definition names no harness for the so what that can ask a platform (`procedure.platform.harness`)")
 
 
 def cmd_verify_so_what(x: Exploration, a) -> None:

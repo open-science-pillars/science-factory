@@ -38,7 +38,6 @@ _start = __file__.replace("\\", "/").rpartition("/")[0] + "/../../../tools/_star
 exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse
-import datetime as dt
 import fnmatch
 import json
 import os
@@ -51,6 +50,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent  # the repository: this file is in factory/harnesses/<harness>/
+common = neighbour("common")  # what the tools share: the time
 
 
 def never_seen(role: str, root: Path) -> list:
@@ -100,7 +100,7 @@ def run(role: str, task: str, record: Path, claude: str, root: Path = ROOT) -> i
             return 2
     record.parent.mkdir(parents=True, exist_ok=True)
     Path(f"{record}.task.md").write_text(task)
-    started = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = common.now()
     try:
         done = subprocess.run([claude, "-p", "--agent", role, "--output-format", "json"], input=task, cwd=root,
                               capture_output=True, text=True)
@@ -117,7 +117,7 @@ def run(role: str, task: str, record: Path, claude: str, root: Path = ROOT) -> i
     Path(f"{record}.answer.md").write_text(answer + ("\n" if not answer.endswith("\n") else ""))
     Path(f"{record}.run.json").write_text(json.dumps({
         "role": role, "harness": "claude-code", "started_from": f".claude/agents/{role}.md", "fresh_context": True,
-        "models": models, "started": started, "finished": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "models": models, "started": started, "finished": common.now(),
         "turns": out.get("num_turns"), "failed": failed, "claude_session": out.get("session_id")}, indent=1) + "\n")
     print(answer)
     if failed:

@@ -70,6 +70,8 @@ else:
     class Refused(Exception):
         pass
 
+common = neighbour("common")  # what the tools share: checksums
+
 STAC_VERSION = "1.1.0"
 FILE_EXT = "https://stac-extensions.github.io/file/v2.1.0/schema.json"
 MULTIHASH_SHA256 = "1220"  # sha2-256, 32 bytes: the multihash prefix the File Info extension's file:checksum carries
@@ -87,19 +89,7 @@ MEDIA = {".csv": "text/csv", ".tsv": "text/tab-separated-values", ".json": "appl
          ".parquet": "application/vnd.apache.parquet", ".nc": "application/netcdf", ".txt": "text/plain"}
 
 
-def sha_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
-
-
-def sha_file(p) -> str | None:
-    p = Path(p)
-    if not p.is_file():
-        return None
-    h = hashlib.sha256()
-    with p.open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            h.update(block)
-    return h.hexdigest()
+sha_bytes, sha_file = common.sha_bytes, common.sha_file  # a file's read in blocks
 
 
 def multihash(sha_hex: str) -> str:
@@ -340,7 +330,7 @@ def parse_bbox(text) -> list | None:
 
 
 def to_metadata(desc: dict, drop=()) -> dict:
-    """The description in the fresh-data tool's own form (subject, items, files, releases), with what is STAC's beside it.
+    """The description in the shape the fresh-data tool reads (subject, items, files, releases), with what is STAC's beside it.
     Only the fields a proposal may read are read. A property or an asset field it does not know may hold a measured value
     (cloud cover, a band's statistics), so it is refused unless it is named in `drop`, and then left unread and listed."""
     drop = {d.strip() for d in drop if str(d).strip()}
@@ -386,11 +376,9 @@ def to_metadata(desc: dict, drop=()) -> dict:
         entry = {"id": it["id"]}
         if span:
             entry["start"], entry["end"] = span[0].isoformat(), span[1].isoformat()
-        for k, mk in (("sf:series", "series"), ("sf:site", "site"), ("sf:region", "region"), ("sf:release", "release")):
-            if isinstance(props.get(k), str):
+        for k, mk in (("sf:series", "series"), ("sf:site", "site"), ("sf:region", "region"), ("sf:release", "release"), ("sf:count", "count")):
+            if props.get(k) is not None:  # passed on as it is: the fresh-data tool refuses a count that is not a whole number, a name that is not text
                 entry[mk] = props[k]
-        if isinstance(props.get("sf:count"), int) and not isinstance(props.get("sf:count"), bool) and props["sf:count"] >= 0:
-            entry["count"] = props["sf:count"]
         out_items.append(entry)
         assets = assets_of(it)
         stac_items[it["id"]] = {"start": entry.get("start"), "end": entry.get("end"), "bbox": item_bbox(it), "assets": assets}

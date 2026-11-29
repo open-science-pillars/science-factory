@@ -708,7 +708,7 @@ def selftest() -> int:
        blocked("coordinating", "Write", file_path=f"{x}/looks/a.py") and blocked("coordinating", "Write", file_path="notes.md")
        and blocked("coordinating", "Write", file_path=f"{x}/review/r.md") and blocked("coordinating", "Write", file_path=f"{x}/request.md")
        and blocked("coordinating", "Write", file_path=f"{x}/lead.yaml")
-       and not any(blocked("coordinating", "Write", file_path=f"examples/w/{n}") for n in ("request.md", "fit.yaml", "so-what-question.yaml", "data/metadata.yaml")))
+       and not any(blocked("coordinating", "Write", file_path=f"examples/w/{n}") for n in ("request.md", "fit.yaml", "so-what-question.yaml", "data/stac/collection.json", "data/stac/items.ndjson")))
     ok("analysis may correct the wording of its lead, and no other role may",
        not blocked("analysis", "Bash", command=f"uv run tools/explore.py correct --exploration {x} --by agent:analysis --old a --new b --why c")
        and blocked("review", "Bash", command=f"uv run tools/explore.py correct --exploration {x} --by agent:review --old a --new b --why c"))
@@ -904,7 +904,7 @@ def selftest() -> int:
             (tmp / "factory" / "agents" / role_ / "agent.md").write_text((ROOT / "factory" / "agents" / role_ / "agent.md").read_text())
         (tmp / "factory" / "factory.yaml").write_text((ROOT / "factory" / "factory.yaml").read_text())
         (tmp / "tools").mkdir(exist_ok=True)
-        for tool_ in ("_start.py", "sf.py", "fence.py", "check_factory.py", "check_roles.py", "explore.py"):
+        for tool_ in ("_start.py", "common.py", "sf.py", "fence.py", "check_factory.py", "check_roles.py", "explore.py"):
             (tmp / "tools" / tool_).write_text((ROOT / "tools" / tool_).read_text())
         for part_ in (ROOT / "tools" / "parts").glob("*/*.py"):  # the parts of the study and exploring tools, beside them
             (tmp / "tools" / "parts" / part_.parent.name).mkdir(parents=True, exist_ok=True)

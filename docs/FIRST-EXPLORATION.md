@@ -33,7 +33,7 @@ Read the pages it lists first. Here all are drafts, signed by nobody.
 Before you look, choose the data that will check what you find, from a description of it, never the data:
 
 ```
-uv run tools/fresh_data.py propose --metadata examples/stand-alone/metadata.yaml \
+uv run tools/fresh_data.py propose --metadata examples/stand-alone/stac/collection.json \
   --kind later-period --from 2025-01-01 --until 2025-12-31 \
   --what "the whole of 2025, both sensors" \
   --why "only 2024 has been looked at, and the same two sensors keep running" \
@@ -41,7 +41,7 @@ uv run tools/fresh_data.py propose --metadata examples/stand-alone/metadata.yaml
   --by $ME --out $X/fresh-data.yaml --studies $W/studies
 ```
 
-It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that: the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside.
+The description is a STAC Collection with one Item for each month, metadata only: each 2024 Item names the record's file by checksum, and 2025 has no file yet. The tool reads STAC and nothing else; to describe data of your own, `uv run tools/fresh_data.py describe --csv <file> --date-column <dates> --stac <a new folder>` writes one (the skill `propose-fresh-data` says more). It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that: the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside.
 
 ```
 uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \

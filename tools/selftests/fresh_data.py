@@ -11,16 +11,31 @@ class A:
                               "draw_over": None, "model": "selftest-model", "by": "agent:analysis", "studies": None, **k})
 
 
+def describe_here(**k) -> Path:
+    """`describe --stac`, as another tool's self-test runs it in that tool's own environment: where pystac is not installed
+    there (the study tool's, the exploring tool's), what it writes is not validated, as tools/stac.py's `write_description`
+    writes it when asked not to; this tool's own self-test validates what describe writes. Returns the Collection's path.
+    Not part of the tool."""
+    st, kept = _stac(), _stac().validate_objects
+    try:
+        import pystac  # noqa: F401
+    except ImportError:
+        st.validate_objects = lambda objs: {"problems": [], "how": "not validated (a self-test run where pystac is not installed)"}
+    try:
+        cmd_describe(A(**k))
+    finally:
+        st.validate_objects = kept
+    return Path(k["stac"]) / "collection.json"
+
+
 def _metadata(tmp: Path) -> Path:
     items = []
     for site in ("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"):
         for year in (2023, 2024):
             items.append({"id": f"{site}-{year}", "site": site, "region": "north" if site < "S06" else "south",
                           "start": f"{year}-01-01", "end": f"{year}-12-31", "count": 40 + int(site[1:]), "release": "v1"})
-    m = tmp / "metadata.json"
-    m.write_text(json.dumps({"what": "test sites", "subject": {"record": "synthetic"}, "items": items,
-                             "releases": [{"name": "v2", "date": "2027-03-01", "expected_items": 20, "expected_count": 900}]}))
-    return m
+    return _stac().as_stac(tmp / "metadata", {"what": "test sites", "subject": {"record": "synthetic"}, "items": items,
+                                              "releases": [{"name": "v2", "date": "2027-03-01", "expected_items": 20, "expected_count": 900}]})
 
 
 def selftest() -> int:
@@ -44,16 +59,17 @@ def selftest() -> int:
         studies = tmp / "studies"
         base = dict(metadata=str(meta), what="w", why="y", unfair="u", studies=str(studies))
         # what the proposing step may read
-        values = tmp / "values.json"
-        values.write_text(json.dumps({"subject": {"record": "synthetic"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02", "elevation": 3.2}]}))
+        values = _stac().as_stac(tmp / "values", {"subject": {"record": "synthetic"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02"}]})
+        with_value = json.loads((values.parent / "items" / "a.json").read_text())
+        with_value["properties"]["elevation"] = 3.2
+        (values.parent / "items" / "a.json").write_text(json.dumps(with_value))
         check("a file that carries a measured value (a key that is not metadata) is refused, and the key is named",
               "`elevation`" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(values)})))
         data = tmp / "record.json"
         data.write_text(json.dumps({"what": "a record", "window": {}, "units": "m", "rows": [{"t": "2024-01-01", "h": 1.0}]}))
         check("a data file passed as metadata is refused before anything is counted",
               "this looks like data" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(data)})))
-        sneaky = tmp / "sneaky.json"
-        sneaky.write_text(json.dumps({"subject": {"r": "s"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02", "count": 2.71}]}))
+        sneaky = _stac().as_stac(tmp / "sneaky", {"subject": {"r": "s"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02", "count": 2.71}]})
         check("a count that is not a whole number (a value in a count's place) is refused",
               "whole number" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(sneaky)})))
         opened = []
@@ -74,8 +90,8 @@ def selftest() -> int:
             watching["on"] = False
         own = [p for p in opened if not p.startswith((os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix)))
                and not p.endswith((".py", ".pyc", ".so"))]
-        check("the proposing step opens one file to read, the metadata, and nothing beside it (watched by an audit hook)",
-              own and set(own) == {str(meta.resolve())})
+        check("the proposing step opens the files of the STAC description to read, and nothing beside them (watched by an audit hook)",
+              own and set(own) == {str(meta.resolve())} | {str(f.resolve()) for f in (meta.parent / "items").glob("*.json")})
         # the words are required
         check("a proposal without the reason it suits the question, or without what would make it unfair, is refused",
               "`--why`" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "why": " "}))
@@ -98,9 +114,8 @@ def selftest() -> int:
               cond["test_size"]["fresh_items"] == 10 and cond["test_size"]["working_items"] == 10 and cond["set_aside_as"] == "a period of contrasting conditions"
               and cond["rule"] == {"from": "2023-01-01", "until": "2023-12-31"}
               and "ends on a date too" in refused(propose, A(kind="contrasting-conditions", from_="2023-01-01", **base)))
-        rmeta = tmp / "records.json"
-        rmeta.write_text(json.dumps({"what": "two instruments", "subject": {"record": "synthetic"}, "items": [
-            {"id": f"{s}-{y}", "series": s, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for s in ("gauge", "radar") for y in (2023, 2024)]}))
+        rmeta = _stac().as_stac(tmp / "records", {"what": "two instruments", "subject": {"record": "synthetic"}, "items": [
+            {"id": f"{s}-{y}", "series": s, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for s in ("gauge", "radar") for y in (2023, 2024)]})
         rec = propose(A(kind="another-record", records="radar", **{**base, "metadata": str(rmeta)}))["proposal"]
         check("a different instrument or record keeps the items of the records it names and leaves the rest to explore; it names one",
               rec["members"] == ["radar-2023", "radar-2024"] and rec["test_size"]["working_items"] == 2 and rec["set_aside_as"] == "a different instrument or record"
@@ -191,30 +206,36 @@ def selftest() -> int:
         old_kind.write_text(yaml.safe_dump({**nxt, "rule": {"release": "v2"}}))
         check("a proposal of the next release that fixes no cut-off (as the tool wrote one before) has a problem",
               any("fixes no cut-off" in q for q in problems(old_kind)))
-        badfile = tmp / "badfile.json"
-        badfile.write_text(json.dumps({"subject": {"r": "s"}, "files": [{"name": "a.csv", "sha256": "abc"}],
-                                       "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02"}]}))
-        check("a file in the metadata is named with its sha256, 64 hexadecimal digits", "sha256" in refused(read_metadata, badfile))
+        badfile = _stac().as_stac(tmp / "badfile", {"subject": {"r": "s"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02"},
+                                                                                     {"id": "b", "start": "2024-02-01", "end": "2024-02-02"}]})
+        sha1 = json.loads((badfile.parent / "items" / "a.json").read_text())
+        sha1["assets"] = {"data": {"href": "a.csv", "roles": ["data"], "file:checksum": "1114" + "ab" * 20}}  # a sha-1 multihash
+        (badfile.parent / "items" / "a.json").write_text(json.dumps(sha1))
+        bp = propose(A(kind="later-period", from_="2024-02-01", **{**base, "metadata": str(badfile)}))["proposal"]
+        check("a file in the description binds only by its sha256: an asset whose checksum is not a sha2-256 multihash binds nothing, "
+              "and the proposal lists its Item as having no checksum", "files" not in bp["rule"] and sorted(bp["stac"]["without_checksums"]) == ["a", "b"]
+              and "ITEMS WITH NO CHECKSUM" in "\n".join(in_words(bp)) and "files" not in read_metadata(badfile)["meta"])
         # a single long file released monthly, described from its date column
         csvf = tmp / "monthly.csv"
         csvf.write_text("Source,Year,Mean\n" + "".join(f"{src},{y}-{m:02d},{7 + m / 1000:.4f}\n" for src in ("NOAA", "NASA")
                                                         for y in (2023, 2024, 2025) for m in range(1, 13) if (y, src) != (2025, "NASA") and (y, m) <= (2025, 7)))
-        cmeta = tmp / "described.yaml"
         cmd_describe(A(csv=str(csvf), date_column="Year", series_column="Source", period="year", subject="record=toy-temperature",
-                       what="a toy monthly record", release="next-update", cadence="monthly", out=str(cmeta)))
-        cm = yaml.safe_load(cmeta.read_text())
-        check("describe writes one item for each series and year from the date column, with counts, the file by sha256 and the release with its cadence",
+                       what="a toy monthly record", release="next-update", cadence="monthly", stac=str(tmp / "described"), place="global"))
+        cmeta = tmp / "described" / "collection.json"
+        cm = read_metadata(cmeta)["meta"]
+        check("describe writes one Item for each series and year from the date column, with counts, the file by sha256 and the release with its cadence",
               [(i["id"], i["count"], i["end"]) for i in cm["items"] if i["series"] == "NOAA"] == [("NOAA-2023", 12, "2023-12-31"), ("NOAA-2024", 12, "2024-12-31"),
                                                                                                 ("NOAA-2025", 7, "2025-07-31")]
-              and cm["files"] == [{"name": "monthly.csv", "sha256": sha_file(csvf), "rows": 12 * 4 + 7}]
+              and cm["files"] == [{"name": "monthly.csv", "sha256": sha_file(csvf)}] and sum(i["count"] for i in cm["items"]) == 12 * 4 + 7
               and cm["releases"][0]["cadence"] == "monthly" and cm["releases"][0]["after"] == "2025-07-31")
-        check("describe keeps no other column: no measured value is in the metadata it writes", "7.00" not in cmeta.read_text())
+        check("describe keeps no other column: no measured value is in the description it writes",
+              all("7.00" not in f.read_text() and "Mean" not in f.read_text() for f in (tmp / "described").rglob("*.json")))
         num = tmp / "numeric.csv"
         num.write_text("Source,Year,Mean\nA,2024-01,0.5\n")
         check("describe refuses a series column that holds numbers: a series is named, not measured",
-              "holds numbers" in refused(describe, num, "Year", "Mean", "year"))
+              "holds numbers" in refused(describe_rows, num, "Year", "Mean", None, None))
         num.write_text("Source,Year,Mean\nA,January,0.5\n")
-        check("describe refuses a file whose date column does not read as dates", "no date" in refused(describe, num, "Year", "Source", "year"))
+        check("describe refuses a file whose date column does not read as dates", "no date" in refused(describe_rows, num, "Year", "Source", None, None))
         cbase = {**base, "metadata": str(cmeta)}
         lp = propose(A(kind="later-period", from_="2025-01-01", **cbase))["proposal"]
         check("a later period on a long series described by year works, without a derived copy of the metadata",
@@ -235,7 +256,7 @@ def selftest() -> int:
                                                                  (("A", 30.5, -91.2), ("B", 31.0, -92.0)) for y in (2024, 2025) for m in range(1, 13)))
         cat = tmp / "stac-gauges"
         cmd_describe(A(csv=str(gauges), date_column="time", series_column="site", period="year", subject="record=gauges", what="two gauges",
-                       release="next-year", cadence="monthly", out=None, stac=str(cat), lat_column="lat", lon_column="lon"))
+                       release="next-year", cadence="monthly", stac=str(cat), lat_column="lat", lon_column="lon"))
         col = json.loads((cat / "collection.json").read_text())
         item = json.loads((cat / "items" / "A-2025.json").read_text())
         check("describe writes a STAC Collection and one Item for each series and year, each with its start and end, its place from the "
@@ -251,9 +272,9 @@ def selftest() -> int:
         noplace.write_text("time,v\n2024-01-01,1\n2025-01-01,2\n")
         check("data with no position of its own is described only when the person states its place, the whole globe or none",
               "--place global" in refused(cmd_describe, A(csv=str(noplace), date_column="time", series_column=None, period="year", subject="r=x",
-                                                           what="w", out=None, stac=str(tmp / "np1")))
+                                                           what="w", stac=str(tmp / "np1")))
               and refused(cmd_describe, A(csv=str(noplace), date_column="time", series_column=None, period="year", subject="r=x", what="w",
-                                          out=None, stac=str(tmp / "np2"), place="none")) == ""
+                                          stac=str(tmp / "np2"), place="none")) == ""
               and json.loads((tmp / "np2" / "items" / "2024.json").read_text())["geometry"] is None
               and "bbox" not in json.loads((tmp / "np2" / "items" / "2024.json").read_text()))
         sbase = {**base, "metadata": str(cat / "collection.json")}
@@ -279,9 +300,12 @@ def selftest() -> int:
         check("a STAC property the proposing step does not read is refused, and a proposal names it when it is left unread",
               "eo:cloud_cover" in refused(propose, A(kind="later-period", from_="2025-01-01", **sbase))
               and propose(A(kind="later-period", from_="2025-01-01", drop_properties="eo:cloud_cover", **sbase))["proposal"]["stac"]["dropped_unread"] == ["eo:cloud_cover"])
-        check("`--bbox` and `--drop-properties` are refused for the factory's own metadata form, which has no place",
-              "no place" in refused(propose, A(kind="later-period", from_="2024-01-01", bbox="0,0,1,1", **base))
-              and "factory's own form" in refused(propose, A(kind="later-period", from_="2024-01-01", drop_properties="x", **base)))
+        own = tmp / "own-form.yaml"
+        own.write_text(yaml.safe_dump({"subject": {"record": "synthetic"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-12-31"}]}))
+        own_json = tmp / "own-form.json"
+        own_json.write_text(json.dumps({"subject": {"record": "synthetic"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-12-31"}]}))
+        check("a description in the factory's own form (subject and items, as YAML or JSON) is refused: STAC is the one description the tool reads",
+              all("not a STAC description" in refused(propose, A(kind="later-period", from_="2024-06-01", **{**base, "metadata": str(f)})) for f in (own, own_json)))
         pqd = tmp / "pq"
         pqd.mkdir()
         st = _stac()
@@ -291,7 +315,7 @@ def selftest() -> int:
                         f"{st.sql_text(str(pqd / f'{y}.parquet'))} (FORMAT parquet)")
         con.close()
         cmd_describe(A(files=[str(pqd / "2024.parquet"), str(pqd / "2025.parquet")], date_column="day", series_column=None, period="year",
-                       subject="record=pq", what="two Parquet files", out=None, stac=str(tmp / "stac-pq"), place="global", ndjson=True))
+                       subject="record=pq", what="two Parquet files", stac=str(tmp / "stac-pq"), place="global", ndjson=True))
         pcol = json.loads((tmp / "stac-pq" / "collection.json").read_text())
         pitems = [json.loads(ln) for ln in (tmp / "stac-pq" / "items.ndjson").read_text().splitlines()]
         check("Parquet files are described one Item each from their date column, as NDJSON when asked, with the whole globe stated as their place",

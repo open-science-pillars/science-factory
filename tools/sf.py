@@ -102,7 +102,7 @@ Commands, by stage. Each has one name.
                           practice, typed (--local-practice)
     note                  something missing or wrong, with evidence
     curation-list         open notes, for the curating agent
-    resolve               a note is accepted, linked or declined
+    resolve               a note is drafted, linked or declined
     scorecard             the definition's checks for this study
     contribution          who did each step, from the logs of the study
                           and the exploration it came from: a paragraph
@@ -213,6 +213,7 @@ import importlib.util  # noqa: E402
 
 
 fence = neighbour("fence")  # how a script the tool does not trust is run: a plan's commands here, a look in explore.py
+common = neighbour("common")  # what the tools share: checksums, the time, YAML read once a key, records, git by policy
 
 
 def fresh_tool():
@@ -330,16 +331,7 @@ class Refused(Exception):
     pass
 
 
-def now() -> str:
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def sha_text(s: str) -> str:
-    return hashlib.sha256(s.encode()).hexdigest()
-
-
-def sha_file(p: Path) -> str | None:
-    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+now, sha_text, sha_file = common.now, common.sha_text, common.sha_file
 
 
 def dig(obj, path: str):
@@ -369,10 +361,8 @@ def git(*args) -> subprocess.CompletedProcess | None:
     """Run git with the short list of variables every child of the tool gets (see PASSED_ON), so no GIT_
     variable and nothing else inherited can point it at another repository or at none. `--no-optional-locks`
     keeps a status query from writing to the repository."""
-    env = {k: os.environ[k] for k in passed_names()}
     try:
-        return subprocess.run(["git", "--no-optional-locks", *args], capture_output=True, text=True, env=env,
-                              stdin=subprocess.DEVNULL)
+        return common.git("--no-optional-locks", *args, policy="names", names=passed_names(), text=True, stdin=subprocess.DEVNULL)
     except OSError:
         return None
 
@@ -428,26 +418,11 @@ def window_of(w) -> dict | None:
     return {"start": a.isoformat(), "end": b.isoformat()} if a and b and a <= b else None
 
 
-class _NoDuplicateKeys(yaml.SafeLoader):
-    """YAML keeps the last of two equal keys and says nothing. A plan must say one thing, so a repeat is refused."""
-
-
-def _mapping(loader, node, deep=False):
-    seen = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        try:
-            repeated = key in seen
-            seen.add(key)
-        except TypeError:
-            raise Refused(f"analysis-plan.yaml uses something other than a word or a number as a key (line {key_node.start_mark.line + 1})")
-        if repeated:
-            raise Refused(f"analysis-plan.yaml gives the key `{key}` twice (the second time on line {key_node.start_mark.line + 1}); "
-                          "YAML would keep only the last one, so say it once")
-    return loader.construct_mapping(node, deep=True)
-
-
-_NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+# YAML keeps the last of two equal keys and says nothing. A plan must say one thing, so a repeat is refused.
+_NoDuplicateKeys = common.loader_refusing_repeats(
+    lambda key, line: Refused(f"analysis-plan.yaml gives the key `{key}` twice (the second time on line {line}); "
+                              "YAML would keep only the last one, so say it once"),
+    lambda line: Refused(f"analysis-plan.yaml uses something other than a word or a number as a key (line {line})"), deep=True)
 
 
 def load_plan_text(text: str) -> dict:
@@ -684,16 +659,8 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
 
 
 def cmd_resolve(study: Study, a) -> None:
-    """A note is never deleted: it is accepted, linked to where it went, or declined with a reason."""
-    if a.disposition not in ("accepted", "linked", "declined"):
-        raise Refused("the disposition is accepted, linked or declined")
-    if not any(e["kind"] == "note.raised" and e["data"]["id"] == a.note for e in study.events()):
-        raise Refused(f"{a.note} was never raised in this study")
-    if a.disposition == "declined" and not a.comment:
-        raise Refused("a declined note needs its reason (--comment)")
-    if a.disposition != "declined" and not a.ref:
-        raise Refused("an accepted or linked note needs where it went (--ref: a pull request, an issue, a concept path)")
-    study.append(a.by, "note.resolved", {"id": a.note, "disposition": a.disposition, "ref": a.ref, "comment": a.comment})
+    """A note is never deleted: it is drafted, linked to where it already is, or declined with a reason (tools/parts/sf/shared.py)."""
+    resolve_note(study, study.events(), a, study.append, "study")
     print(f"{a.note}: {a.disposition}")
 
 
@@ -861,8 +828,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts_report(study, live),
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
             "done": done, **(here or {"stage": "complete"}), "fit": " ".join(fit_in_words(study.last("fit.noted"))[:2]),
-            "open_notes": sorted({e["data"]["id"] for e in study.events() if e["kind"] == "note.raised"}
-                                 - {e["data"]["id"] for e in study.events() if e["kind"] == "note.resolved"})}
+            "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
 def acts_report(study: Study, live: dict | None = None) -> dict:
@@ -1272,7 +1238,6 @@ def run_checks(study: Study, factory: Path, posted: list | None = None) -> dict:
             listed = {f["id"] for fl in json.loads(lf.read_text())["by_subject"].values() for f in fl}
         except (ValueError, KeyError, TypeError, AttributeError):
             listed = set()
-    raised = {e["data"]["id"] for e in ev if e["kind"] == "note.raised"}
     opened = None if not finished else True
     kinds = {
         "log-checks-out": rep["status"] != INVALID,
@@ -1284,7 +1249,7 @@ def run_checks(study: Study, factory: Path, posted: list | None = None) -> dict:
         "review-recorded": opened and bool(rep["reviews"]),
         "acts-recorded-by-people": all(is_act_by_people(e) for e in ev if e["kind"] in ACTS_BY_PEOPLE) and (
             True if any(e["kind"] in ACTS_BY_PEOPLE for e in ev) else None),
-        "notes-on-curation-list": (raised - {e["data"]["id"] for e in ev if e["kind"] == "note.resolved"}) <= listed,
+        "notes-on-curation-list": {e["data"]["id"] for e in open_notes(ev)} <= listed,
         "overclaiming": {"pending": None, "pass": True, "warn": "warn"}[(study_overclaiming(study, factory, ev) or {"result": "pending"})["result"]],
     }
     out = {}
@@ -1390,11 +1355,10 @@ def started_from_a_look() -> str | None:
 
 
 def refuse_inside_a_look() -> None:
-    why = started_from_a_look()
+    why = common.inside_a_look(fence, ". A script the tools run works on data; it does not call the tools of this package, and nothing it "
+                               "leaves running does either. Each tool is called by a role, under its own name, outside any look and any step")
     if why:
-        raise Refused(f"this command was started from inside a look or a step of a plan ({why}). A script the tools run works on "
-                      "data; it does not call the tools of this package, and nothing it leaves running does either. Each tool is "
-                      "called by a role, under its own name, outside any look and any step")
+        raise Refused(why)
 
 
 DESCRIBE = {'start': 'a study exists; with --request, the request it answers is bound to it by checksum',
@@ -1413,7 +1377,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'signature': 'the steward signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), or, for practice, typed (--local-practice)',
     'note': 'something missing or wrong, with evidence',
     'curation-list': 'open notes, for the curating agent',
-    'resolve': 'a note is accepted, linked or declined',
+    'resolve': 'a note is drafted, linked or declined',
     'scorecard': "the definition's checks for this study", 'log-change': 'a change to the definition, with its prediction',
     'fit': "the coordinating agent's fit note at intake: how well the question suits agents, a verdict, and what it needs from a person; advice that blocks nothing",
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
@@ -1497,11 +1461,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("attach", cmd_attach, by, (["--file"], {"required": True}))
     add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, record_merge, platform_rec,
         (["--decision"], {"default": None, "help": "signed or declined; a recorded merge takes it from the merged request"}))
-    add("note", cmd_note, by, (["--kind"], {"required": True}), (["--about"], {"required": True}),
-        (["--text"], {"required": True}), (["--evidence"], {"default": None}))
+    add("note", cmd_note, by, *NOTE_OPTIONS)
     add("curation-list", cmd_curation_list)
-    add("resolve", cmd_resolve, by, comment, (["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
-        (["--disposition"], {"required": True}), (["--ref"], {"default": None}))
+    add("resolve", cmd_resolve, by, *RESOLVE_OPTIONS)
     add("close", cmd_close, by, comment, anchor, (["--outcome"], {"required": True}), (["--cite"], {"default": None}))
     add("status", cmd_status, proc, (["--finding"], {"action": "store_true",
                                                      "help": "print the finding in force under a first line that says how the study's two acts stand now"}))
