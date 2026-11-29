@@ -160,10 +160,19 @@ FENCE = re.compile(r"^(`{3,}|~{3,})")
 NO_STEWARD_LIST = "not checked against any steward list"  # said beside a signer wherever no list of stewards is read (A6-11)
 
 
+# HTML elements whose text Markdown shows as code, or never shows as text at all: a line inside one is an example or a program,
+# never a signature (A7-03). Each is taken out from its opening tag to its closing tag, or to the page's end when it is not closed.
+CODE_ELEMENTS = re.compile(r"(?is)<(pre|code|samp|kbd|tt|var|xmp|listing|plaintext|script|style|textarea|template|noscript|math|svg)"
+                           r"(?=[\s/>])[^>]*>.*?(</\1\s*>|$)")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.S)  # a code span, within one paragraph
+
+
 def signature_text(body: str) -> str:
-    """The part of a page's body where a signature line may stand: outside every fenced code block (``` or ~~~, closed by
-    the same run or a longer one, or by the page's end) and every HTML comment. A line quoted in a code block or a comment is
-    an example of the format, never a signature (A6-11). A `Signed-by:` line stands at the start of its line, unindented."""
+    """The part of a page's body where a signature line may stand: plain text outside every fenced code block (``` or ~~~,
+    closed by the same run or a longer one, or by the page's end), every HTML comment, every HTML element Markdown shows as
+    code or does not show as text (<pre>, <code>, <script>, <style> and the like, closed or not, A7-03) and every code span. A
+    line quoted in any of them is an example of the format, never a signature (A6-11). A `Signed-by:` line stands at the start
+    of its line, unindented, so no line of an indented code block (four spaces or a tab) can be one."""
     body = re.sub(r"(?s)<!--.*?(-->|$)", "", body or "")
     out, fence = [], None
     for ln in body.split("\n"):
@@ -176,7 +185,12 @@ def signature_text(body: str) -> str:
                 fence = None
             continue
         out.append(ln)
-    return "\n".join(out)
+    text = "\n".join(out)
+    while True:  # an element inside another, or a comment opened inside an element, is taken out with what holds it
+        shorter = CODE_ELEMENTS.sub("", CODE_SPAN.sub("", text))
+        if shorter == text:
+            return text
+        text = shorter
 
 
 def signed_by(fm: dict, body: str = "") -> tuple:

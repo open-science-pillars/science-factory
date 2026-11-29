@@ -275,6 +275,27 @@ def selftest(checker: Path | None) -> int:
            "checked against any steward list", sig3["signed-for-real.md"] == (True, ["human:throwaway-placeholder"])
            and "signed-for-real.md" in real3 and NO_STEWARD_LIST in trust(real3["signed-for-real.md"]))
 
+        # A7-03: a Signed-by line inside an HTML <pre> block signed a page (and inside <code>, <script>, <style>, a code span)
+        four = tmp / "base-four"
+        four.mkdir()
+        head = "---\ntype: recipe\nstatus: stable\n---\n\n# The third sensor drift, {}\n\n"
+        html = {"in-pre.md": f"<pre>\n{fmt}\n</pre>\n", "in-pre-upper.md": f"<PRE class=\"x\">\n{fmt}\n</PRE >\n",
+                "in-pre-unclosed.md": f"<pre>\n\n{fmt}\n", "in-code.md": f"<code>\n{fmt}\n</code>\n",
+                "in-script.md": f"<script>\n{fmt}\n</script>\n", "in-style.md": f"<style>\n{fmt}\n</style>\n",
+                "in-textarea.md": f"<textarea>\n{fmt}\n</textarea>\n", "in-pre-in-div.md": f"<div><pre>\n{fmt}\n</pre></div>\n",
+                "in-a-code-span.md": f"text `` an example\n{fmt}\nof the format ``\n", "indented-by-a-tab.md": f"\t{fmt}\n",
+                "in-comment-after-pre.md": f"<pre>x</pre>\n<!-- \n{fmt}\n-->\n"}
+        for n_, t_ in html.items():
+            (four / n_).write_text(head.format(n_[:-3]) + t_)
+        (four / "signed-after-pre.md").write_text(head.format("after pre") + f"<pre>\nan example\n</pre>\n\n`one` and `two`\n\n{fmt}\n")
+        sig4 = {n_: signed_by(*front_matter(four / n_)) for n_ in [*html, "signed-after-pre.md"]}
+        found4 = {Path(c["file"]).name: c for c in about("What is the third sensor drift?", [four], limit=25)}
+        ok("A7-03: a Signed-by line inside an HTML <pre> block (any case, with attributes, closed or not, inside a <div>), a <code>, "
+           "<script>, <style> or <textarea> element, a code span over several lines, a tab-indented line or a comment after a block is no signature",
+           not any(sig4[n_][0] for n_ in html) and "in-pre.md" in found4 and "NOT SIGNED" in trust(found4["in-pre.md"]))
+        ok("A7-03: a Signed-by line in plain text after a closed <pre> block and code spans still signs a stable page",
+           sig4["signed-after-pre.md"] == (True, ["human:throwaway-placeholder"]))
+
         def parses(words: list) -> bool:
             try:
                 with contextlib.redirect_stderr(io.StringIO()):
