@@ -276,7 +276,7 @@ def _exploration_to_review(tmp: Path, ws: Path, name: str = "X1"):
     data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
                                 "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "x": m * 1.0, "y": m * 2.0} for m in range(1, 13)]}))
     request = _file(tmp, f"request-{name}.md", "# Request\n\nDoes y follow x, and where does it not?\n")
-    explore.cmd_start(x, A(by="agent:analysis-x", request=str(request), id=name, subject=f"record=toy,case={name}",
+    explore._start_typed(x, A(by="agent:analysis-x", request=str(request), id=name, subject=f"record=toy,case={name}",
                            set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="Does y follow x?"))
     explore.cmd_reviewer(x, A(by="agent:coordinating-x", reviewer="agent:review-x"))
     explore.cmd_known(x, A(by="agent:analysis-x", bundle=[]))

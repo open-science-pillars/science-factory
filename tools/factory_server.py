@@ -119,15 +119,14 @@ ALLOW = {
     ("fresh_data.py", "describe"): {"options": {"--csv", "--date-column", "--series-column", "--period", "--subject", "--what", "--release",
                                                 "--cadence", "--out", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
                                                 "--license"}, "flags": {"--ndjson"}},
-    ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--release", "--periods",
+    ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
                                                "--drop-properties", "--bbox", "--catalog", "--registry"}},
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
     ("extensions.py", "list"): {"options": {"--factory"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
-                                          "--how", "--set-aside-window", "--set-aside-sites", "--set-aside-release", "--release-cut-off",
-                                          "--set-aside-path", "--fresh-data", "--why", "--working", "--working-data", "--working-window",
+                                          "--set-aside-path", "--fresh-data", "--working", "--working-data", "--working-window",
                                           "--studies"}},
 }
 # What no entry may ever name: the acts by people, their verification, an opening, a promotion, a change to the
@@ -382,8 +381,10 @@ TOOLS = [
            "date_column": _s("describe"), "series_column": _s("describe"), "period": _s("describe: year or month"),
            "subject": _s("describe: key=value,key=value"), "cadence": _s("describe: the release's cadence"),
            "metadata": _s("propose: the metadata file below the workspace"),
-           "kind": _s("propose: next-release, later-period, another-site or random"), "from": _s("propose, later-period: YYYY-MM-DD"),
-           "until": _s("propose, later-period"), "sites": _s("propose, another-site"), "regions": _s("propose, another-site"),
+           "kind": _s("propose: one of the kinds of tools/fresh_data.py (next-release, later-period, contrasting-conditions, another-site, "
+                       "another-record, forecasts-scored-later, random)"), "from": _s("propose, a period's first day: YYYY-MM-DD"),
+           "until": _s("propose, the end of that period"), "sites": _s("propose, another-site"), "regions": _s("propose, another-site"),
+           "records": _s("propose, another-record: the series or release names, separated by commas"),
            "release": _s("the release's name"), "periods": {"type": "integer", "description": "propose, next-release"},
            "fraction": {"type": "number", "description": "propose, random"}, "draw_over": _s("propose, random: site or id"),
            "what": _s("exactly what data, in words"), "why": _s("propose: why it suits the question"),
@@ -396,19 +397,17 @@ TOOLS = [
            "catalog": _s("propose, STAC: where the catalog is asked (below the workspace, or a STAC API's https address)"),
            "registry": {"type": "boolean", "description": "propose, STAC: ask the registry the server was given (--registry) first"}},
           ["step", "what"]),
-    _tool("start_exploration", "Start an exploration (tools/explore.py start): the data set aside first, exactly as declared, and the working "
-          "data the looks may be given. It runs no look.",
+    _tool("start_exploration", "Start an exploration (tools/explore.py start): the data set aside first, exactly as its proposal of the fresh "
+          "data says, and the working data the looks may be given. It runs no look.",
           {"workspace": WS, "id": _s("the exploration's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
-           "request": _s("the request file below the workspace, such as requests/NAME.md"), "subject": _s("key=value,key=value"),
-           "how": _s("how the data is held out, in the tool's words (a later period, ...)"), "set_aside_window": _s("START:END"),
-           "set_aside_sites": _s("sites, separated by commas"), "set_aside_release": _list("releases or records set aside"),
-           "release_cut_off": _s("with a new release: the last date of the data as it stands"),
-           "set_aside_path": _list("where set-aside data would land, below the workspace"),
-           "fresh_data": _s("the proposal (propose_fresh_data) this start sets aside, below the workspace"),
-           "why": _s("why this is the data to set aside"), "working": _s("what will be explored, in words"),
+           "request": _s("the request file below the workspace, such as requests/NAME.md"),
+           "fresh_data": _s("the proposal (propose_fresh_data) this start sets aside, below the workspace: its kind, window, sites or release, "
+                            "cut-off, subject and reason are what is set aside"),
+           "subject": _s("key=value,key=value, the proposal's own (it is checked against it)"),
+           "set_aside_path": _list("where set-aside data would land, below the workspace"), "working": _s("what will be explored, in words"),
            "working_data": _list("files or folders below the workspace that hold the data to explore"), "working_window": _s("START:END"),
            "boundary_from": _list("wiki pages the boundary was read from, as knowledge returns them"), "by": BY, "model": MODEL},
-          ["id", "question", "request", "subject", "why", "working", "working_data", "by", "model"]),
+          ["id", "question", "request", "fresh_data", "working", "working_data", "by", "model"]),
 ]
 TOOL_NAMES = [t["name"] for t in TOOLS]
 
@@ -795,7 +794,7 @@ class Server:
             argv = ["fresh_data.py", "propose", f"--metadata={inside(ws.root, a['metadata'], 'metadata')}", f"--kind={a['kind']}",
                     f"--what={a['what']}", f"--why={a['why']}", f"--unfair={a['unfair']}", f"--by={by}", f"--model={model}",
                     f"--out={inside(ws.root, out, 'out')}", f"--studies={ws.root / 'studies'}"]
-            argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("from", "until", "sites", "regions", "release", "periods", "fraction", "draw_over",
+            argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("from", "until", "sites", "regions", "records", "release", "periods", "fraction", "draw_over",
                                                                   "drop_properties", "bbox") if a.get(k) not in (None, "")]
             if a.get("catalog"):
                 argv += [f"--catalog={a['catalog'] if re.match(r'^https://', str(a['catalog'])) else inside(ws.root, a['catalog'], 'catalog')}"]
@@ -817,20 +816,19 @@ class Server:
         x = inside(ws.root, f"explorations/{xid}", "the exploration")
         if (x / "exploration-log.jsonl").exists() or (x.exists() and not x.is_dir()):
             raise Refusal(f"explorations/{xid} is already started: an exploration is started once")
-        if not (a.get("set_aside_window") or a.get("set_aside_sites") or a.get("set_aside_release")):
-            raise Refusal("an exploration started here declares what is set aside (set_aside_window, set_aside_sites or set_aside_release) "
+        if not a.get("fresh_data"):
+            raise Refusal("an exploration started here sets aside a proposal of the fresh data (fresh_data, from propose_fresh_data) "
                           "before anything is looked at")
         working = a.get("working_data") or []
         if not working:
             raise Refusal("working_data names the data the looks may be given")
         argv = ["explore.py", "start", f"--exploration={x}", f"--by={by}", f"--model={model}", f"--id={xid}", f"--question={a['question']}",
-                f"--request={inside(ws.root, a['request'], 'request')}", f"--subject={a['subject']}", f"--why={a['why']}",
-                f"--working={a['working']}", f"--studies={ws.root / 'studies'}"]
+                f"--request={inside(ws.root, a['request'], 'request')}", f"--working={a['working']}", f"--studies={ws.root / 'studies'}"]
+        if a.get("subject"):
+            argv.append(f"--subject={a['subject']}")
         argv += [f"--working-data={inside(ws.root, p, 'working_data')}" for p in working]
         argv += [f"--set-aside-path={inside(ws.root, p, 'set_aside_path')}" for p in a.get("set_aside_path") or []]
-        argv += [f"--set-aside-release={r}" for r in a.get("set_aside_release") or []]
-        if a.get("fresh_data"):
-            argv.append(f"--fresh-data={inside(ws.root, a['fresh_data'], 'fresh_data')}")
+        argv.append(f"--fresh-data={inside(ws.root, a['fresh_data'], 'fresh_data')}")
         for page in a.get("boundary_from") or []:
             if self.wiki is None:
                 raise Refusal("boundary_from names wiki pages, and this server was started without a wiki")
@@ -838,8 +836,7 @@ class Server:
             if not f.is_file() or f.suffix != ".md":
                 raise Refusal(f"no such page in the wiki: {page}")
             argv.append(f"--boundary-from={f}")
-        argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("how", "set_aside_window", "set_aside_sites", "release_cut_off", "working_window")
-                 if a.get(k) not in (None, "")]
+        argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("working_window",) if a.get(k) not in (None, "")]
         return [run_tool(argv, ws.root)], {"says": "started: from here the tool refuses a look that names what was set aside. The looks, the "
                                                    "lead and its review are the agents' work through the tools; the so what is a person's, on GitHub"}
 

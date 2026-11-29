@@ -41,17 +41,15 @@ uv run tools/fresh_data.py propose --metadata examples/stand-alone/metadata.yaml
   --by $ME --out $X/fresh-data.yaml --studies $W/studies
 ```
 
-It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that:
+It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that: the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside.
 
 ```
 uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \
   --question "How closely does the second sensor follow the reference?" \
-  --request $W/request.md --subject record=two-sensor,sensor=second \
-  --how "a later period" --set-aside-window 2025-01-01:2025-12-31 \
-  --why "the following year; only 2024 has been looked at" \
+  --request $W/request.md --fresh-data $X/fresh-data.yaml \
   --boundary-from openwiki/the-two-sensor-record.md \
   --working "the 2024 record" --working-window 2024-01-01:2024-12-31 \
-  --working-data $W/data --fresh-data $X/fresh-data.yaml
+  --working-data $W/data
 ```
 
 From here on the tool refuses a look that names 2025. Before the start the coordinator wrote `fit.yaml` from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml`: a verdict (`good-fit`, `fit-with-a-person-steering`, `poor-fit`) and what the work needs from a person. It is advice, blocks nothing, and is recorded before the first look:

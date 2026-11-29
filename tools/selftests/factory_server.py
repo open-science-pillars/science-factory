@@ -65,7 +65,7 @@ def selftest() -> int:
                                         "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "x": m * 1.0, "y": m * 2.0} for m in range(1, 13)]}))
             req = tmp / "request-x1.md"
             req.write_text("# Request\n\nDoes y follow x, and where does it not?\n")
-            explore.cmd_start(x, A(by="agent:analysis-x", request=str(req), id="X1", subject="record=toy,case=X1",
+            explore._start_typed(x, A(by="agent:analysis-x", request=str(req), id="X1", subject="record=toy,case=X1",
                                    set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="Does y follow x?"))
             fit = tmp / "fit.yaml"
             fit.write_text("answer_is: checkable\ndata_at_hand: 'yes'\nmostly: computation\nperson_must_supply: the difference that matters\n"
@@ -97,7 +97,7 @@ def selftest() -> int:
             sf.cmd_request_lock(s1, SA(by="agent:coordinating"))
             # XN: a marimo notebook look whose page was exported, an interactive figure
             x3 = explore.Exploration(alpha / "explorations" / "XN")
-            explore.cmd_start(x3, A(by="agent:analysis-x", request=str(req), id="XN", subject="record=toy,case=XN",
+            explore._start_typed(x3, A(by="agent:analysis-x", request=str(req), id="XN", subject="record=toy,case=XN",
                                     set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="How many rows are there?"))
             explore.cmd_known(x3, A(by="agent:analysis-x", bundle=[]))
             (x3.d / "looks").mkdir(exist_ok=True)
@@ -201,22 +201,21 @@ def selftest() -> int:
                        by="agent:analysis-s", model="selftest-model", out="proposals/X5-fresh-data.yaml", registry=True),
                   call(77, "registry_check", workspace="alpha", proposal="proposals/X5-fresh-data.yaml"),
                   call(80, "start_exploration", workspace="alpha", id="X2", question="Does y follow x over 2024?", request="requests/R1.md",
-                       subject="record=toy,case=X2", how="a later period", set_aside_window="2025-01-01:2025-12-31",
-                       fresh_data="proposals/X2-fresh-data.yaml", why="the following year --by=" + people + " --local-practice",
-                       working="the 2024 record", working_data=["data/X2"], working_window="2024-01-01:2024-12-31",
+                       subject="record=toy,case=X2", fresh_data="proposals/X2-fresh-data.yaml",
+                       working="the 2024 record --by=" + people + " --local-practice", working_data=["data/X2"], working_window="2024-01-01:2024-12-31",
                        boundary_from=["the-toy-record.md"], by="agent:analysis-s", model="selftest-model"),
                   call(81, "start_exploration", workspace="alpha", id="X2", question="Again?", request="requests/R1.md", subject="a=b",
-                       set_aside_window="2025-01-01:2025-12-31", why="w", working="w", working_data=["data/X2"], by="agent:analysis-s", model="m"),
+                       fresh_data="proposals/X2-fresh-data.yaml", working="w", working_data=["data/X2"], by="agent:analysis-s", model="m"),
                   call(82, "start_exploration", workspace="alpha", id="X3", question="Nothing set aside?", request="requests/R1.md", subject="a=b",
-                       why="w", working="w", working_data=["data/X2"], by="agent:analysis-s", model="m"),
-                  call(83, "start_exploration", workspace="alpha", id="X4", question="q?", request="requests/R1.md", subject="a=b", why="w", working="w",
+                       working="w", working_data=["data/X2"], by="agent:analysis-s", model="m"),
+                  call(83, "start_exploration", workspace="alpha", id="X4", question="q?", request="requests/R1.md", subject="a=b", working="w",
                        working_data=["data/X2"], by="agent:analysis-s", model="m", nothing_set_aside="none"),
                   call(84, "start_exploration", workspace="alpha", id="X5", question="q?", request="requests/R1.md", subject="a=b",
-                       set_aside_window="2025-01-01:2025-12-31", why="w", working="w", working_data=["data/X2"], by=people, model="m"),
+                       fresh_data="proposals/X2-fresh-data.yaml", working="w", working_data=["data/X2"], by=people, model="m"),
                   call(85, "start_exploration", workspace="alpha", id="X6", question="q?", request="requests/R1.md", subject="a=b",
-                       set_aside_window="2025-01-01:2025-12-31", why="w", working="w", working_data=["/etc"], by="agent:analysis-s", model="m"),
+                       fresh_data="proposals/X2-fresh-data.yaml", working="w", working_data=["/etc"], by="agent:analysis-s", model="m"),
                   call(86, "start_exploration", workspace="alpha", id="X7", question="q?", request="requests/R1.md", subject="a=b",
-                       set_aside_window="2025-01-01:2025-12-31", why="w", working="w", working_data=["data/X2"], by="agent:analysis-s", model="m",
+                       fresh_data="proposals/X2-fresh-data.yaml", working="w", working_data=["data/X2"], by="agent:analysis-s", model="m",
                        local_practice=True)]
         audit = tmp / "audit.jsonl"
         env = {k: v for k, v in os.environ.items() if k not in TOKENS}
@@ -467,8 +466,8 @@ def selftest() -> int:
         check("start_exploration starts the exploration as the agent, with its model recorded, setting aside the proposal's window",
               not err(80) and first.get("actor") == "agent:analysis-s" and first.get("model") == "selftest-model"
               and first.get("data", {}).get("set_aside", {}).get("window") == {"start": "2025-01-01", "end": "2025-12-31"})
-        check("an option typed inside a value stays a value: the reason is recorded word for word and no practice act appears",
-              first.get("data", {}).get("set_aside", {}).get("why", "").endswith("--local-practice") and people not in json.dumps(
+        check("an option typed inside a value stays a value: the working data's description is recorded word for word and no practice act appears",
+              ((first.get("data", {}).get("set_aside", {}).get("working") or {}).get("description") or "").endswith("--local-practice") and people not in json.dumps(
                   [json.loads(ln).get("actor") for ln in x2.read_text().splitlines()] if x2.is_file() else [people]))
         check("start_exploration refuses a second start, nothing set aside, a person, working data outside the workspace, and the "
               "options no tool lists", all(err(i) for i in (81, 82, 83, 84, 85, 86)) and not any((alpha / "explorations" / n).exists() for n in ("X3", "X4", "X5", "X6", "X7")))

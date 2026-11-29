@@ -17,6 +17,76 @@ class A:
         self.__dict__.update(kw)
 
 
+# The self-tests' way to start an exploration from what they name in words (a later period's window, sites, a release and
+# its cut-off), now that a start sets aside only a proposal: the metadata that says it is written here, the proposal is
+# made from it by tools/fresh_data.py and recorded beside the workspace's studies, and the start is given the proposal.
+# A start that names a proposal or nothing set aside is passed on as it is. Not part of the tool.
+TYPED_KINDS = {"a later period": "later-period", "sites never opened": "another-site", "a new release": "next-release",
+               "a random set aside": "random", "a period of contrasting conditions": "contrasting-conditions",
+               "a different instrument or record": "another-record", "forecasts scored later": "forecasts-scored-later"}
+
+
+@contextlib.contextmanager
+def _as_refused(theirs):
+    """The fresh-data tool's refusal, as this tool's, so that a check reads it the way it reads the start's."""
+    try:
+        yield
+    except theirs as r:
+        raise Refused(str(r))
+
+
+def _start_typed(x, a) -> None:
+    import io
+    typed = {k: getattr(a, k, None) for k in ("how", "set_aside_window", "set_aside_sites", "set_aside_release", "release_cut_off", "why")}
+    if getattr(a, "fresh_data", None) or getattr(a, "nothing_set_aside", None):
+        return cmd_start(x, a)
+    how, w = typed["how"] or "a later period", typed["set_aside_window"]
+    kind = TYPED_KINDS.get(how, how)
+    need = (fresh_tool().KINDS.get(kind) or (None, None, None, None))[3]
+    if need == "window" and not w:
+        return cmd_start(x, a)  # nothing names what is set aside: the start's own refusal
+    subject = parse_subject(a.subject) if a.subject else {"case": "none"}
+    items, releases, extra = [], [], {}
+    if need == "window":
+        start_, _, end_ = str(w).partition(":")
+        day0 = (dt.date.fromisoformat(start_) - dt.timedelta(days=1)).isoformat()
+        items = [{"id": "working", "start": "2000-01-01", "end": day0, "count": 10}]
+        if kind != "forecasts-scored-later":
+            items.append({"id": "fresh", "start": start_, "end": end_ or start_, "count": 10})
+        extra = {"from_": start_, "until": end_ or None}
+    elif need == "sites":
+        names = [s.strip() for s in str(typed["set_aside_sites"] or "").split(",") if s.strip()]
+        items = [{"id": "working-site", "site": "WORKING-SITE", "start": "2024-01-01", "end": "2024-12-31", "count": 10}] + [
+            {"id": f"site-{s}", "site": s, "start": "2024-01-01", "end": "2024-12-31", "count": 10} for s in names]
+        extra = {"sites": ",".join(names)}
+    elif kind == "next-release":
+        name = (typed["set_aside_release"] or ["next"])[0]
+        cut = typed["release_cut_off"]
+        items = [{"id": "working", "start": "2000-01-01", "end": cut} if cut else {"id": "working", "count": 10}]
+        releases = [{"name": name, **({"after": cut} if cut else {}), "cadence": "monthly"}]
+        extra = {"release": name}
+    elif kind == "another-record":
+        names = list(typed["set_aside_release"] or [])
+        items = [{"id": "working", "series": "working-record", "start": "2024-01-01", "end": "2024-12-31"}] + [
+            {"id": f"record-{r}", "series": r, "start": "2024-01-01", "end": "2024-12-31"} for r in names]
+        extra = {"records": ",".join(names)}
+    else:  # random, and a way that is no kind: the proposal's own refusal, or the start's
+        items = [{"id": f"i{n}", "site": f"S{n}", "start": "2024-01-01", "end": "2024-12-31"} for n in range(10)]
+    ws = x.d.parent.parent
+    meta = ws / "metadata-for-the-self-test" / f"{x.d.name}-{len(list((ws / 'metadata-for-the-self-test').glob('*.json'))) if (ws / 'metadata-for-the-self-test').is_dir() else 0}.json"
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps({"what": "metadata the self-test writes for one start", "subject": subject, "items": items,
+                                **({"releases": releases} if releases else {})}))
+    out = meta.with_suffix(".yaml")
+    fd = fresh_tool()
+    with contextlib.redirect_stdout(io.StringIO()), _as_refused(fd.Refused):
+        fd.cmd_propose(fd.A(metadata=str(meta), kind=kind, what="what the start names", why=typed["why"] if typed["why"] is not None else "the next period, never read",
+                            unfair="u", studies=str(ws / "studies"), out=str(out),
+                            by="agent:tester-analysis", model="selftest-model", **extra))
+    a.fresh_data = str(out)
+    return cmd_start(x, a)
+
+
 def _refusal(fn, *args) -> str:
     try:
         fn(*args)
@@ -75,7 +145,7 @@ def selftest() -> int:
         def fresh(name: str, reviewer: str | None = "agent:tester-review", **kw) -> Exploration:
             x = Exploration(work / "explorations" / name)
             kw.setdefault("working_data", [str(data)])  # the one file of working data these explorations declare
-            quiet(cmd_start, x, A(request=str(req), id=name, **kw))
+            quiet(_start_typed, x, A(request=str(req), id=name, **kw))
             if reviewer:  # the coordinating step names the reviewer before any lead exists
                 quiet(cmd_reviewer, x, A(by="agent:tester-coordinating", reviewer=reviewer))
             return x
@@ -103,11 +173,11 @@ def selftest() -> int:
         try:
             xm = Exploration(tmp / "work-models" / "explorations" / "E-MODEL")
             ok("an agent that names no model cannot start an exploration: no event is written (the command line refuses before anything is)",
-               "names the model that wrote it" in said(cmd_start, xm, A(request=str(req), id="E-MODEL")) and xm.events() == [])
+               "names the model that wrote it" in said(_start_typed, xm, A(request=str(req), id="E-MODEL")) and xm.events() == [])
             shutil.rmtree(xm.d, ignore_errors=True)
             shutil.rmtree(tmp / "work-models" / "studies", ignore_errors=True)
             xm.model = "claude-sonnet-5-5"
-            quiet(cmd_start, xm, A(request=str(req), id="E-MODEL"))
+            quiet(_start_typed, xm, A(request=str(req), id="E-MODEL"))
             ok("an agent's event in the exploration log records the model its caller declared, and status shows it",
                xm.events()[0]["model"] == "claude-sonnet-5-5" and stage_of(xm)["models_recorded"]["by_actor"] == {xm.events()[0]["actor"]: ["claude-sonnet-5-5"]})
             xm.model = None
@@ -131,16 +201,18 @@ def selftest() -> int:
 
         # ---- the start: data is set aside first -------------------------------------------------------
         x0 = Exploration(work / "explorations" / "E-NONE")
-        ok("start is refused when nothing is set aside", "names a window" in said(cmd_start, x0, A(request=str(req), set_aside_window=None)))
+        ok("start is refused when nothing is set aside: it names a proposal of the fresh data or says why nothing can be",
+           "says what it sets aside before it looks" in said(_start_typed, x0, A(request=str(req), set_aside_window=None)))
         ok("a refused start writes nothing", not x0.log.exists() and not (work / "studies" / "openings.jsonl").exists())
-        ok("start is refused when the way of holding out is not one of the listed ways",
-           "how the data is held out" in said(cmd_start, x0, A(request=str(req), how="my own way")))
+        ok("start is refused when the way of holding out is not one of the listed ways: no proposal is made of a kind the one list lacks",
+           "`--kind` is one of" in said(_start_typed, x0, A(request=str(req), how="my own way")) and not x0.log.exists())
         ok("start is refused when the working window overlaps what is set aside",
-           "overlap" in said(cmd_start, x0, A(request=str(req), working_window="2025-01-01:2025-12-31")))
-        ok("start is refused without a request", "request" in said(cmd_start, x0, A(request=None)))
-        ok("start is refused without a reason for what is set aside", "why" in said(cmd_start, x0, A(request=str(req), why="")))
-        ok("start is refused when the question is not a question", "not a question" in said(cmd_start, x0, A(request=str(req), question="Look at A")))
-        ok("start is refused for a name that is not an actor", "actor" in said(cmd_start, x0, A(request=str(req), by="someone")))
+           "overlap" in said(_start_typed, x0, A(request=str(req), working_window="2025-01-01:2025-12-31")))
+        ok("start is refused without a request", "request" in said(_start_typed, x0, A(request=None)))
+        ok("start is refused without a reason for what is set aside: the proposal it sets aside is not made without one",
+           "`--why` is written in words" in said(_start_typed, x0, A(request=str(req), why="")) and not x0.log.exists())
+        ok("start is refused when the question is not a question", "not a question" in said(_start_typed, x0, A(request=str(req), question="Look at A")))
+        ok("start is refused for a name that is not an actor", "actor" in said(_start_typed, x0, A(request=str(req), by="someone")))
         # ---- the fresh data proposed from metadata (tools/fresh_data.py) and set aside at the start --------
         fdt = fresh_tool()
         fwork = tmp / "work-fresh"  # a record of its own, so these starts touch nothing the checks below read
@@ -155,36 +227,44 @@ def selftest() -> int:
             quiet(fdt.cmd_propose, fdt.A(metadata=str(meta), what="w", why="y", unfair="u", studies=str(fwork / "studies"), out=str(out), **k))
             return out
         xr = Exploration(fwork / "explorations" / "E-RANDOM")
-        ok("a random set aside cannot be typed: without the tool's proposal (`--fresh-data`) the start is refused",
-           "never chosen by anybody" in said(cmd_start, xr, A(request=str(req), how="a random set aside", set_aside_window=None,
-                                                              set_aside_sites="USGS-01000001", subject="reach_id=R9,gauge=G9"))
-           and not xr.log.exists())
+        typed_ = io.StringIO()
+        with contextlib.redirect_stderr(typed_):
+            try:
+                build_parser().parse_args(["start", "--exploration", str(xr.d), "--by", "agent:x", "--id", "E", "--question", "q?", "--request", str(req),
+                                           "--subject", "reach_id=R9,gauge=G9", "--how", "a random set aside", "--set-aside-sites", "USGS-01000001"])
+                typed_code = None
+            except SystemExit as gone:
+                typed_code = gone.code
+        ok("a random set aside cannot be typed: the start has no option that names what is set aside, only `--fresh-data`, so a typed one "
+           "is refused before anything runs", typed_code == 2 and "unrecognized arguments" in typed_.getvalue() and not xr.log.exists())
         rp = proposal("random", kind="random", fraction=0.3)
         pool = fdt.load(rp)["draw"]["drawn_from"]
         ok("A4-06: a random set aside is drawn at the lock of a confirming study, so an exploration cannot start on one: whatever sites it "
            "names, the members are not drawn yet, and nothing is started",
-           all("drawn only at the lock" in said(cmd_start, xr, A(request=str(req), how="a random set aside", set_aside_window=None,
+           all("drawn only at the lock" in said(_start_typed, xr, A(request=str(req), how="a random set aside", set_aside_window=None,
                                                                    subject="reach_id=R9,gauge=G9", set_aside_sites=sites, fresh_data=str(rp)))
                for sites in (",".join(pool[:3]), ",".join(pool[1:4]), ",".join(pool)))
            and not xr.log.exists())
         lp = proposal("later", kind="later-period", from_="2026-01-01")
         xl = Exploration(fwork / "explorations" / "E-LATER")
-        ok("a proposal is set aside as it was proposed: a later period with another window than the proposal's is refused",
-           "not the later period the proposal names" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(lp),
-                                                                              set_aside_window="2025-06-01:", working_window=None)))
-        ok("and so is a proposal of another kind than the way the start holds data out",
-           "is set aside as" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(rp),
-                                                      set_aside_window="2026-01-01:", working_window=None)))
+        ok("a proposal is set aside for its own subject: a start that names another subject is refused, and nothing is started",
+           "is not the subject of the proposal" in said(_start_typed, xl, A(request=str(req), subject="reach_id=R8,gauge=G8", fresh_data=str(lp),
+                                                                           working_window=None)) and not xl.log.exists())
         lp2 = tmp / "proposals" / "later-edited.yaml"
         lp2.write_text(lp.read_text().replace("what: w", "what: a wider window, edited by hand"))
         ok("a proposal edited after the tool wrote it is refused at the start: it is not on the record beside the studies",
-           "not on the record" in said(cmd_start, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(lp2),
-                                                        set_aside_window="2026-01-01:", working_window=None)))
+           "not on the record" in said(_start_typed, xl, A(request=str(req), subject="reach_id=R9,gauge=G9", fresh_data=str(lp2),
+                                                        working_window=None)))
+        ok("a proposal is set aside as it was proposed: the start takes its window, subject and reason from it, and nothing typed",
+           said(_start_typed, xl, A(request=str(req), subject=None, fresh_data=str(lp), working_window=None, set_aside_window="2025-06-01:",
+                                    why="a reason typed beside the proposal")) == ""
+           and xl.set_aside()["window"]["start"] == "2026-01-01" and xl.set_aside()["window"].get("open_ended")
+           and xl.set_aside()["why"] == "y" and xl.set_aside()["subject"] == {"reach_id": "R9", "gauge": "G9"})
         early = tmp / "held" / "later.json"
         early.parent.mkdir()
         early.write_text("{}")
         ok("start is refused when the set-aside data is already in the workspace",
-           "already here" in said(cmd_start, x0, A(request=str(req), set_aside_path=[str(early)])))
+           "already here" in said(_start_typed, x0, A(request=str(req), set_aside_path=[str(early)])))
         early.unlink()
         x = fresh("E-1", set_aside_path=[str(early)])
         record = work / "studies" / "openings.jsonl"
@@ -196,9 +276,9 @@ def selftest() -> int:
                and ln.get("window") == {"start": "2024-01-01", "end": "2024-12-31"} for ln in lines))
         ok("the set-aside line carries no `key`, so the study tool does not count the set-aside data as opened",
            all("key" not in ln for ln in lines if ln.get("kind") == "set-aside"))
-        ok("a second start in the same directory is refused", "already started" in said(cmd_start, x, A(request=str(req))))
+        ok("a second start in the same directory is refused", "already started" in said(_start_typed, x, A(request=str(req))))
         ok("a second exploration cannot set aside a window the first one explored",
-           "cannot be set aside" in said(cmd_start, Exploration(work / "explorations" / "E-AGAIN"),
+           "cannot be set aside" in said(_start_typed, Exploration(work / "explorations" / "E-AGAIN"),
                                          A(request=str(req), set_aside_window="2024-06-01:2024-12-31", working_window="2023-01-01:2023-12-31")))
         ok("the request is bound by checksum", x.started()["data"]["request"]["sha"] == sf.sha_file(req))
 
@@ -248,7 +328,7 @@ def selftest() -> int:
            "not a look" in look(x, ["{python}", str(HERE / "sf.py"), "lock", "--study", "s", "--by", "human:someone"])
            and "not a look" in look(x, ["uv", "run", str(HERE / "explore.py"), "review", "--exploration", str(x.d), "--by", "agent:other", "--verdict", "no-holes-found", "--file", "x"]))
         ok("another exploration of the same subject cannot explore what this one set aside",
-           "another does not explore" in said(cmd_start, Exploration(work / "explorations" / "E-REACH"),
+           "another does not explore" in said(_start_typed, Exploration(work / "explorations" / "E-REACH"),
                                               A(request=str(req), set_aside_window="2027-01-01:2027-12-31", working_window="2025-05-01:2025-12-31")))
         xo = fresh("E-OTHER", set_aside_window="2027-01-01:2027-12-31", working_window="2023-01-01:2023-12-31")
         known(xo)
@@ -277,8 +357,9 @@ def selftest() -> int:
         site_file.write_text(json.dumps({"gauge": "g7", "rows": []}))
         ok("a look that names a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, "--gauge", "G7"]))
         ok("a look on a data file that holds a set-aside site is refused", "set aside" in look(xs, ["{python}", ss, str(site_file)]))
-        ok("a new release set aside without a cut-off is refused: a release that arrives as rows of the same file carries no mark",
-           "--release-cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-REL-0"), A(
+        ok("a new release set aside without a cut-off is refused: a release that arrives as rows of the same file carries no mark, and a "
+           "proposal whose metadata cannot fix the cut-off is not made",
+           "the metadata cannot fix it" in said(_start_typed, Exploration(work / "explorations" / "E-REL-0"), A(
                request=str(req), id="E-REL-0", how="a new release", set_aside_window=None, set_aside_release=["PRODUCT_v3"], working_window=None,
                subject="reach_id=R3,gauge=G3", working_data=[str(data)])) and not (work / "explorations" / "E-REL-0").exists())
         xr = fresh("E-REL", how="a new release", set_aside_window=None, set_aside_release=["PRODUCT_v3"], working_window=None,
@@ -298,10 +379,10 @@ def selftest() -> int:
         (monthly / "monthly.csv").write_text(rows)
         rel = dict(how="a new release", set_aside_window=None, set_aside_release=["next-update"], working_window=None, subject="reach_id=R70,gauge=G70")
         ok("a release whose cut-off is before what the working data holds is refused at the start: the data already goes past it",
-           "already holds dates past the cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-0"), A(
+           "already holds dates past the cut-off" in said(_start_typed, Exploration(work / "explorations" / "E-CUT-0"), A(
                request=str(req), id="E-CUT-0", working_data=[str(monthly)], release_cut_off="2024-06-30", **rel)))
         ok("and so is a working window that runs past the cut-off",
-           "past the cut-off" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-0"), A(
+           "past the cut-off" in said(_start_typed, Exploration(work / "explorations" / "E-CUT-0"), A(
                request=str(req), id="E-CUT-0", working_data=[str(monthly)], release_cut_off="2024-12-31", **{**rel, "working_window": "2024-01-01:2025-06-30"})))
         xc = fresh("E-CUT", working_data=[str(monthly)], release_cut_off="2024-12-31", **rel)
         known(xc)
@@ -361,17 +442,17 @@ def selftest() -> int:
            "was not in the working data when the exploration started" in look(xc, ["{python}", sc, str(monthly / "extra.csv")]))
         (monthly / "extra.csv").unlink()
         ok("another exploration of the same subject cannot explore past the cut-off of the release set aside",
-           "another does not explore" in said(cmd_start, Exploration(work / "explorations" / "E-CUT-2"), A(
+           "another does not explore" in said(_start_typed, Exploration(work / "explorations" / "E-CUT-2"), A(
                request=str(req), id="E-CUT-2", **{**rel, "set_aside_release": ["a-later-update"], "working_window": "2024-01-01:2025-06-30"},
                release_cut_off="2025-06-30", working_data=[str(monthly)])))
         (monthly / "monthly.csv").write_text(rows + "A,2025-01,9.9\n")  # the release arrives in place
-        no_window = said(cmd_start, Exploration(work / "explorations" / "E-CUT-3"), A(
+        no_window = said(_start_typed, Exploration(work / "explorations" / "E-CUT-3"), A(
             request=str(req), id="E-CUT-3", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window=None,
             subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)]))
-        other_name = said(cmd_start, Exploration(work / "explorations" / "E-CUT-4"), A(
+        other_name = said(_start_typed, Exploration(work / "explorations" / "E-CUT-4"), A(
             request=str(req), id="E-CUT-4", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window=None,
             subject="record=the-same-file-by-another-name", why="a site nobody uses", working_data=[str(monthly)]))
-        elsewhere = said(cmd_start, Exploration(work / "explorations" / "E-CUT-5"), A(
+        elsewhere = said(_start_typed, Exploration(work / "explorations" / "E-CUT-5"), A(
             request=str(req), id="E-CUT-5", how="sites never opened", set_aside_window=None, set_aside_sites="NOWHERE-1", working_window="2020-01-01:2025-12-31",
             subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)], studies=str(tmp / "other-studies")))
         (monthly / "monthly.csv").write_text(rows)
@@ -392,16 +473,24 @@ def selftest() -> int:
                                      studies=str(fwork / "studies"), out=str(rp_)))
         rstart = dict(request=str(req), how="a new release", set_aside_window=None, set_aside_release=["next-update"], working_window=None,
                       subject="reach_id=R71,gauge=G71", fresh_data=str(rp_), studies=str(fwork / "studies"))
-        ok("a proposal of the next release fixes the cut-off from the metadata, and a start with another cut-off is refused",
-           fdt.load(rp_)["rule"]["cut_off"] == "2024-12-31" and "is not the one the proposal fixed" in said(
-               cmd_start, Exploration(fwork / "explorations" / "E-RP-0"), A(id="E-RP-0", working_data=[str(monthly)], release_cut_off="2024-11-30", **rstart)))
+        typed_ = io.StringIO()
+        with contextlib.redirect_stderr(typed_):
+            try:
+                build_parser().parse_args(["start", "--exploration", str(fwork / "explorations" / "E-RP-0"), "--by", "agent:x", "--id", "E-RP-0", "--question", "q?",
+                                           "--request", str(req), "--fresh-data", str(rp_), "--release-cut-off", "2024-11-30"])
+                typed_code = None
+            except SystemExit as gone:
+                typed_code = gone.code
+        ok("a proposal of the next release fixes the cut-off from the metadata, and a start with another cut-off is refused: the start has "
+           "no option for one", fdt.load(rp_)["rule"]["cut_off"] == "2024-12-31" and typed_code == 2 and "unrecognized arguments" in typed_.getvalue()
+           and not (fwork / "explorations" / "E-RP-0").exists())
         other = tmp / "other-monthly"
         other.mkdir()
         (other / "monthly.csv").write_text(rows.replace("A,2024-03,0.3", "A,2024-03,0.4"))
         ok("a start whose working file is not the file the metadata described, by checksum, is refused",
-           "not the file the metadata describes" in said(cmd_start, Exploration(fwork / "explorations" / "E-RP-0"), A(id="E-RP-0", working_data=[str(other)], **rstart)))
+           "not the file the metadata describes" in said(_start_typed, Exploration(fwork / "explorations" / "E-RP-0"), A(id="E-RP-0", working_data=[str(other)], **rstart)))
         xrp = Exploration(fwork / "explorations" / "E-RP")
-        quiet(cmd_start, xrp, A(id="E-RP", working_data=[str(monthly)], **rstart))
+        quiet(_start_typed, xrp, A(id="E-RP", working_data=[str(monthly)], **rstart))
         ok("with the proposal, the start takes the cut-off it fixed and binds the file the metadata described",
            xrp.set_aside()["cut_off"] == "2024-12-31" and xrp.set_aside()["bound"][0]["sha256"] == sf.sha_file(monthly / "monthly.csv"))
         # ---- Parquet working data, read by its dates; DuckDB inside a look; the Items of a STAC description bound by checksum ----
@@ -493,7 +582,7 @@ def selftest() -> int:
         (stdir / "working" / "extra.csv").unlink()
         shutil.copyfile(l25, stdir / "working" / "second-copy.csv")
         ok("a start whose working data holds a set-aside Item's file is refused",
-           "the file of the set-aside Item" in said(cmd_start, Exploration(work / "explorations" / "E-STAC-2"),
+           "the file of the set-aside Item" in said(_start_typed, Exploration(work / "explorations" / "E-STAC-2"),
                                                      A(request=str(req), id="E-STAC-2", working_data=[str(stdir / "working")], fresh_data=str(sprop))))
         (stdir / "working" / "second-copy.csv").unlink()
         # a site is written many ways: the fence reads the ways people type it (found by the hydrologist's review)
@@ -633,7 +722,8 @@ def selftest() -> int:
             study.plan_path.write_text(yaml.safe_dump({
                 "study": "STUDY-T", "question": ho["question"],
                 "data": {"working": "calendar 2024", "held_out": {"window": window, "pair": pair or {"reach_id": "R5", "gauge": "G5"},
-                                                                  "path": "data/held.json"}},
+                                                                  "path": "data/held.json",
+                                                                  "fresh_data": os.path.relpath(y.d / "hand-over" / "fresh-data.yaml", study.d)}},
                 "tests": {"held-out": {"fetch": ["{python}", "f.py"], "command": ["{python}", "c.py"], "receipt": "receipts/held-out.json"}}}))
 
         plan({"start": "2025-04-28", "end": "2026-04-27"})
@@ -772,7 +862,7 @@ def selftest() -> int:
         data_page.write_text("{}")
         w0 = Exploration(work / "explorations" / "E-5")
         ok("before data is set aside only knowledge is read: a data file given as the source of the boundary is refused",
-           "not a knowledge page" in said(cmd_start, w0, A(request=str(req), id="E-5", subject="reach_id=R8,gauge=G8", boundary_from=[str(data_page)])))
+           "not a knowledge page" in said(_start_typed, w0, A(request=str(req), id="E-5", subject="reach_id=R8,gauge=G8", boundary_from=[str(data_page)])))
         w = fresh("E-5", subject="reach_id=R8,gauge=G8", boundary_from=[str(page)])
         ok("the page the boundary was read from is recorded at the start, by checksum",
            w.set_aside()["boundary_read_from"][0]["sha256"] == sf.sha_file(page))
@@ -1547,10 +1637,10 @@ def selftest() -> int:
            + (f" (let through: {[n for n, hit in outside_refused.items() if not hit]})" if not all(outside_refused.values()) else ""),
            all(outside_refused.values()) and count(n4.events(), "look.run") == before_n)
         ok("N4: a place that holds the exploration, the studies or a set-aside path cannot be declared as working data, and neither can a place that is not there",
-           "holds the exploration itself" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(work)]))
-           and "set-aside path" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"),
+           "holds the exploration itself" in said(_start_typed, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(work)]))
+           and "set-aside path" in said(_start_typed, Exploration(work / "explorations" / "E-N4W"),
                                         A(request=str(req), id="E-N4W", working_data=[str(tmp / "to-come")], set_aside_path=[str(tmp / "to-come" / "next.json")]))
-           and "names nothing that exists" in said(cmd_start, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(tmp / "nowhere")]))
+           and "names nothing that exists" in said(_start_typed, Exploration(work / "explorations" / "E-N4W"), A(request=str(req), id="E-N4W", working_data=[str(tmp / "nowhere")]))
            and not (work / "explorations" / "E-N4W" / "exploration-log.jsonl").exists())
         inside_refused = {}
         for name, body in shapes.items():  # the second line: the same files, put inside the exploration by hand
@@ -1607,7 +1697,7 @@ def selftest() -> int:
             repo = tmp / "repo"
             gx = Exploration(repo / "explorations" / "E-G")
             (repo / "explorations").mkdir(parents=True)
-            quiet(cmd_start, gx, A(request=str(req), id="E-G", subject="reach_id=R18,gauge=G18"))
+            quiet(_start_typed, gx, A(request=str(req), id="E-G", subject="reach_id=R18,gauge=G18"))
             quiet(cmd_known, gx, A(bundle=[str(bundle)], question=None))
             quiet(cmd_note, gx, A(kind="missing", about="a", text="b", evidence=None))
             sf.git("-C", str(repo), "init", "-q")

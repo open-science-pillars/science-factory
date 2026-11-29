@@ -71,6 +71,10 @@ Commands, options and words that the simplification of November 2026 took out, e
 | `sf.py show-finding` | 0.27.0 | `sf.py status --study DIR --finding` |
 | `check_roles.py [--root DIR] [--use-workspace-code]` | 0.27.0 | `check_factory.py`, whose `roles` rule runs the same checks; `check_roles.py --selftest` stays |
 | `fresh_data.py reveal --seed-file` | 0.27.0 | nothing: a seed is never handed in, and the command now has no option for one, so the parser refuses it |
+| `explore.py start --how`, `--set-aside-window`, `--set-aside-sites`, `--set-aside-release`, `--release-cut-off`, `--why` | 0.29.0 | `explore.py start --fresh-data PROPOSAL`: the start takes all of them from the proposal (`fresh_data.py propose`); or `--nothing-set-aside REASON` with `--subject` |
+| the three ways an exploration could only type (contrasting conditions, another instrument or record, forecasts scored later) | 0.29.0 | proposals of their own: `fresh_data.py propose --kind contrasting-conditions`, `another-record` (`--records`), `forecasts-scored-later` |
+| a proposal's `set_aside_with` (the start's flags) | 0.29.0 | `set_aside_as`, the kind in the start's words; the start needs only `--fresh-data` |
+| the factory server's `start_exploration` arguments `how`, `set_aside_window`, `set_aside_sites`, `set_aside_release`, `release_cut_off`, `why` | 0.29.0 | `fresh_data`, required |
 
 ## The records that were here
 

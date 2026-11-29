@@ -296,15 +296,6 @@ LEAD_STATUS = "a lead, not a finding: found by exploring, tested on nothing, and
 BANNER = ("**Exploring.** This is a lead, not a finding. It was found by looking at data, every choice in it was made "
           "after looking, and it has been tested on nothing. It cannot be signed. To become a finding it goes through "
           "a confirming study on the data that was set aside.")
-HOW = {  # the ways to hold data out (docs/HOW-IT-WORKS.md lists them), and what each has to name
-    "a later period": "window",
-    "a period of contrasting conditions": "window",
-    "sites never opened": "sites",
-    "a new release": "releases",
-    "a different instrument or record": "releases",
-    "forecasts scored later": "window",
-    "a random set aside": "sites",   # drawn by tools/fresh_data.py, never chosen: `start` needs the proposal (`--fresh-data`)
-}
 OPEN_END = "9999-12-31"
 TOOLS = ("sf.py", "explore.py", "knowledge.py", "system_trial.py")  # a look does not run these
 TIME_KEYS = ("time", "t", "date", "datetime", "timestamp")
@@ -563,71 +554,61 @@ def cmd_start(x: Exploration, a) -> None:
     if not str(a.question).strip().endswith("?"):
         raise Refused("the question is not a question: `--question` is one sentence ending in a question mark")
     x.check_actor(a.by)
-    how = a.how
-    if how not in HOW and not a.nothing_set_aside:
-        raise Refused(f"`--how` says how the data is held out, one of: {', '.join(HOW)}")
-    window, working = parse_window(a.set_aside_window), parse_window(a.working_window)
-    sites = [s.strip() for s in (a.set_aside_sites or "").split(",") if s.strip()]
-    releases = [s.strip() for s in (a.set_aside_release or []) if s.strip()]
-    subject = parse_subject(a.subject)
+    working = parse_window(a.working_window)
+    studies = Path(os.path.abspath(a.studies)) if a.studies else x.d.parent.parent / "studies"
+    if studies.resolve() != (x.d.parent.parent / "studies").resolve():
+        raise Refused(f"`--studies {a.studies}` names a record other than the workspace's own ({x.d.parent.parent / 'studies'}): what an "
+                      "exploration explored and set aside goes on the record the studies of the workspace read, so a record of the "
+                      "caller's choosing would hide it from them (A4-09). Nothing was started")
+    studies_here = studies
+    if getattr(a, "fresh_data", None) and a.nothing_set_aside:
+        raise Refused("`--fresh-data` names what is set aside, and `--nothing-set-aside` says nothing is; choose one")
+    if not getattr(a, "fresh_data", None) and not str(a.nothing_set_aside or "").strip():
+        raise Refused("an exploration says what it sets aside before it looks: name a proposal of the fresh data made from metadata only "
+                      "(`--fresh-data PROPOSAL`, written by `tools/fresh_data.py propose`), or say why nothing can be set aside "
+                      "(`--nothing-set-aside REASON`). Nothing was started")
+    window, sites, releases, cut, why, fresh, prop = None, [], [], None, a.nothing_set_aside, None, None
     if a.nothing_set_aside:
-        if window or sites or releases:
-            raise Refused("`--nothing-set-aside` and something set aside are both given; choose one")
         how = "nothing"
-    else:
-        need = HOW[how]
-        if not {"window": window, "sites": sites, "releases": releases}[need]:
-            raise Refused(f"holding out {how} names {'a window (--set-aside-window START:END)' if need == 'window' else 'the sites (--set-aside-sites a,b)' if need == 'sites' else 'the release or record (--set-aside-release NAME)'}"
-                          ": nothing is looked at until what is set aside is written down")
-        if not str(a.why or "").strip():
-            raise Refused("`--why` says why this is the data to set aside; it goes into the later plan")
-        if how == "a random set aside" and not getattr(a, "fresh_data", None):
-            raise Refused("a random set aside is drawn by `tools/fresh_data.py propose --kind random`, never chosen by anybody: name its "
-                          "proposal with `--fresh-data`, and set aside exactly the members it drew")
+        if not a.subject:
+            raise Refused("`--subject` says what the data is about (key=value,key=value): with nothing set aside no proposal names it")
+        subject = parse_subject(a.subject)
+    else:  # what is set aside is the proposal's, every part of it: its kind, its window, sites or release, its cut-off and its reason
+        fpath = Path(os.path.abspath(a.fresh_data))
+        prop, wrong = fresh_data_problems(fpath, studies_here)
+        if wrong:
+            raise Refused("the proposal of the fresh data does not check out: " + "; ".join(wrong) + ". Nothing was started")
+        kinds, rule = fresh_tool().KINDS, prop.get("rule") or {}
+        how, need = kinds[prop["kind"]][2], kinds[prop["kind"]][3]
+        if need == "window":
+            window = parse_window(f"{rule['from']}:{rule.get('until') or ''}")
+        elif need == "sites":
+            sites = [str(s) for s in prop["members"]]
+        elif need == "releases":
+            releases = [str(rule["release"])] if prop["kind"] == "next-release" else [str(r) for r in rule.get("records") or []]
+        cut = str(rule["cut_off"]) if prop["kind"] == "next-release" and rule.get("cut_off") else None
+        why = prop.get("why_it_suits")
+        subject = {str(k): str(v) for k, v in (prop.get("subject") or {}).items()} if isinstance(prop.get("subject"), dict) else None
+        if not subject:
+            raise Refused("the proposal names no subject (key and value) the record can match on; nothing was started")
+        if a.subject and subject_key(parse_subject(a.subject)) != subject_key(subject):
+            raise Refused(f"`--subject {a.subject}` is not the subject of the proposal ({', '.join(f'{k}={v}' for k, v in subject.items())}): "
+                          "an exploration sets aside its proposal's data, of its proposal's subject. Nothing was started")
+        fresh = {"file": str(fpath), "sha256": sf.sha_file(fpath), "kind": prop["kind"], "kind_in_words": prop["kind_in_words"],
+                 "proposed_by": (prop.get("proposed") or {}).get("by"), "proposed_at": (prop.get("proposed") or {}).get("at")}
     if window and working and sf.windows_overlap(core(working), core(window)):
         raise Refused("the working window and the set-aside window overlap: data that is explored cannot also be held out")
-    cut = str(getattr(a, "release_cut_off", None) or "").strip() or None
-    if cut and how != "a new release":
-        raise Refused("`--release-cut-off` is the last date of the data as it stands before a new release; it goes with `--how \"a new release\"`")
-    if cut and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cut):
-        raise Refused("`--release-cut-off` is a date, YYYY-MM-DD")
-    studies_here = Path(os.path.abspath(a.studies)) if a.studies else x.d.parent.parent / "studies"
-    fresh, prop = None, None
-    if getattr(a, "fresh_data", None):
-        if a.nothing_set_aside:
-            raise Refused("`--fresh-data` names what is set aside, and `--nothing-set-aside` says nothing is; choose one")
-        fpath = Path(os.path.abspath(a.fresh_data))
-        prop, wrong = fresh_data_problems(fpath, studies_here, how, window, sites, releases)
-        if not wrong and prop and prop["kind"] == "next-release":
-            fixed = (prop.get("rule") or {}).get("cut_off")
-            if cut and fixed and cut != fixed:
-                wrong.append(f"the cut-off given ({cut}) is not the one the proposal fixed ({fixed})")
-            cut = cut or fixed
-        if wrong:
-            raise Refused("the proposal of the fresh data does not match this start: " + "; ".join(wrong) + ". Nothing was started")
-        fresh = {"file": str(fpath), "sha256": sf.sha_file(fpath), "kind": prop["kind"], "kind_in_words": prop["kind_in_words"],
-                 "proposed_by": (prop.get("proposed") or {}).get("by"), "proposed_at": (prop.get("proposed") or {}).get("at"),
-                 "seed_sha256": (prop.get("draw") or {}).get("seed_sha256")}
     stac_bound = None
     if prop and prop.get("stac"):  # the Items the proposal bound, by the checksums of their files: what the fence checks a look against
         stx = prop["stac"]
         sums = lambda its: {v["sha256"]: i["id"] for i in its or [] for v in (i.get("assets") or {}).values() if v.get("sha256")}  # noqa: E731
         stac_bound = {"collection": stx.get("collection"), "query": stx.get("query"), "fresh": sums(stx.get("items")),
                       "working": {k: v for k, v in sums(stx.get("working_items")).items() if k not in sums(stx.get("items"))}}
-    if how == "a new release" and not cut:
-        raise Refused("a new release set aside binds the data as it stands: give the last date of the working data before the release "
-                      "(`--release-cut-off YYYY-MM-DD`, or a proposal that fixes it). A release that arrives as new rows of the same "
-                      "file carries no mark of its own, so without a cut-off nothing in the file would be set aside")
     if cut and working and working["end"] > cut:
         raise Refused(f"the working window runs to {working['end']}, past the cut-off of the release ({cut}): what is explored is the data as it stands")
     request = Path(a.request).resolve() if a.request else None
     if request is None or not request.is_file():
         raise Refused("`--request` names the request this exploration answers, in the scientist's own words; it is bound by checksum")
-    studies = Path(os.path.abspath(a.studies)) if a.studies else x.d.parent.parent / "studies"
-    if studies.resolve() != (x.d.parent.parent / "studies").resolve():
-        raise Refused(f"`--studies {a.studies}` names a record other than the workspace's own ({x.d.parent.parent / 'studies'}): what an "
-                      "exploration explored and set aside goes on the record the studies of the workspace read, so a record of the "
-                      "caller's choosing would hide it from them (A4-09). Nothing was started")
     if (studies / x.d.name).exists():
         raise Refused(f"a study directory named {x.d.name} exists beside the record; an exploration and a study do not share a name")
     record = studies / "openings.jsonl"
@@ -717,7 +698,7 @@ def cmd_start(x: Exploration, a) -> None:
             gap = {"start": first.isoformat(), "end": final.isoformat()}
     sa = {"how": how, "subject": subject, "window": window, "sites": sites, "releases": releases, "paths": paths, "also_set_aside": others,
           "time_keys": [k.strip() for k in (a.time_keys or ",".join(TIME_KEYS)).split(",") if k.strip()],
-          "why": a.why or a.nothing_set_aside,
+          "why": why,
           "working": {"description": a.working, "window": working, "places": places}}
     if gap:
         sa["in_neither"] = gap
@@ -781,31 +762,19 @@ def fresh_tool():
     return sys.modules.get("fresh_data") or _load("fresh_data", HERE / "fresh_data.py")
 
 
-def fresh_data_problems(path: Path, studies: Path, how: str, window, sites: list, releases: list) -> tuple:
-    """(the proposal, what is wrong): the proposal of the fresh data that this start sets aside is on the record beside
-    the studies, checks out (a random draw comes from its seed), and is the same as what the start sets aside."""
+def fresh_data_problems(path: Path, studies: Path) -> tuple:
+    """(the proposal, what is wrong): the proposal of the fresh data that this start sets aside is on the record beside the
+    studies, byte for byte, and checks out; it is not a random set aside, whose members are drawn only at a lock."""
     tool = fresh_tool()
     try:
         prop = tool.load(path)
         found = tool.problems(path, studies)
     except tool.Refused as r:
         return None, [str(r)]
-    rule, kind = prop.get("rule") or {}, prop["kind"]
-    want = {"later-period": "a later period", "another-site": "sites never opened", "next-release": "a new release", "random": "a random set aside"}[kind]
-    if how != want:
-        found.append(f"the proposal is {prop['kind_in_words']}, which is set aside as `--how \"{want}\"`, not `{how}`")
-    elif kind == "later-period" and (not window or window["start"] != rule.get("from")
-                                     or (rule.get("until") and window.get("end") != rule["until"]) or (not rule.get("until") and not window.get("open_ended"))):
-        found.append(f"the window set aside is not the later period the proposal names ({rule.get('from')} to {rule.get('until') or 'onward'})")
-    elif kind == "random":
+    if prop["kind"] == "random":
         found.append("a random set aside is drawn only at the lock of a confirming study, from the merge commit GitHub creates for the lock "
                      "request, so nobody can choose its members; an exploration cannot set aside members not yet drawn. Name the proposal in "
                      "a confirming study's plan (`data.held_out.fresh_data`), or set aside another kind here")
-    elif kind == "another-site" and sorted(sites) != sorted(prop["members"]):
-        found.append("the sites set aside are not the members the proposal names" + (": a random set aside is drawn by the tool, and "
-                     "nobody adds a site to it or takes one out" if kind == "random" else ""))
-    elif kind == "next-release" and rule.get("release") not in releases:
-        found.append(f"the release set aside is not the one the proposal names ({rule.get('release')})")
     return prop, found
 
 
@@ -2236,24 +2205,17 @@ def build_parser() -> argparse.ArgumentParser:
                                                   + ", ".join(sf.COST_KEYS) + "), declared by the caller like the model and proven by nothing"})
     add("start", cmd_start, by, (["--id"], {"required": True}), (["--question"], {"required": True}),
         (["--request"], {"required": True, "help": "the request, in the scientist's own words; bound by checksum"}),
-        (["--subject"], {"required": True, "help": "key=value,key=value: what the data is about. The keys are yours to choose "
-                                                   "(reach_id, gauge, product); a later plan's `pair` must carry the same keys and values, "
-                                                   "and they are matched through case and spacing, not through other spellings"}),
+        (["--subject"], {"default": None, "help": "key=value,key=value: what the data is about, as the proposal names it (required with "
+                                                  "--nothing-set-aside). The keys are yours to choose (reach_id, gauge, product); a later plan's "
+                                                  "`pair` must carry the same keys and values, matched through case and spacing only"}),
         (["--boundary-from"], {"action": "append", "default": None, "dest": "boundary_from",
                                "help": "a knowledge page the boundary of the set-aside was read from; repeatable. Only knowledge is "
                                        "read before data is set aside, never data"}),
-        (["--how"], {"default": None, "help": "how the data is held out: " + "; ".join(HOW)}),
-        (["--set-aside-window"], {"default": None, "help": "START:END, or START: for a window that stays open"}),
-        (["--set-aside-sites"], {"default": None, "help": "site identifiers, separated by commas"}),
-        (["--set-aside-release"], {"action": "append", "default": None, "help": "a release, collection or record name; repeatable"}),
-        (["--release-cut-off"], {"default": None, "dest": "release_cut_off",
-                                 "help": "with a new release: the last date of the data as it stands; the start binds the working data by "
-                                         "checksum and a look at a file that changed or holds a later date is refused"}),
         (["--set-aside-path"], {"action": "append", "default": None, "help": "where the set-aside data would land if fetched; repeatable"}),
         (["--nothing-set-aside"], {"default": None, "help": "the reason nothing can be set aside; such an exploration hands nothing over"}),
         (["--fresh-data"], {"default": None, "dest": "fresh_data",
-                            "help": "the proposal of the fresh data (tools/fresh_data.py propose) that this start sets aside; required for a random set aside"}),
-        (["--why"], {"default": None, "help": "why this is the data to set aside"}),
+                            "help": "the proposal of the fresh data (tools/fresh_data.py propose) that this start sets aside, all of it: its "
+                                    "kind, its window, sites or release, its cut-off and its reason. Or --nothing-set-aside"}),
         (["--working"], {"default": None, "help": "what will be explored, in words"}),
         (["--working-data"], {"action": "append", "default": None, "dest": "working_data",
                               "help": "a file or a folder outside the exploration that holds the data to explore; repeatable. A look "

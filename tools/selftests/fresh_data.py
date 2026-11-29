@@ -87,11 +87,28 @@ def selftest() -> int:
         check("a later period counts what it keeps and what is left to explore, from the metadata",
               later["test_size"]["fresh_items"] == 10 and later["test_size"]["working_items"] == 10
               and later["test_size"]["fresh_observations"] == sum(40 + i for i in range(1, 11))
-              and later["set_aside_with"] == ["--how", "a later period", "--set-aside-window", "2024-01-01:"]
+              and later["set_aside_as"] == "a later period" and later["held_out_for_the_plan"]["window"]["start"] == "2024-01-01"
               and "Not computed here" in "\n".join(in_words(later)))
         site = propose(A(kind="another-site", regions="south", **base))["proposal"]
         check("another region keeps every item of that region, by site", site["members"] == ["S06", "S07", "S08", "S09", "S10"]
-              and site["set_aside_with"][-1] == "S06,S07,S08,S09,S10")
+              and site["set_aside_as"] == "sites never opened")
+        # the three kinds an exploration could once only type, now proposed from the metadata like the others (one list: KINDS)
+        cond = propose(A(kind="contrasting-conditions", from_="2023-01-01", until="2023-12-31", **base))["proposal"]
+        check("a period of contrasting conditions keeps the items inside it and leaves those before and after it to explore; it needs its end",
+              cond["test_size"]["fresh_items"] == 10 and cond["test_size"]["working_items"] == 10 and cond["set_aside_as"] == "a period of contrasting conditions"
+              and cond["rule"] == {"from": "2023-01-01", "until": "2023-12-31"}
+              and "ends on a date too" in refused(propose, A(kind="contrasting-conditions", from_="2023-01-01", **base)))
+        rmeta = tmp / "records.json"
+        rmeta.write_text(json.dumps({"what": "two instruments", "subject": {"record": "synthetic"}, "items": [
+            {"id": f"{s}-{y}", "series": s, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for s in ("gauge", "radar") for y in (2023, 2024)]}))
+        rec = propose(A(kind="another-record", records="radar", **{**base, "metadata": str(rmeta)}))["proposal"]
+        check("a different instrument or record keeps the items of the records it names and leaves the rest to explore; it names one",
+              rec["members"] == ["radar-2023", "radar-2024"] and rec["test_size"]["working_items"] == 2 and rec["set_aside_as"] == "a different instrument or record"
+              and "`--records NAME`" in refused(propose, A(kind="another-record", **{**base, "metadata": str(rmeta)})))
+        fc = propose(A(kind="forecasts-scored-later", from_="2025-01-01", until="2025-12-31", **base))["proposal"]
+        check("forecasts scored later keep a period the metadata has no data for yet, and are refused where it already has some",
+              fc["test_size"]["fresh_items"] == 0 and fc["test_size"]["working_items"] == 20 and fc["set_aside_as"] == "forecasts scored later"
+              and "does not exist yet" in refused(propose, A(kind="forecasts-scored-later", from_="2024-06-01", **base)))
         nxt = propose(A(kind="next-release", release="v2", **base))["proposal"]
         check("the next release keeps nothing that exists yet and gives the size the metadata expects, saying so",
               nxt["members"] == [] and nxt["test_size"]["fresh_items"] == 20 and "is not out" in "\n".join(in_words(nxt)))
@@ -167,7 +184,7 @@ def selftest() -> int:
         check("a release the metadata does not declare is refused: a set aside is a release the metadata says is coming",
               "not declared in the metadata" in refused(propose, A(kind="next-release", release="v9", **base)))
         check("the next release fixes the cut-off, the last date the metadata lists, and the start is told it",
-              nxt["rule"]["cut_off"] == "2024-12-31" and nxt["set_aside_with"][-2:] == ["--release-cut-off", "2024-12-31"]
+              nxt["rule"]["cut_off"] == "2024-12-31" and nxt["set_aside_as"] == "a new release"
               and "after the cut-off 2024-12-31" in "\n".join(in_words(nxt)))
         old_kind = tmp / "p" / "old-release.yaml"
         old_kind.parent.mkdir(parents=True, exist_ok=True)

@@ -123,20 +123,34 @@ def is_stac(path) -> bool:
     return isinstance(obj, dict) and obj.get("type") in ("Collection", "Catalog", "FeatureCollection") and "stac_version" in json.dumps(obj)[:100000]
 
 
-KINDS = {  # the name on the command line: (the words people read, a caution the tool adds, how explore.py sets it aside)
+# The one list of the kinds of fresh data: every tool, page and skill that names a kind reads it here. For each, the name on
+# the command line: (the words people read, a caution the tool adds, how an exploration sets it aside, and what that set
+# aside names: a window of dates, sites, or release and record names; a random set aside is drawn only at a lock).
+KINDS = {
     "next-release": ("the next data release (wait for it)",
                      "A new release can reprocess the old data too: if the working data changes with it, compare like with like, "
-                     "and say which version of the working data the method was built on.", "a new release"),
+                     "and say which version of the working data the method was built on.", "a new release", "releases"),
     "later-period": ("a later period",
                      "A later period checks the idea only if nothing else changed at the same time: a new sensor, new processing, "
                      "a dam, a land-use change or a climate regime shift between the periods makes the check unfair, in either direction.",
-                     "a later period"),
+                     "a later period", "window"),
+    "contrasting-conditions": ("a period of contrasting conditions",
+                               "A period chosen for its conditions (a drought, a flood season, a cold year) checks the idea under those "
+                               "conditions only, and only if they were judged from the metadata or from knowledge, never from the values: "
+                               "say how they were judged.", "a period of contrasting conditions", "window"),
     "another-site": ("another site or region",
                      "Another site checks the idea only where the idea should hold: a site unlike the working sites in climate, "
-                     "instrument, processing or the way it was chosen tests something else.", "sites never opened"),
+                     "instrument, processing or the way it was chosen tests something else.", "sites never opened", "sites"),
+    "another-record": ("a different instrument or record",
+                       "Another instrument or record measures through other errors: agreement there is strong evidence, and a "
+                       "difference may be the instrument's, not the idea's. Say how the two are put on one scale.",
+                       "a different instrument or record", "releases"),
+    "forecasts-scored-later": ("forecasts scored later",
+                               "A forecast is scored on data that does not exist yet: the check waits for the period to pass, and what "
+                               "is scored must be fixed before then.", "forecasts scored later", "window"),
     "random": ("a random set aside",
                "Neighbouring sites and times are not independent: a random part of one record checks less than it seems, and "
-               "least of all when the items are close in time or space to the working data.", "a random set aside"),
+               "least of all when the items are close in time or space to the working data.", "a random set aside", None),
 }
 TOP_KEYS = ("what", "subject", "items", "releases", "files", "source", "note")  # a metadata file has these keys and no others
 ITEM_KEYS = ("id", "site", "region", "series", "start", "end", "time", "date", "release", "version", "count", "lat", "lon", "name", "note")
@@ -348,29 +362,41 @@ def propose(a) -> dict:
         if a.kind not in ("later-period", "next-release"):
             raise Refused("`--bbox` goes with a later period or the next release: the fresh data is then the Items after a date that meet the box")
     rule, fresh, working, neither, members, seed, population = {}, [], [], [], [], None, []
-    explore = ["--how", KINDS[a.kind][2]]
-    if a.kind == "later-period":
+    if a.kind in ("later-period", "contrasting-conditions", "forecasts-scored-later"):
+        words = KINDS[a.kind][0]
         if not (a.from_ and DATE.fullmatch(a.from_)) or (a.until and not DATE.fullmatch(a.until)):
-            raise Refused("a later period starts on a date: `--from YYYY-MM-DD`, and may end on one (`--until YYYY-MM-DD`)")
+            raise Refused(f"{words} starts on a date: `--from YYYY-MM-DD`, and may end on one (`--until YYYY-MM-DD`)")
+        if a.kind == "contrasting-conditions" and not a.until:
+            raise Refused("a period of contrasting conditions ends on a date too: `--until YYYY-MM-DD`")
         if a.until and a.until < a.from_:
             raise Refused("`--until` is before `--from`")
         rule = {"from": a.from_, "until": a.until}
         for it in items:
             s = span(it)
             if s is None:
-                raise Refused(f"item {it['id']} has no dates (`start` and `end`, or `time`): a later period is chosen by dates")
+                raise Refused(f"item {it['id']} has no dates (`start` and `end`, or `time`): {words} is chosen by dates")
             if s[0] >= a.from_ and (not a.until or s[1] <= a.until):
                 fresh.append(it)
-            elif s[1] < a.from_:
+            elif s[1] < a.from_ or (a.kind == "contrasting-conditions" and s[0] > a.until):
                 working.append(it)
             else:
                 neither.append(it)
+        if a.kind == "forecasts-scored-later" and (fresh or neither):
+            raise Refused(f"forecasts are scored on data that does not exist yet, and the metadata already lists data from {a.from_} on "
+                          f"({(fresh or neither)[0]['id']}): that is a later period (`--kind later-period`)")
         if box is not None:  # Items in the period that do not meet the box are neither fresh nor to be explored: the window still fences them
             away = [it for it in fresh if not _stac().bbox_meets(got["stac"]["items"][it["id"]]["bbox"], box)]
             fresh = [it for it in fresh if it not in away]
             neither += away
         members = [it["id"] for it in fresh]
-        explore += ["--set-aside-window", f"{a.from_}:{a.until or ''}"]
+    elif a.kind == "another-record":
+        names = [s.strip() for s in (getattr(a, "records", None) or "").split(",") if s.strip()]
+        if not names:
+            raise Refused("a different instrument or record names it: `--records NAME`, the `series` or `release` its items carry")
+        rule = {"records": names}
+        for it in items:
+            (fresh if (it.get("series") in names or it.get("release") in names) else working).append(it)
+        members = [it["id"] for it in fresh]
     elif a.kind == "another-site":
         sites = [s.strip() for s in (a.sites or "").split(",") if s.strip()]
         regions = [s.strip() for s in (a.regions or "").split(",") if s.strip()]
@@ -380,7 +406,6 @@ def propose(a) -> dict:
         for it in items:
             (fresh if (it.get("site") in sites or it.get("region") in regions) else working).append(it)
         members = sorted({it.get("site") or it["id"] for it in fresh})
-        explore += ["--set-aside-sites", ",".join(members)]
     elif a.kind == "next-release":
         if not str(a.release or "").strip():
             raise Refused("the next release is named: `--release NAME`, as the provider names it")
@@ -421,7 +446,6 @@ def propose(a) -> dict:
                                "per_period_from": "the release's `per_period`" if per is not None else
                                "the series whose items reach the last period before the cut-off: " + (", ".join(going) or "none")}
         members = [it["id"] for it in fresh]
-        explore += ["--set-aside-release", name, "--release-cut-off", cut]
     else:  # random
         f = 0.2 if a.fraction is None else a.fraction
         if not 0 < f < 1:
@@ -438,10 +462,9 @@ def propose(a) -> dict:
         members = []  # to be drawn at the lock, from what nobody here can choose; no seed is made
         rule = {"fraction": f, "draw_over": unit, "k": k, "of": len(population), "method": DRAW, "drawn_at": DRAWN_AT}
         working = list(items)  # until the draw, every item may still be drawn: an exploration cannot set any aside, nor explore one
-        explore = []
     if not working and a.kind != "random":
         raise Refused("this proposal leaves no working data: everything the metadata lists would be kept unopened")
-    if not fresh and a.kind not in ("next-release", "random"):
+    if not fresh and a.kind not in ("next-release", "random", "forecasts-scored-later"):
         raise Refused("this proposal keeps nothing: no item in the metadata falls in it")
     releases = [r for r in meta.get("releases") or [] if r.get("name") == rule.get("release")]
     size = {"fresh_items": len(fresh), "working_items": len(working), "fresh_observations": observations(fresh),
@@ -462,8 +485,8 @@ def propose(a) -> dict:
         if rule.get("periods") else "")
     size["not_computed_here"] = NOT_COMPUTED + (VARIABILITY if a.kind == "next-release" else "")
     held = {"pair": meta["subject"]}
-    if a.kind == "later-period":
-        held["window"] = {"start": a.from_, "end": a.until or "CHOOSE: the last date of the later period"}
+    if KINDS[a.kind][3] == "window":
+        held["window"] = {"start": a.from_, "end": a.until or "CHOOSE: the last date of the period"}
     proposal = {
         "says": "a proposal of the fresh data for a confirming study, made from metadata only; written by tools/fresh_data.py",
         "kind": a.kind, "kind_in_words": KINDS[a.kind][0],
@@ -472,7 +495,7 @@ def propose(a) -> dict:
         "subject": meta["subject"], "rule": rule, "members": members, "test_size": size,
         "metadata": {"file": os.path.basename(got["path"]), "sha256": got["sha256"], "items": len(items),
                      "fields": sorted({k for it in items for k in it}), "what": meta.get("what")},
-        "set_aside_with": explore, "held_out_for_the_plan": held,
+        "set_aside_as": KINDS[a.kind][2], "held_out_for_the_plan": held,
         "proposed": {"by": a.by, "model": a.model, "at": now(), "tool_sha256": sha_file(TOOL)},
     }
     if got.get("stac"):
@@ -492,7 +515,7 @@ def stac_block(a, got: dict, rule: dict, fresh: list, working: list, box) -> dic
     (what the fence lets a look read)."""
     st, sx = _stac(), got["stac"]
     cid = sx["collection"]
-    if a.kind == "later-period":
+    if KINDS[a.kind][3] == "window":  # a later period, a period of contrasting conditions, forecasts scored later: the period is the query
         q = st.query_of(cid, a.from_, a.until, box)
     elif a.kind == "next-release":
         first = (dt.date.fromisoformat(rule["cut_off"]) + dt.timedelta(days=1)).isoformat()
@@ -846,8 +869,7 @@ def cmd_propose(a) -> None:
         print("A random set aside is for a confirming study's plan (`data.held_out.fresh_data`): an exploration cannot set aside members "
               "that are drawn only at the lock, so it cannot start on this proposal")
         return
-    print("To set it aside when the exploration starts: uv run tools/explore.py start ... " + " ".join(
-        w if re.fullmatch(r"[A-Za-z0-9_.:,/@=-]+", w) else json.dumps(w) for w in p["set_aside_with"]) + f" --fresh-data {out}")
+    print(f"To set it aside when the exploration starts: uv run tools/explore.py start ... --fresh-data {out}")
 
 
 def load(path) -> dict:
@@ -1043,8 +1065,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--catalog", default=None, help="STAC: where the catalog is asked at the opening and by `waiting` (a path, or a STAC API's "
                    "https address); default: the description itself")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
-    p.add_argument("--from", dest="from_", default=None, help="later-period: the first date, YYYY-MM-DD")
-    p.add_argument("--until", default=None, help="later-period: the last date, if it ends")
+    p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
+    p.add_argument("--until", default=None, help="the last date of that period, if it ends (contrasting-conditions: it does)")
+    p.add_argument("--records", default=None, help="another-record: the instruments or records, by the `series` or `release` their items carry, separated by commas")
     p.add_argument("--sites", default=None, help="another-site: the sites, separated by commas")
     p.add_argument("--regions", default=None, help="another-site: the regions, separated by commas")
     p.add_argument("--release", default=None, help="next-release: the release's name, as the metadata's `releases` declares it")
