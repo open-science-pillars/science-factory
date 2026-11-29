@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.37.0                           # the content of this definition; every change to it is in the change log
+version: 0.38.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -101,7 +101,7 @@ procedure:
       held_by: "sf.py review (refuses anyone who started the study, ran a test, a rehearsal or an opening, attached the finding, locked or signed, by name without regard to case); a fresh context by practice"
     shared_knowledge:
       rule: "agents write notes and may draft; the curating agent reads across studies; a steward signs"
-      held_by: "note, curation-list and resolve, written once for sf.py and explore.py (a note is never deleted, and is drafted, linked or declined once); knowledge check-drafts (a draft carries no signature); a page is signed only by a person: a `verified` event in its front matter or a `Signed-by:` line outside every code block and comment (docs/WHAT-IS-ENFORCED.md row 1.43)"
+      held_by: "note, curation-list and resolve, written once for sf.py and explore.py (a note is never deleted, and is drafted, linked or declined once); knowledge check-drafts (a draft carries no signature); a page is signed only by a person: a `verified` event in its front matter or a `Signed-by:` line in plain text, outside every code block, code span, comment and HTML element shown as code (docs/WHAT-IS-ENFORCED.md row 1.43)"
     outcomes_and_improvement:
       rule: "what a real opening showed never reaches a model judge or a proposal to change the factory: every scorer declares what it reads, and only scorers that read nothing written after an opening may feed improvement"
       held_by: "tools/check_factory.py (refuses a judge that reads post-opening material, and the self-improvement flag on any scorer that does); tools/scorers.py (a judging packet holds the declared material and nothing else, each file by a checksum recorded before the opening)"

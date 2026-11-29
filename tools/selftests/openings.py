@@ -146,18 +146,73 @@ def selftest() -> int:
                [tl_["collection"] for tl_ in rt] == ["river-gauge"] and [p_["item"] for p_ in rt[0]["periods"]] == ["gauge-2025"]
                and "STUDY-A" in rt[0]["periods"][0]["records"][0]["by"] and hidden[0]["periods"][0]["records"][0]["by"] == "a study of a private member"
                and "STUDY-A" not in json.dumps(hidden) and "fresh" not in json.dumps([p_["state"] for p_ in rt[0]["periods"]]))
+            # A7-04: a private member's study was named on a public page when the case of its repository differed, or it was practice
+            reg4 = init(tmp / "reg-a7-04")
+            for n_, fac_, pr_ in (("secret-1", {"alias": "privfac", "repository": None}, True),
+                                  ("secret-2", {"alias": "privfac", "repository": "Org/Private"}, False),
+                                  ("open-1", {"alias": "pubfac", "repository": "org/public"}, False)):
+                (reg4 / f"{n_}.json").write_text(json.dumps({
+                    "type": "Feature", "stac_version": st.STAC_VERSION, "id": n_, "geometry": None, "links": [], "assets": {},
+                    "collection": "c", "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": f"STUDY-{n_.upper()}",
+                                                      "sf:factory": fac_, "sf:practice": pr_}}))
+            pub4 = registry_timelines(reg4, ["org/private"])
+            whos4 = sorted(r["by"] for tl_ in pub4 for p_ in tl_["periods"] for r in p_["records"])
+            ok("A7-04: on a public page a private member's study is named only as a private member's when its repository differs in case, "
+               "and an opening that names no repository or was typed in practice is withheld too; a public member's study is named",
+               whos4 == ["a study of a private member", "a study of a private member", "study STUDY-OPEN-1 of pubfac"]
+               and "SECRET" not in json.dumps(pub4)
+               and "STUDY-SECRET-1" in json.dumps(registry_timelines(reg4)) and "SECRET-1" not in json.dumps(registry_timelines(reg4, public=True)))
+            # D3: a study's own log, without a line of the record: the data its tests read is working, an opening spends it
+            d3 = tmp / "d3" / "studies"
+            shutil.copytree(sa.d, d3 / "STUDY-A", ignore=shutil.ignore_patterns(".git"))
+            shutil.copytree(a_ws / "proposals", d3.parent / "proposals")
+            (d3 / "STUDY-W").mkdir()
+            (d3 / "STUDY-W" / "study-log.jsonl").write_text(
+                json.dumps({"seq": 0, "kind": "study.started", "at": "2026-01-01T00:00:00Z",
+                            "data": {"release": {"working": [{"file": "w.csv", "sha256": st.sha_file(files[2024])}]}}}) + "\n"
+                + json.dumps({"seq": 1, "kind": "test.run", "at": "2026-01-02T00:00:00Z",
+                              "data": {"code": {"{study}/../w.csv": st.sha_file(files[2024])}}}) + "\n")
+            tl3 = timeline(cat / "collection.json", [d3], None)
+            st3 = {p_["item"]: p_["state"] for p_ in tl3["periods"]}
+            ok("D3: with no line of the local record, a period a study's tests read is working and a period its own log says it opened is "
+               "spent, never fresh", st3 == {"gauge-2024": "working", "gauge-2025": "spent"}
+               and any("STUDY-W" in r["by"] for r in tl3["periods"][0]["records"]))
             # A6-06: an opening by a study with this study's ID in another factory was left out as this study's own
             reg6 = init(tmp / "reg-a6-06")
             (reg6 / "other-factory-STUDY-1.json").write_text(json.dumps({
                 "type": "Feature", "stac_version": st.STAC_VERSION, "id": "other-factory-STUDY-1", "geometry": None, "links": [], "assets": {},
-                "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": "STUDY-1", "sf:factory": {"alias": "another-group-factory"},
+                "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": "STUDY-1",
+                               "sf:factory": {"name": "another-group", "alias": "another-group-factory", "repository": "another-group/studies"},
                                "sf:data_sha256": "1" * 64}}))
             p6 = {"stac": {"collection": "c", "items": [{"id": "x", "assets": {"data": {"sha256": "1" * 64}}}], "query": {}}}
             said6 = {sid: check(reg6, p6, None, sid)["words"] for sid in ("STUDY-1", "STUDY-2")}
-            mine6 = check(reg6, p6, None, "STUDY-1", factory={"alias": "another-group-factory"})["words"]
+            mine6 = check(reg6, p6, None, "STUDY-1", factory={"name": "another-group", "alias": "another-group-factory",
+                                                              "repository": "another-group/studies"})["words"]
             ok("A6-06: an opening by a study of the same ID in another factory is not this study's own: STUDY-1 is refused as not fresh, as "
                "STUDY-2 is; only the same study of the same factory (name, alias and repository) is left out",
                all("NOT FRESH" in w and "another-group-factory" in w for w in said6.values()) and "NOT FRESH" not in mine6)
+            # A7-10: two copies left with the shipped names, or two practice factories, were one factory to the own-study rule
+            reg10 = init(tmp / "reg-a7-10")
+            shipped = {"name": "science-factory", "alias": "built-in-example", "repository": "example-org/example-studies"}
+            for n_, fac_, pr_ in (("copy-practice", shipped, True), ("copy-real", shipped, False),
+                                  ("renamed", {"name": "acme-factory", "alias": "acme", "repository": "Acme/Studies"}, False)):
+                (reg10 / f"{n_}.json").write_text(json.dumps({
+                    "type": "Feature", "stac_version": st.STAC_VERSION, "id": n_, "geometry": None, "links": [], "assets": {},
+                    "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": "STUDY-1", "sf:factory": fac_, "sf:practice": pr_,
+                                   "sf:data_sha256": {"copy-practice": "2", "copy-real": "3", "renamed": "4"}[n_] * 64}}))
+            p10 = {"stac": {"collection": "c", "items": [{"id": "x", "assets": {"data": {"sha256": "2" * 64}}},
+                                                          {"id": "y", "assets": {"data": {"sha256": "3" * 64}}}], "query": {}}}
+            c10 = check(reg10, p10, None, "STUDY-1", factory=dict(shipped))
+            p10r = {"stac": {"collection": "c", "items": [{"id": "z", "assets": {"data": {"sha256": "4" * 64}}}], "query": {}}}
+            c10r = check(reg10, p10r, None, "STUDY-1", factory={"name": "acme-factory", "alias": "acme", "repository": "acme/studies"})
+            ok("A7-10: an opening of STUDY-1 by a copy left with the shipped names, typed in practice or not, is never this study's own in "
+               "another such copy: it is counted, NOT FRESH, and the words say to name the factory and its repository",
+               "NOT FRESH" in c10["words"] and {r["id"] for r in c10["before"]} == {"copy-practice", "copy-real"}
+               and "procedure.platform.repository" in c10["words"] and len(c10["not_left_out"]) == 3)
+            ok("A7-10: a renamed factory's own opening is still left out, its repository compared without regard to case",
+               "NOT FRESH" not in c10r["words"] and not c10r["before"] and not any(n_.startswith("renamed ") for n_ in c10r["not_left_out"])
+               and identity_problem({"name": "acme-factory", "alias": "acme", "repository": "acme/studies"}) is None
+               and identity_problem(shipped) and identity_problem({"name": "a", "alias": "b"}))
             ok("the same file under another Item id is caught by its checksum", any("by its checksum" in h for o in openings_in(reg) for h in touches(o, {
                 "collection": "river-gauge", "ids": {"other-id"}, "sums": {st.sha_file(files[2025])}, "query": {}})[0]))
             # A5-04: the same file described under another collection name (as the attack did with river-a and river-b)

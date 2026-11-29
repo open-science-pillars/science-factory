@@ -328,6 +328,12 @@ def selftest() -> int:
         log.write_text(json.dumps({"kind": "exploration.started", "at": "2000-01-01T00:00:00Z", "data": {"set_aside": {}}}) + "\n")
         check("the reviewer's check finds a proposal written after the work it serves started",
               "after the work it serves started" in refused(cmd_check, A(proposal=str(pfile), studies=str(studies), log=str(log))))
+        # D2: the tool's own account of the kinds is the list it holds, word for word
+        doc = globals().get("__doc__")
+        said = re.search(r"There are (\w+) kinds of fresh data", doc or "")
+        check("D2: the tool's docstring says as many kinds of fresh data as KINDS holds, and names each",
+              bool(said) and said.group(1) == {5: "five", 6: "six", 7: "seven", 8: "eight"}.get(len(KINDS))
+              and all(re.search(r"(?m)^  " + re.escape(k) + r" ", doc) for k in KINDS))
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

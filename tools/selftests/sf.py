@@ -973,6 +973,58 @@ def _selftest_history_indirection(tmp: Path, check) -> None:
     PLATFORM_CALL = _dead_platform
 
 
+def _selftest_step_reach(tmp: Path, check) -> None:
+    """A7-02: a plan's test on working data read a file of its own held-out window, and the tools, because every file the plan
+    names was given to it, and a bound script's whole folder. Made here as the attack made it, in a throwaway folder."""
+    kernel = bool(fence.landlock())
+    shared = tmp / "shared"
+    shared.mkdir()
+    (shared / "helper.py").write_text("WORD = 'helped'\n")
+    (shared / "peek.py").write_text(
+        "import json, os, sys\nsys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\nimport helper\n"
+        "out, names = sys.argv[1], sys.argv[2:]\nseen = {}\n"
+        "for f in names + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'beside-2031.json')]:\n"
+        "    try:\n        seen[os.path.basename(f)] = open(f, 'rb').read(200).decode('utf-8', 'replace')\n"
+        "    except OSError as e:\n        seen[os.path.basename(f)] = 'denied: ' + type(e).__name__\n"
+        "json.dump({'gain': {'ci_low': 0.96, 'ci_high': 1.04}, 'helper': helper.WORD, 'seen': seen}, open(out, 'w'))\n")
+    (shared / "held-out-2031.json").write_text(json.dumps([{"date": "2031-03-01", "value": 1.5}]))
+    (shared / "beside-2031.json").write_text(json.dumps([{"date": "2031-04-01", "value": 1.6}]))  # bound by nothing: not named
+    (shared / "working-2030.json").write_text(json.dumps([{"date": "2030-03-01", "value": 1.0}]))
+
+    def plan_naming(*extra) -> dict:
+        plan = json.loads(json.dumps(PLAN))
+        plan["code"] = ["{study}/toy.py", str(shared / "helper.py")]
+        plan["tests"]["working-data"]["command"] = ["{python}", str(shared / "peek.py"), "{study}/receipts/working-data.json", *extra]
+        return plan
+    attack = _fresh(tmp, "a7-02-attack", plan=plan_naming(str(shared / "held-out-2031.json"), str(TOOL), str(shared / "working-2030.json")))
+    named_tools = _refusal(cmd_check_plan, attack, A(by="agent:analysis"))
+    ran_tools = _refusal(cmd_test, attack, A(what="working-data", by="agent:analysis"))
+    check("A7-02: a plan whose test names a file of the tools fails its check, and the test is refused before it runs: a step is never "
+          "given the tools", "problem(s) in the analysis plan" in named_tools and "file(s) of the tools" in ran_tools
+          and "never given the tools" in ran_tools
+          and not (attack.d / "receipts" / "working-data.json").exists())
+    window = _fresh(tmp, "a7-02-window", plan=plan_naming(str(shared / "held-out-2031.json"), str(shared / "working-2030.json")))
+    in_window = _refusal(cmd_test, window, A(what="working-data", by="agent:analysis"))
+    check("A7-02: a test on working data that names a file holding a date of the plan's own held-out window is refused, nothing run "
+          "and nothing logged, as a look is refused a file of its set-aside window",
+          "plan's held-out window" in in_window and "held-out-2031.json" in in_window
+          and not (window.d / "receipts" / "working-data.json").exists() and not any(e["kind"] == "test.run" for e in window.events()))
+    fair = _fresh(tmp, "a7-02-fair", plan=plan_naming(str(shared / "working-2030.json")))
+    fair_said = _refusal(cmd_test, fair, A(what="working-data", by="agent:analysis"))
+    got = json.loads((fair.d / "receipts" / "working-data.json").read_text()) if not fair_said else {}
+    ran = (last_of(fair.events(), "test.run") or {}).get("data", {}).get("ran_in", {})
+    check("A7-02: a test on a file outside the held-out window runs, reads the bound files it names and imports the bound module beside "
+          "its script" + (" , and under the kernel fence cannot read a file beside them that nothing binds" if kernel else ""),
+          fair_said == "" and got.get("helper") == "helped" and "2030-03-01" in got.get("seen", {}).get("working-2030.json", "")
+          and (not kernel or (str(got["seen"].get("beside-2031.json", "")).startswith("denied")
+                              and str(shared) not in [str(q) for q in (ran.get("fence") or {}).get("could_read") or []]
+                              and str(shared) in (ran.get("fence") or {}).get("could_list_only", []))))
+
+
+def last_of(ev: list, kind: str):
+    return next((e for e in reversed(ev) if e["kind"] == kind), None)
+
+
 def _selftest_fence_and_acts(tmp: Path, check) -> None:
     """The second independent attack on the tools, made here against the study tool, and the two acts by people as
     pull requests. Every study is in a throwaway folder; the only person's name typed is the placeholder."""
@@ -3073,6 +3125,8 @@ def selftest() -> int:
           and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fence_and_acts(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_step_reach(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fresh_data(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

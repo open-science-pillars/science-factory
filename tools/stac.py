@@ -445,19 +445,22 @@ def duck_search(p: Path, q: dict) -> list:
         rows = [it for it in read_geoparquet(p)]
         return [it for it in rows if matches(it, q)]
     con = duck([p])
-    try:
-        src = f"read_json({sql_text(str(p.resolve()))}, format='newline_delimited', records=false, columns={{'json': 'JSON'}})"
-        where = []
+    try:  # the path, the dates and the collections are parameters: nothing from a query or a file enters the query's text
+        src = "read_json(?, format='newline_delimited', records=false, columns={'json': 'JSON'})"
+        where, params = [], [str(p.resolve())]
         start = "coalesce(json->>'$.properties.start_datetime', json->>'$.properties.datetime')"
         end = "coalesce(json->>'$.properties.end_datetime', json->>'$.properties.datetime')"
         if a:
-            where.append(f"substr({end}, 1, 10) >= {sql_text(a.isoformat())}")
+            where.append(f"substr({end}, 1, 10) >= ?")
+            params.append(a.isoformat())
         if b:
-            where.append(f"substr({start}, 1, 10) <= {sql_text(b.isoformat())}")
+            where.append(f"substr({start}, 1, 10) <= ?")
+            params.append(b.isoformat())
         if q.get("collections"):
-            where.append("json->>'$.collection' IN (" + ", ".join(sql_text(c) for c in q["collections"]) + ")")
+            where.append("json->>'$.collection' IN (" + ", ".join("?" for _c in q["collections"]) + ")")
+            params += [str(c) for c in q["collections"]]
         sql = f"SELECT json FROM {src}" + (" WHERE " + " AND ".join(where) if where else "")
-        rows = [json.loads(r[0]) for r in con.execute(sql).fetchall()]
+        rows = [json.loads(r[0]) for r in con.execute(sql, params).fetchall()]
     except Exception as e:  # noqa: BLE001
         raise Refused(f"{p.name} could not be queried as NDJSON of Items ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:
@@ -716,9 +719,9 @@ def write_index(desc_path, out) -> dict:
                 datetime::VARCHAR::TIMESTAMPTZ AS datetime, start_datetime::VARCHAR::TIMESTAMPTZ AS start_datetime,
                 end_datetime::VARCHAR::TIMESTAMPTZ AS end_datetime, "sf:count"::BIGINT AS "sf:count", "sf:series"::VARCHAR AS "sf:series",
                 "sf:site"::VARCHAR AS "sf:site", assets, links
-                FROM read_json({sql_text(str(rows))}, format='newline_delimited', sample_size=-1)
-                ORDER BY id) TO {sql_text(str(out))} (FORMAT parquet, KV_METADATA {{geo: {sql_text(json.dumps(geo))},
-                "stac-geoparquet": {sql_text(json.dumps({"version": "1.0.0"}))}}})""")
+                FROM read_json(?, format='newline_delimited', sample_size=-1)
+                ORDER BY id) TO ? (FORMAT parquet, KV_METADATA {{geo: {sql_text(json.dumps(geo))},
+                "stac-geoparquet": {sql_text(json.dumps({"version": "1.0.0"}))}}})""", [str(rows), str(out)])  # the two paths as parameters
         finally:
             con.close()
     finally:
@@ -780,6 +783,78 @@ def sql_ident(name: str) -> str:
 
 WHOLE_TYPES = re.compile(r"(FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\s*\d+\))?)")  # read value by value: a whole value is read as a whole number (A6-08)
 
+# ---- the types the fence can bound (A7-07) -----------------------------------------------------------------------
+# Every type DuckDB gives a Parquet column, from a file DuckDB, pyarrow or another writer made, is one of these, or the file is
+# refused: the fence lets in what it knows how to read in full, never what it does not know.
+NUMBER_TYPES = {"TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
+                "FLOAT", "DOUBLE", "REAL", "DECIMAL"}  # every whole value is read as a date too (days, seconds and so on since 1970, YYYYMMDD)
+TEXT_TYPES = {"VARCHAR", "JSON", "ENUM", "UUID"}       # read as text, for window dates and set-aside names
+DATE_TYPES = {"DATE", "TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ",
+              "TIMESTAMPTZ_NS", "TIMESTAMP_NS WITH TIME ZONE"}  # a date column, read row by row
+SPAN_TYPES = {"INTERVAL", "TIME", "TIME_NS", "TIME WITH TIME ZONE", "TIMETZ"}  # a length of time: read as whole numbers of days,
+#                                                     seconds, milliseconds and microseconds, so a span since 1970 is a date (A7-07)
+PLAIN_TYPES = {"BOOLEAN", '"NULL"', "NULL"}           # nothing to read
+SHAPE_TYPES = {"BLOB", "GEOMETRY"}                    # a geometry only: every value must read as well-known binary, at the top level
+UNBOUNDED_TYPES = ("BIT", "VARIANT", "VARINT", "BIGNUM", "UNION")  # named so that the refusal can say why; any other unknown is refused too
+
+
+def _type_parts(t: str) -> list:
+    """The parts of a nested type, split at the top level's commas: `STRUCT(a INT, "b c" VARCHAR[])` gives two fields."""
+    out, depth, cur, quoted = [], 0, "", False
+    for ch in t:
+        if ch == '"':
+            quoted = not quoted
+        if not quoted and ch in "([":
+            depth += 1
+        elif not quoted and ch in ")]":
+            depth -= 1
+        if ch == "," and depth == 0 and not quoted:
+            out.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    return [x for x in out + [cur.strip()] if x]
+
+
+def type_leaves(t: str) -> list:
+    """Every leaf type of a DuckDB type string, nested types opened: a list, an array, a struct's fields, a map's key and value."""
+    t = " ".join(str(t).split()).upper()
+    m = re.fullmatch(r"(.+)\[\d*\]", t)
+    if m:
+        return type_leaves(m.group(1))
+    m = re.fullmatch(r"(STRUCT|MAP|UNION)\((.*)\)", t)
+    if m:
+        out = [m.group(1)] if m.group(1) == "UNION" else []
+        for part in _type_parts(m.group(2)):
+            if m.group(1) == "MAP":
+                out += type_leaves(part)
+                continue
+            q = re.fullmatch(r'("(?:[^"]|"")*"|\S+)\s+(.+)', part)
+            out += type_leaves(q.group(2)) if q else ["?" + part]
+        return out
+    for name in ("DECIMAL", "ENUM", "GEOMETRY"):
+        if t.startswith(name + "(") or t == name:
+            return [name]
+    return [t]
+
+
+def type_problem(name: str, t: str) -> str | None:
+    """Why the fence cannot bound a column of this type, or None (A7-07): a type it does not know, an unbounded one (VARIANT,
+    BIT and the like), or a length of time or a geometry inside a nested type, where it would not be read as one."""
+    leaves = type_leaves(t)
+    nested = leaves != [" ".join(str(t).split()).upper()] and not re.fullmatch(r"(DECIMAL|ENUM|GEOMETRY)\(.*\)", " ".join(str(t).split()).upper())
+    for leaf in leaves:
+        if leaf in NUMBER_TYPES | TEXT_TYPES | DATE_TYPES | PLAIN_TYPES:
+            continue
+        if leaf in SPAN_TYPES | SHAPE_TYPES and not nested:
+            continue
+        why = ("a length of time or a geometry inside a nested type, which the fence would read as words, not as the number it is"
+               if leaf in SPAN_TYPES | SHAPE_TYPES else
+               "a type whose values the fence cannot bound" if leaf.startswith(UNBOUNDED_TYPES) else "a type the fence does not know")
+        return (f"its column `{str(name)[:80]}` is of the type {str(t)[:120]}, {why}: the fence lets a Parquet file into a look only when it "
+                "can read every value of every column, so the file is refused")
+    return None
+
 
 def _whole(o):
     """A float or a decimal with no fractional part, as an int; anything else as it is."""
@@ -822,7 +897,19 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
         pos = {n: i + 1 for i, (n, _t) in enumerate(names)}
         if len(pos) != len(names):
             raise Refused(f"{f.name} names two columns alike: the fence reads a column it can name exactly, or nothing")
-        timey = [n for n, t in names if t.startswith(("DATE", "TIMESTAMP")) or date_column(n)]
+        for n, t in names:
+            why = type_problem(n, t)
+            if why:
+                raise Refused(f"{f.name}: {why}")
+        kv = {}
+        with contextlib.suppress(Exception):
+            for k, v in con.execute("SELECT key, value FROM parquet_kv_metadata(?)", path).fetchall():
+                kv[k.decode("utf-8", "replace") if isinstance(k, (bytes, bytearray)) else str(k)] = v
+        geo_columns = set()
+        with contextlib.suppress(Exception):
+            g = kv.get("geo")
+            geo_columns = set((json.loads(g.decode("utf-8") if isinstance(g, (bytes, bytearray)) else g).get("columns") or {}).keys())
+        timey = [n for n, t in names if t.startswith(("DATE", "TIMESTAMP")) or (date_column(n) and t not in SPAN_TYPES | SHAPE_TYPES)]
         rows = con.execute(f"SELECT count(*) FROM {src}", path).fetchone()[0]
         groups = []
         for c in timey:
@@ -881,9 +968,29 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             elif isinstance(o, int) and not isinstance(o, bool):
                 integers.setdefault(col, set()).add(o)
         for n, t in names:
-            if t == "BOOLEAN":
+            if t in PLAIN_TYPES:
                 continue
             i = pos[n]
+            if t in SPAN_TYPES:  # A7-07: a length of time, as whole numbers of days, seconds, milliseconds and microseconds
+                cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL", path))
+                for (v,) in cur.fetchall():
+                    for whole in span_wholes(v):
+                        integers.setdefault(n, set()).add(whole)
+                continue
+            if t in SHAPE_TYPES or t.startswith("GEOMETRY"):  # a geometry, and nothing else, may be bytes
+                if t == "BLOB" and n not in geo_columns:
+                    raise Refused(f"{f.name}: its column `{n[:80]}` holds bytes (BLOB) and is not a geometry the file's GeoParquet metadata "
+                                  "names: the fence cannot read bytes, so the file is refused")
+                cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL", path))
+                for (v,) in cur.fetchall():
+                    shape = None
+                    with contextlib.suppress(Exception):
+                        shape = wkb_to_geojson(v)
+                    if not shape or shape.get("type") == "Unknown":
+                        raise Refused(f"{f.name}: its geometry column `{n[:80]}` holds a value that is not a point or a polygon in "
+                                      "well-known binary: the fence cannot read it, so the file is refused")
+                    walk(shape.get("coordinates"), n)
+                continue
             if WHOLE_TYPES.fullmatch(t):  # value by value, so that a decimal keeps its digits; only a whole value is kept
                 cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL", path))
                 for (v,) in cur.fetchall():
@@ -892,9 +999,8 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             for (j,) in con.execute(f"SELECT DISTINCT to_json(#{i}) FROM {src} WHERE #{i} IS NOT NULL", path).fetchall():
                 with contextlib.suppress(ValueError, TypeError):
                     walk(json.loads(j), n)
-        with contextlib.suppress(Exception):
-            for k, v in con.execute("SELECT key, value FROM parquet_kv_metadata(?)", path).fetchall():
-                texts += [x.decode("utf-8", "replace") if isinstance(x, (bytes, bytearray)) else str(x) for x in (k, v)]
+        for k, v in kv.items():
+            texts += [x.decode("utf-8", "replace") if isinstance(x, (bytes, bytearray)) else str(x) for x in (k, v)]
         with contextlib.suppress(Exception):
             texts += [str(r[0]) for r in con.execute("SELECT created_by FROM parquet_file_metadata(?)", path).fetchall() if r[0]]
     except Refused:
@@ -907,6 +1013,54 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
         raise Refused(f"{f.name} changed while the fence read it")
     return {"rows": rows, "columns": names, "date_columns": timey, "row_groups": groups, "dated": dated, "undated": undated,
             "text": text, "texts": texts, "integers": {k: sorted(v) for k, v in integers.items()}, "sha256": sha}
+
+
+def span_wholes(v) -> list:
+    """A length of time (an INTERVAL, read by DuckDB as a timedelta, or a time of day) as the whole numbers it could stand for
+    when it is a date written as a span since 1970: its whole days, seconds, milliseconds and microseconds (A7-07)."""
+    if isinstance(v, dt.time):
+        v = dt.timedelta(hours=v.hour, minutes=v.minute, seconds=v.second, microseconds=v.microsecond)
+    if not isinstance(v, dt.timedelta):
+        return []
+    us = (v.days * 86400 + v.seconds) * 10**6 + v.microseconds
+    return sorted({v.days, us // 10**6, us // 10**3, us})
+
+
+def parquet_copy(src: Path, dest: Path, sha: str | None = None) -> dict:
+    """The working copy a look is given of a Parquet file (A7-07): written here, by DuckDB in this process, from the values of the
+    columns the file's schema declares and nothing else, so that no byte of the file that no column holds (between its column
+    chunks and its footer, in its footer's key-value metadata, in a page no row points at) is in it. The file the fence read must
+    be the file copied, by checksum (`sha`). Returns {"sha256" of the copy, "from_sha256", "rows", "columns"}."""
+    src, dest = Path(src).resolve(), Path(os.path.abspath(dest))
+    before = sha_file(src)
+    if sha and before != sha:
+        raise Refused(f"{src.name} is not the file the fence read (its checksum differs)")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    con = duck([src, dest.parent])
+    try:
+        cols = con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(src)]).fetchall()
+        for c in cols:
+            sql_ident(c[0])
+            why = type_problem(c[0], str(c[1]).upper())
+            if why:
+                raise Refused(f"{src.name}: {why}")
+        picked = ", ".join(f"#{i}" for i in range(1, len(cols) + 1))
+        con.execute(f"CREATE TEMP TABLE given AS SELECT {picked} FROM read_parquet(?)", [str(src)])
+        if [c[0] for c in con.execute("DESCRIBE given").fetchall()] != [c[0] for c in cols]:
+            raise Refused(f"{src.name}: its columns came back under other names than the file's: the fence copies a column it can name "
+                          "exactly, or nothing")
+        rows = con.execute("SELECT count(*) FROM given").fetchone()[0]
+        con.execute("COPY given TO ? (FORMAT parquet)", [str(dest)])  # the path as a parameter
+    except Refused:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise Refused(f"{src.name} could not be copied as Parquet ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
+    finally:
+        con.close()
+    if sha_file(src) != before:
+        raise Refused(f"{src.name} changed while it was copied")
+    return {"sha256": sha_file(dest), "from_sha256": before, "rows": rows, "columns": [c[0] for c in cols],
+            "written_by": "the tool, with DuckDB, from the values of the columns the schema declares: no other byte of the file is in it"}
 
 
 # ---- self-test ----------------------------------------------------------------------------------------------------

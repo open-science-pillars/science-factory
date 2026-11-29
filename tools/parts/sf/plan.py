@@ -385,6 +385,7 @@ def _check_plan(plan, study: Study | None) -> list:
                 p.append(f"`code`: {r}")
     if study and not p:
         p += output_problems(plan, study)
+        p += tools_named_problems(study, plan)
 
     # the decision rules
     rules = plan["rules"]

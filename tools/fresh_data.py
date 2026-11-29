@@ -17,12 +17,15 @@ measured value. This tool reads that description and nothing else, and
 refuses one that carries any other field, because a field it does not know
 may be a value. It runs no language model.
 
-There are four kinds of fresh data:
+There are seven kinds of fresh data, the keys of KINDS below:
 
-  next-release   wait for the next release of the data, and check on it
-  later-period   a period after the one that is explored
-  another-site   a site or region that is not explored
-  random         a random set aside of the items (sites, as a rule)
+  next-release            wait for the next release of the data, and check on it
+  later-period            a period after the one that is explored
+  contrasting-conditions  a period chosen, from metadata or knowledge, for its conditions
+  another-site            a site or region that is not explored
+  another-record          a different instrument or record of the same thing
+  forecasts-scored-later  forecasts made now and scored on data that does not exist yet
+  random                  a random set aside of the items (sites, as a rule)
 
 For each proposal the agent writes, in words: exactly what data, why it
 suits the question, and what would make it unfair. The tool counts what the

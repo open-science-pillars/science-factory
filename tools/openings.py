@@ -248,11 +248,41 @@ def moment(text) -> dt.datetime | None:
     return m if m.tzinfo else m.replace(tzinfo=dt.timezone.utc)
 
 
-def same_factory(theirs, ours: dict) -> bool:
-    """Is the factory an opening names this one: its name, its alias and the repository its lock names, all three (A6-06)?
-    A study's ID (STUDY-1) repeats across a group's repositories; a factory's three together do not."""
+# What a copy of this package carries until somebody renames it: the shipped definition's name and alias, and the placeholder of
+# the repository the studies live in. A factory that still carries one shares it with every other unrenamed copy, so none of
+# them is an identity (A7-10).
+SHIPPED_IDENTITY = {"name": ("science-factory",), "alias": ("built-in-example",), "repository": ("example-org/example-studies",)}
+NAME_YOUR_FACTORY = ("give the factory its own `name` and `alias` in factory/factory.yaml and the repository its studies live in under "
+                     "`procedure.platform.repository` (owner/name), with a change-log record; until then no opening is taken as this "
+                     "factory's own")
+
+
+def identity_problem(ident, practice: bool = False) -> str | None:
+    """Why a factory's identity (name, alias, repository) cannot say which factory an opening is of, or None: an opening typed in
+    practice (anybody can type any identity), or an identity that is missing a part or still carries a shipped name or the
+    placeholder repository, which every unrenamed copy shares (A7-10)."""
+    ident = ident if isinstance(ident, dict) else {}
+    if practice:
+        return "the opening was typed in practice, and a practice record can name any factory"
+    for k in ("name", "alias", "repository"):
+        v = str(ident.get(k) or "").strip()
+        if not v:
+            return f"the factory names no {k}"
+        if v.casefold() in SHIPPED_IDENTITY[k]:
+            return f"the factory's {k} is the shipped `{v}`, which every copy that was not renamed shares"
+    return None
+
+
+def same_factory(theirs, ours: dict, practice: bool = False) -> bool:
+    """Is the factory an opening names this one: its name, its alias and the repository its studies live in, all three (A6-06),
+    the repository compared as GitHub compares one, without regard to case? A study's ID (STUDY-1) repeats across a group's
+    repositories; a factory's three together repeat only where a copy kept the shipped names or the placeholder repository, or
+    the opening was typed in practice, and then no opening is any factory's own (A7-10)."""
     theirs = theirs if isinstance(theirs, dict) else {}
-    return all(str(theirs.get(k) or "") == str(ours.get(k) or "") for k in ("name", "alias", "repository"))
+    if identity_problem(theirs, practice) or identity_problem(ours):
+        return False
+    return (all(str(theirs.get(k) or "") == str(ours.get(k) or "") for k in ("name", "alias"))
+            and str(theirs.get("repository")).casefold() == str(ours.get("repository")).casefold())
 
 
 def check(registry, proposal: dict, lock_at: str | None = None, study: str | None = None, factory: dict | None = None) -> dict:
@@ -267,10 +297,15 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
     lock_moment = moment(lock_at) if lock_at else None
     if lock_at and lock_moment is None:
         raise Refused(f"the lock's time `{lock_at}` cannot be read as a moment, so nothing can be said to come before or after it")
+    unowned = []
     for o in all_:
         pr = o.get("properties") or {}
-        if study and pr.get("sf:study") == study and same_factory(pr.get("sf:factory"), ours):
-            continue
+        if study and pr.get("sf:study") == study:
+            if same_factory(pr.get("sf:factory"), ours, bool(pr.get("sf:practice"))):
+                continue
+            why = identity_problem(ours) or identity_problem(pr.get("sf:factory"), bool(pr.get("sf:practice")))
+            if why:
+                unowned.append(f"{o.get('id')} ({why})")
         how, named = touches(o, want)
         rec = {"id": o.get("id"), "study": pr.get("sf:study"), "factory": pr.get("sf:factory"), "at": pr.get("datetime"),
                "practice": bool(pr.get("sf:practice")), "how": how or named, "locked_at": (pr.get("sf:lock") or {}).get("at")}
@@ -295,19 +330,25 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
     else:
         words = (f"The registry of openings ({len(all_)} opening(s) merged there) records no opening of these Items or of this query "
                  f"in the collection `{want['collection']}`, and no opening of these files by their checksums in any collection.")
+    if unowned:
+        words += (" Counted, though it names this study's ID: " + "; ".join(unowned) + ". An opening is left out as this study's own only "
+                  "when it names a factory that is this one and no other copy can be by default: " + NAME_YOUR_FACTORY + ".")
     if elsewhere:
         words += (" Named, not counted: " + "; ".join(said(r) for r in elsewhere) + ". Another collection's opening of the same time may be "
                   "this data under another name; the registry can tell only by the files' checksums, which do not match.")
-    return {"before": before, "after": after, "elsewhere": elsewhere, "words": words, "openings_read": len(all_),
+    return {"before": before, "after": after, "elsewhere": elsewhere, "words": words, "openings_read": len(all_), "not_left_out": unowned,
             "registry": str(Path(registry).resolve())}
 
 
 # ---- an opening, written as an Item ----------------------------------------------------------------------------
 def factory_identity() -> dict:
+    """This factory as the registry names it: its name, its alias, its version, and the repository its studies live in
+    (`procedure.platform.repository`), whether its acts are pull requests or practice (A7-04, A7-10)."""
     spec = yaml.safe_load((sf.FACTORY / "factory.yaml").read_text())
+    plat = ((spec.get("procedure") or {}).get("platform") or {}) if isinstance(spec, dict) else {}
     acts = common.acts_declared(spec).get("lock") or {}
-    return {"name": spec.get("name"), "alias": spec.get("alias"), "version": str(spec.get("version")),
-            "repository": acts.get("repository") if isinstance(acts, dict) else None}
+    repo = (plat.get("repository") if isinstance(plat, dict) else None) or (acts.get("repository") if isinstance(acts, dict) else None)
+    return {"name": spec.get("name"), "alias": spec.get("alias"), "version": str(spec.get("version")), "repository": repo}
 
 
 def opening_item(study: "sf.Study", by: str, practice: bool) -> tuple:
@@ -560,10 +601,23 @@ def timeline(description, studies: list | None = None, registry=None, registry_f
                      lambda p_, a0=a0, a1=a1: p_["start"] and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1))
         for log in sorted(folder.glob("*/study-log.jsonl")):
             ev = _jsonl(log)
+            # D3: the data a study's own steps were given (its working files bound at the start, and every file a test or a
+            # rehearsal was bound to, by checksum) is working data, as an exploration's is
+            start = next((e for e in ev if e.get("kind") == "study.started"), None) or {}
+            tested = {str(w.get("sha256")) for w in ((start.get("data") or {}).get("release") or {}).get("working") or []
+                      if isinstance(w, dict) and w.get("sha256")}
+            ran = [e for e in ev if e.get("kind") in ("test.run", "rehearsal.run")]
+            for e in ran:
+                tested |= {str(v) for v in ((e.get("data") or {}).get("code") or {}).values() if isinstance(v, str)}
+            if tested:
+                mark("working", f"study {log.parent.name} (its tests and rehearsals)", "tested on, by its checksum",
+                     (ran[-1] if ran else start).get("at"), lambda p_, t=tested: bool(set(p_["files"]) & t))
             lock = next((e for e in reversed(ev) if e.get("kind") == "lock.recorded"), None)
             if not lock:
                 continue
-            opened = any(e.get("kind") == "opening.finished" and e.get("seq", 0) > lock.get("seq", 0) for e in ev)
+            opened_at = next((e.get("at") for e in ev if e.get("kind") in ("opening.started", "opening.finished")
+                              and e.get("seq", 0) > lock.get("seq", 0)), None)
+            opened = opened_at is not None
             plan_f = log.parent / "analysis-plan.yaml"
             try:
                 held = ((yaml.safe_load(plan_f.read_text()) or {}).get("data") or {}).get("held_out") or {} if plan_f.is_file() else {}
@@ -576,8 +630,15 @@ def timeline(description, studies: list | None = None, registry=None, registry_f
             ids = {i["id"] for i in stx.get("items") or []}
             route = (lock.get("data") or {}).get("route") or sf.PRACTICE
             how = "practice" if route == sf.PRACTICE else "a pull request; its standing is GitHub's, not asked here"
+            if stx.get("query") and not ids:
+                a0, a1 = st.interval_of(stx["query"])
+                touched = (lambda p_, a0=a0, a1=a1: bool(p_["start"]) and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1))
+            else:
+                touched = (lambda p_, s=ids: p_["item"] in s)
             if not opened:
-                mark("held out", f"study {log.parent.name} (locked, {how})", "in the locked plan, not yet opened", lock.get("at"), lambda p_, s=ids: p_["item"] in s)
+                mark("held out", f"study {log.parent.name} (locked, {how})", "in the locked plan, not yet opened", lock.get("at"), touched)
+            else:  # D3: once opened, spent, from the study's own log, whether or not a line of the record or the registry says so
+                mark("spent", f"study {log.parent.name} (this factory)", "opened, as its own log records", opened_at, touched)
     registry_words, read_registry = None, None
     if registry:
         read_registry = str(Path(os.path.abspath(registry)))
@@ -605,16 +666,22 @@ def timeline(description, studies: list | None = None, registry=None, registry_f
             "periods": periods, "says": "a view, never the record: it writes nothing, and reads no measured value"}
 
 
-def registry_timelines(registry, withheld_repositories=()) -> list:
+def registry_timelines(registry, withheld_repositories=(), public: bool | None = None) -> list:
     """The timeline of each dataset a registry of openings holds, with no description beside it (a hub's): each Item an opening
-    names (its `derived_from` links, or the query where none), with every opening of it, spent, and who opened it. A study of
-    a repository in `withheld_repositories` (a private member, on a public page) is named only as such."""
+    names (its `derived_from` links, or the query where none), with every opening of it, spent, and who opened it. On a public
+    page (`public`, or any repository withheld), a study of a repository in `withheld_repositories` (a private member), compared
+    without regard to case as GitHub compares names, is named only as a private member's; so is one whose opening names no
+    repository or was typed in practice, since nothing then says whose it is (A7-04)."""
     by_col = {}
+    withheld = {str(r).strip().casefold() for r in withheld_repositories or () if str(r or "").strip()}
+    public = bool(withheld) if public is None else bool(public)
     for o in openings_in(Path(registry)):
         pr = o.get("properties") or {}
         cid = o.get("collection") or pr.get("sf:collection") or "unnamed"
-        fac = pr.get("sf:factory") or {}
-        who = ("a study of a private member" if fac.get("repository") in set(withheld_repositories)
+        fac = pr.get("sf:factory") if isinstance(pr.get("sf:factory"), dict) else {}
+        repo = str(fac.get("repository") or "").strip().casefold()
+        hidden = public and (repo in withheld or not repo or bool(pr.get("sf:practice")))
+        who = ("a study of a private member" if hidden
                else f"study {pr.get('sf:study')} of {fac.get('alias') or fac.get('name') or 'a factory'}")
         names = [ln.get("sf:item") for ln in o.get("links") or [] if ln.get("rel") == "derived_from" and ln.get("sf:item")]
         q = (pr.get("sf:query") or {}).get("datetime")
