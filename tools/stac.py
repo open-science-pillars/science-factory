@@ -274,7 +274,7 @@ def read_geoparquet(p: Path) -> list:
     (`properties` from the other columns, the geometry from its well-known binary)."""
     con = duck([p])
     try:
-        cur = con.execute(f"SELECT * FROM read_parquet({sql_text(str(p.resolve()))})")
+        cur = con.execute("SELECT * FROM read_parquet(?)", [str(p.resolve())])
         names = [d[0] for d in cur.description]
         rows = cur.fetchall()
     except Exception as e:  # noqa: BLE001  DuckDB's own errors are many kinds
@@ -799,32 +799,77 @@ def is_parquet(f: Path) -> bool:
         return False
 
 
+def sql_ident(name: str) -> str:
+    """A name as a quoted SQL identifier: every `"` doubled. A name holding a control character (a NUL, a new line) is one
+    this tool will not quote, and is refused. The fence's own queries name no column by its text at all (A6-01): they
+    select by position; this is for the few statements that must name one."""
+    n = str(name)
+    if not n or any(ord(ch) < 32 or ord(ch) == 127 for ch in n) or len(n) > 1000:
+        raise Refused(f"a column name ({n[:40]!r}) holds a control character or is empty or too long: the tool cannot quote it safely, "
+                      "so the file is not read")
+    return '"' + n.replace('"', '""') + '"'
+
+
+WHOLE_TYPES = re.compile(r"(FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\s*\d+\))?)")  # read value by value: a whole value is read as a whole number (A6-08)
+
+
+def _whole(o):
+    """A float or a decimal with no fractional part, as an int; anything else as it is."""
+    import decimal
+    if isinstance(o, float) and o.is_integer() and abs(o) < 1e19:
+        return int(o)
+    if isinstance(o, decimal.Decimal) and o.is_finite() and o == o.to_integral_value() and abs(o) < 10 ** 19:
+        return int(o)
+    return o
+
+
 def parquet_table(f: Path, date_column, read_date) -> dict:
     """What the fence needs of a Parquet file, read with DuckDB in this process: its columns and types; the row-group
     statistics of each date column (the quick check); and every row's date read in full (the confirmation), as
     (first, last) per distinct value with its count; and the distinct text of each text column, for set-aside names.
     `date_column(name)` says whether a column is named like a time; `read_date(value, column)` is the fence's own reader.
     {"rows", "columns", "date_columns", "row_groups": [{"column", "min", "max"}], "dated": [(first, last, n)],
-     "undated": n, "text": {column: [values]}, "sha256"}."""
+     "undated": n, "text": {column: [values]}, "sha256"}.
+
+    No name from the file enters the text of a query (A6-01): the file's path is a parameter, a column is selected by its
+    position (`#3`), the statistics are matched to a column by a parameter, and each answer's column names are checked
+    against the file's own, by position, before a value is read. A column name with a control character is refused."""
     f = Path(f).resolve()
     sha = sha_file(f)
     con = duck([f])
+    src = "read_parquet(?)"
+    path = [str(f)]
+
+    def by_position(i: int, name: str, cur):
+        got = [d[0] for d in cur.description or []]
+        if not got or got[0] != name:
+            raise Refused(f"{f.name}: the column read at position {i} came back as {str(got[:1])[:80]}, not as `{name[:80]}`: the fence "
+                          "reads a column it can name exactly, or nothing")
+        return cur
     try:
-        src = f"read_parquet({sql_text(str(f))})"
-        cols = con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()
+        cols = con.execute(f"DESCRIBE SELECT * FROM {src}", path).fetchall()
         names = [(c[0], str(c[1]).upper()) for c in cols]
+        for n, _t in names:
+            sql_ident(n)  # refused here when it cannot be quoted, though no query below pastes it
+        pos = {n: i + 1 for i, (n, _t) in enumerate(names)}
+        if len(pos) != len(names):
+            raise Refused(f"{f.name} names two columns alike: the fence reads a column it can name exactly, or nothing")
         timey = [n for n, t in names if t.startswith(("DATE", "TIMESTAMP")) or date_column(n)]
-        rows = con.execute(f"SELECT count(*) FROM {src}").fetchone()[0]
+        rows = con.execute(f"SELECT count(*) FROM {src}", path).fetchone()[0]
         groups = []
         for c in timey:
             with contextlib.suppress(Exception):
-                for rg, mn, mx in con.execute(f"SELECT row_group_id, stats_min, stats_max FROM parquet_metadata({sql_text(str(f))}) "
-                                              f"WHERE path_in_schema = {sql_text(c)}").fetchall():
+                for rg, mn, mx in con.execute("SELECT row_group_id, stats_min, stats_max FROM parquet_metadata(?) WHERE path_in_schema = ?",
+                                              [str(f), c]).fetchall():
                     groups.append({"column": c, "row_group": rg, "min": mn, "max": mx})
         dated, undated = [], 0
         if timey:
-            q = ", ".join(f'"{c}"' for c in timey)
-            for row in con.execute(f"SELECT {q}, count(*) FROM {src} GROUP BY ALL").fetchall():
+            q = ", ".join(f"#{pos[c]}" for c in timey)
+            cur = con.execute(f"SELECT {q}, count(*) FROM {src} GROUP BY ALL", path)
+            if [d[0] for d in cur.description][:len(timey)] != timey:
+                raise Refused(f"{f.name}: the date columns came back under other names than the file's: the fence reads a column it can "
+                              "name exactly, or nothing")
+            for row in cur.fetchall():
                 *vals, n = row
                 spans = []
                 for c, v in zip(timey, vals):
@@ -833,7 +878,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
                     if isinstance(v, dt.date):
                         spans.append((v, v))
                     elif v is not None:
-                        got = read_date(v, c)
+                        got = read_date(_whole(v), c)
                         if got:
                             spans.append(got)
                 if spans:
@@ -845,13 +890,17 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
         text = {}
         for n, t in names:
             if t.startswith("VARCHAR") and n not in timey:
-                text[n] = [r[0] for r in con.execute(f'SELECT DISTINCT "{n}" FROM {src} WHERE "{n}" IS NOT NULL LIMIT 100000').fetchall()]
+                i = pos[n]
+                cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL LIMIT 100000", path))
+                text[n] = [r[0] for r in cur.fetchall()]
         # Everything else, read as strictly as text (A5-02): every column at every depth (a list, a struct, a map, its keys and
-        # values) rendered as JSON text, every whole number found at any depth, the column names, and the footer's key-value
-        # metadata and its writer. A date in any of them is read by the fence like a date in a text file.
+        # values) rendered as JSON text, every whole number found at any depth (a whole-valued DOUBLE or DECIMAL too, A6-08),
+        # the column names, and the footer's key-value metadata and its writer. A date in any of them is read by the fence like a
+        # date in a text file. A number with a fractional part is a measured value.
         texts, integers = [" ".join(str(n) for n, _t in names)], {}
 
         def walk(o, col):
+            o = _whole(o)
             if isinstance(o, dict):
                 for k, v in o.items():
                     texts.append(str(k))
@@ -864,16 +913,22 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             elif isinstance(o, int) and not isinstance(o, bool):
                 integers.setdefault(col, set()).add(o)
         for n, t in names:
-            if re.fullmatch(r"(FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\s*\d+\))?|BOOLEAN)", t):
-                continue  # a measured value: never a date, as in a text file's column not named like a time
-            for (j,) in con.execute(f'SELECT DISTINCT to_json("{n}") FROM {src} WHERE "{n}" IS NOT NULL').fetchall():
+            if t == "BOOLEAN":
+                continue
+            i = pos[n]
+            if WHOLE_TYPES.fullmatch(t):  # value by value, so that a decimal keeps its digits; only a whole value is kept
+                cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL", path))
+                for (v,) in cur.fetchall():
+                    walk(v, n)
+                continue
+            for (j,) in con.execute(f"SELECT DISTINCT to_json(#{i}) FROM {src} WHERE #{i} IS NOT NULL", path).fetchall():
                 with contextlib.suppress(ValueError, TypeError):
                     walk(json.loads(j), n)
         with contextlib.suppress(Exception):
-            for k, v in con.execute(f"SELECT key, value FROM parquet_kv_metadata({sql_text(str(f))})").fetchall():
+            for k, v in con.execute("SELECT key, value FROM parquet_kv_metadata(?)", path).fetchall():
                 texts += [x.decode("utf-8", "replace") if isinstance(x, (bytes, bytearray)) else str(x) for x in (k, v)]
         with contextlib.suppress(Exception):
-            texts += [str(r[0]) for r in con.execute(f"SELECT created_by FROM parquet_file_metadata({sql_text(str(f))})").fetchall() if r[0]]
+            texts += [str(r[0]) for r in con.execute("SELECT created_by FROM parquet_file_metadata(?)", path).fetchall() if r[0]]
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
@@ -1049,6 +1104,44 @@ def selftest() -> int:
               "text column), the footer's key-value metadata, and every whole number at any depth",
               all(d in said_text for d in ("2025-03-01", "2025-05-01", "2025-07-04", "2025-08-01", "2025-09-09", "SITEB"))
               and tab["integers"].get("k") == [20200] and "v" not in tab["integers"])
+
+        # A6-01: a column name that rewrites the fence's query. `d" + "z` beside `d` and a `z` of zeros: pasted between quotes, every
+        # query read `"d" + "z"`, the harmless `d`, in place of the column that holds 2025.
+        inj = tmp / "inj.parquet"
+        con = duck([tmp])
+        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, DATE '2025-03-01' + i::INTEGER AS "d"" + ""z", 0 AS z,
+                    'it''s' AS "q'uote", i * 0.5 AS v FROM range(50) t(i)) TO {sql_text(str(inj))} (FORMAT parquet)""")
+        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::INTEGER AS "d"" - ""d"" + ""d", 'x' AS "t"" FROM x --"
+                    FROM range(5) t(i)) TO {sql_text(str(tmp / 'inj2.parquet'))} (FORMAT parquet)""")
+        con.execute(f"""COPY (SELECT DATE '2024-03-01' AS "a{chr(10)}b") TO {sql_text(str(tmp / 'nl.parquet'))} (FORMAT parquet)""")
+        con.close()
+        tab = parquet_table(inj, lambda n: False, lambda v, c=None: None)
+        check("A6-01: a column named `d\" + \"z` is read as itself, not as the expression its name spells: the fence sees the 2025 dates "
+              "it holds, in full (the last 2025-04-19) and in its statistics",
+              tab["date_columns"] == ["d", 'd" + "z'] and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 4, 19)
+              and any(g["column"] == 'd" + "z' and str(g["max"]).startswith("2025-04-19") for g in tab["row_groups"]))
+        tab2 = parquet_table(tmp / "inj2.parquet", lambda n: False, lambda v, c=None: None)
+        check("A6-01, variations: a name that spells another expression, and one that spells a comment, are read as the columns they are "
+              "(their whole numbers, their text)", tab2["integers"].get('d" - "d" + "d') == list(range(20150, 20155))
+              and tab2["text"].get('t" FROM x --') == ["x"] and tab["text"].get("q'uote") == ["it's"])
+        check("A6-01: a column name holding a control character (a new line) is refused: the fence reads a column it can name exactly, or "
+              "nothing", "cannot quote it safely" in refused(parquet_table, tmp / "nl.parquet", lambda n: False, lambda v, c=None: None)
+              and sql_ident('a"b') == '"a""b"')
+        import inspect
+        body = inspect.getsource(parquet_table)
+        check("A6-01: no query of the fence's reading of a Parquet file is built from a column's name: columns by position, the path and "
+              "the statistics' column as parameters", "#{pos[" in body and "#{i}" in body and 'f\'"{c}"\'' not in body
+              and '"{n}"' not in body and "sql_text(c)" not in body)
+        whole = tmp / "whole.parquet"
+        con = duck([tmp])
+        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, (20250301 + i)::DECIMAL(8,0) AS code, (20150 + i)::DOUBLE AS reading,
+                    (20160 + i)::DECIMAL(10,2) AS dec2, [20170.0 + i] AS lst, 0.5 + i AS frac FROM range(20) t(i)) TO {sql_text(str(whole))} (FORMAT parquet)""")
+        con.close()
+        tw = parquet_table(whole, lambda n: n == "d", lambda v, c=None: None)
+        check("A6-08: whole-valued DECIMAL(8,0), DECIMAL(10,2) and DOUBLE values, and whole floats inside a list, are read as whole numbers "
+              "(as dates written as numbers); a value with a fractional part is not",
+              tw["integers"].get("code", [None])[0] == 20250301 and tw["integers"].get("reading", [None])[0] == 20150
+              and tw["integers"].get("dec2", [None])[0] == 20160 and tw["integers"].get("lst", [None])[0] == 20170 and "frac" not in tw["integers"])
 
         check("a static description that links to the network is refused, not followed", "is local" in refused(_local, tmp / "c.json", "https://x.invalid/i.json"))
     finally:

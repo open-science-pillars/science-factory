@@ -272,7 +272,16 @@ def extensions_module():
 
 def bases_of(factory: Path) -> list:
     """The folders of every knowledge base a definition declares, this repository's own first (tools/extensions.py)."""
-    found = extensions_module().knowledge_bases(Path(factory))
+    ext = extensions_module()
+    try:
+        spec = ext.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001  the validator says what is wrong with an unreadable definition
+        spec = {}
+    own = (spec.get("knowledge") or {}).get("own") if isinstance(spec, dict) and isinstance(spec.get("knowledge"), dict) else None
+    why = ext.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
+    if why:  # A6-03: never served, never searched
+        raise Refused(f"factory.yaml's knowledge.own `{own}` is not a knowledge base: {why}")
+    found = ext.knowledge_bases(Path(factory))
     missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
     if missing:
         raise Refused(f"the definition declares the knowledge base(s) {', '.join(missing)}, and there is no folder for them here: "

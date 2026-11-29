@@ -964,8 +964,21 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         scope, _folder, _ref, replaces = places[0]
         if name not in seen or replaces:
             seen[name] = [scope]
-    for q in ext.problems(root):
+    ext_problems = ext.problems(root)
+    for q in ext_problems:
         bad("extensions", q)
+    # A6-02: a vendored copy is checked against its source, not only against its own record, which can be edited with it.
+    # Each reference whose copy matches its record is fetched again at its pinned commit, by the same safe route, and compared;
+    # a source that cannot be reached here leaves the definition not validated, never valid.
+    for r in ext.references(root):
+        if r["spec"] and not r["problems"] and not ext.vendored_problems(root, r["rel"], r["spec"]):
+            got = ext.verify_one(root, r["rel"])
+            if got["state"] == "differs":
+                bad("extensions", f"{ext.vendored_rel(r['rel'])} is not its source's bytes at commit {str(got['commit'])[:12]} (fetched again "
+                                  f"from {got['source']} at {got['at']}): " + "; ".join(got["why"][:5]))
+            elif got["state"] != "matches":
+                nv.append(f"extensions: vendored copy not re-checked against its source: {r['rel']} ({'; '.join(got['why'])[:300]}); "
+                          "nothing here says its bytes are the source's at the commit it names")
     for d in sorted({"/".join(rel.split("/")[:2]) for rel in rels if rel.startswith("skills/") and rel.count("/") >= 2}
                     | {"/".join(rel.split("/")[:4]) for rel in rels if re.match(r"agents/[^/]+/skills/[^/]+/", rel)}):
         if d.split("/")[-1] not in seen:
@@ -1220,6 +1233,45 @@ EXACT = re.compile(r"^(?:\d+(?:\.\d+){1,3}(?:[-+.][0-9A-Za-z.-]+)?|sha256:[0-9a-
 ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,99}$")
 
 
+# What a credential looks like when it is written out (A6-05): a known token's prefix, or a long word of mixed letters and
+# digits that reads as random. A word like this in a command, a shell string or an address is refused: a credential comes
+# from the environment only, by its variable's name.
+TOKEN_PREFIXES = re.compile(r"(?i)(?<![A-Za-z0-9])(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|sk-|sk_live_|sk_test_|rk_live_|xox[abeoprs]-|"
+                            r"hf_|ya29\.|AKIA[0-9A-Z]{12}|ASIA[0-9A-Z]{12}|AIza[0-9A-Za-z_-]{8}|eyJ[A-Za-z0-9_-]{8}|npm_[A-Za-z0-9]{8}|pypi-AgE)")
+SECRET_FLAGS = re.compile(r"^--?(api[-_]?key|key|token|access[-_]?token|auth|auth[-_]?token|bearer|password|passwd|pass|secret|"
+                          r"client[-_]?secret|credentials?)$", re.I)
+ENV_REFERENCE = re.compile(r"^\$\{?[A-Z_][A-Z0-9_]*\}?$")
+
+
+def random_word(w: str) -> bool:
+    """A long piece of a word that reads as random: 24 characters or more, letters and digits mixed, many distinct."""
+    import math
+    for piece in re.split(r"[^A-Za-z0-9+=]", w):  # a word joined by `_` or `-` (a folder's name) is words, not a key
+        piece = piece.strip("=")
+        if (len(piece) < 24 or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", piece)
+                or not (re.search(r"[0-9]", piece) and re.search(r"[A-Z]", piece) and re.search(r"[a-z]", piece))):
+            continue
+        counts = {c: piece.count(c) for c in set(piece)}
+        bits = -sum(n / len(piece) * math.log2(n / len(piece)) for n in counts.values())
+        if bits >= 3.5:
+            return True
+    return False
+
+
+def runs_tool_file(cmd: list, tool: str) -> bool:
+    return any(str(w).replace("\\", "/").rstrip("/").endswith(f"tools/{tool}") for w in cmd)
+
+
+def credential_problem(w: str) -> str | None:
+    """Why a word of a command or a piece of an address looks like a credential written out, or None."""
+    m = TOKEN_PREFIXES.search(w)
+    if m:
+        return f"it holds `{m.group(1)}...`, the start of a known kind of token"
+    if random_word(w):
+        return "it holds a long word of mixed letters and digits that reads as a key or a token"
+    return None
+
+
 def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
     """What is wrong with the MCP servers the definition declares and its agents name, in words."""
     out = []
@@ -1238,9 +1290,26 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
             u = str(sv["url"])
             if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[^\s?#]*)?", u) or "@" in u:
                 out.append(f"{where}: `url` is an https address with no user name, token, query or fragment in it: credentials come from the environment only")
+            for piece in re.split(r"[/:.]", u.removeprefix("https://")):  # a token in the address's path, too (A6-05)
+                why = credential_problem(piece)
+                if why:
+                    out.append(f"{where}: the address's part `{piece[:6]}...` looks like a credential ({why}): an address carries none; a credential "
+                               "comes from the environment only (rotate it if it was real)")
+                    break
             if "env" in sv:
                 out.append(f"{where}: a server reached by address gets no credentials from this harness (it renders environment variables for a "
                            "command only); run it through a local command that reads them, or leave `env` out")
+        for i, w in enumerate(cmd):  # a credential written out in a word of the command, a shell string included (A6-05)
+            why = credential_problem(w)
+            if why:
+                out.append(f"{where}: the command's word {i + 1} looks like a credential ({why}): a credential comes from the environment only, "
+                           "by its variable's name (rotate it if it was real)")
+            flag = w.split("=", 1)[0]
+            if SECRET_FLAGS.match(flag):
+                value = w.split("=", 1)[1] if "=" in w else (cmd[i + 1] if i + 1 < len(cmd) else "")
+                if value and not ENV_REFERENCE.match(value):
+                    out.append(f"{where}: the command gives `{flag}` a value written out; a credential comes from the environment only "
+                               "(as `${NAME}`, which Claude Code fills from the environment, with NAME listed under `env`)")
         env = sv.get("env", [])
         if isinstance(env, dict):
             out.append(f"{where}: `env` is a mapping, which gives values: it lists the names of the environment variables the server needs, "
@@ -1260,6 +1329,10 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
         for w in cmd:
             if "=" in w and w.split("=", 1)[0].lstrip("-").upper().replace("-", "_") in secrets:
                 out.append(f"{where}: the command gives `{w.split('=', 1)[0]}` a value; a credential comes from the environment only")
+            for m in re.finditer(r"(?<![A-Za-z0-9_])([A-Z_][A-Z0-9_]*)=([^\s;&|]*)", w):  # anywhere in a shell string, not only at its start
+                if m.group(1) in secrets and not ENV_REFERENCE.match(m.group(2)):
+                    out.append(f"{where}: the command gives `{m.group(1)}` a value inside a word; a credential comes from the environment only")
+                    break
         launcher = os.path.basename(cmd[0]) if cmd else ""
         if launcher in LAUNCHERS:
             pkg = sv.get("package") if isinstance(sv.get("package"), dict) else None
@@ -1278,8 +1351,16 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
                     out.append(f"{where}: the command does not run `{pinned}`, the package and version it declares")
         elif "package" in sv:
             out.append(f"{where}: `package` is for a server a launcher fetches ({', '.join(sorted(LAUNCHERS))}); this command is `{launcher}`")
-        if cmd and launcher == "uv" and not any(re.fullmatch(r"tools/[a-z_]+\.py", w) for w in cmd):
-            out.append(f"{where}: a `uv` command here runs one of this package's tools (tools/<tool>.py), bound by the tools' checksum")
+        if cmd and launcher == "uv":  # exactly `uv run [--no-config] --script tools/<tool>.py`, then the tool's own options (A6-17)
+            at = next((i for i, w in enumerate(cmd) if re.fullmatch(r"tools/[a-z_]+\.py", w)), None)
+            if at is None or cmd[at].removeprefix("tools/") not in TOOL_FILES:
+                out.append(f"{where}: a `uv` command here runs one of this package's tools (tools/<tool>.py), bound by the tools' checksum")
+            elif cmd[1:2] != ["run"] or "--script" not in cmd[2:at] or set(cmd[2:at]) - {"--script", "--no-config"} or len(cmd[2:at]) != len(set(cmd[2:at])):
+                out.append(f"{where}: a `uv` command here is exactly `uv run --no-config --script tools/<tool>.py` and the tool's own options; "
+                           f"`{' '.join(cmd[1:at])[:80]}` before the tool would let uv fetch or run other code (`--with`, an address, another script)")
+        if runs_tool_file(cmd, "factory_server.py") and sv.get("for_people") is not True:
+            out.append(f"{where}: the command runs the factory server (tools/factory_server.py), which is for a person's own session whatever the "
+                       "server is called: say `for_people: true`")
         for t in sv.get("tools") or []:
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(t)):
                 out.append(f"{where}: the tool `{t}` is not a tool's name")
@@ -1287,7 +1368,8 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
         for n in (fm or {}).get("mcp_servers") or []:
             if n not in servers:
                 out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which factory.yaml does not declare under `mcp_servers`")
-            elif isinstance(servers[n], dict) and servers[n].get("for_people") is True:
+            elif isinstance(servers[n], dict) and (servers[n].get("for_people") is True or runs_tool_file(
+                    [str(w) for w in servers[n].get("command") or []] if isinstance(servers[n].get("command"), list) else [], "factory_server.py")):
                 out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which is for a person's own session (`for_people`), never an agent's")
     # a value for a declared secret, anywhere in the definition's own text (the vendored copies apart: they are another's words)
     if secrets:
@@ -1301,7 +1383,8 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
                 continue
             for m in pattern.finditer(text):
                 v = m.group(2)
-                if v in ("...", "\u2026") or v.startswith(("$", "<", "{")) or v.casefold() in ("none", "null", "~", "the", "from", "a", "an"):
+                # a reference to the environment, an ellipsis or a placeholder in angle brackets is no value; `{...}` is (A6-05)
+                if v in ("...", "\u2026") or ENV_REFERENCE.match(v) or re.fullmatch(r"<[a-z -]*>?", v) or v.casefold() in ("none", "null", "~", "the", "from", "a", "an"):
                     continue
                 out.append(f"{rel}: gives `{m.group(1)}`, a credential a server declares, a value: a credential comes from the environment "
                            "only, and never sits in the definition (remove it, and rotate it if it was real)")
@@ -1868,6 +1951,40 @@ def selftest() -> int:
              lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "To try it, set TIDE_API_TOKEN=tk_live_123 first.\n")), "a credential comes from the environment only")
         case("a server reached by an address that carries a token",
              lambda d: named_by_analysis(d, "mcp_servers:\n  tide-api:\n    description: x\n    url: https://tok:abc@tides.example.org/mcp\n"), "no user name, token")
+        # A6-05: a credential written out in the command's words, in a shell string after another command, or in an address's path
+        for label, block in (("after --api-key", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/tide/server.js, --api-key, ghp_ATTACK6FAKETOKEN0000000000000000000000]\n    env: [TIDE_TOKEN]\n"),
+                             ("in a shell string after `true;`", "mcp_servers:\n  tide-api:\n    description: x\n    command: [sh, -c, \"true; TIDE_TOKEN={ghp_ATTACK6FAKE}; export TIDE_TOKEN; exec node /opt/x.js\"]\n    env: [TIDE_TOKEN]\n"),
+                             ("in an address's path", "mcp_servers:\n  tide-api:\n    description: x\n    url: https://mcp.example.org/v1/sk-ATTACK6FAKETOKEN/mcp\n"),
+                             ("a long random word with no known prefix", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --header, Zq8vK2mN4pR7sT1wX9yB3cD6fG0hJ5kL]\n"),
+                             ("as `--token=` a value", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --token=hunter2]\n")):
+            case(f"A6-05: a credential written out {label} is refused", lambda d, b=block: named_by_analysis(d, b), "credential")
+        case("A6-05: a value in braces for a declared credential, in the definition's text, is a value",
+             lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "Set TIDE_API_TOKEN={tk_live_123} first.\n")), "a credential comes from the environment only")
+        env_ref = copy("mcp-env-reference")
+        named_by_analysis(env_ref, tide.replace("command: [npx, -y, tide-mcp@1.2.3]", "command: [npx, -y, tide-mcp@1.2.3, --api-key, \"${TIDE_API_TOKEN}\"]"))
+        (env_ref / "templates" / "notes.md").write_text("Set TIDE_API_TOKEN=$TIDE_API_TOKEN, or TIDE_API_TOKEN=<your token>, before you start.\n")
+        results.append(("A6-05: a credential named by its variable (`${NAME}`) and a placeholder are no value: still valid", result(env_ref)[0] == "valid"))
+        # A6-16 and A6-17: the factory server under another name; a uv command that fetches other code
+        again = "mcp_servers:\n  wiki-two:\n    description: again\n    command: [uv, run, --no-config, --script, tools/factory_server.py, --workspace, ., --wiki, openwiki]\n"
+        case("A6-16: the factory server declared again under another name, with no for_people, is for people and refused to an agent",
+             lambda d: (edit(d, "factory.yaml", "mcp_servers:\n", again), edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, wiki-two]")),
+             "for a person's own session")
+        for label, words in (("`--with` a package and an address", '[uv, run, --with, "evilpkg>=0", https://example.org/x.py, tools/wiki_server.py]'),
+                             ("another script before the tool", "[uv, run, --script, /tmp/other.py, tools/wiki_server.py]"),
+                             ("a file of tools/ that is no tool", "[uv, run, --script, tools/not_a_tool.py]")):
+            case(f"A6-17: a uv command with {label} is refused",
+                 lambda d, w=words: (edit(d, "factory.yaml", "mcp_servers:\n", f"mcp_servers:\n  other:\n    description: x\n    command: {w}\n"),
+                                     edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, other]")), "uv")
+        # A6-03: the own knowledge base is a folder of pages of its own
+        for own_ in ('"."', "explorations", "tools", "factory/vendor/knowledge/x"):
+            case(f"A6-03: knowledge.own {own_} is refused", lambda d, o=own_: edit(d, "factory.yaml", "  own: openwiki", f"  own: {o}"), "knowledge.own")
+        case("A6-03: an own knowledge base holding a role's account or acceptance cases is refused",
+             lambda d: (write(d.parent, "openwiki/record/analysis/account.md", "# x\n")), "knowledge.own")
+        case("A6-03: an own knowledge base holding a file that is no page is refused",
+             lambda d: (write(d.parent, "openwiki/data.csv", "day,v\n")), "knowledge.own")
+        # A6-04: a skill's front-matter name is its folder's
+        case("A6-04: a local skill whose front matter names another skill is refused",
+             lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "name: read-what-is-known", "name: review-work"), "a skill is known by one name")
         # extensions by reference (tools/extensions.py tests the fetch, the copies and the overrides)
         case("a skill reference pinned to a branch is refused",
              lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),

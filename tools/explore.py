@@ -1132,6 +1132,13 @@ def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> li
     if inside:
         out.append(f"`{shown}` holds {inside} row(s) dated inside the set-aside window"
                    + (" (the row-group statistics showed it before the full read confirmed it)" if quick else ""))
+    else:
+        # A6-20: the statistics refuse on their own. A row group's least or greatest value is a value the column holds; one inside
+        # the window that the full read did not find is a disagreement between two readings of one file, and the file is refused.
+        seen = [g for g in t["row_groups"] for v in (g["min"], g["max"]) for d in [read_date(v, g["column"])] if d and meets(d[0], d[1])]
+        if seen:
+            out.append(f"`{shown}`: the row-group statistics of its column `{seen[0]['column']}` hold a value inside the set-aside window "
+                       "that the full read of every row did not find; two readings of one file that disagree refuse it")
     toks = tokens_of(sa)
     for col, vals in sorted(t["text"].items()):
         hit = next((tok for v in vals for tok in toks if names_token(str(v).casefold(), tok, sa)), None)
@@ -6038,6 +6045,37 @@ def selftest() -> int:
            look(xp5, ["{python}", size_, str(plain_)]) == "" and look(xp5, ["{python}", size_, str(tz_)]) == "")
         ok("A5-02: under a release, a date past the cut-off in a nested column, a text column or an integer column is a date past it",
            all(release_problems_in_file(a5pq / f"h{n_}.parquet", "2024-12-31")[0] for n_ in (0, 2, 4)))
+        # A6-01: the report's file. A DATE column named `d" + "z` beside `d` and a `z` of zeros: the fence's queries once read `"d" + "z"`,
+        # the harmless `d`, and gave the look 50 rows of 2025 with a receipt that said 2024-03-01 to 2024-04-19.
+        inj_ = pq("inj.parquet", """SELECT DATE '2024-03-01' + i::INTEGER AS d, DATE '2025-03-01' + i::INTEGER AS "d"" + ""z", 0 AS z,
+                  i * 0.5 AS v FROM range(50) t(i)""", a5pq)
+        said_inj = look(xp5, ["{python}", size_, str(inj_)])
+        ok("A6-01: a Parquet column whose name spells another column's expression is read as itself: its 50 rows dated in 2025 refuse the "
+           "file before the look runs, and the exploration is not spoiled",
+           "50 row(s) dated inside the set-aside window" in said_inj and not breached(xp5.events())
+           and parquet_in_words(inj_)["last"] == "2025-04-19")
+        # A6-08: whole-number dates typed DECIMAL(8,0), or a whole-valued DOUBLE of days, refused by the first line
+        caught8 = {}
+        for label, sql in (("DECIMAL(8,0) as YYYYMMDD", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20250301 + i)::DECIMAL(8,0) AS code FROM range(20) t(i)"),
+                           ("a whole DOUBLE of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DOUBLE AS reading FROM range(20) t(i)"),
+                           ("DECIMAL(12,2) of days", "SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::DECIMAL(12,2) AS r FROM range(5) t(i)"),
+                           ("a list of whole DOUBLEs", "SELECT DATE '2024-03-01' AS d, [20160.0] AS r")):
+            caught8[label] = "set-aside window" in look(xp5, ["{python}", size_, str(pq(f"w{len(caught8)}.parquet", sql, a5pq))])
+        frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
+        ok("A6-08: whole-valued DECIMAL and DOUBLE values are read as whole numbers, so " + ", ".join(caught8) + " refuse the file at the "
+           "first line; a value with a fractional part is a measured value and runs" + (f" (let through: {[k for k, v in caught8.items() if not v]})"
+                                                                                       if not all(caught8.values()) else ""),
+           all(caught8.values()) and look(xp5, ["{python}", size_, str(frac_)]) == "" and not breached(xp5.events()))
+        # A6-20: the row-group statistics refuse on their own when the full read finds no row they show
+        fake_ = a5pq / "fake-stats.parquet"
+        shutil.copy(plain_, fake_)
+        key_ = (str(fake_.resolve()), sf.sha_file(fake_))
+        PARQUET_READ[key_] = {**parquet_reading(plain_), "row_groups": [{"column": "day", "row_group": 0, "min": "2024-01-01", "max": "2025-02-01"}]}
+        said20 = parquet_problems(fake_, xp5.set_aside(), "fake-stats.parquet")
+        PARQUET_READ.pop(key_, None)
+        ok("A6-20: a row group whose statistics hold a value inside the window that the full read did not find refuses the file, as a "
+           "disagreement; statistics that only span the window do not", any("statistics" in q and "disagree" in q for q in said20)
+           and not parquet_problems(plain_, xp5.set_aside(), "plain.parquet"))
 
         # A5-03: DuckDB's compiled module imported before the package
         duck_first = script(a5, "duck_first.py", "import importlib, sys\nfirst = sys.argv[1]\n"

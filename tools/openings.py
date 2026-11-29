@@ -202,8 +202,8 @@ def openings_in(registry: Path) -> list:
         return []
     con = st.duck([registry])
     try:  # every JSON file of the tree, in any layout a merge left (A5-04); only the Items among them are openings
-        rows = con.execute(f"SELECT json FROM read_json({st.sql_text(str(registry / '**' / '*.json'))}, "
-                           "format='unstructured', records=false, columns={'json': 'JSON'})").fetchall()
+        rows = con.execute("SELECT json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'})",
+                           [str(registry / '**' / '*.json')]).fetchall()  # the path a parameter, never pasted into the query (A6-01)
     except Exception as e:  # noqa: BLE001  DuckDB's errors
         raise Refused(f"the registry's Items could not be read ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:

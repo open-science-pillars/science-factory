@@ -39,21 +39,24 @@ jobs:
       - name: Has the source moved?
         id: status
         run: |
-          uv run tools/factory_update.py status --repo . --source "$RUNNER_TEMP/science-factory" --json > "$RUNNER_TEMP/status.json" || true
+          uv run --no-config tools/factory_update.py status --repo . --source "$RUNNER_TEMP/science-factory" --json > "$RUNNER_TEMP/status.json" || true
           python3 -I -c 'import json, sys
           s = json.load(open(sys.argv[1]))
           print("needed=" + ("yes" if s.get("update_needed") else "no"))
-          print("version=" + str((s.get("to") or {}).get("version")))' "$RUNNER_TEMP/status.json" >> "$GITHUB_OUTPUT"
+          v = str((s.get("to") or {}).get("version"))
+          # the version comes from the source, which is data: kept only when it is a plain version (A6-01), and never pasted into a shell line
+          print("version=" + (v if __import__("re").fullmatch(r"[0-9A-Za-z.+-]{1,40}", v) else "unreadable"))' "$RUNNER_TEMP/status.json" >> "$GITHUB_OUTPUT"
       - name: Write the update on a branch, and open the pull request
         if: steps.status.outputs.needed == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.status.outputs.version }}   # handed to the shell as a variable, never as text in the script
         run: |
-          branch="factory-update/${{ steps.status.outputs.version }}"
+          branch="factory-update/$VERSION"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then echo "the branch $branch is already open"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          uv run tools/factory_update.py update --repo . --source "$RUNNER_TEMP/science-factory" --by platform:github \
+          uv run --no-config tools/factory_update.py update --repo . --source "$RUNNER_TEMP/science-factory" --by platform:github \
             --branch "$branch" --body-out "$RUNNER_TEMP/body.md" | tee -a "$GITHUB_STEP_SUMMARY"
           git push -u origin "$branch"
-          gh pr create --base main --head "$branch" --title "Update the factory to ${{ steps.status.outputs.version }}" --body-file "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "Update the factory to $VERSION" --body-file "$RUNNER_TEMP/body.md"

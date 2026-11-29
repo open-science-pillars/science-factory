@@ -690,11 +690,15 @@ def describe_rows(f: Path, date_column: str, series_column, lat_column, lon_colu
         st = _stac()
         con = st.duck([f])
         try:
-            have = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet({st.sql_text(str(f.resolve()))})").fetchall()]
+            have = [r[0] for r in con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(f.resolve())]).fetchall()]
             for c in want:
                 if c not in have:
                     raise Refused(f"`{c}` is not a column of {f.name} (it has {', '.join(have)})")
-            got = con.execute("SELECT " + ", ".join(f'"{c}"' for c in want) + f" FROM read_parquet({st.sql_text(str(f.resolve()))})").fetchall()
+            # by position, never by pasting a name into the query (A6-01); the answer's names are checked against the file's
+            cur = con.execute("SELECT " + ", ".join(f"#{have.index(c) + 1}" for c in want) + " FROM read_parquet(?)", [str(f.resolve())])
+            if [d[0] for d in cur.description] != want:
+                raise Refused(f"{f.name}: the columns came back under other names than asked for, so nothing is read")
+            got = cur.fetchall()
         finally:
             con.close()
         table = [dict(zip(want, r)) for r in got]

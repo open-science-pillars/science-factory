@@ -919,8 +919,8 @@ def findings_in(catalog: Path) -> list:
         return []
     con = st.duck([catalog])
     try:
-        rows = con.execute(f"SELECT filename, json FROM read_json({st.sql_text(str(catalog / '*' / 'items' / '*.json'))}, format='unstructured', "
-                           "records=false, columns={'json': 'JSON'}, filename=true) ORDER BY filename").fetchall()
+        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
+                           "filename=true) ORDER BY filename", [str(catalog / '*' / 'items' / '*.json')]).fetchall()  # a parameter (A6-01)
     except Exception as e:  # noqa: BLE001  DuckDB's errors
         raise Refused(f"the catalog's Items could not be read ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:
@@ -1158,9 +1158,10 @@ def search(hub, data: str | None = None, period: str | None = None, verdict: str
         lo, hi = st.day_of(a) or dt.date.min, st.day_of(b) or dt.date.max
     con = st.duck([cat])
     try:
-        rows = con.execute(f"SELECT filename, json FROM read_json({st.sql_text(str(cat / '*' / 'items' / '*.json'))}, format='unstructured', "
-                           "records=false, columns={'json': 'JSON'}, filename=true)" + (" WHERE " + " AND ".join(where) if where else "")
-                           + " ORDER BY json_extract_string(json, '$.properties.datetime')", args).fetchall()
+        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
+                           "filename=true)" + (" WHERE " + " AND ".join(where) if where else "")
+                           + " ORDER BY json_extract_string(json, '$.properties.datetime')",
+                           [str(cat / '*' / 'items' / '*.json'), *args]).fetchall()  # the path a parameter (A6-01)
     finally:
         con.close()
     out = []
