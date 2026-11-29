@@ -1292,10 +1292,6 @@ def cmd_session(x: Exploration, a) -> None:
         raise Refused(f"{sid} crossed the fence ({crossing[0]}). The exploration is spoiled: no lead and no hand-over can come from it")
 
 
-def without_warnings(text: str) -> str:
-    return "\n".join(ln for ln in text.splitlines() if not ln.startswith("warning: "))
-
-
 def run_variant(x: Exploration, sa: dict, d: dict, receipt: dict, variant: str) -> None:
     """A reviewer's variant of a logged look: its own script in the look's place, in the same scratch folder with the same
     files by checksum and the same fence, logged nowhere. The reviewer lists each one in the review with what it showed."""
@@ -1340,6 +1336,10 @@ def cmd_recheck(x: Exploration, a) -> None:
         if set_aside_present(sa):
             raise Refused("set-aside data is in the workspace; nothing is run")
         return run_variant(x, sa, d, receipt, a.variant)
+    how_run = d.get("ran_in")
+    if not how_run:  # A5-11: a look an older tool logged, before looks ran in a scratch folder, is not run again any other way
+        raise Refused(f"{d['id']} was logged before looks ran in a scratch folder (by an older tool): a recheck runs a look only in its "
+                      "scratch folder, built again from the same files, so nothing is run")
     script = x.d / receipt["script"]["word"]
     if sf.sha_file(script) != d["script_sha"]:
         raise Refused(f"the script of {d['id']} is not the script that was logged; nothing is run")
@@ -1348,69 +1348,30 @@ def cmd_recheck(x: Exploration, a) -> None:
             raise Refused(f"`{i['word']}` is not the file {d['id']} read; nothing is run")
     if set_aside_present(sa):
         raise Refused("set-aside data is in the workspace; nothing is run")
-    late = cut_off_problems(x, sa, {f["from"]: Path(os.path.normpath(x.d / f["from"])) for f in (d.get("ran_in") or {}).get("placed") or []}
+    late = cut_off_problems(x, sa, {f["from"]: Path(os.path.normpath(x.d / f["from"])) for f in how_run.get("placed") or []}
                             or {i["word"]: x.d / i["word"] for i in d["inputs"]})
     if late:
         raise Refused("nothing is run: " + "; ".join(late[:3]))
     head = f"[{WAY}: output of {d['id']}]\n"
-    how_run = d.get("ran_in")
-    if how_run:  # the look ran in a scratch folder: the same folder is built again from the same files, by checksum
-        for f in how_run["placed"]:
-            if sf.sha_file(Path(os.path.normpath(x.d / f["from"]))) != f["sha256"]:
-                raise Refused(f"`{f['from']}` is not the file {d['id']} was given; nothing is run")
-        at_script = d["argv"].index(receipt["script"]["word"], 1)
-        ran = run_in_scratch(x, sa, how_run["argv_as_run"], d["argv"][:at_script], how_run["placed"])
-        shutil.rmtree(ran["scratch"], ignore_errors=True)
-        if ran["log_changed"] or ran["meddled"]:
-            raise Refused(f"the script of {d['id']} changed the exploration while it was run again ("
-                          + ", ".join((["the log, which the tool put back"] if ran["log_changed"] else []) + ran["meddled"][:5])
-                          + "): a look writes only into its own scratch folder")
-        code, out = ran["code"], ran["out"]
-        pinned = (f"it ran in a scratch folder holding the {len(how_run['placed'])} file(s) the look was given, each the same by checksum, "
-                  + ("and the kernel kept it from opening anything else but the system's folders"
-                     if ran["confined"] == CONFINED_BY_THE_KERNEL else
-                     "but this machine has no kernel fence, so a file the script opens by a path it builds itself is not pinned"))
-        same = sf.sha_text(head + out) == d["output_sha"] and code == d["exit_code"]
-        how = "the output is identical to what was logged"
-    else:  # a look logged before looks ran in a scratch folder: run the old way, in a copy of the exploration
-        old = fence.make_scratch("sf-recheck-")
-        copy = x.d.parent / f".recheck-{os.getpid()}"  # a copy at the same depth, so the look's relative paths still resolve
-        separate = d.get("streams") == "separate"  # a look logged before the tool kept standard error apart has both in its output
-        try:  # the copy holds no log; the script runs in the kernel fence where the machine has one, as every look does (A5-11)
-            shutil.copytree(x.d, copy, symlinks=True, ignore=lambda folder, names: [n for n in names if Path(folder) == x.d and n == x.log.name])
-            at_script = d["argv"].index(receipt["script"]["word"], 1)
-            ready = fence.prepare_interpreter(d["argv"][:at_script], copy / receipt["script"]["word"], old / "private",
-                                              pin=sf.scripts_pin(), untrusted=[x.d, copy])
-            named = [os.path.normpath(copy / i["word"]) for i in d["inputs"]]
-            readable = [*ready["read"], str(old / "private"), str(copy), *(q for q in named if os.path.isfile(q))]
-            again = fence.run_fenced([ready["python"], *d["argv"][at_script:]], copy, fence.minimal_environment(old, ready["python"], mark=("SF_INSIDE_A_LOOK", x.d.name)),
-                                     old, readable, [str(copy), *(str(old / sub) for sub in ("tmp", "cache", "home"))],
-                                     never_read=[str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []],
-                                     never_write=[str(x.d)], kernel=bool(landlock()), merged=not separate)
-            if again["not_run"]:
-                raise Refused("the look was not run again: this machine has a kernel fence, and it could not be put up or did not hold ("
-                              + str(again["fence"].get("why_not")) + "). A recheck does not fall back to running without it")
-            code, out = again["code"], again["out"]
-            confined_again = again["confined"]
-        except fence.Cannot as why:
-            raise Refused(f"the look was not run again: {why}")
-        finally:
-            shutil.rmtree(old, ignore_errors=True)
-            shutil.rmtree(copy, ignore_errors=True)
-        pinned = ("this look was logged before looks ran in a scratch folder: only its script and the files its command names are "
-                  "the same by checksum, " + ("and the kernel kept it to a copy of the exploration without its log, those files and the "
-                                             "system's folders" if confined_again == CONFINED_BY_THE_KERNEL else
-                                             "and this machine has no kernel fence, so a file the script opens without the command naming it is not pinned"))
-        same = sf.sha_text(head + out) == d["output_sha"] and code == d["exit_code"]
-        how = "the output is identical to what was logged"
-        if not same and not separate and code == d["exit_code"]:
-            # an old receipt holds the launcher's warnings in its output; they come and go with the machine, the numbers do not
-            logged = (x.d / f"receipts/{d['id']}.out.txt").read_text(errors="replace")
-            if sf.sha_text(logged) == d["output_sha"] and without_warnings(logged) == without_warnings(head + out):
-                same, how = True, ("the output is identical to what was logged once the launcher's `warning:` lines are set aside "
-                                   "(this look was logged before the tool kept standard error apart)")
+    for f in how_run["placed"]:  # the same scratch folder is built again from the same files, by checksum
+        if sf.sha_file(Path(os.path.normpath(x.d / f["from"]))) != f["sha256"]:
+            raise Refused(f"`{f['from']}` is not the file {d['id']} was given; nothing is run")
+    at_script = d["argv"].index(receipt["script"]["word"], 1)
+    ran = run_in_scratch(x, sa, how_run["argv_as_run"], d["argv"][:at_script], how_run["placed"])
+    shutil.rmtree(ran["scratch"], ignore_errors=True)
+    if ran["log_changed"] or ran["meddled"]:
+        raise Refused(f"the script of {d['id']} changed the exploration while it was run again ("
+                      + ", ".join((["the log, which the tool put back"] if ran["log_changed"] else []) + ran["meddled"][:5])
+                      + "): a look writes only into its own scratch folder")
+    code, out = ran["code"], ran["out"]
+    pinned = (f"it ran in a scratch folder holding the {len(how_run['placed'])} file(s) the look was given, each the same by checksum, "
+              + ("and the kernel kept it from opening anything else but the system's folders"
+                 if ran["confined"] == CONFINED_BY_THE_KERNEL else
+                 "but this machine has no kernel fence, so a file the script opens by a path it builds itself is not pinned"))
+    same = sf.sha_text(head + out) == d["output_sha"] and code == d["exit_code"]
     print(out, end="" if out.endswith("\n") else "\n")
-    print(f"[recheck of {d['id']} ({WAY}): exit {code}; " + (how if same else "THE OUTPUT DIFFERS from what was logged") + f"; {pinned}]")
+    print(f"[recheck of {d['id']} ({WAY}): exit {code}; " + ("the output is identical to what was logged" if same else
+                                                            "THE OUTPUT DIFFERS from what was logged") + f"; {pinned}]")
     if not same:
         raise Refused(f"{d['id']} does not reproduce: run again, the same script on the same files gives another output")
 
@@ -1998,29 +1959,9 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
 
 
 def remarks(ev: list) -> list:
-    """Where a log that checks out departs from the order the tool now holds. Such a log was written before the tool
-    refused these things; it is kept as it was written and stays readable, and the remark says what a reader should know."""
-    r = []
-    ended = last(ev, "exploration.ended")
-    early = [e for e in ev if e["kind"] == "note.resolved" and (not ended or e["seq"] < ended["seq"])]
-    if early:
-        r.append(f"{len(early)} note(s) were resolved (events {early[0]['seq']} to {early[-1]['seq']}) before the exploration had ended"
-                 + ("" if reviewed([e for e in ev if e["seq"] < early[0]["seq"]]) or not last(ev[:early[0]["seq"]], "lead.recorded")
-                    else ", and before the latest lead of that moment had been reviewed")
-                 + ". The tool now refuses that: the curating agent waits for the end")
-    if ended and ended["data"]["outcome"] == "lead" and not reviewed([e for e in ev if e["seq"] < ended["seq"]]):
-        r.append("the exploration ended as a lead before its latest lead had been reviewed. The tool now refuses that")
-    merged = [e["data"]["id"] for e in ev if e["kind"] == "look.run" and e["data"].get("streams") != "separate"]
-    if merged:
-        r.append(f"{len(merged)} look(s) ({merged[0]} to {merged[-1]}) were logged when the tool kept standard error inside a look's output, "
-                 "so a launcher's `warning:` lines may stand in their outputs. `recheck` compares such a look with those lines set aside")
-    open_ = [q["id"] for q in sessions_of(ev) if not q["ended"]]
-    if open_:
-        r.append(f"{', '.join(open_)} has a start and no end in the log: the tool was stopped while the session was open, so its last "
-                 "saves may not be logged. Nothing it showed is quotable unless its notebook ran as a look")
-    if any(e["kind"] == "look.run" for e in ev) and not last(ev, "knowledge.read"):
-        r.append("looks were run with no page recorded as read. The tool now refuses the first look until a `read` is recorded")
-    return r
+    """What a reader of a log that checks out should know: a notebook session with a start and no end."""
+    return [f"{q['id']} has a start and no end in the log: the tool was stopped while the session was open, so its last saves may not "
+            "be logged. Nothing it showed is quotable unless its notebook ran as a look" for q in sessions_of(ev) if not q["ended"]]
 
 
 def cmd_check_log(x: Exploration, a) -> None:

@@ -46,8 +46,8 @@ def acts_declared(factory: Path) -> dict:
 
 
 def route_of(event: dict | None) -> str | None:
-    """How a lock or a signature in the log was made: `practice`, `pull-request`, or None when there is none. An
-    event from before the routes had names was typed at a command line, which is what practice means."""
+    """How a lock or a signature in the log was made: `practice`, `pull-request`, or None when there is none. An act
+    that names no route (the tools always name one) is taken as practice, the least an act can be."""
     if not event:
         return None
     return event["data"].get("route") or PRACTICE
@@ -1551,11 +1551,10 @@ def cmd_curation_list(study: Study, a) -> None:
         try:
             f = json.loads(fp.read_text())
         except (OSError, ValueError):
-            kept = e["data"].get("text")
+            kept = e["data"].get("text")  # the study log keeps a note's words, so a note whose file is gone is still listed
             f = {"id": e["data"]["id"], "at": e["at"], "by": e["actor"], "kind": e["data"]["kind"], "about": e["data"]["about"],
                  "status": "open", "evidence": e["data"].get("evidence"),
-                 "text": kept if kept is not None else "the note file is missing or unreadable, and this study log was "
-                                                        "written before the tool kept a note's words in the log",
+                 "text": kept,
                  "restored": "the note file is missing or unreadable; these words are the study log's copy"}
         if f.get("status", "open") == "open":
             by_subject.setdefault(str(f.get("about")), []).append({**f, "route": route.get(f.get("kind"), "steward review")})

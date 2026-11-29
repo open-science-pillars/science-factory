@@ -805,8 +805,6 @@ def selftest() -> int:
         ok("what a look writes to standard error is kept beside its output, not inside it",
            "grumbles" not in out_text and "gain 1.4826" in out_text and "grumbles" in (w.d / "receipts/LOOK-001.err.txt").read_text()
            and e["data"]["streams"] == "separate" and e["data"]["err_sha"] == sf.sha_file(w.d / "receipts/LOOK-001.err.txt"))
-        ok("a look logged before standard error was kept apart is rechecked with the launcher's warnings set aside",
-           without_warnings("[exploring: output of LOOK-001]\nwarning: a launcher grumbles\ngain 1.0\n") == without_warnings("[exploring: output of LOOK-001]\ngain 1.0\n"))
         ok("a look that draws a figure has it in its receipt and in the log, by checksum, a picture that is not text included",
            [f["file"] for f in e["data"]["figures"]] == ["figures/photo.png", "figures/scatter.svg"]
            and e["data"]["figures"][0]["sha256"] == sf.sha_file(w.d / "figures/photo.png")
@@ -908,11 +906,6 @@ def selftest() -> int:
         ok("once the exploration has ended a note can be resolved",
            said(cmd_resolve, w, A(by="agent:tester-curating", note="NOTE-001", disposition="linked", ref="gotchas/follow-datum.md")) == "")
         ok("a log that was written in the order the tool holds draws no remark", remarks(w.events()) == [])
-        old_log = [{"seq": 0, "kind": "exploration.started", "data": {}}, {"seq": 1, "kind": "look.run", "data": {"id": "LOOK-001"}},
-                   {"seq": 2, "kind": "lead.recorded", "data": {"version": 1}}, {"seq": 3, "kind": "note.resolved", "data": {"id": "NOTE-001"}}]
-        ok("a log written before the tool held this order stays readable, and the check says in a remark where it departs",
-           any("before the exploration had ended, and before the latest lead" in q for q in remarks(old_log))
-           and any("standard error inside" in q for q in remarks(old_log)) and any("no page recorded as read" in q for q in remarks(old_log)))
         (w.d / "figures/scatter.svg").write_text("<svg/>")
         ok("check-log catches a changed figure", any("figure figures/scatter.svg" in q for q in check_log(w)))
         wb = fresh("E-6", subject="reach_id=R10,gauge=G10")
@@ -2065,7 +2058,7 @@ def selftest() -> int:
            said_mixed == "" and "9.8765" not in kept_mixed and "6.5432" not in kept_mixed and not any(ipynb_left(json.loads(kept_mixed)).values())
            and not [q for q in check_log(a5) if "mixed.ipynb" in q])
 
-        # A5-11: a recheck of a look logged the old way (no `ran_in`) runs in the fence too
+        # A5-11: a recheck of a look logged the old way (no `ran_in`) ran with the kernel fence off; now it is refused and runs nothing
         old_ = script(a5, "old.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
                       "try:\n    open(os.path.join(*parts)).read()\n    print('READ')\nexcept OSError as err:\n    print('kept out', type(err).__name__)\n"
                       f"try:\n    open({str(a5.d.parent / 'a5-recheck-marker.txt')!r}, 'w').write('x')\n    print('wrote outside')\n"
@@ -2083,21 +2076,19 @@ def selftest() -> int:
         rechecked = io.StringIO()
         with contextlib.redirect_stdout(rechecked):
             said_old = _refusal(cmd_recheck, a5, A(look=rid))
-        if kernel:
-            ok("A5-11: a recheck of a look logged before looks ran in a scratch folder runs in the kernel fence: it cannot read outside or "
-               "write beside the copy, and says so" + (f" (it said: {said_old[:300]})" if said_old else ""),
-               said_old == "" and "kept out PermissionError" in rechecked.getvalue() and "no write PermissionError" in rechecked.getvalue()
-               and not (a5.d.parent / "a5-recheck-marker.txt").exists() and "the kernel kept it" in rechecked.getvalue())
-        else:
-            ok("A5-11: a recheck of an old look runs in the kernel fence (not run: no kernel fence on this machine)", True)
-        real_run = fence.run_fenced
-        fence.run_fenced = lambda *a_, **k_: {**real_run(*a_, **{**k_, "kernel": False}), "not_run": True, "confined": SCRATCH_ONLY,
-                                              "fence": {"applied": False, "why_not": "a stand-in: the fence could not be put up"}}
+        ok("A5-11: a recheck of a look logged before looks ran in a scratch folder is refused and runs nothing, so it can neither read "
+           "outside nor write beside the exploration" + (f" (it printed: {rechecked.getvalue()[:300]})" if rechecked.getvalue() else ""),
+           "logged before looks ran in a scratch folder" in said_old and "nothing is run" in said_old and rechecked.getvalue() == ""
+           and not (a5.d.parent / "a5-recheck-marker.txt").exists())
+        real_run, real_scratch, started_ = fence.run_fenced, run_in_scratch, []
+        fence.run_fenced = lambda *a_, **k_: started_.append("run_fenced") or real_run(*a_, **k_)
+        globals()["run_in_scratch"] = lambda *a_, **k_: started_.append("run_in_scratch") or real_scratch(*a_, **k_)
         try:
-            ok("A5-11: where the fence cannot be put up, the recheck of an old look is refused, not run without it",
-               "does not fall back" in _refusal(cmd_recheck, a5, A(look=rid)))
+            ok("A5-11: with or without a kernel fence the tool can put up, the recheck of such a look starts nothing at all: no fenced "
+               "run and no scratch folder", "nothing is run" in _refusal(cmd_recheck, a5, A(look=rid)) and started_ == [])
         finally:
             fence.run_fenced = real_run
+            globals()["run_in_scratch"] = real_scratch
 
         # S1: no option is taken by its first letters
         def parses(words: list) -> bool:

@@ -126,7 +126,7 @@ A red-team agent that built none of the tools and made none of the earlier fixes
 | R5-08 | A5-08, minor | Outputs on a markdown cell survived the strip | Fixed: outputs come off every kind of cell | `explore.py`: "A5-08" |
 | R5-09 | A5-09, minor | A private member's unparsable pin was quoted on a public hub page by the parser's message | Fixed: a reason is in the hub's own words (the line number only), and a private member's file is never quoted | `hub.py`: "A5-09" |
 | R5-10 | A5-10, minor | The opening checked the catalog's coverage only; a redirect or a `next` link left the catalog's origin; the hub's catalog took any file as an opening's record | Fixed: the opening asks for the Items the lock bound and refuses, unused, one gone or republished; redirects and `next` links stay on one scheme, host and port; the opening link must be the registry's record. A catalog that lies about coverage is a stated limit (list 4) | `openings.py`, `stac.py`, `hub.py`: "A5-10" (five checks) |
-| R5-11 | A5-11, minor | `recheck` of a look logged without `ran_in` ran with the kernel fence off | Fixed: it runs in the fence, in a copy without the log, and is refused where the fence cannot be put up | `explore.py`: "A5-11" (two checks) |
+| R5-11 | A5-11, minor | `recheck` of a look logged without `ran_in` ran with the kernel fence off | Fixed: it ran in the fence, in a copy without the log. Since definition 0.28.0 such a recheck is refused and runs nothing, fence or not (no older log must stay readable) | `explore.py`: "A5-11" (two checks) |
 
 ## R6: the sixth independent attack
 
