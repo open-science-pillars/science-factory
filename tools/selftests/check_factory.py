@@ -534,8 +534,9 @@ def selftest() -> int:
         shutil.copytree(REPO / "tools", a69 / "tools", ignore=shutil.ignore_patterns("__pycache__"))
         uv_env = {k: v for k, v in os.environ.items() if k not in ("UV_NO_CONFIG", "UV_NATIVE_TLS", "VIRTUAL_ENV") and not k.startswith("PYTHON")}
 
-        def by_uv(*words, where=a69):
-            return subprocess.run(["uv", "run", *words], capture_output=True, text=True, env=uv_env, cwd=str(where), stdin=subprocess.DEVNULL, timeout=600)
+        def by_uv(*words, where=a69, env_more=None):
+            return subprocess.run(["uv", "run", *words], capture_output=True, text=True, env={**uv_env, **(env_more or {})}, cwd=str(where),
+                                  stdin=subprocess.DEVNULL, timeout=600)
         planted = {"uv.toml": 'index-url = "https://pypi.org/simple"\n',
                    "pyproject.toml": '[project]\nname = "x"\nversion = "0"\n[tool.uv]\nindex-url = "https://pypi.org/simple"\n',
                    ".python-version": "cpython@3.13\n"}  # a request uv takes; one naming a missing path makes uv itself fail first
@@ -559,9 +560,57 @@ def selftest() -> int:
                         ".python-version that names a plain version is no configuration that chooses a file",
                         nc.returncode == 0 and '"sha256"' in nc.stdout and below.returncode == 2 and "A UV CONFIGURATION" in below.stderr
                         and plain.returncode == 0))
+        # A7-08: UV_CONFIG_FILE (and every uv setting that chooses packages, an index, the Python or a project) reached a tool's own
+        # start with --no-config too. Now the tool refuses, naming it, before it imports a package.
+        (tmp / "a7-08.toml").write_text('link-mode = "copy"\n')
+        named = by_uv("--no-config", "tools/check_factory.py", "--checksum", env_more={"UV_CONFIG_FILE": str(tmp / "a7-08.toml")})
+        keyring = by_uv("--no-config", "tools/check_factory.py", "--checksum", env_more={"UV_KEYRING_PROVIDER": "disabled"})
+        results.append(("A7-08: a tool started by `uv run --no-config` with UV_CONFIG_FILE, or another uv setting that chooses packages, an "
+                        "index, the Python or a project, set refuses, naming it, and nothing runs",
+                        named.returncode == 2 and "UV_CONFIG_FILE IS SET" in named.stderr and "NOTHING WAS RUN" in named.stderr
+                        and '"sha256"' not in named.stdout and keyring.returncode == 2 and "UV_KEYRING_PROVIDER IS SET" in keyring.stderr))
+        choosing = globals().get("_uv_choosing")
+        results.append(("A7-08: the names refused are uv's settings that choose (its config file, indexes, find-links, the Python and "
+                        "its mirrors, a project, overrides, constraints, pre-releases, a date cut-off), and not those that only say how",
+                        choosing is not None and choosing({n: "x" for n in (
+                            "UV_CONFIG_FILE", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX_MINE_USERNAME",
+                            "UV_FIND_LINKS", "UV_PYTHON", "UV_PYTHON_PREFERENCE", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_INSTALL_MIRROR",
+                            "UV_MANAGED_PYTHON", "UV_PROJECT", "UV_PROJECT_ENVIRONMENT", "UV_OVERRIDE", "UV_CONSTRAINT", "UV_PRERELEASE",
+                            "UV_EXCLUDE_NEWER", "UV_RESOLUTION", "UV_ENV_FILE", "UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_OFFLINE",
+                            "UV_PYTHON_DOWNLOADS", "UV_NO_PROGRESS", "UV_LINK_MODE")}) == sorted(
+                            ("UV_CONFIG_FILE", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX_MINE_USERNAME",
+                             "UV_FIND_LINKS", "UV_PYTHON", "UV_PYTHON_PREFERENCE", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_INSTALL_MIRROR",
+                             "UV_MANAGED_PYTHON", "UV_PROJECT", "UV_PROJECT_ENVIRONMENT", "UV_OVERRIDE", "UV_CONSTRAINT", "UV_PRERELEASE",
+                             "UV_EXCLUDE_NEWER", "UV_RESOLUTION", "UV_ENV_FILE"))))
+        # A7-05: the clean restart was skipped for any bytecode folder whose path held the words "sf-no-bytecode", and planted
+        # bytecode in it ran. Now the restart is skipped only in exactly the state it makes.
+        import importlib._bootstrap_external as _be
+        src_ = Path(argparse.__file__)
+        prefix_ = tmp / "a7-05" / "sf-no-bytecode"
+        code_ = compile('import sys as _s; _s.stderr.write("ATTACK7-MARKER: planted bytecode ran\\n")\n' + src_.read_text(encoding="utf-8"),
+                        str(src_), "exec", dont_inherit=True)
+        pyc_ = Path(str(prefix_) + str(src_.parent)) / f"{src_.stem}.{sys.implementation.cache_tag}.pyc"
+        pyc_.parent.mkdir(parents=True)
+        pyc_.write_bytes(_be._code_to_timestamp_pyc(code_, int(src_.stat().st_mtime), src_.stat().st_size))
+        word_ = [sys.executable, "-I", "-S", "-B"]
+        planted_run = subprocess.run([*word_, "-X", f"pycache_prefix={prefix_}", str(a69 / "tools/check_factory.py"), "--checksum"],
+                                     capture_output=True, text=True, cwd=str(a69), stdin=subprocess.DEVNULL, timeout=600)
+        twice = subprocess.run([*word_, "-X", "pycache_prefix=/dev/null/sf-no-bytecode", "-X", f"pycache_prefix={prefix_}",
+                                str(a69 / "tools/check_factory.py"), "--checksum"], capture_output=True, text=True, cwd=str(a69),
+                               stdin=subprocess.DEVNULL, timeout=600)
+        own = subprocess.run([*word_, "-X", "pycache_prefix=/dev/null/sf-no-bytecode", str(a69 / "tools/check_factory.py"), "--checksum"],
+                             capture_output=True, text=True, cwd=str(a69), stdin=subprocess.DEVNULL, timeout=600)
+        results.append(("A7-05: a tool started with a bytecode folder of the caller's whose path holds the restart's words, with planted "
+                        "standard-library bytecode in it, restarts in the clean start and the planted bytecode never runs; started with "
+                        "the restart's very words and another bytecode folder after them, it refuses; with exactly the restart's words it runs",
+                        os.name != "posix" or (planted_run.returncode == 0 and '"sha256"' in planted_run.stdout
+                                               and "ATTACK7-MARKER" not in planted_run.stdout + planted_run.stderr
+                                               and twice.returncode == 2 and "IS NOT THAT START" in twice.stderr
+                                               and "ATTACK7-MARKER" not in twice.stdout + twice.stderr
+                                               and own.returncode == 0 and '"sha256"' in own.stdout)))
         # The guard and the clean start are held once, in tools/_start.py, and every tool and harness script runs that file from
-        # its source text first: the stub is its first statements after `import sys`, before any other import, so the guard
-        # comes before the restart (os.execv) for every one of them.
+        # its source text first: the stub is its first statements after `import sys`, before any other import, so the clean
+        # start (os.execv, with built-in modules only) comes first, and the guards then run in it before any package is imported.
         start_ = (HERE / "_start.py").read_text()
         every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
                  if f.name not in ("_start.py", "common.py", "fence.py")]
@@ -576,8 +625,8 @@ def selftest() -> int:
         results.append(("A6-09: every tool and harness script that starts itself again runs tools/_start.py first, which holds the guard before the "
                         f"restart and before any package is imported ({len(every)} files)",
                         len(every) >= 24 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
-                        and start_.index("_cfg = _uv_config_refusal()") < start_.index("os.execv(sys.executable, _again)")
-                        < start_.index("import importlib")))
+                        and -1 < start_.find("_SF_OS.execv(sys.executable, _again)") < start_.find("_uv_set = _uv_choosing(os.environ)")
+                        < start_.find("_cfg = _uv_config_refusal()") < start_.find("import importlib")))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

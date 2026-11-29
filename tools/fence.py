@@ -132,8 +132,11 @@ BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$
 # UV_NO_CONFIG and UV_PYTHON_DOWNLOADS are set by the tool itself, whatever the caller's are.
 # UV_PYTHON_INSTALL_DIR is not passed (A6-15): it would make any folder uv's "own" folder of Pythons, which the path check trusts,
 # and the checksum the receipt records is the executable's alone, not its standard library's. uv's own folder is its default.
-UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE", "UV_PYTHON_PREFERENCE",
-             "UV_PYTHON_DOWNLOADS", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
+# A7-08: no setting that chooses the Python (UV_PYTHON_PREFERENCE, UV_MANAGED_PYTHON, UV_NO_MANAGED_PYTHON) is passed either: no
+# name here is one tools/_start.py counts as choosing packages, an index, the Python or a project (the study tool's self-test
+# holds the two lists to each other), and uv is given nothing of the caller's but these names and FOR_UV.
+UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE",
+             "UV_PYTHON_DOWNLOADS", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
              "UV_CONCURRENT_DOWNLOADS", "UV_NO_PROGRESS", "UV_NO_CONFIG")
 UV_DECIDES = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_EXCLUDE_NEWER",
               "UV_CONFIG_FILE", "UV_INDEX_STRATEGY", "UV_PRERELEASE", "UV_RESOLUTION")  # these decide what is installed: refused when set

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run --script
+#!/usr/bin/env -S uv run --no-config --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
@@ -106,14 +106,14 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
         with tempfile.TemporaryDirectory() as t:
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
-            done = subprocess.run(["uv", "run", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--record-merge", commit,
+            done = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--record-merge", commit,
                                    "--platform-record", str(rec), "--by", "platform:github", "--factory", str(factory)],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
         print(f"record_act: the {act} of {study}: " + ("recorded" if done.returncode == 0 else "NOT RECORDED") + "\n" + said)
         worst = max(worst, 1 if done.returncode else 0)
         if verify and done.returncode == 0:
-            asked = subprocess.run(["uv", "run", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--by", "platform:github",
+            asked = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--by", "platform:github",
                                     "--factory", str(factory)], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             print(f"record_act: the platform was asked about the acts of {study}: "

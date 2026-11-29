@@ -191,29 +191,98 @@ NO_CREDENTIALS_DROPPED = ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN", "GIT_
 NO_CREDENTIALS_OPTIONS = ["-c", "credential.helper=", "-c", "core.askPass=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
                           "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
 GIT_POLICIES = ("inherited", "names", "no-git-variables", "no-credentials")
+# Under every policy, git reads a repository's own objects and its own history, and nothing that stands in for them (A7-09,
+# A7-01): a replace object (refs/replace/*) answers a blob's or a commit's name with other bytes, a graft (info/grafts, or
+# the file GIT_GRAFT_FILE names) gives a commit other parents, and an alternate object store (objects/info/alternates,
+# GIT_ALTERNATE_OBJECT_DIRECTORIES) brings objects from elsewhere. None of them is part of the work tree, bound by a
+# checksum or pushed. So replace objects are off at every call (the option and the variable), the graft file is one that
+# cannot exist, and the variables that name another store, another graft file or another place for replace refs are never
+# passed. What git cannot be told to ignore (an alternates file, a shallow clone) the tools refuse where they verify, lock,
+# open, sign or check a vendored copy: `history_indirection` says what is there and what to remove.
+NO_GRAFTS = "/dev/null/sf-no-grafts" if os.name == "posix" else os.devnull
+GIT_INDIRECTION_SET = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": NO_GRAFTS}
+GIT_INDIRECTION_DROPPED = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS")
+GIT_INDIRECTION_OPTIONS = ["--no-replace-objects", "-c", "advice.graftFileDeprecated=false"]
+
+
+def _no_indirection(env: dict) -> dict:
+    return {k: v for k, v in env.items() if k not in GIT_INDIRECTION_DROPPED} | GIT_INDIRECTION_SET
 
 
 def git_environment(policy: str, names=(), keep_python=(), set_env: dict | None = None) -> tuple:
-    """(the environment, the options before the command) that a policy gives git; the environment is None for `inherited`."""
+    """(the environment, the options before the command) that a policy gives git. Every policy turns off replace objects
+    and grafts and passes no variable that borrows another object store or names another graft file or place for replace refs
+    (GIT_INDIRECTION_SET, GIT_INDIRECTION_DROPPED)."""
     if policy == "inherited" and not set_env:
-        return None, []
+        return _no_indirection(dict(os.environ)), list(GIT_INDIRECTION_OPTIONS)
     if policy == "names":
         env = {k: os.environ[k] for k in names if k in os.environ}
-        return env | dict(set_env or {}), []
+        return _no_indirection(env | dict(set_env or {})), list(GIT_INDIRECTION_OPTIONS)
     if policy == "no-git-variables" and not set_env:
-        return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not (k.startswith("PYTHON") and k not in keep_python)}, []
+        return _no_indirection({k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not (k.startswith("PYTHON") and k not in keep_python)}), \
+            list(GIT_INDIRECTION_OPTIONS)
     if policy == "no-credentials" and not set_env:
         env = {k: v for k, v in os.environ.items() if k not in NO_CREDENTIALS_DROPPED and not (k.startswith("GIT_") and k != "GIT_SSL_CAINFO")}
         env["GIT_TERMINAL_PROMPT"] = "0"
-        return env, list(NO_CREDENTIALS_OPTIONS)
+        return _no_indirection(env), [*GIT_INDIRECTION_OPTIONS, *NO_CREDENTIALS_OPTIONS]
     raise ValueError(f"git: no policy {policy!r} (one of {', '.join(GIT_POLICIES)}; only `names` takes set_env)")
 
 
 def git(*args, policy: str, names=(), keep_python=(), set_env: dict | None = None, **run) -> subprocess.CompletedProcess:
     """git with `args`, its output captured, under the named policy; `run` is passed to subprocess.run (cwd, text, input,
-    stdin, timeout). An OSError (no git) is the caller's to handle."""
+    stdin, timeout). An OSError (no git) is the caller's to handle. Every call reads the repository's own objects: no
+    replace object, no graft (see GIT_INDIRECTION_SET)."""
     env, options = git_environment(policy, names, keep_python, set_env)
     return subprocess.run(["git", *options, *args], capture_output=True, env=env, **run)
+
+
+def blob_id(data: bytes, object_format: str = "sha1") -> str:
+    """git's name for a blob holding these bytes (`git hash-object`), worked out here from the bytes themselves: a name
+    compared with the platform's is the name of what the tool read, whatever stands between git and its objects."""
+    h = hashlib.new("sha256" if object_format == "sha256" else "sha1")
+    h.update(b"blob %d\0" % len(data))
+    h.update(data)
+    return h.hexdigest()
+
+
+def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LANG", "LC_ALL"), shallow: bool = True) -> list:
+    """What, in the clone that holds `repo` (or in this process's environment), would make what git reads here differ from
+    the repository's own objects and history, each in words that say what to remove; empty when there is none. Read: replace
+    refs (refs/replace/*), a graft file (info/grafts), an alternates file (objects/info/alternates, http-alternates), a
+    shallow clone (unless `shallow` is false: a commit's own tree is whole in a shallow clone, its history is not), and the
+    variables GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_GRAFT_FILE and GIT_REPLACE_REF_BASE. The tools
+    turn the first two off at every call (`git`) and refuse all of them where an act or a vendored copy is checked, so
+    that the refusal is plain and nothing rests on the switch alone."""
+    out = [f"the variable {k} is set ({str(os.environ[k])[:120]}): it points git at other objects or another history; unset it"
+           for k in ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE") if os.environ.get(k)]
+    try:
+        replaced = git("for-each-ref", "--format=%(refname)", "refs/replace/", policy=policy, names=names, cwd=str(repo), text=True,
+                       stdin=subprocess.DEVNULL)
+        where = git("rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "objects", "--is-shallow-repository",
+                    policy=policy, names=names, cwd=str(repo), text=True, stdin=subprocess.DEVNULL)
+    except OSError:
+        return out
+    refs = replaced.stdout.split() if replaced.returncode == 0 else []
+    if refs:
+        out.append(f"this clone has {len(refs)} replace ref(s) ({', '.join(r.removeprefix('refs/replace/')[:12] for r in refs[:4])}"
+                   f"{', ...' if len(refs) > 4 else ''}): a replace object answers an object's name with other bytes. Remove them with "
+                   "`git replace -d <name>` for each (`git replace -l` lists them)")
+    if where.returncode == 0:
+        lines = where.stdout.splitlines()
+        if len(lines) >= 3:
+            common_dir, objects, is_shallow = lines[:3]
+            grafts = os.path.join(common_dir, "info", "grafts")
+            alternates, http_alternates = (os.path.join(objects, "info", n) for n in ("alternates", "http-alternates"))
+            if os.path.exists(grafts):
+                out.append(f"this clone has a graft file ({grafts}): it gives commits other parents than their own. Remove that file")
+            for f in (alternates, http_alternates):
+                if os.path.exists(f):
+                    out.append(f"this clone borrows objects from another store ({f}): what it names is not this repository's own. Run "
+                               "`git repack -a -d`, then remove that file")
+            if shallow and is_shallow.strip() == "true":
+                out.append("this clone is shallow: its oldest commits are shown without their parents. Fetch the whole history "
+                           "(`git fetch --unshallow`), which removes the file shallow")
+    return out
 
 
 if __name__ == "__main__":

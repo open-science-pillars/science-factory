@@ -727,6 +727,11 @@ def archive(repo: Path, commit: str, path: str, out: Path) -> Path:
             raise Refused(f"git cat-file did not give the blob {sha[:12]} of {name}")
         size = int(head[2])
         body = data[nl + 1:nl + 1 + size]
+        # The bytes taken are the blob the tree names, worked out from the bytes themselves (A7-01): an answer under the asked
+        # name with other bytes (a replace object, a store borrowed from elsewhere) is refused, whatever stood in between.
+        if common.blob_id(body, "sha256" if len(sha) == 64 else "sha1") != sha:
+            raise Refused(f"git gave other bytes than the blob {sha[:12]} of {name} under its name (a replace object or an object "
+                          "store borrowed from elsewhere): a vendored copy is the source's own bytes")
         at = nl + 1 + size + 1
         total += size
         if len(taken) > MOST_FILES or total > MOST_BYTES:
@@ -786,6 +791,9 @@ def fetch_one(factory: Path, rel: str, dest: Path | None = None) -> dict:
         resolved = {}
         if "this-repository" in src:
             repo = repository_of(factory)
+            found = common.history_indirection(repo, policy="no-credentials", shallow=False)
+            if found:  # A7-01: what this clone shows at the pinned commit must be the repository's own bytes
+                raise Refused("this repository's clone could show other bytes than its own at the pinned commit: " + "; ".join(found[:4]))
             if git("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=repo, check=False).returncode != 0:
                 raise Refused(f"this repository has no commit {commit}")
             path = spec.get("path") or DEFAULT_PATH[kind]
