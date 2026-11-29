@@ -60,7 +60,7 @@ The factory changed its words three times on 2026-11-25 and 2026-11-26: once to 
 | plan key `claim_class` | removed |
 | request line "What could be held out" | "Data I have not looked at" |
 
-## Removed in the simplification (definitions 0.26.0 to 0.32.0)
+## Removed in the simplification (definitions 0.26.0 to 0.34.0)
 
 Commands, options and words that the simplification of November 2026 took out, each with what to use now. Nothing a person or an agent needs went with them; a check that answered a finding stayed, or moved with the code it checks.
 
@@ -80,6 +80,7 @@ Commands, options and words that the simplification of November 2026 took out, e
 | the factory's own metadata form as a file (`subject`, `items`, `files`, `releases` in JSON or YAML), read by `fresh_data.py propose --metadata` | 0.32.0 | a STAC description: a Collection with `sf:subject` and `sf:releases`, and Items with `sf:site`, `sf:region`, `sf:series`, `sf:release` and `sf:count` (the skill `propose-fresh-data`); the form stays only as the shape the tool reads STAC into |
 | `fresh_data.py describe --out FILE.yaml` (and the factory server's `out` for the describe step) | 0.32.0 | `fresh_data.py describe --stac DIR`, now required |
 | `examples/stand-alone/metadata.yaml` | 0.32.0 | `examples/stand-alone/stac/` (a Collection and its Items as NDJSON) |
+| `harness`, `repository`, `protected_branch`, `merge_methods` and `approvals` under each act of `procedure.acts_by_people`, and `harness` and `repository` under `procedure.so_what`, in `factory.yaml` | 0.34.0 | `procedure.platform`, one block with those five fields that the acts (as pull requests) and the so what (as a comment) share; `tools/factory_update.py` moves a copy's own values there |
 
 ## The records that were here
 

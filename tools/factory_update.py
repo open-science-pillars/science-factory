@@ -7,9 +7,10 @@
 
 A scientist copies `factory/` and `tools/` of the science factory into the
 repository where their science lives (docs/CREATE-A-FACTORY.md), then edits
-it: the repository's name under both acts, a local version, their own
-settings. Without this tool that copy never receives a fix. With it, the copy
-carries a pin, and an update is a pull request a person reviews.
+it: the repository's name in the platform block the acts share, a local
+version, their own settings. Without this tool that copy never receives a
+fix. With it, the copy carries a pin, and an update is a pull request a
+person reviews.
 
 The pin is `factory-pin.yaml` at the top of the study repository: the source
 repository, the version of the definition copied, the commit it came from,
@@ -36,7 +37,12 @@ are this repository's own: an update keeps them as they are and never moves one
 (tools/extensions.py bump does), and lists upstream's, which it does not take.
 `factory.yaml` is merged field by field: a field changed on
 both sides to different values is refused, by name, with the three values,
-and the merged text must say exactly what the merged fields say. The field
+and the merged text must say exactly what the merged fields say. A copy
+made before definition 0.34.0, whose lock, signature and so what each named
+where the acts are carried (harness, repository, branch, merge methods,
+approvals), is read in the new layout: its own values go into the one
+`procedure.platform` block, and values that differ between them are refused,
+by name. The field
 `version` is the tool's: the update gives the definition upstream's version,
 or, where this repository's edits are kept, `<upstream version>+local.<n>`, a
 version no upstream record can use. The change log is this repository's own,
@@ -88,6 +94,7 @@ exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
+import copy  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
@@ -279,19 +286,61 @@ def scalar_spans(text: str) -> dict:
     return out
 
 
-def upstream_with_these(up: str, here: str, fields: list) -> str | None:
+def upstream_with_these(up: str, here: str, fields: list, read_here_at: dict | None = None) -> str | None:
     """Upstream's text with this repository's value of each field put in place of upstream's, scalar by scalar, so that every
-    comment and every line upstream wrote stays as upstream wrote it; None when a field is not a scalar on both sides."""
+    comment and every line upstream wrote stays as upstream wrote it; None when a field is not a scalar on both sides. A field
+    upstream moved is read here where this repository's text still has it (`read_here_at`: {field upstream: field here})."""
+    at = read_here_at or {}
     try:
         su, sh = scalar_spans(up), scalar_spans(here)
     except yaml.YAMLError:
         return None
-    if any(k not in su or k not in sh for k in fields):
+    if any(k not in su or at.get(k, k) not in sh for k in fields):
         return None
     for k in sorted(fields, key=lambda k: su[k][0], reverse=True):
         a, b = su[k]
-        up = up[:a] + here[sh[k][0]:sh[k][1]] + up[b:]
+        h = sh[at.get(k, k)]
+        up = up[:a] + here[h[0]:h[1]] + up[b:]
     return up
+
+
+# Definition 0.34.0 wrote once, in `procedure.platform`, the fields where the acts are carried and asked about, which the lock,
+# the signature and the so what had each named. A definition here or at the pin written before that is read in the new
+# layout, so that this repository's own values (its repository, above all) are carried into the platform block.
+PLATFORM_WAS_IN = {"acts_by_people": common.PLATFORM_FOR_ACTS, "so_what": common.PLATFORM_FOR_SO_WHAT}
+
+
+def in_one_platform(spec: dict) -> tuple:
+    """(the definition with the fields of each act and of the so what moved into `procedure.platform`, {field there: the field
+    it was read from}, conflicts). Unchanged when it has a platform block already or names none of those fields; refused,
+    field by field, where two of them name different values, since the platform block holds one."""
+    proc = spec.get("procedure") if isinstance(spec, dict) else None
+    if not isinstance(proc, dict) or "platform" in proc:
+        return spec, {}, []
+    found = {}
+    for block, keys in PLATFORM_WAS_IN.items():
+        holders = proc.get(block) if block == "acts_by_people" else {"so_what": proc.get(block)}
+        for name, a in (holders or {}).items() if isinstance(holders, dict) else ():
+            for k in keys if isinstance(a, dict) else ():
+                if k in a:
+                    path = ("procedure", block, name, k) if block == "acts_by_people" else ("procedure", block, k)
+                    found.setdefault(k, []).append((path, a[k]))
+    if not found:
+        return spec, {}, []
+    out = copy.deepcopy(spec)
+    oproc, moved, conflicts = out["procedure"], {}, []
+    for k, said in found.items():
+        for path, _ in said:
+            holder = oproc[path[1]][path[2]] if len(path) == 4 else oproc[path[1]]
+            del holder[k]
+        if len({json.dumps(v, sort_keys=True, default=str) for _, v in said}) > 1:
+            conflicts.append({"file": "factory.yaml", "why": f"`procedure.platform.{k}` is written once from this version on, and this "
+                              "definition names different values for it (" + "; ".join(f"`{field(x)}` {shown(v)}" for x, v in said)
+                              + "): the platform block the acts and the so what share holds one. Make them the same here and update again"})
+            continue
+        oproc.setdefault("platform", {})[k] = said[0][1]
+        moved[("procedure", "platform", k)] = said[0][0]
+    return out, moved, conflicts
 
 
 def merge_factory_yaml(here: bytes, base: bytes, up: bytes) -> tuple:
@@ -300,6 +349,12 @@ def merge_factory_yaml(here: bytes, base: bytes, up: bytes) -> tuple:
         B, H, U = (yaml.safe_load(x.decode("utf-8")) or {} for x in (base, here, up))
     except (yaml.YAMLError, UnicodeDecodeError) as e:
         return None, [], [{"file": "factory.yaml", "why": f"it does not parse as YAML ({e})"}]
+    moved_here = {}
+    if isinstance((U.get("procedure") or {}).get("platform") if isinstance(U, dict) else None, dict):
+        B, _, clash_base = in_one_platform(B)
+        H, moved_here, clash_here = in_one_platform(H)
+        if clash_base or clash_here:
+            return None, [], clash_here + clash_base
     fb, fh, fu = flat(B), flat(H), flat(U)
     keys = set(fb) | set(fh) | set(fu)
     get = lambda d, k: d.get(k, ABSENT)  # noqa: E731
@@ -325,7 +380,7 @@ def merge_factory_yaml(here: bytes, base: bytes, up: bytes) -> tuple:
         except yaml.YAMLError:
             return False
     # first, upstream's text with this repository's values put in, scalar by scalar; then git's line merge
-    text = upstream_with_these(up.decode(), here.decode(), sorted(mine - theirs))
+    text = upstream_with_these(up.decode(), here.decode(), sorted(mine - theirs), moved_here)
     if says(text):
         return text, kept, []
     merged, clashes = merge_lines(set_version(here.decode(), uv).encode(), set_version(base.decode(), uv).encode(), up)

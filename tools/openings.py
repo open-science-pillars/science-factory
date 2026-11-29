@@ -305,7 +305,7 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
 # ---- an opening, written as an Item ----------------------------------------------------------------------------
 def factory_identity() -> dict:
     spec = yaml.safe_load((sf.FACTORY / "factory.yaml").read_text())
-    acts = ((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock") or {}
+    acts = common.acts_declared(spec).get("lock") or {}
     return {"name": spec.get("name"), "alias": spec.get("alias"), "version": str(spec.get("version")),
             "repository": acts.get("repository") if isinstance(acts, dict) else None}
 

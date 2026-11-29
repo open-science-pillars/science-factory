@@ -1,6 +1,6 @@
 """What the tools of this package share, held once: checksums, the time in UTC, YAML read with a key given twice refused,
-the records kept one JSON mapping to a line, the code of a tree by checksum, the words of a refusal inside a look, and git
-run under an environment policy that every call names.
+the records kept one JSON mapping to a line, the code of a tree by checksum, the words of a refusal inside a look, the acts
+by people read with the platform they share, and git run under an environment policy that every call names.
 
 Not a command. A tool loads it from its source text by its path, as it loads any neighbour (`neighbour("common")`, held in
 tools/_start.py), and the lock binds it with every other file of tools/. It imports only the standard library at its top;
@@ -129,6 +129,44 @@ def code_differing(mine, theirs) -> list:
     """The paths, sorted, whose code (as `code_of` reads it) differs between two trees, or is in one of them only."""
     a, b = code_of(mine), code_of(theirs)
     return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+# ---------------------------------------------------------------- the acts by people, with the platform they share
+# The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
+# is a pull request reads all five; the so what, when it is a comment, reads the harness and the repository.
+PLATFORM_FOR_ACTS = ("harness", "repository", "protected_branch", "merge_methods", "approvals")
+PLATFORM_FOR_SO_WHAT = ("harness", "repository")
+
+
+def _procedure(spec) -> dict:
+    proc = spec.get("procedure") if isinstance(spec, dict) else None
+    return proc if isinstance(proc, dict) else {}
+
+
+def _platform(spec, keys) -> dict:
+    plat = _procedure(spec).get("platform")
+    return {k: plat[k] for k in keys if k in plat} if isinstance(plat, dict) else {}
+
+
+def acts_declared(spec) -> dict:
+    """The acts by people (`procedure.acts_by_people`) as every tool reads them: an act that is a pull request with the
+    fields of `procedure.platform` in it, an act that is practice as it is written; {} where the definition has none. The
+    platform's fields come last, so where the platform names a field no act can name another value (the validator refuses
+    an act that names one at all)."""
+    acts = _procedure(spec).get("acts_by_people")
+    if not isinstance(acts, dict):
+        return {}
+    shared = _platform(spec, PLATFORM_FOR_ACTS)
+    return {name: ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a) for name, a in acts.items()}
+
+
+def so_what_declared(spec) -> dict:
+    """The so what (`procedure.so_what`) as every tool reads it: when it is a comment, with the platform's harness and
+    repository in it; {} where the definition has none."""
+    so = _procedure(spec).get("so_what")
+    if not isinstance(so, dict):
+        return {}
+    return {**so, **_platform(spec, PLATFORM_FOR_SO_WHAT)} if so.get("route") == "comment" else so
 
 
 # ---------------------------------------------------------------- inside a look

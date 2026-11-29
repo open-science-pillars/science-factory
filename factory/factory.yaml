@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.33.0                           # the content of this definition; every change to it is in the change log
+version: 0.34.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -162,16 +162,20 @@ procedure:
   # protected branch of the repository named here, approved on the request as merged by enough accounts other than
   # its author. Nothing in the work tree, a logged verification included, moves an act past the second standing.
   # Held-out data opens on a lock verified at the opening only.
+  # Where the acts are carried and asked about, written once: the lock and the signature read all five fields when they
+  # are pull requests, the so what reads the harness and the repository when it is a comment, and none of them names
+  # these fields itself. The acts' checksum in the change log is taken over the acts with these fields in them.
+  platform:
+    harness: github                          # a folder in harnesses/: what carries the acts and records them afterwards
+    repository: example-org/example-studies  # a placeholder: owner/name of the repository on the platform where the studies live; the verification asks about it and no other
+    protected_branch: main                   # the merge that is the act lands here
+    merge_methods: [merge]                   # how the platform may bring the request onto the branch: merge (two parents, which git can show), squash (one parent: nothing until verified); never a rebase merge
+    approvals: 1                             # approving reviews by people other than the pull request's author
   acts_by_people:
     lock:
       who: [scientist, steward]
       command: "tools/sf.py lock"
-      route: pull-request                      # how a real study makes this act; `--local-practice` is the named exception
-      harness: github                          # a folder in harnesses/: what carries the act and records it afterwards
-      protected_branch: main                   # the merge that is the act lands here
-      approvals: 1                             # approving reviews by people other than the pull request's author
-      repository: example-org/example-studies  # a placeholder: owner/name of the repository on the platform where the studies live; the verification asks about it and no other
-      merge_methods: [merge]                   # how the platform may bring the request onto the branch: merge (two parents, which git can show), squash (one parent: nothing until verified); never a rebase merge
+      route: pull-request                      # how a real study makes this act, on the platform above; `--local-practice` is the named exception
       opening_needs: verified                  # the held-out data is opened only on a lock the platform has confirmed
       opening_without_verification: refused    # or allowed-with-a-reason: then, with no network, a person may type `open-held-out --people-not-verified REASON`, which is logged
       shows: [the question, the plan's rules and each criterion with its measured rate, "the proposal of the fresh data in words, the held-out block in words, and every change to it",
@@ -184,11 +188,6 @@ procedure:
       who: [steward]
       command: "tools/sf.py signature"
       route: pull-request
-      harness: github
-      protected_branch: main
-      approvals: 1
-      repository: example-org/example-studies
-      merge_methods: [merge]
       shows: [the question, what the opening showed under the locked rules, "every figure the opening drew, as a picture with its caption, bound by checksum", the finding that would be signed, the review's verdict and its file,
               the lock this rests on, problems and remarks from the log check]
       evidence: "the merge commit of the approved pull request on the protected branch, the pull request, and the approving reviews as the platform records them"
@@ -202,9 +201,7 @@ procedure:
   so_what:
     who: [scientist]
     command: "tools/explore.py so-what"
-    route: comment                             # or practice: every so what under this definition is typed, and says so
-    harness: github                            # the harness whose verifier asks the platform about the comment
-    repository: example-org/example-studies    # a placeholder, as for the acts above
+    route: comment                             # on the platform above; or practice: every so what under this definition is typed, and says so
     answers: [worth-confirming, try-instead, not-interesting, needs-an-expert]
     evidence: "the comment on the tracking issue, as the platform records it: its author, that the author belongs to the repository, and its words unedited"
     not_held_by_the_tool: "that the author is the right person to judge the lead: the platform says who wrote the comment, and whoever reads the name judges that. That an agent did not post the comment from a person's account: nothing on the platform tells the two apart"

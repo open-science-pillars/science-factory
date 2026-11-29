@@ -40,9 +40,9 @@ def unverified_opening_allowed(factory: Path) -> bool:
 
 
 def acts_declared(factory: Path) -> dict:
-    """The two acts as the definition declares them (factory.yaml, procedure.acts_by_people)."""
-    acts = definition_of(Path(factory))["procedure"].get("acts_by_people")
-    return acts if isinstance(acts, dict) else {}
+    """The two acts as the definition declares them (factory.yaml, procedure.acts_by_people), each pull request with the
+    platform it is carried and asked about by (procedure.platform) in it."""
+    return common.acts_declared(definition_of(Path(factory)))
 
 
 def route_of(event: dict | None) -> str | None:

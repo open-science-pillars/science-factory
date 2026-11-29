@@ -139,35 +139,59 @@ def selftest() -> int:
         case("an agent may call the signature, named as an act", lambda d: edit(d, "agents/curating/agent.md", '  - "tools/sf.py resolve"', '  - "tools/sf.py resolve"\n  - "tools/sf.py signature"'),
              "acts: agents/curating/agent.md")
         case("an act that is a pull request and names a harness that is not a folder",
-             lambda d: edit(d, "factory.yaml", "      harness: github                          # a folder", "      harness: gitlab                          # not a folder"),
-             "its `harness` (gitlab) is not a folder in harnesses/")
+             lambda d: edit(d, "factory.yaml", "    harness: github                          # a folder", "    harness: gitlab                          # not a folder"),
+             "the platform's `harness` (gitlab) is not a folder in harnesses/")
         case("an act that is a pull request and asks for no approval by anybody",
-             lambda d: edit(d, "factory.yaml", "      approvals: 1                             # approving reviews by people other than the pull request's author", "      approvals: 0"),
+             lambda d: edit(d, "factory.yaml", "    approvals: 1                             # approving reviews by people other than the pull request's author", "    approvals: 0"),
              "`approvals` is not a whole number of at least 1")
         case("an act that is a pull request and names no protected branch",
-             lambda d: edit(d, "factory.yaml", "      protected_branch: main                   # the merge that is the act lands here", '      protected_branch: ""'),
+             lambda d: edit(d, "factory.yaml", "    protected_branch: main                   # the merge that is the act lands here", '    protected_branch: ""'),
              "names no `protected_branch`")
+        # row 1.20: the platform the acts share, lacking any one of its five fields, refuses the definition, naming the field
+        platform_lines = [ln for ln in (tmp / "clean" / "factory" / "factory.yaml").read_text().split("\n  platform:\n", 1)[1].split("\n")[:5]]
+        lacking = {}
+        for ln in platform_lines:
+            d_ = copy(f"platform-lacking-{ln.split(':')[0].strip()}")
+            edit(d_, "factory.yaml", ln + "\n", "")
+            lacking[ln.split(":")[0].strip()] = result(d_)
+        words = {"harness": "the platform's `harness` (None) is not a folder", "repository": "the platform's `repository` does not name",
+                 "protected_branch": "names no `protected_branch`", "merge_methods": "the platform's `merge_methods` is empty",
+                 "approvals": "the platform's `approvals` is not a whole number"}
+        no_block = copy("no-platform")
+        edit(no_block, "factory.yaml", "\n  platform:\n" + "\n".join(platform_lines) + "\n", "\n")
+        results.append(("row 1.20: acts that are pull requests on a platform lacking its harness, its repository, its protected branch, its "
+                        "merge methods or its approvals, one at a time, or with no platform at all, are refused, each naming what is missing",
+                        sorted(lacking) == sorted(words) and all(got[0] == "invalid" and any(words[k] in q for q in got[2]) for k, got in lacking.items())
+                        and (lambda got: got[0] == "invalid" and any("has no `procedure.platform`" in q for q in got[2]))(result(no_block))))
+        case("an act or the so what that names a field of the platform itself, so that one could name another repository, is refused",
+             lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
+                             "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
+                        edit(d, "factory.yaml", "    route: comment ", "    harness: github\n    route: comment ")),
+             "the key `repository` is not one this schema has")
         case("an act with a route this tool does not know",
              lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act", "      route: by-word-of-mouth      #"),
              "route")
         case("one act a pull request and the other practice",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      harness: github\n      protected_branch: main\n      approvals: 1\n"
-                            "      repository: example-org/example-studies\n      merge_methods: [merge]\n", "      route: practice\n"),
+             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
+                            "      route: practice\n      shows: [the question, what the opening showed"),
              "one act is a pull request and the other is practice")
+        def practice_acts(d: Path) -> None:
+            """Both acts declared as practice, with nothing about the opening of a lock on the platform."""
+            edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act, on the platform above; "
+                 "`--local-practice` is the named exception\n", "      route: practice\n")
+            edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
+                 "      route: practice\n      shows: [the question, what the opening showed")
+            text = (d / "factory.yaml").read_text()
+            (d / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
+                                                    if not ln.startswith(("      opening_needs: ", "      opening_without_verification: "))))
         case("an act declared as practice that still names a branch and approvals",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      harness: github\n", "      route: practice\n      harness: github\n"),
-             "declared as practice")
+             lambda d: practice_acts(d), "declared as practice (typed at a command line) and the platform still names a branch")
         clean = tmp / "clean" / "factory"
         practice = copy("practice-factory")
-        edit(practice, "factory.yaml", "      route: pull-request                      # how a real study makes this act; `--local-practice` is the named exception\n"
-             "      harness: github                          # a folder in harnesses/: what carries the act and records it afterwards\n"
-             "      protected_branch: main                   # the merge that is the act lands here\n"
-             "      approvals: 1                             # approving reviews by people other than the pull request's author\n", "      route: practice\n")
+        practice_acts(practice)
         text = (practice / "factory.yaml").read_text()
         (practice / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
-                                                       if not ln.startswith(("      repository: ", "      merge_methods: ", "      opening_needs: ",
-                                                                             "      opening_without_verification: "))))
-        edit(practice, "factory.yaml", "      route: pull-request\n      harness: github\n      protected_branch: main\n      approvals: 1\n", "      route: practice\n")
+                                                       if not ln.startswith(("    protected_branch: ", "    merge_methods: ", "    approvals: "))))
         unrecorded = result(practice)
         recorded_change(practice)
         results.append(("a factory whose two acts are both declared as practice is valid once the change is recorded under a new version, and "
@@ -176,7 +200,7 @@ def selftest() -> int:
                         and result(practice)[0] == "valid" and "A practice act is typed at a command line and proves nothing about who acted"
                         in "\n".join(summary(clean, practice))))
         case("an act that is a pull request and names no repository on the platform",
-             lambda d: edit(d, "factory.yaml", "      repository: example-org/example-studies", "      repository: somewhere", 2),
+             lambda d: edit(d, "factory.yaml", "    repository: example-org/example-studies", "    repository: somewhere"),
              "`repository` does not name the repository on the platform")
         case("an overclaiming check that names no list of phrases",
              lambda d: edit(d, "scorers/overclaiming-in-findings/scorer.md", "phrases: overclaiming-in-leads/phrases.yaml\n", ""), "names its list of phrases")
@@ -227,22 +251,23 @@ def selftest() -> int:
              lambda d: edit(d, "factory.yaml", "answers: [worth-confirming, try-instead, not-interesting, needs-an-expert]", "answers: [worth-confirming, maybe]"),
              "`so_what.answers`")
         case("a so what on the platform whose harness cannot ask the platform",
-             lambda d: edit(d, "factory.yaml", "    harness: github                            # the harness whose", "    harness: by-hand                           # the harness whose"),
+             lambda d: edit(d, "factory.yaml", "    harness: github                          # a folder", "    harness: by-hand                         # a folder"),
              "nothing could ask the platform about the comment")
-        case("a so what declared as practice that still names a repository",
-             lambda d: edit(d, "factory.yaml", "    route: comment ", "    route: practice "), "declared as practice (typed) and still names")
+        case("a so what declared as practice, under acts declared as practice, that still names a platform",
+             lambda d: (practice_acts(d), edit(d, "factory.yaml", "    route: comment ", "    route: practice ")),
+             "declared as practice (typed) and `procedure.platform` still names")
         case("an act whose merge methods include a rebase merge, which the study tool does not accept",
-             lambda d: edit(d, "factory.yaml", "      merge_methods: [merge]", "      merge_methods: [merge, rebase]", 2), "merge_methods")
+             lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: [merge, rebase]"), "merge_methods")
         case("an act that is a pull request with no merge method at all",
-             lambda d: edit(d, "factory.yaml", "      merge_methods: [merge]", "      merge_methods: []", 2), "`merge_methods` is empty")
+             lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: []"), "`merge_methods` is empty")
         case("an opening that is declared to need less than a verified lock",
              lambda d: edit(d, "factory.yaml", "      opening_needs: verified", "      opening_needs: a merge found with git"), "opening_needs")
         case("an opening without verification that is neither refused nor allowed with a reason",
              lambda d: edit(d, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed"),
              "opening_without_verification")
         case("the signature claims to say whether held-out data may be opened without verification",
-             lambda d: edit(d, "factory.yaml", "      merge_methods: [merge]\n      shows: [the question, what the opening showed",
-                            "      merge_methods: [merge]\n      opening_without_verification: refused\n      shows: [the question, what the opening showed"),
+             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
+                            "      route: pull-request\n      opening_without_verification: refused\n      shows: [the question, what the opening showed"),
              "which belongs to the lock")
         allows = copy("allows-an-unverified-opening")
         edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
@@ -291,7 +316,7 @@ def selftest() -> int:
              lambda d: edit(d, "harnesses/github/harness.yaml", "  api: https://api.github.com", "  api: http://localhost:8080"),
              "names no `platform.api` that begins with https://")
         elsewhere = copy("another-repository")
-        edit(elsewhere, "factory.yaml", "      repository: example-org/example-studies", "      repository: example-org/another-place", 2)
+        edit(elsewhere, "factory.yaml", "    repository: example-org/example-studies", "    repository: example-org/another-place")
         results.append(("the summary of a change to the repository the verification asks about says so, for each act",
                         "\n".join(summary(clean, elsewhere)).count("The verification asks the platform about another repository from now on") == 2))
         # A3-3: what the checksum binds beside the bytes
@@ -311,7 +336,7 @@ def selftest() -> int:
                         same.read_bytes() == (clean / "runners/local.yaml").read_bytes() and tree_checksum(linked)["sha256"] != was
                         and links_in(linked) == ["runners/local.yaml"] and result(linked)[0] == "invalid"))
         fewer = copy("fewer-approvals")
-        edit(fewer, "factory.yaml", "      approvals: 1                             # approving reviews by people other than the pull request's author", "      approvals: 3")
+        edit(fewer, "factory.yaml", "    approvals: 1                             # approving reviews by people other than the pull request's author", "    approvals: 3")
         results.append(("the summary of a change to how many people must approve names the act, the key and both values, and says when fewer are asked",
                         "the lock: `approvals` was 1 and is 3" in "\n".join(summary(clean, fewer))
                         and "the lock: `approvals` was 3 and is 1. Fewer people now have to approve" in "\n".join(summary(fewer, clean))))
