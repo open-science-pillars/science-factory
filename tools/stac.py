@@ -445,19 +445,22 @@ def duck_search(p: Path, q: dict) -> list:
         rows = [it for it in read_geoparquet(p)]
         return [it for it in rows if matches(it, q)]
     con = duck([p])
-    try:
-        src = f"read_json({sql_text(str(p.resolve()))}, format='newline_delimited', records=false, columns={{'json': 'JSON'}})"
-        where = []
+    try:  # the path, the dates and the collections are parameters: nothing from a query or a file enters the query's text
+        src = "read_json(?, format='newline_delimited', records=false, columns={'json': 'JSON'})"
+        where, params = [], [str(p.resolve())]
         start = "coalesce(json->>'$.properties.start_datetime', json->>'$.properties.datetime')"
         end = "coalesce(json->>'$.properties.end_datetime', json->>'$.properties.datetime')"
         if a:
-            where.append(f"substr({end}, 1, 10) >= {sql_text(a.isoformat())}")
+            where.append(f"substr({end}, 1, 10) >= ?")
+            params.append(a.isoformat())
         if b:
-            where.append(f"substr({start}, 1, 10) <= {sql_text(b.isoformat())}")
+            where.append(f"substr({start}, 1, 10) <= ?")
+            params.append(b.isoformat())
         if q.get("collections"):
-            where.append("json->>'$.collection' IN (" + ", ".join(sql_text(c) for c in q["collections"]) + ")")
+            where.append("json->>'$.collection' IN (" + ", ".join("?" for _c in q["collections"]) + ")")
+            params += [str(c) for c in q["collections"]]
         sql = f"SELECT json FROM {src}" + (" WHERE " + " AND ".join(where) if where else "")
-        rows = [json.loads(r[0]) for r in con.execute(sql).fetchall()]
+        rows = [json.loads(r[0]) for r in con.execute(sql, params).fetchall()]
     except Exception as e:  # noqa: BLE001
         raise Refused(f"{p.name} could not be queried as NDJSON of Items ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
     finally:
@@ -716,9 +719,9 @@ def write_index(desc_path, out) -> dict:
                 datetime::VARCHAR::TIMESTAMPTZ AS datetime, start_datetime::VARCHAR::TIMESTAMPTZ AS start_datetime,
                 end_datetime::VARCHAR::TIMESTAMPTZ AS end_datetime, "sf:count"::BIGINT AS "sf:count", "sf:series"::VARCHAR AS "sf:series",
                 "sf:site"::VARCHAR AS "sf:site", assets, links
-                FROM read_json({sql_text(str(rows))}, format='newline_delimited', sample_size=-1)
-                ORDER BY id) TO {sql_text(str(out))} (FORMAT parquet, KV_METADATA {{geo: {sql_text(json.dumps(geo))},
-                "stac-geoparquet": {sql_text(json.dumps({"version": "1.0.0"}))}}})""")
+                FROM read_json(?, format='newline_delimited', sample_size=-1)
+                ORDER BY id) TO ? (FORMAT parquet, KV_METADATA {{geo: {sql_text(json.dumps(geo))},
+                "stac-geoparquet": {sql_text(json.dumps({"version": "1.0.0"}))}}})""", [str(rows), str(out)])  # the two paths as parameters
         finally:
             con.close()
     finally:
@@ -1047,7 +1050,7 @@ def parquet_copy(src: Path, dest: Path, sha: str | None = None) -> dict:
             raise Refused(f"{src.name}: its columns came back under other names than the file's: the fence copies a column it can name "
                           "exactly, or nothing")
         rows = con.execute("SELECT count(*) FROM given").fetchone()[0]
-        con.execute(f"COPY given TO {sql_text(str(dest))} (FORMAT parquet)")  # the path is this tool's own scratch folder's
+        con.execute("COPY given TO ? (FORMAT parquet)", [str(dest)])  # the path as a parameter
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
