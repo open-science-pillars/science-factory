@@ -597,7 +597,7 @@ def timeline(description, studies: list | None = None, registry=None, registry_f
         p_["state"] = next((s_ for s_ in STATES if s_ in states), "fresh")
         if p_["state"] == "fresh":
             p_["fresh_how"] = "fresh: no record read here touches it" + ("" if registry else "; no shared registry was asked, so fresh here only")
-        p_["records"].sort(key=lambda r: (STATES.index(r["state"]), str(r["at"])))
+        p_["records"].sort(key=lambda r: (STATES.index(r["state"]), str(r["by"]), str(r["what"])))  # an order that does not hang on the second
     return {"collection": cid, "subject_key": key, "description": str(Path(os.path.abspath(description))), "description_sha256": desc["sha256"],
             "studies_read": read_studies, "registry": registry_words or "none asked: what is fresh here is fresh only in the records read",
             "periods": periods, "says": "a view, never the record: it writes nothing, and reads no measured value"}
