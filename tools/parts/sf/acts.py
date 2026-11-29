@@ -936,9 +936,14 @@ def cmd_lock(study: Study, a) -> None:
     print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
 
 
-def request_problems(study: Study, act: str, factory: Path) -> list:
-    """Why a request in the study no longer matches the files it was made from, in plain words; empty when it does."""
+def request_problems(study: Study, act: str, factory: Path, merged: dict | None = None) -> list:
+    """Why a request in the study no longer matches the files it was made from, in plain words; empty when it does. With
+    `merged` (the manifest as the merge commit holds it, read by `merge_problems`), the files here are held to that manifest
+    too, so the request in the work tree cannot stand in for the one that was merged (A7-09)."""
     folder = f"{act}-request"
+    if merged is not None:
+        here = manifest_now(study, checked_plan(study), study.events(), factory, act)
+        return manifest_difference({k: v for k, v in merged.items() if k in here}, here)
     try:
         asked = json.loads((study.d / folder / "manifest.json").read_text())
         text = (study.d / folder / "EVIDENCE.md").read_text()
@@ -977,7 +982,7 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
     if stale:
         raise Refused("the request changed after the approval of " + ", ".join(stale) + ": an approval covers the request as it stood "
                       "when it was given")
-    differs = request_problems(study, act, factory)
+    differs = request_problems(study, act, factory) or request_problems(study, act, factory, merged=manifest)
     if differs:
         raise Refused(f"the files here are not the ones the merged request binds, so no {act} is recorded: " + "; ".join(differs[:8]))
     ev = study.events()
@@ -1287,7 +1292,8 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
         if not problems and found["sha"] != (lock["data"].get("merge") or {}).get("manifest_sha"):
             problems.append("the manifest in the merge commit is not the one the lock recorded")
         if not problems:
-            problems += ["what the merged request binds is not what is here: " + d for d in request_problems(study, "lock", Path(factory or FACTORY))]
+            problems += ["what the merged request binds is not what is here: " + d for d in (request_problems(study, "lock", Path(factory or FACTORY))
+                         or request_problems(study, "lock", Path(factory or FACTORY), merged=found["manifest"]))]
         if problems:
             raise Refused("the lock's merge does not check out: " + "; ".join(problems[:6]) + ". Nothing was opened and the opening "
                           "is not used up")

@@ -132,8 +132,10 @@ BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$
 # UV_NO_CONFIG and UV_PYTHON_DOWNLOADS are set by the tool itself, whatever the caller's are.
 # UV_PYTHON_INSTALL_DIR is not passed (A6-15): it would make any folder uv's "own" folder of Pythons, which the path check trusts,
 # and the checksum the receipt records is the executable's alone, not its standard library's. uv's own folder is its default.
-UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE", "UV_PYTHON_PREFERENCE",
-             "UV_PYTHON_DOWNLOADS", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
+# A7-08: no setting that chooses the Python (UV_PYTHON_PREFERENCE, UV_MANAGED_PYTHON, UV_NO_MANAGED_PYTHON) is passed either, and
+# whatever this list holds, a name tools/_start.py counts as choosing packages, an index, the Python or a project is dropped.
+UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE",
+             "UV_PYTHON_DOWNLOADS", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
              "UV_CONCURRENT_DOWNLOADS", "UV_NO_PROGRESS", "UV_NO_CONFIG")
 UV_DECIDES = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_EXCLUDE_NEWER",
               "UV_CONFIG_FILE", "UV_INDEX_STRATEGY", "UV_PRERELEASE", "UV_RESOLUTION")  # these decide what is installed: refused when set
@@ -469,7 +471,8 @@ def header_problems(meta: dict | None, text: str) -> list:
 
 
 def _uv_env(base: dict, config: Path | None) -> dict:
-    env = {**base, "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", "UV_NO_PROGRESS": "1"}
+    env = {k: v for k, v in base.items() if k not in _uv_choosing(base)}
+    env.update({"UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", "UV_NO_PROGRESS": "1"})
     if config is not None:
         env["UV_CONFIG_FILE"] = str(config)  # the file this tool wrote; with --no-config uv discovers no other
     return env
@@ -480,7 +483,7 @@ def uv_environment() -> tuple:
     what gets installed). uv runs outside the fence and runs none of the script; it is given a short list, never a
     setting that chooses an index, a configuration file, a mirror of Pythons or an interpreter."""
     names = [n for n in (*FOR_UV, *UV_PASSED) if os.environ.get(n) and n not in ("UV_PYTHON_DOWNLOADS", "UV_NO_CONFIG")]
-    env = {n: os.environ[n] for n in names}
+    env = {n: os.environ[n] for n in names if n not in _uv_choosing({n: os.environ[n]})}
     if env.get("PATH"):  # a virtual environment's folder on the PATH (the tool's own, under `uv run`) is not where an interpreter is found
         env["PATH"] = os.pathsep.join(q for q in env["PATH"].split(os.pathsep) if q and not (Path(q).parent / "pyvenv.cfg").is_file())
     return env, {n: os.environ[n] for n in UV_DECIDES if os.environ.get(n)}

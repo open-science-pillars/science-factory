@@ -257,9 +257,8 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
     try:
         replaced = git("for-each-ref", "--format=%(refname)", "refs/replace/", policy=policy, names=names, cwd=str(repo), text=True,
                        stdin=subprocess.DEVNULL)
-        where = git("rev-parse", "--path-format=absolute", "--git-path", "info/grafts", "--git-path", "objects/info/alternates",
-                    "--git-path", "objects/info/http-alternates", "--is-shallow-repository", policy=policy, names=names, cwd=str(repo),
-                    text=True, stdin=subprocess.DEVNULL)
+        where = git("rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "objects", "--is-shallow-repository",
+                    policy=policy, names=names, cwd=str(repo), text=True, stdin=subprocess.DEVNULL)
     except OSError:
         return out
     refs = replaced.stdout.split() if replaced.returncode == 0 else []
@@ -269,8 +268,10 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
                    "`git replace -d <name>` for each (`git replace -l` lists them)")
     if where.returncode == 0:
         lines = where.stdout.splitlines()
-        if len(lines) >= 4:
-            grafts, alternates, http_alternates, is_shallow = lines[:4]
+        if len(lines) >= 3:
+            common_dir, objects, is_shallow = lines[:3]
+            grafts = os.path.join(common_dir, "info", "grafts")
+            alternates, http_alternates = (os.path.join(objects, "info", n) for n in ("alternates", "http-alternates"))
             if os.path.exists(grafts):
                 out.append(f"this clone has a graft file ({grafts}): it gives commits other parents than their own. Remove that file")
             for f in (alternates, http_alternates):
