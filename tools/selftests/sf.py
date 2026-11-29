@@ -933,12 +933,23 @@ def _selftest_history_indirection(tmp: Path, check) -> None:
           and not swapped.last("lock.recorded") and not swapped.last("opening.started"))
     g("checkout", "-q", "-f", "main", "--", "studies")
     study = Study(study.d)
-    found = merge_problems(study, {"commit": merge, "branch": "main"}, "lock-request")[1]
-    held = g("cat-file", "blob", f"{merge}:studies/R1/lock-request/manifest.json").stdout.encode()
-    check("A7-09: the names the platform is asked about are the names of the bytes the tool read: git's own name for the manifest "
-          "it parsed, worked out from those bytes", found is not None and found["files"]["manifest"]["blob"]
-          == hashlib.sha1(b"blob %d\0" % len(held) + held).hexdigest() == sha(f"{merge}:studies/R1/lock-request/manifest.json")
-          and found["sha"] == hashlib.sha256(held).hexdigest())
+    named = sha(f"{merge}:studies/R1/lock-request/manifest.json")
+    held = g("--no-replace-objects", "cat-file", "blob", named).stdout.encode()
+    g("replace", "-f", named, g("hash-object", "-w", str(sb.d / "lock-request" / "manifest.json")).stdout.strip())
+    kept_refusal = globals().get("clone_problems")
+    globals()["clone_problems"] = lambda _study: []  # the refusal set aside: what the reading itself does under a replace object
+    try:
+        found = merge_problems(study, {"commit": merge, "branch": "main"}, "lock-request")[1]
+    finally:
+        if kept_refusal is None:
+            globals().pop("clone_problems", None)
+        else:
+            globals()["clone_problems"] = kept_refusal
+    g("replace", "-d", named)
+    check("A7-09: with the refusal set aside and a replace object on the merged manifest, the manifest the tool parses is the merge's "
+          "own, and the name the platform is asked about is worked out from those very bytes", found is not None
+          and found["files"]["manifest"]["blob"] == hashlib.sha1(b"blob %d\0" % len(held) + held).hexdigest() == named
+          and found["sha"] == hashlib.sha256(held).hexdigest() and "ATTACK7-MARKER" not in json.dumps(found["manifest"]))
     info = repo / ".git"
     (info / "info").mkdir(exist_ok=True)
     (info / "info" / "grafts").write_text(f"{merge} {on_branch}\n")
@@ -951,11 +962,12 @@ def _selftest_history_indirection(tmp: Path, check) -> None:
     (info / "shallow").write_text(on_branch + "\n")
     shallow = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
     (info / "shallow").unlink()
+    final = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
     check("A7-09: a graft file, a borrowed object store or a shallow history is refused at the opening too, each named with what to "
           "remove, and nothing is opened", "graft file" in grafted and "Remove that file" in grafted and "borrows objects" in borrowed
-          and "git repack -a -d" in borrowed and "shallow" in shallow and "--unshallow" in shallow and not study.last("opening.started"))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    check("A7-09: with nothing between git and the repository's objects, the approved plan opens, verified", study.last("opening.finished")
+          and "git repack -a -d" in borrowed and "shallow" in shallow and "--unshallow" in shallow
+          and len([e for e in study.events() if e["kind"] == "opening.started"]) == (1 if not final else 0))
+    check("A7-09: with nothing between git and the repository's objects, the approved plan opens, verified", not final and study.last("opening.finished")
           is not None and study.last("opening.started")["data"]["lock_standing"] == VERIFIED and "ATTACK7-MARKER" not in study.plan_path.read_text()
           and (study.d / "receipts" / "held-out.json").is_file())
     PLATFORM_CALL = _dead_platform
