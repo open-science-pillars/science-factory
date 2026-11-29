@@ -2,6 +2,8 @@
 
 A **hub** is a repository kept by a group of scientists who share one factory and work in several study repositories, its **members**. It keeps no studies. It holds `hub.yaml` (the group, the factory it shares and its version, each member as public or private, and the people who work in each by GitHub login), the group's knowledge base, the registry of openings, the **catalog of findings**, and two workflows: one gathers every member's report and waiting list into one page on GitHub Pages, the other checks each pull request. `tools/hub.py` does all of it; what it enforces is rows 1.39 to 1.41 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 
+![A group: each scientist works through Claude on their own machine, where working data stays in a look's fenced scratch folder; on GitHub each study repository pins one source definition, every act by a person is a pull request, merge or comment, and the hub reads each member and keeps the registry of openings and a catalog of verified findings; fresh data stays at its source until the opening.](diagrams/a-group.svg)
+
 ## When to have one
 
 When two or more repositories share a factory and their people want one view of what waits on whom, one knowledge base, one registry so that no window of fresh data is opened twice, and one place to share signed findings. One repository needs none.

@@ -22,6 +22,10 @@ A random set aside is drawn at the opening from the merge commit GitHub makes wh
 
 ![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once.](diagrams/fresh-data.svg)
 
+![One dataset over three releases: working data explored freely, a release set aside and held out, spent at the opening and working data from then on, the next release fresh, and the registry of openings refusing the same data as fresh twice.](diagrams/life-of-a-dataset.svg)
+
+![A group: scientists work through Claude on their own machines, where the data lives; their study repositories on GitHub pin one definition and carry every act by a person; the hub gathers them and keeps the registry of openings and the catalog of verified findings.](diagrams/a-group.svg)
+
 ## Exploring: most of the work
 
 Plot, compare, try a method, see where it breaks, look again: nothing here is slowed down, and an agent is most useful inside it. It yields notes on pitfalls, methods (a useful look can be promoted, its runs becoming known-answer tests), and **leads**: things that look true and are worth testing. Never a tested claim, because every choice made after looking knew how the answer would move. `tools/explore.py` keeps the record in five steps:
