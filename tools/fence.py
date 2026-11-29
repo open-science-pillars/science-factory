@@ -113,6 +113,15 @@ SHARED_MEMORY = "/dev/shm"
 # folder or write; it does not decide who may ask whether a path exists, what size it has, when it changed, or where a link
 # points (stat, access, readlink), and an unprivileged process cannot hide a path from itself without a mount namespace, which
 # this fence does not make. So a script can learn the size and times of a file it knows the path of, a set-aside file included.
+# DuckDB's lock (A6-07). The settings a start-up hook puts on DuckDB in the script's own process (no extension, no file outside the
+# scratch folder, the configuration locked) are a guard against a careless script only: a script can take the hook off before it
+# imports DuckDB (by removing it from sys.meta_path, or by importing the compiled module afresh), and no lock put on from inside
+# the same process can be one the script cannot take off. What confines DuckDB whatever its settings is what confines the
+# script: the kernel fence, which no code in the process can widen, keeps every file outside the lists from it; nothing keeps the
+# network from it, as nothing keeps the network from Python itself. Said in every receipt.
+DUCKDB_LOCK = ("DuckDB's settings are locked by a start-up hook in the script's own process, which the script can take off (from "
+               "sys.meta_path, or by importing the compiled module afresh); what keeps files from DuckDB is the kernel fence, as for any "
+               "code in the script, and nothing keeps the network from it")
 NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
                  "file included (Landlock does not mediate stat, access or readlink); the network; the system's folders; shared memory")
 LOCALE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
@@ -121,7 +130,9 @@ BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$
 # what uv is given when it prepares an interpreter, outside the fence: where its cache and its Pythons are, how it
 # reaches an index, and nothing that names a file of settings or code to load (UV_ENV_FILE, UV_PYTHON, a project).
 # UV_NO_CONFIG and UV_PYTHON_DOWNLOADS are set by the tool itself, whatever the caller's are.
-UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE",
+# UV_PYTHON_INSTALL_DIR is not passed (A6-15): it would make any folder uv's "own" folder of Pythons, which the path check trusts,
+# and the checksum the receipt records is the executable's alone, not its standard library's. uv's own folder is its default.
+UV_PASSED = ("UV_CACHE_DIR", "UV_NATIVE_TLS", "UV_SYSTEM_CERTS", "UV_OFFLINE", "UV_PYTHON_PREFERENCE",
              "UV_PYTHON_DOWNLOADS", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_LINK_MODE", "UV_HTTP_TIMEOUT",
              "UV_CONCURRENT_DOWNLOADS", "UV_NO_PROGRESS", "UV_NO_CONFIG")
 UV_DECIDES = ("UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_EXCLUDE_NEWER",
@@ -909,7 +920,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     held = bool(use_kernel and report.get("applied") and report.get("tried") and not report.get("why_not"))
     fence = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
              "could_read": readable if held else "anything its user can", "could_write": writable if held else "anything its user can",
-             "landlock": landlock(), "not_kept_from": NOT_KEPT_FROM}
+             "landlock": landlock(), "not_kept_from": NOT_KEPT_FROM, "duckdb": DUCKDB_LOCK}
     if shared_before is not None:
         left = []
         with contextlib.suppress(OSError):

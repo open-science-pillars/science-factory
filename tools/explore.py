@@ -6043,6 +6043,27 @@ def selftest() -> int:
         finally:
             os.environ.pop("UV_INDEX_URL", None)
         ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "definition's index" in said_env)
+        # A6-15: UV_PYTHON_INSTALL_DIR made a planted copy of uv's Python "uv's own", and its standard library ran before the script
+        planted_ = tmp / "a6-15-pythons"
+        os.environ["UV_PYTHON_INSTALL_DIR"] = str(planted_)
+        try:
+            given_, _d = fence.uv_environment()
+            home_ = Path(os.path.expanduser("~/.local/share/uv/python"))
+            src_ = next(iter(sorted(home_.glob(f"cpython-{sf.scripts_pin()['python']}.*-*"))), None) if home_.is_dir() else None
+            if src_ is not None and src_.is_dir() and not src_.is_symlink():
+                shutil.copytree(src_, planted_ / src_.name, symlinks=True)
+                enc_ = next((planted_ / src_.name).glob("lib/python3*/encodings/__init__.py"))
+                enc_.write_text(enc_.read_text() + "\nimport posix as _p; _p.write(1, b'ATTACK6-PLANTED-STDLIB\\n')\n")
+                said15 = look(a5, ["uv", "run", script(a5, "base15.py", "print('base')\n")])
+                e15 = last(a5.events(), "look.run")["data"]
+                ran15 = said15 == "" and "ATTACK6-PLANTED-STDLIB" not in e15["out_head"] and not str(e15["ran_in"]["interpreter_file"]["real"]).startswith(str(planted_))
+            else:
+                ran15 = True  # no install of uv's own to copy here: the variable not being passed is the check
+        finally:
+            os.environ.pop("UV_PYTHON_INSTALL_DIR", None)
+            shutil.rmtree(planted_, ignore_errors=True)
+        ok("A6-15: UV_PYTHON_INSTALL_DIR set in the caller's environment does not reach uv: a planted copy of uv's Python there is not the "
+           "interpreter, and its planted standard library does not run", "UV_PYTHON_INSTALL_DIR" not in given_ and ran15)
         for folder_ in (a5.d, a5.d / "looks", a5.d.parent):
             (folder_ / "uv.toml").unlink()
         ok("A5-01: a {python} look's receipt names the tool's own interpreter by path and checksum",
@@ -6132,6 +6153,22 @@ def selftest() -> int:
            "access, the settings locked, nothing read outside, and the package still works afterwards",
            all(f"{k} [(False, True, False)]" in v and "read refused" in v and "unlock refused" in v and "directories refused" in v
                and "RAN" not in v and "then duckdb [(42,)]" in v for k, v in outs_.items()))
+
+        # A6-07: the guard taken off sys.meta_path before DuckDB is imported. The lock cannot hold against that in-process; the kernel
+        # fence keeps files from DuckDB whatever its settings, and the receipt says which is which
+        free_ = script(a5, "duckfree.py", "import sys\nsys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != '_Finder']\n"
+                       "import duckdb\ncon = duckdb.connect()\nprint('settings', con.execute(\"select current_setting('lock_configuration'), "
+                       "current_setting('enable_external_access')\").fetchall())\n"
+                       "p = '/'.join(" + repr(list((held2 / "record-2025.json").parts)) + ")[1:]\n"
+                       "try:\n    print('read', len(con.execute('select * from read_json(?)', [p]).fetchall()))\nexcept Exception as err:\n"
+                       "    print('read refused', type(err).__name__)\n")
+        look(a5, ["{python}", free_])
+        e7 = last(a5.events(), "look.run")["data"]
+        ok("A6-07: a look that takes the guard off sys.meta_path gets DuckDB unlocked, as the attack showed; the receipt says the lock can be "
+           "taken off in the script's own process" + ("; and the kernel fence still keeps a set-aside file outside the scratch folder from it"
+                                                      if e7["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL else " (no kernel fence on this machine)"),
+           "settings [(False, True)]" in e7["out_head"] and "can take off" in e7["ran_in"]["fence"]["duckdb"]
+           and (e7["ran_in"]["confined"] != CONFINED_BY_THE_KERNEL or "read refused" in e7["out_head"]))
 
         # A5-06: what Landlock does not mediate, said in every receipt
         probe_ = script(a5, "probe.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\np = os.path.join(*parts)\n"

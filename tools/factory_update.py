@@ -460,9 +460,20 @@ def plain(rec: dict) -> dict:
             "observed": rec.get("observed"), "at": rec.get("at")}
 
 
+def study_logs(repo: Path) -> list:
+    """Every study log in the repository, wherever it is kept (A6-21): studies/NAME, a folder deeper (studies/group/NAME), or
+    elsewhere. Git's own folder and hidden folders are not walked."""
+    out = []
+    for base, dirs, files in os.walk(repo):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        if "study-log.jsonl" in files:
+            out.append(Path(base) / "study-log.jsonl")
+    return sorted(out)
+
+
 def locked_studies(repo: Path) -> list:
     out = []
-    for log in sorted((repo / "studies").glob("*/study-log.jsonl")) if (repo / "studies").is_dir() else []:
+    for log in study_logs(Path(repo)):
         try:
             ev = sf.Study(log.parent).events()
         except Refused:
@@ -895,6 +906,15 @@ def selftest() -> int:
                                                                         "commit_before_update": before}]
               and "a person carried it on that version" in done["body"] and done["to"]["commit"] == v4)
         check("an unknown study cannot be carried", any("not a locked study" in r for r in cmd_status(args(locked_repo, carry_on_old_version=["studies/NOPE"]))["refused"]))
+        # A6-21: a study kept deeper than studies/NAME, or outside studies/, was not seen, and an update or a bump went through
+        deep_repo = study_repo("deep")
+        for where_ in ("studies/group/S2", "elsewhere/S3"):
+            (deep_repo / where_).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(study.d, deep_repo / where_)
+        found_ = {x["study"] for x in locked_studies(deep_repo)}
+        check("A6-21: a locked study is found wherever its log is kept: studies/group/S2 and elsewhere/S3 both block an update",
+              found_ == {"studies/group/S2", "elsewhere/S3"}
+              and {"studies/group/S2", "elsewhere/S3"} <= {r.split(" is locked")[0] for r in cmd_status(args(deep_repo))["refused"]})
 
         # 4b. references are this repository's own: an update keeps them and takes none of upstream's
         src = t / "skill-source"
