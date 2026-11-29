@@ -41,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ secrets.HUB_TOKEN }}
         run: |
           gh repo clone "$HUB" "$RUNNER_TEMP/hub"
-          echo "REGISTRY_DIR=$(uv run tools/hub.py where --hub "$RUNNER_TEMP/hub" --what openings)" >> "$GITHUB_ENV"
+          echo "REGISTRY_DIR=$(uv run --no-config tools/hub.py where --hub "$RUNNER_TEMP/hub" --what openings)" >> "$GITHUB_ENV"
       - name: Each study whose log gained a finished opening, recorded after its lock is verified
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,7 +49,7 @@ jobs:
           for log in $(git diff --name-only HEAD^ HEAD -- 'studies/*/study-log.jsonl'); do
             study=$(dirname "$log")
             if git diff HEAD^ HEAD -- "$log" | grep -q '"kind": "opening.finished"'; then
-              uv run tools/openings.py record --registry "$REGISTRY_DIR" --study "$study" --by platform:github \
+              uv run --no-config tools/openings.py record --registry "$REGISTRY_DIR" --study "$study" --by platform:github \
                 | tee -a "$GITHUB_STEP_SUMMARY" || echo "$study: not recorded (the tool said why above)"
             fi
           done

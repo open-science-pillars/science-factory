@@ -102,6 +102,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -2108,6 +2146,44 @@ def selftest() -> int:
         results.append((f"told with {USE_ITS_CODE}, the validator runs the workspace's own code and says so in capitals, first and last",
                         "USING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S" in got.stdout.splitlines()[0]
                         and "CAME FROM RUNNING THE WORKSPACE'S OWN CODE" in got.stdout.splitlines()[-1] and marker.exists()))
+        # A6-09: a uv configuration at the repository's top chose the tools' own packages. Now a tool started by uv without
+        # --no-config refuses, in capitals, when one is there; with --no-config it runs as before.
+        a69 = tmp / "a6-09"
+        shutil.copytree(REPO / "factory", a69 / "factory", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(REPO / "tools", a69 / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        uv_env = {k: v for k, v in os.environ.items() if k not in ("UV_NO_CONFIG", "UV_NATIVE_TLS", "VIRTUAL_ENV") and not k.startswith("PYTHON")}
+
+        def by_uv(*words, where=a69):
+            return subprocess.run(["uv", "run", *words], capture_output=True, text=True, env=uv_env, cwd=str(where), stdin=subprocess.DEVNULL, timeout=600)
+        planted = {"uv.toml": 'index-url = "https://pypi.org/simple"\n',
+                   "pyproject.toml": '[project]\nname = "x"\nversion = "0"\n[tool.uv]\nindex-url = "https://pypi.org/simple"\n',
+                   ".python-version": "cpython@3.13\n"}  # a request uv takes; one naming a missing path makes uv itself fail first
+        said69 = {}
+        for name_, text_ in planted.items():
+            (a69 / name_).write_text(text_)
+            said69[name_] = by_uv("tools/check_factory.py", "--checksum")
+            (a69 / name_).unlink()
+        results.append(("A6-09: a uv.toml, a pyproject.toml with [tool.uv], or a .python-version that is not a plain version, at the repository's top: a tool "
+                        "uv started without --no-config refuses, in capitals, before it imports a package",
+                        all(g.returncode == 2 and "A UV CONFIGURATION AT OR ABOVE THE REPOSITORY" in g.stderr and "NOTHING WAS RUN" in g.stderr
+                            for g in said69.values())))
+        (a69 / "uv.toml").write_text(planted["uv.toml"])
+        (a69 / "sub").mkdir()
+        nc = by_uv("--no-config", "tools/check_factory.py", "--checksum")
+        below = by_uv("../tools/check_roles.py", "--root", "..", where=a69 / "sub")
+        (a69 / "uv.toml").unlink()
+        (a69 / ".python-version").write_text("3.13\n")
+        plain = by_uv("tools/check_factory.py", "--checksum")
+        results.append(("A6-09: with --no-config the tool runs as before; started from a folder below the configuration it still refuses; a "
+                        ".python-version that names a plain version is no configuration that chooses a file",
+                        nc.returncode == 0 and '"sha256"' in nc.stdout and below.returncode == 2 and "A UV CONFIGURATION" in below.stderr
+                        and plain.returncode == 0))
+        guard_ = (HERE / "check_factory.py").read_text().split("    # uv's own configuration (A6-09).", 1)[1].split('    if os.name == "posix":', 1)[0]
+        every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
+                 if "A clean start" in f.read_text()]
+        results.append(("A6-09: every tool and harness script that starts itself again carries the same guard, before any package is imported "
+                        f"({len(every)} files)", len(every) >= 24 and all(guard_ in f.read_text() and f.read_text().index(guard_) < f.read_text().index("os.execv(sys.executable, _again)")
+                                                                          for f in every)))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

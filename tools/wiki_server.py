@@ -44,6 +44,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -125,7 +163,7 @@ def search(wikis, query: str, limit: int = 8) -> str:
     for c in found:
         root = next(b for b in bases if Path(c["file"]).is_relative_to(b))
         rel = Path(c["file"]).relative_to(root).as_posix()
-        signed = (f"signed by {', '.join(c['signed_by'])} in the base {c['base']}" if c["signed"] else f"NOT SIGNED in the base {c['base']}: working memory")
+        signed = (f"signed by {', '.join(c['signed_by'])} in the base {c['base']} ({k.NO_STEWARD_LIST})" if c["signed"] else f"NOT SIGNED in the base {c['base']}: working memory")
         lines.append(f"{rel} | {c['title']} | status {c['status'] or 'not stated'} | {signed} | {c['why']} | base {c['base']} at commit "
                      f"{str(c['base_commit'] or 'none')[:12]} ({c['base_source']})")
     return "\n".join(lines)
@@ -144,7 +182,7 @@ def provenance(wikis, path: str, base: str | None = None) -> str:
         fm, body = k.front_matter(f)
         signed, people = k.signed_by(fm or {}, body)
     return (f"from the base {info['name']} ({info['source']}), commit {str(info.get('commit') or 'none')[:12]}; "
-            + (f"signed in this base by {', '.join(people)}" if signed else "NOT SIGNED in this base: working memory"))
+            + (f"signed in this base by {', '.join(people)} ({k.NO_STEWARD_LIST})" if signed else "NOT SIGNED in this base: working memory"))
 
 
 def pick(wikis, base: str | None):
@@ -285,6 +323,36 @@ def selftest() -> int:
                         "A copy nobody signed here." in got2["result"]["content"][0]["text"]
                         and "from the base another-base" in got2["result"]["content"][1]["text"]
                         and "NOT SIGNED in this base" in got2["result"]["content"][1]["text"]))
+        # A6-03: knowledge.own at the repository's top made the server read every file of the repository, an account and acceptance
+        # cases included. Now such a base is refused before anything is served, and a page is a Markdown file of a declared base.
+        import shutil as _sh
+        repo = tmp / "repo"
+        _sh.copytree(HERE.parent / "factory", repo / "factory", ignore=_sh.ignore_patterns("__pycache__"))
+        fy = repo / "factory" / "factory.yaml"
+        fy.write_text(fy.read_text().replace("  own: openwiki", '  own: "."', 1))
+        (repo / "record" / "analysis").mkdir(parents=True)
+        (repo / "record" / "analysis" / "account.md").write_text("# account of the analysis\n\nATTACK6-MARKER tide gauge\n")
+        try:
+            k.bases_of(repo / "factory")
+            served = "served"
+        except k.Refused as r:
+            served = str(r)
+        results.append(("A6-03: a definition whose own base is the repository's top is served nothing, and says why",
+                        "is not a knowledge base" in served and "repository's top" in served))
+        for own_ in ("record", "openwiki"):
+            fy.write_text(fy.read_text().replace('  own: "."', f"  own: {own_}", 1).replace("  own: record", f"  own: {own_}", 1))
+        (repo / "openwiki").mkdir()
+        (repo / "openwiki" / "page.md").write_text("# a page\n")
+        (repo / "openwiki" / "notes.txt").write_text("not a page\n")
+        try:
+            k.bases_of(repo / "factory")
+            txt = "served"
+        except k.Refused as r:
+            txt = str(r)
+        (repo / "openwiki" / "notes.txt").unlink()
+        (repo / "openwiki" / "data.md.csv").write_text("x\n")
+        results.append(("A6-03: a base holding a file that is no page is refused; a read of a file that is not Markdown finds no page",
+                        "neither a Markdown page nor a figure" in txt and "no such page" in read([repo / "openwiki"], "data.md.csv")))
         results.append(("loading the knowledge helpers leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         import shutil

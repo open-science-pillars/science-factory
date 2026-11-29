@@ -59,6 +59,44 @@ if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and 
     # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
     import os
     _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
+    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
+    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
+    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
+    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
+    def _uv_config_refusal():
+        import re as _re
+        try:
+            _pp = os.getppid()
+            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
+            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
+        except OSError:
+            _words, _by_uv = [], bool(os.environ.get("UV"))
+        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+            return None
+        found = []
+        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
+            _d = os.path.abspath(_top)
+            while True:
+                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
+                    _f = os.path.join(_d, _n)
+                    if os.path.isfile(_f):
+                        try:
+                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
+                        except OSError:
+                            _t = "unreadable"
+                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
+                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
+                            found.append(_f)
+                if os.path.dirname(_d) == _d:
+                    break
+                _d = os.path.dirname(_d)
+        return sorted(set(found)) or None
+    _cfg = _uv_config_refusal()
+    if _cfg:
+        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
+                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
+                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
+        sys.exit(2)
     if os.name == "posix":
         os.execv(sys.executable, _again)
     import subprocess
@@ -277,11 +315,20 @@ def moment(text) -> dt.datetime | None:
     return m if m.tzinfo else m.replace(tzinfo=dt.timezone.utc)
 
 
-def check(registry, proposal: dict, lock_at: str | None = None, study: str | None = None) -> dict:
+def same_factory(theirs, ours: dict) -> bool:
+    """Is the factory an opening names this one: its name, its alias and the repository its lock names, all three (A6-06)?
+    A study's ID (STUDY-1) repeats across a group's repositories; a factory's three together do not."""
+    theirs = theirs if isinstance(theirs, dict) else {}
+    return all(str(theirs.get(k) or "") == str(ours.get(k) or "") for k in ("name", "alias", "repository"))
+
+
+def check(registry, proposal: dict, lock_at: str | None = None, study: str | None = None, factory: dict | None = None) -> dict:
     """What the registry says about a proposal's fresh data: {"before": [...], "after": [...], "words", "openings_read"}. An
     opening is `before` when it came before this study's lock (or there is no lock yet), and `after` when it came after it.
-    An opening of this same study is left out."""
+    An opening of this same study is left out, and only that: the same study ID, `study` being the plan's (never a folder's
+    name), and the same factory (`factory`, this one's identity by default: its name, alias and repository)."""
     want = wants_of(proposal)
+    ours = factory if factory is not None else (factory_identity() if study else {})
     all_ = openings_in(Path(registry))
     before, after, elsewhere = [], [], []
     lock_moment = moment(lock_at) if lock_at else None
@@ -289,7 +336,7 @@ def check(registry, proposal: dict, lock_at: str | None = None, study: str | Non
         raise Refused(f"the lock's time `{lock_at}` cannot be read as a moment, so nothing can be said to come before or after it")
     for o in all_:
         pr = o.get("properties") or {}
-        if study and pr.get("sf:study") == study:
+        if study and pr.get("sf:study") == study and same_factory(pr.get("sf:factory"), ours):
             continue
         how, named = touches(o, want)
         rec = {"id": o.get("id"), "study": pr.get("sf:study"), "factory": pr.get("sf:factory"), "at": pr.get("datetime"),
@@ -474,7 +521,13 @@ def cmd_check(a) -> None:
     if a.study:
         lock = sf.Study(Path(a.study)).last("lock.recorded")
         lock_at = lock["at"] if lock else None
-    got = check(a.registry, prop, lock_at, Path(a.study).name if a.study else None)
+    study_id = None
+    if a.study:  # the plan's study ID, as sf.py passes it, never the folder's name (A6-06)
+        try:
+            study_id = sf.checked_plan(sf.Study(Path(a.study)))["study"]
+        except Exception as e:  # noqa: BLE001  a plan that cannot be read says nothing about which openings are its own
+            raise Refused(f"the study's plan cannot be read, so its own openings cannot be told from others ({e})")
+    got = check(a.registry, prop, lock_at, study_id)
     print(json.dumps(got, indent=1) if a.json else got["words"])
 
 
@@ -595,6 +648,18 @@ def selftest() -> int:
             ok("once merged, a set aside opened by one factory is refused as fresh by the other, in plain words",
                "NOT FRESH" in (r := refusal(proposal, b_ws, "later-b", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
                and "STUDY-A of the factory" in r and "the Item gauge-2025" in r)
+            # A6-06: an opening by a study with this study's ID in another factory was left out as this study's own
+            reg6 = init(tmp / "reg-a6-06")
+            (reg6 / "other-factory-STUDY-1.json").write_text(json.dumps({
+                "type": "Feature", "stac_version": st.STAC_VERSION, "id": "other-factory-STUDY-1", "geometry": None, "links": [], "assets": {},
+                "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": "STUDY-1", "sf:factory": {"alias": "another-group-factory"},
+                               "sf:data_sha256": "1" * 64}}))
+            p6 = {"stac": {"collection": "c", "items": [{"id": "x", "assets": {"data": {"sha256": "1" * 64}}}], "query": {}}}
+            said6 = {sid: check(reg6, p6, None, sid)["words"] for sid in ("STUDY-1", "STUDY-2")}
+            mine6 = check(reg6, p6, None, "STUDY-1", factory={"alias": "another-group-factory"})["words"]
+            ok("A6-06: an opening by a study of the same ID in another factory is not this study's own: STUDY-1 is refused as not fresh, as "
+               "STUDY-2 is; only the same study of the same factory (name, alias and repository) is left out",
+               all("NOT FRESH" in w and "another-group-factory" in w for w in said6.values()) and "NOT FRESH" not in mine6)
             ok("the same file under another Item id is caught by its checksum", any("by its checksum" in h for o in openings_in(reg) for h in touches(o, {
                 "collection": "river-gauge", "ids": {"other-id"}, "sums": {st.sha_file(files[2025])}, "query": {}})[0]))
             # A5-04: the same file described under another collection name (as the attack did with river-a and river-b)

@@ -62,7 +62,7 @@ jobs:
         run: gh api --paginate --slurp "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews" > "$RUNNER_TEMP/reviews.json"
       - name: Check the request
         run: >
-          uv run base/factory/harnesses/github/verify_request.py
+          uv run --no-config base/factory/harnesses/github/verify_request.py
           --repo head --tools base/tools --factory base/factory
           --event "$GITHUB_EVENT_PATH" --reviews "$RUNNER_TEMP/reviews.json"
           --summary-out "$RUNNER_TEMP/summary.md"
@@ -95,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" > "$RUNNER_TEMP/pulls.json"
-          number=$(uv run factory/harnesses/github/record_act.py --which-pull "$RUNNER_TEMP/pulls.json" --commit "${{ github.sha }}")
+          number=$(uv run --no-config factory/harnesses/github/record_act.py --which-pull "$RUNNER_TEMP/pulls.json" --commit "${{ github.sha }}")
           test -n "$number" || { echo "no merged pull request for this commit: nothing to record"; exit 0; }
           gh api "repos/${{ github.repository }}/pulls/$number" > "$RUNNER_TEMP/pull.json"
           gh api --paginate --slurp "repos/${{ github.repository }}/pulls/$number/reviews" > "$RUNNER_TEMP/reviews.json"
@@ -104,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}   # read by `sf.py verify-acts`; this job's token reads contents and pull requests of this repository
         run: |
           test -s "$RUNNER_TEMP/pull.json" || exit 0
-          uv run factory/harnesses/github/record_act.py --repo . --pull "$RUNNER_TEMP/pull.json" --reviews "$RUNNER_TEMP/reviews.json" --commit "${{ github.sha }}" --verify
+          uv run --no-config factory/harnesses/github/record_act.py --repo . --pull "$RUNNER_TEMP/pull.json" --reviews "$RUNNER_TEMP/reviews.json" --commit "${{ github.sha }}" --verify
       - name: Commit the study log under the repository's name
         run: |
           git config user.name "github-actions[bot]"
@@ -140,8 +140,8 @@ jobs:
           m = re.search(r"^exploration:[ \t]*(explorations/[A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*$", body, re.M)
           print(m.group(1) if m and ".." not in m.group(1) else "")' "$RUNNER_TEMP/comment.json")
           test -n "$where" || { echo "the comment names no exploration as explorations/<name>: nothing to record"; exit 0; }
-          uv run tools/explore.py so-what --exploration "$where" --by platform:github --record-comment "$RUNNER_TEMP/comment.json"
-          uv run tools/explore.py verify-so-what --exploration "$where" --by platform:github
+          uv run --no-config tools/explore.py so-what --exploration "$where" --by platform:github --record-comment "$RUNNER_TEMP/comment.json"
+          uv run --no-config tools/explore.py verify-so-what --exploration "$where" --by platform:github
       - name: Commit the exploration log under the repository's name
         run: |
           git config user.name "github-actions[bot]"

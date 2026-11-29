@@ -39,5 +39,5 @@ jobs:
         env:
           SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
         run: |
-          uv run base/tools/hub.py check --hub head | tee -a "$GITHUB_STEP_SUMMARY"
-          uv run base/tools/hub.py findings check --hub head | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-config base/tools/hub.py check --hub head | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-config base/tools/hub.py findings check --hub head | tee -a "$GITHUB_STEP_SUMMARY"
