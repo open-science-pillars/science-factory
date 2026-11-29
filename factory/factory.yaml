@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.30.0                           # the content of this definition; every change to it is in the change log
+version: 0.31.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -252,7 +252,7 @@ where_it_runs:   # for people: the study tool does not read this block. The tool
                  # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
   default: local
   tests: local
-  opening_held_out_data: "by hand, with sf.py open-held-out: a system trial's in the workspace (its data is made at its own opening), and a real study's best from a fresh clone of the merged lock, somewhere the method was not built. A cloud or CI job, a cluster scheduler, or MAAP beside the data are runners an opening could be sent to later; none is wired to the tool"
+  opening_held_out_data: "by hand, with sf.py open-held-out: a system trial's in the workspace (its data is made at its own opening), and a real study's best from a fresh clone of the merged lock, somewhere the method was not built. Runners an opening could be sent to later (a cloud or CI job, a cluster scheduler, MAAP beside the data) are a proposal, docs/proposals/runners-not-built.md, and are not declared here"
 
 # The contract every runner keeps (compute/adapter.py is the contract and its
 # proof). Each file in runners/ fills in one table with exactly these twelve

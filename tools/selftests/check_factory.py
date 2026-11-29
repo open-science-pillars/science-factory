@@ -104,7 +104,7 @@ def selftest() -> int:
              lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "candidate: same-again", "candidate: the-new-one"), "is not one of its configurations")
         case("a benchmark whose plan is not there",
              lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "plan: examples/stand-alone/system-trial", "plan: examples/nowhere"), "no analysis-plan.yaml is there")
-        case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/maap.yaml", "  cancel:", "  stop:"),
+        case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/local.yaml", "  cancel:", "  stop:"),
              "does not have exactly the keys")
         case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
              lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "/tmp/planted/python3"'), "scripts.python is `/tmp/planted/python3`")

@@ -42,8 +42,7 @@ The simplest arrangement that keeps every check the tool makes: the job is the s
 | Runner | Meant for | Status |
 |---|---|---|
 | `local` | cheap tests, working data, rehearsals; not an opening, since it runs as the same user on the same machine as whoever built the method | built |
-| `batch-scheduler` | tests that cost a model run; data that lives on a cluster | written down |
-| `cloud-batch` | openings, repeats across sites, scheduled re-tests, with an image pinned by digest | written down |
-| `maap` | methods that run beside mission data on the MAAP platform | read in its documentation; sixteen open questions in its file, to be answered on one registered algorithm before an adapter is written |
+
+Three more (`batch-scheduler`, `cloud-batch`, `maap`) were written down and never built; they are kept as a proposal in [docs/proposals/runners-not-built.md](../docs/proposals/runners-not-built.md), not in the definition.
 
 A runner is built when `adapter.py conformance --runner REF` passes against it.

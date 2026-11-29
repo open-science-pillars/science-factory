@@ -2186,8 +2186,28 @@ def selftest(*args, **kwargs) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    said = {"start": "data is set aside first: a proposal of the fresh data, all of it, or nothing with a reason", "fit": "the coordinating agent's fit note at intake",
+            "known": "what is known that bears on the question, listed", "read": "a page read, by checksum, and what it takes from it",
+            "look": "a script run on working data in a scratch folder, fenced and logged", "session": "a fenced marimo session on working data, each saved version logged",
+            "recheck": "a logged look run again and compared, or a reviewer's variant, logged nowhere", "choice": "a choice made after looking, with its alternatives",
+            "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
+            "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
+            "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
+            "so-what": "a person's answer to a reviewed lead", "verify-so-what": "ask GitHub whether the so what is a person's comment",
+            "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
+            "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
+            "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
+            "check-log": "everything re-checked from the files", "fingerprint": "the log's fingerprint, to post outside the workspace",
+            "contribution": "who did each step, from the log", "selftest": "the tool tests itself, attacks included"}
+    ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
+                                                           "every look fenced and logged, after setting aside the data a later test will need.", [
+        ("For agents:", ["start", "fit", "known", "read", "look", "session", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
+                         "ask-so-what", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status", "check-log",
+                         "fingerprint", "contribution"]),
+        ("For people (an agent may not):", ["so-what --local-practice", "verify-so-what"]),
+        ("For workflows (the job that follows a person's comment):", ["so-what --record-comment"]),
+        ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
     def add(name, fn, *args):
         p = sub.add_parser(name, allow_abbrev=False)  # no option is taken by its first letters: `--b` is not `--by`

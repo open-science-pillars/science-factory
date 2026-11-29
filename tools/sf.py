@@ -1424,11 +1424,20 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
 def build_parser() -> argparse.ArgumentParser:
     """Every command and every option, spelled out. No abbreviation is taken (`--b` is not `--by`): a check that
     reads a command before it runs must see the same options the tool will."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap = argparse.ArgumentParser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
+                                                          "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
+        ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "open-held-out", "verify-acts",
+                         "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "fingerprint", "check-log", "scorecard", "contribution"]),
+        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread",
+                                            "open-held-out --people-not-verified"]),
+        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge"]),
+        ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
+        formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
     def add(name, fn, *args):
-        p = sub.add_parser(name, allow_abbrev=False, help=DESCRIBE.get(name), description=DESCRIBE.get(name))
+        p = sub.add_parser(name, allow_abbrev=False, description=DESCRIBE.get(name))
         p.add_argument("--study", required=True, help="the study directory")
         if by in args and not any(names == ["--model"] for names, _ in args):
             args = (*args, model, cost)
@@ -1506,7 +1515,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("log-change", cmd_log_change, by, proc, (["--log"], {"required": True, "help": "the path of the change log"}),
         (["--problem"], {"required": True}), (["--change"], {"required": True}), (["--rationale"], {"required": True}),
         (["--predicted"], {"required": True}), (["--observed"], {"default": None}), (["--model"], {"default": None}))
-    sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself, attacks included")
+    sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
 

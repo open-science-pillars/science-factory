@@ -143,3 +143,20 @@ def __getattr__(name: str):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     return g[name]
 
+
+
+def _grouped_help(tool: str, lead: str, groups: list, said: dict) -> str:
+    """A tool's `--help`, short: what it is, the usage, and one line for each command, grouped by who uses it (agents, people,
+    workflows, maintainers). The full account of every command is the docstring at the top of the tool's file."""
+    import textwrap
+    out = [lead, "", f"Usage: {tool} <command> [options]   ({tool} <command> --help gives a command's options)", ""]
+    for head, names in groups:
+        out.append(head)
+        for n in names:
+            line = said.get(n.split(" ")[0], "")
+            for cut in (": ", "; ", ". ", " ("):
+                line = line.split(cut)[0]
+            out += textwrap.wrap(line, 118, initial_indent=f"  {n:<38}", subsequent_indent=" " * 40) or [f"  {n}"]
+        out.append("")
+    out.append(f"The full account of each command, and of what the tool holds and refuses, is the docstring at the top of tools/{tool}.")
+    return "\n".join(out)

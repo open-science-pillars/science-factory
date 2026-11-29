@@ -75,6 +75,7 @@ Commands, options and words that the simplification of November 2026 took out, e
 | the three ways an exploration could only type (contrasting conditions, another instrument or record, forecasts scored later) | 0.29.0 | proposals of their own: `fresh_data.py propose --kind contrasting-conditions`, `another-record` (`--records`), `forecasts-scored-later` |
 | a proposal's `set_aside_with` (the start's flags) | 0.29.0 | `set_aside_as`, the kind in the start's words; the start needs only `--fresh-data` |
 | `home.not_yet_shared` in `factory.yaml` (stale: the registry of openings is that shared record) | 0.30.0 | `home.registry`, the registry the factory shares, which the lock request, the opening and a proposal then ask without `--registry` |
+| `factory/runners/batch-scheduler.yaml`, `cloud-batch.yaml`, `maap.yaml` (written down, never built) | 0.31.0 | a proposal, `docs/proposals/runners-not-built.md`; the runner concept, its contract and the `local` runner stay |
 | the factory server's `start_exploration` arguments `how`, `set_aside_window`, `set_aside_sites`, `set_aside_release`, `release_cut_off`, `why` | 0.29.0 | `fresh_data`, required |
 
 ## The records that were here
