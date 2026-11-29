@@ -599,7 +599,7 @@ def hub_timelines(hub: Path, m: dict, withhold: bool) -> list:
         return []
     private = [mem["repository"] for mem in m["members"] if withhold and mem["visibility"] == "private"]
     try:
-        return openings.registry_timelines(place["path"], private)
+        return openings.registry_timelines(place["path"], private, public=withhold)
     except Refused as r:
         return [{"collection": None, "periods": [], "registry": str(place["as_written"]), "says": f"the registry could not be read: {r}"}]
 
