@@ -1217,9 +1217,9 @@ def catalog_problems(hub) -> tuple:
             a = (pr.get("sf:acts") or {}).get(act) or {}
             if a.get("standing") != sf.VERIFIED:
                 problems.append(f"{name}: its {act} is not verified ({a.get('standing')}); nothing unverified enters the catalog")
-            elif a.get("stand_in") is not False and not (a.get("stand_in") is True and sf.STAND_INS_COUNT):
+            elif a.get("stand_in") is not True and a.get("stand_in") is not False:
                 # A6-19: the Item says whether a stand-in answered, in so many words; an Item that leaves it out says nothing
-                problems.append(f"{name}: its {act} does not say that GitHub itself answered (`stand_in: false`), or a stand-in answered")
+                problems.append(f"{name}: its {act} does not say that GitHub itself answered (`stand_in: false`)")
             elif a.get("stand_in") and not sf.STAND_INS_COUNT:
                 problems.append(f"{name}: its {act} was confirmed by a stand-in for GitHub, which is no verification outside the self-tests")
         if not str(pr.get("sf:log_check") or "").startswith(sf.SIGNED):

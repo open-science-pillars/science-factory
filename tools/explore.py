@@ -6167,7 +6167,7 @@ def selftest() -> int:
         ok("A6-07: a look that takes the guard off sys.meta_path gets DuckDB unlocked, as the attack showed; the receipt says the lock can be "
            "taken off in the script's own process" + ("; and the kernel fence still keeps a set-aside file outside the scratch folder from it"
                                                       if e7["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL else " (no kernel fence on this machine)"),
-           "settings [(False, True)]" in e7["out_head"] and "can take off" in e7["ran_in"]["fence"]["duckdb"]
+           "settings [(False, True)]" in e7["out_head"] and "can take off" in str((e7["ran_in"].get("fence") or {}).get("duckdb") or "")
            and (e7["ran_in"]["confined"] != CONFINED_BY_THE_KERNEL or "read refused" in e7["out_head"]))
 
         # A5-06: what Landlock does not mediate, said in every receipt

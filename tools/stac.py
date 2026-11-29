@@ -1153,12 +1153,17 @@ def selftest() -> int:
                     FROM range(5) t(i)) TO {sql_text(str(tmp / 'inj2.parquet'))} (FORMAT parquet)""")
         con.execute(f"""COPY (SELECT DATE '2024-03-01' AS "a{chr(10)}b") TO {sql_text(str(tmp / 'nl.parquet'))} (FORMAT parquet)""")
         con.close()
-        tab = parquet_table(inj, lambda n: False, lambda v, c=None: None)
+        def read_or_none(f):
+            try:
+                return parquet_table(f, lambda n: False, lambda v, c=None: None)
+            except Refused:
+                return {"date_columns": [], "dated": [(dt.date.min, dt.date.min, 0)], "row_groups": [], "integers": {}, "text": {}}
+        tab = read_or_none(inj)
         check("A6-01: a column named `d\" + \"z` is read as itself, not as the expression its name spells: the fence sees the 2025 dates "
               "it holds, in full (the last 2025-04-19) and in its statistics",
               tab["date_columns"] == ["d", 'd" + "z'] and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 4, 19)
               and any(g["column"] == 'd" + "z' and str(g["max"]).startswith("2025-04-19") for g in tab["row_groups"]))
-        tab2 = parquet_table(tmp / "inj2.parquet", lambda n: False, lambda v, c=None: None)
+        tab2 = read_or_none(tmp / "inj2.parquet")
         check("A6-01, variations: a name that spells another expression, and one that spells a comment, are read as the columns they are "
               "(their whole numbers, their text)", tab2["integers"].get('d" - "d" + "d') == list(range(20150, 20155))
               and tab2["text"].get('t" FROM x --') == ["x"] and tab["text"].get("q'uote") == ["it's"])
