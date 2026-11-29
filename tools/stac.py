@@ -47,65 +47,10 @@ Usage: stac.py <command> [...]; stac.py selftest
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start, as in the other tools: run again in a Python that reads no PYTHON variable, no user site and no
-    # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402

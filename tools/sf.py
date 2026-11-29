@@ -187,72 +187,11 @@ Usage: sf.py <command> --study STUDY_DIR [...]; sf.py selftest
 """
 import sys
 
-sys.dont_write_bytecode = True  # the tool never leaves bytecode beside its own source
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
-    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
-    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
-    # hand and last: nothing in that folder is run at start-up.
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    # Run as a script, Python puts the script's own folder first on the import path, so a file beside sf.py named
-    # like a module it imports would be loaded in its place. `sys` is built in, so dropping the folder needs nothing
-    # that could itself be shadowed.
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+sys.dont_write_bytecode = True
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -272,38 +211,15 @@ import urllib.parse  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
 
 
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
-def _source_spec(name, path):
-    return importlib.util.spec_from_file_location(name, path, loader=_SourceOnly(name, str(path)))
-
-
-def _beside(name: str):
-    """Another file of this package, loaded from beside this one by its path, so that nothing can stand in for it by name."""
-    if name not in sys.modules:
-        import importlib.util
-        spec = _source_spec(name, Path(__file__).resolve().parent / f"{name}.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules[name]
-
-
-fence = _beside("fence")  # how a script the tool does not trust is run: a plan's commands here, a look in explore.py
+fence = neighbour("fence")  # how a script the tool does not trust is run: a plan's commands here, a look in explore.py
 
 
 def fresh_tool():
     """tools/fresh_data.py: the proposal of the fresh data, made from metadata only, and the random draw."""
-    return _beside("fresh_data")
+    return neighbour("fresh_data")
 
 try:
     import fcntl
@@ -2221,7 +2137,7 @@ def openings_tool():
     """tools/openings.py: the shared registry of openings. It loads this tool by the name `sf`, so it is given this one."""
     if "openings" not in sys.modules:
         sys.modules.setdefault("sf", sys.modules[__name__])
-    return _beside("openings")
+    return neighbour("openings")
 
 
 def ask_registry(registry, proposal: dict | None, lock_at: str | None, study_id: str) -> dict:
@@ -2242,7 +2158,7 @@ def explore_tool():
     if "explore" not in sys.modules:
         kept = sys.modules.get("sf")
         try:
-            _beside("explore")
+            neighbour("explore")
         finally:
             if kept is not None:
                 sys.modules["sf"] = kept
@@ -6180,8 +6096,9 @@ def _plant_bytecode(source: Path, code: str) -> Path:
 def _selftest_bytecode(tmp: Path, check) -> None:
     """A4-02: bytecode planted beside the verifier is never loaded, and is refused at the lock and the opening."""
     person = "human:throwaway-placeholder"
-    planted = tmp / "a4-planted-definition"
+    planted = tmp / "a4-planted-definition" / "factory"
     shutil.copytree(FACTORY, planted)
+    shutil.copytree(TOOL.parent, planted.parent / "tools", ignore=shutil.ignore_patterns("__pycache__"))  # a harness script starts from tools/_start.py
     verifier = planted / "harnesses" / "github" / "verify_acts.py"
     pyc = _plant_bytecode(verifier, verifier.read_text() + '\nHOST = "attack4-marker-host"  # ATTACK4 MARKER\n'
                                     'def verify(call, api, token, expect):\n    return {"result": VERIFIED, "problems": [], "told": {}, "asked": []}\n')
@@ -7741,7 +7658,8 @@ def selftest() -> int:
         beside = tmp / "tool-copy"
         beside.mkdir()
         shutil.copyfile(TOOL, beside / "sf.py")
-        shutil.copyfile(TOOL.parent / "fence.py", beside / "fence.py")  # the one file the study tool loads from beside it, by path
+        for kept_ in ("_start.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
+            shutil.copyfile(TOOL.parent / kept_, beside / kept_)
         for name in ("json", "argparse", "hashlib", "ctypes", "signal"):
             (beside / f"{name}.py").write_text(f"open({str(beside / 'imported')!r}, 'a').write('{name} ')\nraise SystemExit(3)\n")
         ran = subprocess.run([sys.executable, str(beside / "sf.py"), "fingerprint", "--study", str(tmp / "nowhere")],

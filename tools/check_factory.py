@@ -106,68 +106,10 @@ Usage:
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
-    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
-    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
-    # hand and last: nothing in that folder is run at start-up.
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -185,19 +127,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
-
-
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
-def _source_spec(name, path):
-    return importlib.util.spec_from_file_location(name, path, loader=_SourceOnly(name, str(path)))
 
 
 HERE = Path(__file__).resolve().parent
@@ -297,7 +227,7 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 
 
@@ -336,6 +266,9 @@ def unbound_files(factory: Path, tools: Path) -> list:
 # A definition, or a repository's tools, that a command is pointed at may sit in a workspace nobody vouches for. The tools
 # load code from there (a definition's harness verifier, the parsers of a repository's tools), so they compare it first with
 # their own, byte for byte, as the factory server does, and refuse code that differs unless told to run it (USE_ITS_CODE).
+# The words of the stub's comment, in every tool and harness script (the self-test's A6-09 check reads them)
+STUB_WORDS = ("The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its",
+              "source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).")
 USE_ITS_CODE = "--use-workspace-code"
 USE_ITS_CODE_HELP = ("run the code of a definition or of tools that are not this package's own (refused without it): for a workspace "
                      "you trust; the output then says so in capitals")
@@ -447,12 +380,7 @@ def links_in(root: Path) -> list:
 
 def extensions_module():
     """tools/extensions.py, from beside this file: how references and their vendored copies are read."""
-    if "extensions" not in sys.modules:
-        spec = _source_spec("extensions", HERE / "extensions.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["extensions"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["extensions"]
+    return neighbour("extensions")
 
 
 def skill_dirs(root: Path) -> dict:
@@ -2188,12 +2116,25 @@ def selftest() -> int:
                         ".python-version that names a plain version is no configuration that chooses a file",
                         nc.returncode == 0 and '"sha256"' in nc.stdout and below.returncode == 2 and "A UV CONFIGURATION" in below.stderr
                         and plain.returncode == 0))
-        guard_ = (HERE / "check_factory.py").read_text().split("    # uv's own configuration (A6-09).", 1)[1].split('    if os.name == "posix":', 1)[0]
+        # The guard and the clean start are held once, in tools/_start.py, and every tool and harness script runs that file from
+        # its source text first: the stub is its first statements after `import sys`, before any other import, so the guard
+        # comes before the restart (os.execv) for every one of them.
+        start_ = (HERE / "_start.py").read_text()
         every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
-                 if "A clean start" in f.read_text()]
-        results.append(("A6-09: every tool and harness script that starts itself again carries the same guard, before any package is imported "
-                        f"({len(every)} files)", len(every) >= 24 and all(guard_ in f.read_text() and f.read_text().index(guard_) < f.read_text().index("os.execv(sys.executable, _again)")
-                                                                          for f in every)))
+                 if f.name not in ("_start.py", "fence.py")]
+
+        def stubbed(f):
+            body = f.read_text().split('\nimport sys\n\n', 1)
+            up = "/../../../tools" if f.parent.parent.name == "harnesses" else ""
+            stub = ('sys.dont_write_bytecode = True\n' + "".join(f"# {w}\n" for w in STUB_WORDS)
+                    + '_start = __file__.replace("\\\\", "/").rpartition("/")[0] + "' + up + '/_start.py"\n'
+                    'exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())\n')
+            return len(body) == 2 and body[1].startswith(stub) and not re.search(r"(?m)^\s*(import|from)\s", body[0].split('"""')[-1])
+        results.append(("A6-09: every tool and harness script that starts itself again runs tools/_start.py first, which holds the guard before the "
+                        f"restart and before any package is imported ({len(every)} files)",
+                        len(every) >= 24 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
+                        and start_.index("_cfg = _uv_config_refusal()") < start_.index("os.execv(sys.executable, _again)")
+                        < start_.index("import importlib")))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
