@@ -397,6 +397,33 @@ def selftest() -> int:
             case(f"A6-17: a uv command with {label} is refused",
                  lambda d, w=words: (edit(d, "factory.yaml", "mcp_servers:\n", f"mcp_servers:\n  other:\n    description: x\n    command: {w}\n"),
                                      edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, other]")), "uv")
+        # D1: no tool stopped working data being committed to the repository
+        d1 = copy("d1-data").parent
+        plan_d1 = "data:\n  working: x\n  held_out:\n    path: data/fresh.csv\n"
+        for rel_, text_ in (("working.parquet", "PAR1"), ("studies/STUDY-1/inputs/gauge.csv", "time,stage\n"), ("record/r.nc.gz", "x"),
+                            ("cube.zarr/.zarray", "{}"), ("other/store/zarr.json", "{}"), ("examples/small.csv", "a\n"),
+                            ("tools/selftests/fixtures/case.parquet", "PAR1"), ("studies/STUDY-1/analysis-plan.yaml", plan_d1),
+                            ("studies/STUDY-1/data/fresh.csv", "time,stage\n"), ("notes.md", "words\n")):
+            write(d1, rel_, text_)
+        with (d1 / "blob.bin").open("wb") as f_:
+            f_.truncate(26 * 1024 * 1024)
+        got_d1 = result(d1 / "factory")
+        said_d1 = [q for q in got_d1[2] if q.startswith("data:")]
+        named_d1 = sorted(q.split("`")[1] for q in said_d1)
+        results.append(("D1: a data file in the repository outside the examples, a test's fixtures and a study's held-out path is invalid, "
+                        "by its ending (compressed too), as a Zarr store, or by its size, and the words say where data belongs",
+                        got_d1[0] == "invalid" and named_d1 == ["blob.bin", "cube.zarr", "other/store", "record/r.nc.gz",
+                                                                "studies/STUDY-1/inputs/gauge.csv", "working.parquet"]
+                        and all("stays outside the repository" in q for q in said_d1)))
+        for rel_ in named_d1:
+            q_ = d1 / rel_
+            shutil.rmtree(q_) if q_.is_dir() else q_.unlink()
+        common.git("init", "-q", policy="inherited", cwd=d1)
+        write(d1, ".gitignore", "ignored/\n")
+        write(d1, "ignored/kept-out.parquet", "PAR1")
+        results.append(("D1: in a git repository, a data file git ignores is not one that would be committed, and the rest is valid",
+                        result(d1 / "factory")[0] == "valid" and data_in_repository(d1) == []
+                        and "ignored/kept-out.parquet" not in repository_files(d1)))
         # A6-03: the own knowledge base is a folder of pages of its own
         for own_ in ('"."', "explorations", "tools", "factory/vendor/knowledge/x"):
             case(f"A6-03: knowledge.own {own_} is refused", lambda d, o=own_: edit(d, "factory.yaml", "  own: openwiki", f"  own: {o}"), "knowledge.own")

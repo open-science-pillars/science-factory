@@ -1187,7 +1187,108 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         if not any(f"methods/{folder.name}" in str(c.get("change") or "") and str(c.get("predicted") or "").strip() for c in changes):
             bad("methods", f"{where} is a promoted method that no record of the change log names with a prediction: a promotion is a "
                            f"change to the factory, recorded with `sf.py log-change` naming methods/{folder.name}")
+    for q in data_in_repository(repository):  # D1: no working data committed to the repository
+        bad("data", q)
     return p, nv
+
+
+# ---- data in the repository (D1) ----------------------------------------------------------------------------------
+# What a data file is called. A file with one of these endings, or any file larger than DATA_BYTES, is data to this rule; a Zarr
+# store is a folder (`NAME.zarr`, or one holding `.zarray`, `.zgroup` or `zarr.json`).
+DATA_ENDINGS = (".parquet", ".pq", ".geoparquet", ".csv", ".tsv", ".psv", ".nc", ".nc4", ".cdf", ".netcdf", ".h5", ".hdf5", ".he5", ".hdf",
+                ".h4", ".hdf4", ".tif", ".tiff", ".geotiff", ".cog", ".jp2", ".zarr", ".feather", ".arrow", ".ipc", ".orc", ".avro",
+                ".grib", ".grb", ".grib2", ".grb2", ".npy", ".npz", ".mat", ".sav", ".dta", ".xls", ".xlsx", ".ods", ".fits", ".fit", ".las",
+                ".laz", ".gpkg", ".shp", ".dbf", ".sqlite", ".duckdb", ".db", ".pkl", ".pickle", ".rds", ".rdata")
+COMPRESSED = (".gz", ".bz2", ".xz", ".zst", ".zip", ".7z", ".tar", ".tgz")  # a data ending under one of these is data too (x.csv.gz)
+DATA_BYTES = 25 * 1024 * 1024
+ZARR_MARKS = (".zarray", ".zgroup", ".zattrs", "zarr.json")
+DATA_PLACES = ("examples",)  # the shipped examples' own small data
+FIXTURE_FOLDERS = ("fixtures", "test-fixtures", "testdata", "test-data")  # a test's own data, under a folder named so
+WHERE_DATA_BELONGS = ("working data stays outside the repository, in the folder or file an exploration names at its start "
+                      "(`explore.py start --working-data`) or a plan names by path; fresh data is fetched by the opening into the study's "
+                      "held-out data path (`data.held_out.path`); a test's own small data goes under a folder named `fixtures`")
+
+
+def is_data_name(rel: str) -> bool:
+    name = rel.rsplit("/", 1)[-1].casefold()
+    while name.endswith(COMPRESSED):
+        name = name[: name.rfind(".")]
+    return name.endswith(DATA_ENDINGS)
+
+
+def repository_files(repository: Path) -> list:
+    """The files of a repository as it would be committed: what git tracks and what it would add (not ignored), by path from its
+    top, when the folder is the top of a git work tree; otherwise every file below it, hidden folders left out."""
+    repository = Path(repository)
+    try:
+        top = common.git("rev-parse", "--show-toplevel", policy="inherited", cwd=repository, text=True)
+        if top.returncode == 0 and Path(top.stdout.strip()).resolve() == repository.resolve():
+            got = common.git("ls-files", "-z", "--cached", "--others", "--exclude-standard", policy="inherited", cwd=repository, text=True)
+            if got.returncode == 0:
+                return sorted({r for r in got.stdout.split("\0") if r})
+    except OSError:
+        pass
+    out = []
+    for base, dirs, files in os.walk(repository):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        out += [(Path(base) / f).relative_to(repository).as_posix() for f in files]
+        if len(out) > 200000:
+            break
+    return sorted(out)
+
+
+def held_out_paths(repository: Path, files: list) -> set:
+    """Each study's held-out data paths, from its plan, by path from the repository's top: the one place in a study where data the
+    opening fetched belongs."""
+    out = set()
+    for rel in files:
+        if rel.rsplit("/", 1)[-1] != "analysis-plan.yaml":
+            continue
+        study = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        with contextlib.suppress(OSError, UnicodeDecodeError, yaml.YAMLError, AttributeError, TypeError):
+            plan = yaml.safe_load((Path(repository) / rel).read_text(encoding="utf-8")) or {}
+            held = ((plan.get("data") or {}).get("held_out") or {})
+            for given in [held.get("path"), *[(t or {}).get("data") for t in (plan.get("tests") or {}).values() if isinstance(t, dict)]]:
+                if isinstance(given, str) and given.strip() and ".." not in Path(given).parts and not Path(given).is_absolute():
+                    out.add(os.path.normpath(f"{study}/{given}" if study else given).replace(os.sep, "/"))
+    return out
+
+
+def data_in_repository(repository) -> list:
+    """Every data file in the repository outside the places data may be (D1): by its ending (Parquet, CSV, NetCDF, HDF5, GeoTIFF,
+    a Zarr store and the others of DATA_ENDINGS, compressed or not), or by its size (over 25 MB, whatever it is called). Allowed:
+    the shipped examples, a test's fixtures folder, and a study's held-out data path. Each problem says where data belongs."""
+    if repository is None or not Path(repository).is_dir():
+        return []
+    repository = Path(repository)
+    files = repository_files(repository)
+    held = held_out_paths(repository, files)
+    out, zarrs = [], set()
+    for rel in files:
+        parts = rel.split("/")
+        if parts[0] in DATA_PLACES or any(x.casefold() in FIXTURE_FOLDERS for x in parts[:-1]):
+            continue
+        if any(rel == h or rel.startswith(h.rstrip("/") + "/") for h in held):
+            continue
+        zarr = next((i for i, x in enumerate(parts[:-1]) if x.casefold().endswith(".zarr")), None)
+        if zarr is None and parts[-1] in ZARR_MARKS:
+            zarr = len(parts) - 2
+        if zarr is not None and zarr >= 0:
+            store = "/".join(parts[: zarr + 1]) or "."
+            if store not in zarrs:
+                zarrs.add(store)
+                out.append(f"`{store}` is a Zarr store, which is data, in the repository: {WHERE_DATA_BELONGS}")
+            continue
+        try:
+            size = (repository / rel).lstat().st_size
+        except OSError:
+            continue
+        if is_data_name(rel):
+            out.append(f"`{rel}` is a data file (by its ending) in the repository: {WHERE_DATA_BELONGS}")
+        elif size > DATA_BYTES:
+            out.append(f"`{rel}` is {size // (1024 * 1024)} MB, larger than any file of a factory or a study's record, so it is taken "
+                       f"for data: {WHERE_DATA_BELONGS}")
+    return out
 
 
 LAUNCHERS = {"npx": "npm", "bunx": "npm", "pnpx": "npm", "uvx": "pypi", "pipx": "pypi", "docker": "oci", "podman": "oci"}
