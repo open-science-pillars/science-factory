@@ -126,9 +126,9 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
         for f in placed:
             dest = work / f["at"]
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(os.path.normpath(x.d / f["from"])), dest)
-            if f.get("sha256") and sf.sha_file(dest) != f["sha256"]:  # the copy the script gets is the file the fence read, by checksum
-                raise Refused(f"`{f['word']}` changed between the fence's reading of it and its copy into the look's folder; nothing was run")
+            got = place_working(Path(os.path.normpath(x.d / f["from"])), dest, f.get("sha256"), f.get("role") != "script")
+            if got:
+                f["given"] = got  # a Parquet file: the look is given the copy the tool wrote from its columns' values (A7-07)
         script = next((work / f["at"] for f in placed if f.get("role") == "script"), work / placed[0]["at"])
         try:
             ready = fence.Prepared(launcher_words, script, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))

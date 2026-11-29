@@ -39,6 +39,45 @@ def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
     return write_description(out_dir, col, items, ndjson=False, validate=False)["collection"]
 
 
+PYARROW_TYPES = """# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyarrow"]
+# ///
+import datetime as dt, decimal, os, sys, uuid
+import pyarrow as pa, pyarrow.parquet as pq
+out = sys.argv[1]
+os.makedirs(out, exist_ok=True)
+d = pa.array([dt.date(2024, 1, 1)] * 2, pa.date32())
+cols = {"null": pa.array([None, None], pa.null()), "bool": pa.array([True, False]), "int8": pa.array([1, 2], pa.int8()),
+        "int16": pa.array([1, 2], pa.int16()), "int32": pa.array([1, 2], pa.int32()), "int64": pa.array([1, 2], pa.int64()),
+        "uint8": pa.array([1, 2], pa.uint8()), "uint16": pa.array([1, 2], pa.uint16()), "uint32": pa.array([1, 2], pa.uint32()),
+        "uint64": pa.array([1, 2], pa.uint64()), "float16": pa.array([1.5, 2.5], pa.float16()), "float32": pa.array([1.5, 2.0], pa.float32()),
+        "float64": pa.array([1.5, 2.0]), "decimal128": pa.array([decimal.Decimal("1.50")] * 2, pa.decimal128(5, 2)),
+        "decimal256": pa.array([decimal.Decimal("1.50")] * 2, pa.decimal256(40, 2)), "string": pa.array(["a", "b"]),
+        "large_string": pa.array(["a", "b"], pa.large_string()), "binary": pa.array([b"a", b"b"]),
+        "large_binary": pa.array([b"a", b"b"], pa.large_binary()), "fixed_binary": pa.array([b"ab", b"cd"], pa.binary(2)),
+        "date64": pa.array([dt.date(2024, 1, 1)] * 2, pa.date64()), "time32_s": pa.array([dt.time(1, 2, 3)] * 2, pa.time32("s")),
+        "time32_ms": pa.array([dt.time(1, 2, 3)] * 2, pa.time32("ms")), "time64_us": pa.array([dt.time(1, 2, 3)] * 2, pa.time64("us")),
+        "time64_ns": pa.array([dt.time(1, 2, 3)] * 2, pa.time64("ns")),
+        "timestamp_s": pa.array([dt.datetime(2024, 1, 1)] * 2, pa.timestamp("s")), "timestamp_ms": pa.array([dt.datetime(2024, 1, 1)] * 2, pa.timestamp("ms")),
+        "timestamp_us_tz": pa.array([dt.datetime(2024, 1, 1)] * 2, pa.timestamp("us", tz="UTC")),
+        "timestamp_ns_tz": pa.array([dt.datetime(2024, 1, 1)] * 2, pa.timestamp("ns", tz="UTC")),
+        "duration_s": pa.array([dt.timedelta(days=1)] * 2, pa.duration("s")), "list": pa.array([[1], [2]]),
+        "large_list": pa.array([[1], [2]], pa.large_list(pa.int64())), "fixed_list": pa.array([[1, 2], [3, 4]], pa.list_(pa.int64(), 2)),
+        "struct": pa.array([{"a": 1, "b": "x"}] * 2), "map": pa.array([[("k", 1)], [("k", 2)]], pa.map_(pa.string(), pa.int64())),
+        "dictionary": pa.array(["x", "y"]).dictionary_encode(), "list_of_dates": pa.array([[dt.date(2024, 1, 1)]] * 2)}
+for name, arr in cols.items():
+    pq.write_table(pa.table({"date": d, "c": arr}), os.path.join(out, name + ".parquet"))
+for name, arr in (("uuid", lambda: pa.array([uuid.uuid4().bytes] * 2, pa.uuid())), ("json", lambda: pa.array(['{"a": 1}'] * 2, pa.json_()))):
+    try:
+        pq.write_table(pa.table({"date": d, "c": arr()}), os.path.join(out, name + ".parquet"))
+    except Exception:
+        pass
+pq.write_table(pa.table({"date": d, "c": pa.array([dt.datetime(2024, 1, 1)] * 2, pa.timestamp("ns"))}), os.path.join(out, "int96.parquet"),
+               use_deprecated_int96_timestamps=True)
+"""
+
+
 def selftest() -> int:
     results = []
 
@@ -220,6 +259,101 @@ def selftest() -> int:
               "(as dates written as numbers); a value with a fractional part is not",
               tw["integers"].get("code", [None])[0] == 20250301 and tw["integers"].get("reading", [None])[0] == 20150
               and tw["integers"].get("dec2", [None])[0] == 20160 and tw["integers"].get("lst", [None])[0] == 20170 and "frac" not in tw["integers"])
+
+        # A7-07: bytes no column holds, an INTERVAL since 1970, and every type DuckDB and pyarrow give a Parquet column
+        base7 = tmp / "base7.parquet"
+        con = duck([tmp])
+        con.execute(f"COPY (SELECT DATE '2024-01-01' + i::INTEGER AS date, i * 0.5 AS v FROM range(300) t(i)) TO {sql_text(str(base7))} (FORMAT parquet)")
+        con.execute(f"""COPY (SELECT DATE '2024-01-01' + i::INTEGER AS date, to_days((DATE '2025-03-01' - DATE '1970-01-01') + i % 28) AS since_epoch,
+                    TIME '05:37:30' AS clock FROM range(60) t(i)) TO {sql_text(str(tmp / 'interval7.parquet'))} (FORMAT parquet)""")
+        con.close()
+        raw7 = base7.read_bytes()
+        foot7 = len(raw7) - 8 - int.from_bytes(raw7[-8:-4], "little")
+        hidden7 = tmp / "hidden7.parquet"
+        hidden7.write_bytes(raw7[:foot7] + b"".join(f"2025-03-{d:02d},1.5{d}\n".encode() for d in range(1, 29)) + raw7[foot7:])
+        t7 = parquet_table(hidden7, lambda n: n == "date", lambda v, c=None: None)
+        copy7 = parquet_copy(hidden7, tmp / "given" / "hidden7.parquet", sha_file(hidden7))
+        given7 = (tmp / "given" / "hidden7.parquet").read_bytes()
+        check("A7-07: a Parquet file with rows spliced in where no column points reads as its columns only, and the copy a look is given, "
+              "written by the tool from those columns' values, holds none of the spliced bytes and every row",
+              t7["rows"] == 300 and b"2025-03-01" in hidden7.read_bytes() and b"2025-03" not in given7 and copy7["rows"] == 300
+              and copy7["sha256"] == sha_file(tmp / "given" / "hidden7.parquet") and copy7["from_sha256"] == sha_file(hidden7)
+              and parquet_table(tmp / "given" / "hidden7.parquet", lambda n: n == "date", lambda v, c=None: None)["rows"] == 300)
+        t7i = parquet_table(tmp / "interval7.parquet", lambda n: n in ("date", "since_epoch"), lambda v, c=None: None)
+        days7 = (dt.date(2025, 3, 1) - dt.date(1970, 1, 1)).days
+        check("A7-07: an INTERVAL, even one named like a time, is not a date column: it is read as whole numbers of days, seconds and "
+              "smaller (so 2025-03-01 as days since 1970 is read), and a TIME as whole numbers too",
+              t7i["date_columns"] == ["date"] and days7 in t7i["integers"].get("since_epoch", []) and days7 + 27 in t7i["integers"]["since_epoch"]
+              and (5 * 3600 + 37 * 60 + 30) in t7i["integers"].get("clock", []))
+        check("A7-07: a copy is refused when the file is not the one the fence read, by checksum",
+              "is not the file the fence read" in refused(parquet_copy, hidden7, tmp / "given" / "x.parquet", "0" * 64))
+        typed = {"BOOLEAN": "true", "TINYINT": "1::TINYINT", "SMALLINT": "1::SMALLINT", "INTEGER": "1", "BIGINT": "1::BIGINT",
+                 "HUGEINT": "1::HUGEINT", "UTINYINT": "1::UTINYINT", "USMALLINT": "1::USMALLINT", "UINTEGER": "1::UINTEGER",
+                 "UBIGINT": "1::UBIGINT", "UHUGEINT": "1::UHUGEINT", "FLOAT": "1.5::FLOAT", "DOUBLE": "1.5::DOUBLE",
+                 "DECIMAL": "1.5::DECIMAL(38,10)", "VARCHAR": "'x'", "JSON": "'{}'::JSON", "ENUM": "'x'::ENUM('x', 'y')", "UUID": "uuid()",
+                 "DATE": "DATE '2024-02-01'", "TIMESTAMP": "TIMESTAMP '2024-02-01'", "TIMESTAMP_S": "TIMESTAMP_S '2024-02-01'",
+                 "TIMESTAMP_MS": "TIMESTAMP_MS '2024-02-01'", "TIMESTAMP_NS": "TIMESTAMP_NS '2024-02-01'", "TIMESTAMPTZ": "TIMESTAMPTZ '2024-02-01'",
+                 "INTERVAL": "INTERVAL 3 DAY", "TIME": "TIME '01:00'", "TIMETZ": "TIMETZ '01:00+02'", "BIT": "'0101'::BIT",
+                 "VARINT": "1::VARINT", "UNION": "union_value(a := 1)::UNION(a INT, b VARCHAR)", "LIST": "[1, 2]", "ARRAY": "[1, 2]::INT[2]",
+                 "STRUCT": "{'a': 1, 'b': 'x'}", "MAP": "MAP {'a': 1}", "NULL": "NULL", "BLOB": "'\\x00'::BLOB",
+                 "VARIANT": "1::VARIANT", "STRUCT OF INTERVAL": "{'a': INTERVAL 1 DAY}", "LIST OF TIME": "[TIME '01:00']",
+                 "GEOMETRY": "'POINT(1 2)'::GEOMETRY", "LIST OF BLOB": "['\\x00'::BLOB]"}
+        refused_types = {"BLOB", "VARIANT", "STRUCT OF INTERVAL", "LIST OF TIME", "LIST OF BLOB"}
+        seen7, wrong7 = {}, []
+        for k_, e_ in typed.items():
+            f_ = tmp / "types7" / (re.sub(r"\W+", "-", k_.lower()) + ".parquet")
+            f_.parent.mkdir(exist_ok=True)
+            con = duck([f_.parent])
+            try:
+                con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, {e_} AS c) TO {sql_text(str(f_))} (FORMAT parquet)")
+            except Exception:  # noqa: BLE001  a type this DuckDB cannot write into Parquet is not one a file of it can hold
+                seen7[k_] = "not written by this DuckDB"
+                continue
+            finally:
+                con.close()
+            why_ = refused(parquet_table, f_, lambda n: n == "date", lambda v, c=None: None)
+            seen7[k_] = "refused" if why_ else "read"
+            if (k_ in refused_types) != bool(why_):
+                wrong7.append(f"{k_}: {seen7[k_]} ({why_[:80]})")
+            elif not why_ and refused(parquet_copy, f_, tmp / "types7-given" / f_.name, sha_file(f_)):
+                wrong7.append(f"{k_}: read, and not copied")
+        check("A7-07: every type DuckDB writes into a Parquet column is read in full and copied, or refused as one the fence cannot bound "
+              "(bytes that are no geometry, VARIANT, a length of time or bytes inside a nested type)"
+              + (f": wrong for {wrong7}" if wrong7 else ""), not wrong7 and seen7.get("INTERVAL") == "read" and seen7.get("VARIANT") in ("refused", "not written by this DuckDB"))
+        geo7 = tmp / "geo7.parquet"
+        con = duck([tmp])
+        con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, from_hex('{geojson_to_wkb({'type': 'Point', 'coordinates': [1.0, 2.0]}).hex()}') AS geometry) "
+                    f"TO {sql_text(str(geo7))} (FORMAT parquet, KV_METADATA {{geo: '{{\"version\": \"1.1.0\", \"primary_column\": \"geometry\", \"columns\": {{\"geometry\": {{\"encoding\": \"WKB\", \"geometry_types\": [\"Point\"]}}}}}}'}})")
+        con.close()
+        check("A7-07: bytes are let in only as a geometry the file's GeoParquet metadata names, each value a point or polygon in well-known binary",
+              not refused(parquet_table, geo7, lambda n: n == "date", lambda v, c=None: None)
+              and "not a geometry" in refused(parquet_table, tmp / "types7" / "blob.parquet", lambda n: n == "date", lambda v, c=None: None))
+        check("A7-07: a type the fence does not know is refused, never let in, and a nested type is opened to its leaves",
+              type_problem("c", "SOMENEWTYPE") and type_problem("c", "STRUCT(a INTEGER, \"b c\" STRUCT(d INTERVAL))")
+              and type_problem("c", "MAP(VARCHAR, BLOB)") and not type_problem("c", "STRUCT(a INTEGER, \"b, c\" VARCHAR[], m MAP(VARCHAR, DATE))")
+              and type_leaves("DECIMAL(10,2)[]") == ["DECIMAL"])
+        # pyarrow's writer: each of its Parquet types, made by a script uv runs with pyarrow (outside this tool's own environment)
+        import subprocess
+        maker = tmp / "pyarrow_types.py"
+        maker.write_text(PYARROW_TYPES)
+        made = None
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            made = subprocess.run(["uv", "run", "--no-config", "--quiet", "--script", str(maker), str(tmp / "pa7")], capture_output=True, text=True,
+                                  timeout=600, stdin=subprocess.DEVNULL)
+        if made is None or made.returncode != 0:
+            print("NOTE  A7-07: pyarrow could not be installed here (no network?), so its writer's types were not checked: "
+                  + ((made.stderr or "")[-200:] if made else "uv did not run"))
+        else:
+            wrong_pa, seen_pa = [], {}
+            for f_ in sorted((tmp / "pa7").glob("*.parquet")):
+                why_ = refused(parquet_table, f_, lambda n: n == "date", lambda v, c=None: None)
+                seen_pa[f_.stem] = "refused" if why_ else "read"
+                if bool(why_) != (f_.stem in ("binary", "large_binary", "fixed_binary")):
+                    wrong_pa.append(f"{f_.stem}: {seen_pa[f_.stem]} ({why_[:80]})")
+                elif not why_ and refused(parquet_copy, f_, tmp / "pa7-given" / f_.name, sha_file(f_)):
+                    wrong_pa.append(f"{f_.stem}: read, and not copied")
+            check(f"A7-07: every type pyarrow writes into Parquet ({len(seen_pa)} files) is read and copied, or refused as bytes (binary, large "
+                  "and fixed-size binary)" + (f": wrong for {wrong_pa}" if wrong_pa else ""), len(seen_pa) >= 25 and not wrong_pa)
 
         check("a static description that links to the network is refused, not followed", "is local" in refused(_local, tmp / "c.json", "https://x.invalid/i.json"))
     finally:

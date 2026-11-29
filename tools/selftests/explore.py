@@ -2031,6 +2031,20 @@ def selftest() -> int:
                     "FROM range(300) t(i)", a5pq)
         tz_ = pq("tz.parquet", "SELECT TIMESTAMPTZ '2025-01-01 00:30:00+01' AS ts, 1.0 AS v", a5pq)
         frac_ = pq("frac.parquet", "SELECT DATE '2024-03-01' + i::INTEGER AS d, 20150.25 + i AS reading FROM range(5) t(i)", a5pq)
+        # A7-07: the attack's files, working data from the start. Rows of 2025 spliced in where no column points, an INTERVAL of days
+        # since 1970, and types the fence cannot bound.
+        base_ = pq("a7-base.parquet", "SELECT DATE '2024-01-01' + i::INTEGER AS date, i * 0.5 AS v FROM range(300) t(i)", a5pq)
+        raw_ = base_.read_bytes()
+        foot_ = len(raw_) - 8 - int.from_bytes(raw_[-8:-4], "little")
+        hid_ = a5pq / "a7-hidden.parquet"
+        hid_.write_bytes(raw_[:foot_] + b"".join(f"2025-03-{d_:02d},1.5{d_}\n".encode() for d_ in range(1, 29)) + raw_[foot_:])
+        base_.unlink()
+        a7_sql = {"an INTERVAL of days since 1970": "SELECT DATE '2024-01-01' + i::INTEGER AS date, "
+                  "to_days((DATE '2025-03-01' - DATE '1970-01-01') + i % 28) AS since_epoch FROM range(60) t(i)",
+                  "an INTERVAL not named like a time": "SELECT DATE '2024-01-01' AS date, to_days(20150) AS span",
+                  "bytes that are no geometry": "SELECT DATE '2024-01-01' AS date, '2025-03-01'::BLOB AS b",
+                  "an INTERVAL inside a struct": "SELECT DATE '2024-01-01' AS date, {'s': to_days(20150)} AS st"}
+        a7_files = {label: pq(f"a7-{n_}.parquet", sql, a5pq) for n_, (label, sql) in enumerate(a7_sql.items())}
         xp5 = fresh("E-A5-PQ", subject="reach_id=R51,gauge=G51", set_aside_window="2025-01-01:2025-12-31", working_data=[str(a5pq)])
         known(xp5)
         size_ = script(xp5, "size.py", "import sys\nprint('bytes', len(open(sys.argv[1], 'rb').read()))\n")
@@ -2089,6 +2103,26 @@ def selftest() -> int:
         ok("A6-20: a row group whose statistics hold a value inside the window that the full read did not find refuses the file, as a "
            "disagreement; statistics that only span the window do not", any("statistics" in q and "disagree" in q for q in said20)
            and not parquet_problems(plain_, xp5.set_aside(), "plain.parquet"))
+
+        # A7-07: a look is given a copy the tool writes from the columns' values, never the file's own bytes
+        peek_ = script(xp5, "peek.py", "import duckdb, os, sys\nraw = open(sys.argv[1], 'rb').read()\n"
+                       "print('spliced lines seen', raw.count(b',1.5'))\n"
+                       "print('rows', duckdb.connect().execute(f\"select count(*) from read_parquet('{os.path.abspath(sys.argv[1])}')\").fetchone()[0])\n")
+        said_hid = look(xp5, ["{python}", peek_, str(hid_)])
+        r7 = last(xp5.events(), "look.run")
+        rq7 = json.loads((xp5.d / "receipts" / f"{r7['data']['id']}.json").read_text()) if said_hid == "" else {}
+        out7 = (xp5.d / rq7["output"]["file"]).read_text() if rq7 else ""
+        given7 = (((rq7.get("ran_in") or {}).get("parquet_read_by_the_fence") or {}).get(str(hid_)) or {}).get("given_to_the_look") or {}
+        ok("A7-07: a look given a Parquet file with rows spliced in where no column points sees every row and none of the spliced bytes: it "
+           "is given a copy the tool wrote, which the receipt names by checksum beside the file the fence read",
+           said_hid == "" and "spliced lines seen 0" in out7 and "rows 300" in out7 and given7.get("from_sha256") == sf.sha_file(hid_)
+           and given7.get("sha256") not in (None, sf.sha_file(hid_)) and not breached(xp5.events()))
+        caught7 = {label: look(xp5, ["{python}", size_, str(f_)]) for label, f_ in a7_files.items()}
+        ok("A7-07: " + ", ".join(caught7) + " refuse the file before the look runs (a span since 1970 read as a date, a type the fence cannot "
+           "bound refused), and the exploration is not spoiled",
+           "set-aside window" in caught7["an INTERVAL of days since 1970"] and "set-aside window" in caught7["an INTERVAL not named like a time"]
+           and "cannot read bytes" in caught7["bytes that are no geometry"] and "nested type" in caught7["an INTERVAL inside a struct"]
+           and not breached(xp5.events()))
 
         # A5-03: DuckDB's compiled module imported before the package
         duck_first = script(a5, "duck_first.py", "import importlib, sys\nfirst = sys.argv[1]\n"

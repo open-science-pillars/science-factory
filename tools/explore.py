@@ -1000,7 +1000,7 @@ def cmd_look(x: Exploration, a) -> None:
         figures.append({"file": page, "sha256": wrote[page], "bytes": (x.d / page).stat().st_size, "page": SECOND_RUN, "quotable": False})
     crossing += [f"set-aside data appeared at {p}" for p in set_aside_present(sa)]
     inputs = [{"word": f["word"], "sha256": f["sha256"], "bytes": f["bytes"]} for f in placed if f["role"] != "script"]
-    parquet_read = {f["word"]: parquet_in_words(Path(os.path.normpath(x.d / f["from"]))) for f in placed
+    parquet_read = {f["word"]: {**parquet_in_words(Path(os.path.normpath(x.d / f["from"]))), "given_to_the_look": f.get("given")} for f in placed
                     if f["role"] != "script" and stac_tool().is_parquet(Path(os.path.normpath(x.d / f["from"])))}
     declared = sum(int(n) for n in COMPARISONS.findall(out))
     how = {"folder": "a scratch folder that held the files below and nothing else", "confined": ran["confined"], "placed": placed,
@@ -1123,10 +1123,12 @@ def cmd_session(x: Exploration, a) -> None:
         for n, (tok, g) in enumerate(files.items(), 1):  # in the order given: the notebook gets them as its arguments, in that order
             at = place(x, g, taken, f"{n:02d}-")
             (work / at).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(g, work / at)
-            if sf.sha_file(work / at) != sf.sha_file(g):
-                raise Refused(f"`{tok}` changed while it was copied into the session's folder; nothing is opened")
-            placed.append({"word": tok, "at": at, "sha256": sf.sha_file(g), "bytes": g.stat().st_size})
+            sha_g = sf.sha_file(g)
+            try:
+                given = place_working(g, work / at, sha_g)  # a Parquet file: the copy the tool writes from its columns' values (A7-07)
+            except Refused as r:
+                raise Refused(f"`{tok}` could not be put into the session's folder as the fence read it ({r}); nothing is opened")
+            placed.append({"word": tok, "at": at, "sha256": sha_g, "bytes": g.stat().st_size, **({"given": given} if given else {})})
         try:
             ready = fence.Prepared(["uv", "run"], work / nb_at, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
         except fence.Cannot as why:
@@ -2080,7 +2082,7 @@ def cmd_promote(x: Exploration, a) -> None:
                 if sf.sha_file(src) != f["sha256"]:
                     raise Refused(f"`{f['from']}` is not the file {lid} was given; nothing is promoted")
                 (folder / "inputs" / f["at"]).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(src, folder / "inputs" / f["at"])
+                place_working(src, folder / "inputs" / f["at"], f["sha256"])  # what the look was given: a Parquet file as the tool wrote it
                 inputs.append(f["at"])
             out = (x.d / f"receipts/{lid}.out.txt").read_text()
             if sf.sha_text(out) != r["data"]["output_sha"]:

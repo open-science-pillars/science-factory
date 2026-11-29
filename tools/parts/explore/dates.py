@@ -567,6 +567,19 @@ def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> li
     return out
 
 
+def place_working(src: Path, dest: Path, sha: str | None = None, data: bool = True) -> dict | None:
+    """Put a file a look is given into its scratch folder. A Parquet file (data, not the script) is never copied byte for byte: the
+    tool writes a new Parquet file from the values of the columns the file's schema declares, after the fence read the file it is
+    written from (by checksum), so no byte the fence did not read reaches the look (A7-07); what was written is returned. Any other
+    file is copied, and must be the file the fence read, by checksum; None is returned."""
+    if data and stac_tool().is_parquet(src):
+        return stac_tool().parquet_copy(src, dest, sha)
+    shutil.copyfile(src, dest)
+    if sha and sf.sha_file(dest) != sha:  # the copy the script gets is the file the fence read, by checksum
+        raise Refused(f"`{src.name}` changed between the fence's reading of it and its copy into the look's folder; nothing was run")
+    return None
+
+
 def parquet_in_words(f: Path) -> dict:
     """What the fence read of a Parquet file, for the receipt: its checksum, rows, date columns, first and last day."""
     t = parquet_reading(f)
