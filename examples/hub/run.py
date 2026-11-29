@@ -129,6 +129,7 @@ def main() -> int:
             shutil.copytree(ROOT / "factory", ws / "factory", ignore=shutil.ignore_patterns("__pycache__"))
             (ws / "tools").mkdir()
             for t in sf.definition_tool().TOOL_FILES:
+                (ws / "tools" / t).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / "tools" / t, ws / "tools" / t)
             (ws / "studies").mkdir()
             (ws / "factory-pin.yaml").write_text(yaml.safe_dump({"source": "https://github.com/open-science-pillars/science-factory", "version": version,

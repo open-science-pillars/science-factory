@@ -67,7 +67,7 @@ jobs:
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
       # factory/checkers.yaml parses; the one checker pinned there belongs to another repository and is run only by the
       # optional demo (demo-with-hydrology.yml), never here.
-      # check_roles.py also parses every command the role files, the skills and AGENTS.md show, under each tool's own
+      # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
       - name: The exploring tool, the fresh-data tool, STAC and the registry of openings, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, extensions by reference, the report, and the checks
         run: |
@@ -83,7 +83,6 @@ jobs:
           uv run --no-config tools/factory_update.py selftest
           uv run --no-config tools/extensions.py selftest
           uv run --no-config tools/report.py --selftest
-          uv run --no-config tools/check_roles.py
           uv run --no-config tools/check_roles.py --selftest
           uv run --no-config factory/harnesses/claude-code/render.py --check
           uv run --no-config factory/harnesses/claude-code/render.py --selftest

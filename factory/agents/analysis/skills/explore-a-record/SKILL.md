@@ -17,20 +17,18 @@ Use the `read-what-is-known` skill with `knowledge.py about`, and read the pages
 
 ## 2. Set data aside, before any look
 
-Read the request for what has already been seen. Propose the fresh data with the skill `propose-fresh-data`, from metadata only (the next release, a later period, another site or region, or a random set aside), with reasons in words and the test size; use the arguments it prints and add `--fresh-data <the proposal>`. Other ways the tool knows (contrasting conditions, another instrument or record, forecasts scored later) are set aside the same way without a proposal; say why in `--why`. Prefer what a later study would want: whether a method travels wants other sites, not only a later period.
+Read the request for what has already been seen. Propose the fresh data with the skill `propose-fresh-data`, from metadata only (the next release, a later period, a period of contrasting conditions, another site or region, another instrument or record, forecasts scored later; a random set aside is for a confirming study's plan, not an exploration), with reasons in words and the test size. The start sets aside that proposal, all of it: its window, sites or release, its cut-off, its subject and its reason, with nothing typed beside it. Prefer what a later study would want: whether a method travels wants other sites, not only a later period. Only where nothing can be set aside, say why with `--nothing-set-aside` and `--subject` instead; such an exploration hands nothing over.
 
 ```
 uv run tools/explore.py start --exploration <x> --id <ID> --by <you> --model <your model> \
   --question "<one sentence ending in a question mark>" --request <the request file> \
-  --subject <key=value,key=value: the thing the data is about> \
-  --how "a later period" --set-aside-window <START:END, or START: to keep it open> \
-  --why "<why this is the data to set aside>" --boundary-from <the page the boundary came from> \
+  --fresh-data <x>/fresh-data.yaml --boundary-from <the page the boundary came from> \
   --working "<what will be explored, in words>" --working-window <START:END> \
-  --working-data <the file or folder that holds the data to explore> --fresh-data <x>/fresh-data.yaml
+  --working-data <the file or folder that holds the data to explore>
 ```
 
-- `--subject`: your own keys (such as `site=...,sensor=...`). A later plan's `pair` must carry the same keys and values, matched through case and spacing and nothing else, so write them as the plan will.
-- If the knowledge gives no boundary, set aside the widest honest window and say so in `--why`. A set-aside is never narrowed afterwards.
+- The subject is the proposal's (its metadata's `subject`, your own keys such as `site=...,sensor=...`). A later plan's `pair` must carry the same keys and values, matched through case and spacing and nothing else, so write them as the plan will.
+- If the knowledge gives no boundary, propose the widest honest window and say so in the proposal's `--why`. A set-aside is never narrowed afterwards.
 - When the working window stops before the set-aside begins, the tool names the stretch in neither. Nothing protects it: leave it alone unless the request needs it, and say in the lead what you did.
 
 From here on you never fetch, read, plot or ask about what was set aside, by any route. The tool refuses a look that names it: a path, a release, a date inside the window, a site in any way people write one (with its agency in front, or the bare number). So keep set-aside dates out of your scripts and lead altogether, and name a boundary by the page that gives it. A look that names a folder, a pattern, a tilde path or a variable is refused too. On Linux the kernel keeps a look's script from opening anything but its scratch folder and the system's folders, and the look's last line says whether that held. The tool cannot stop a script fetching the data over the network, nor, without the kernel fence, opening a path it builds itself: that is on you.

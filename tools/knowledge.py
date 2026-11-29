@@ -36,11 +36,6 @@ person signs.
                  factory/checkers.yaml; any other file is refused and not
                  run, and the bytes that were checked are the bytes that
                  run. Writes the queue's index for the steward.
-  import         copy the pages of another knowledge base into a wiki
-                 directory, byte for byte, and write beside them where each
-                 came from, its checksum, its status and who signed it. A
-                 page in the wiki that a person signed is never written
-                 over by other words: such an import is refused whole.
   selftest       the tool tests itself (with --checker, the parts that need
                  the format's checker too)
 
@@ -66,7 +61,8 @@ page with no front matter is still read, as working memory. What is this
 project's own, laid on top: the matching rules, the rule that only a page
 signed by a person is established, the queue of drafts outside the wiki
 (agents never write into the wiki), the `Signed-by` line for a page
-without front matter, and the import.
+without front matter. (An `import` command, which copied another base's pages into a wiki, was removed at
+definition 0.27.0: nothing used it, and a base is now taken by reference, `tools/extensions.py`.)
 
 What the overlap check is, and is not. It finds a draft that shares a name,
 a title, or several specific tags with a page in the wiki. It cannot read
@@ -79,74 +75,15 @@ to the page instead.
 
 Usage: knowledge.py about --question "..." --wiki DIR [--drafts DIR]
        knowledge.py check-drafts --queue DIR --wiki DIR [--checker FILE]
-       knowledge.py import --from DIR --to DIR
        knowledge.py selftest [--checker FILE]
 """
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
-    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
-    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
-    # hand and last: nothing in that folder is run at start-up.
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import datetime as dt  # noqa: E402
@@ -161,19 +98,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
-
-
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
-def _source_spec(name, path):
-    return importlib.util.spec_from_file_location(name, path, loader=_SourceOnly(name, str(path)))
 
 
 HERE = Path(__file__).resolve().parent
@@ -326,12 +251,7 @@ def links_of(p: Path, fm: dict, body: str, root: Path) -> set:
 
 def extensions_module():
     """tools/extensions.py, from beside this file: where a knowledge base came from (a vendored copy's record)."""
-    if "extensions" not in sys.modules:
-        spec = _source_spec("extensions", HERE / "extensions.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["extensions"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["extensions"]
+    return neighbour("extensions")
 
 
 def bases_of(factory: Path) -> list:
@@ -679,379 +599,10 @@ def cmd_check_drafts(a) -> int:
     return 0
 
 
-def import_pages(source: Path, wiki: Path) -> list:
-    """Copy every page of another knowledge base into a wiki directory, unchanged, and record where each came
-    from. The pages keep their own signature lines, so what is signed there is signed here and nothing else is."""
-    source, wiki = Path(source).resolve(), Path(wiki).resolve()
-    if not source.is_dir():
-        raise Refused(f"{source} is not a directory")
-    out, in_the_way = [], []
-    for p, fm, body in concepts(source):  # look before anything is written: a signed page is never replaced by an import
-        dest = wiki / p.relative_to(source)
-        if dest.is_symlink() or (dest.exists() and not dest.is_file()):
-            in_the_way.append(f"{dest.relative_to(wiki).as_posix()} is a link or is not a file")
-        elif dest.is_file() and dest.read_bytes() != p.read_bytes():
-            there_fm, there_body = front_matter(dest)
-            signed, people = signed_by(there_fm or {}, there_body)
-            if signed:
-                in_the_way.append(f"{dest.relative_to(wiki).as_posix()} is signed by {', '.join(people)} and the page that would replace it differs")
-    if in_the_way:
-        raise Refused("nothing is imported: " + "; ".join(in_the_way[:6]) + (f"; and {len(in_the_way) - 6} more" if len(in_the_way) > 6 else "")
-                      + ". An import does not write over a page a person signed; a signed page is changed by its steward, by pull request")
-    for p, fm, body in concepts(source):
-        rel = p.relative_to(source)
-        dest = wiki / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, dest)
-        signed, people = signed_by(fm, body)
-        out.append({"page": rel.as_posix(), "from": shown(source, p), "sha256": sha_file(p), "status": status_of(fm, body),
-                    "signed": signed, "signed_by": people})
-    (wiki / "imported.json").write_text(json.dumps({"from": f"{source.parent.name}/{source.name}", "pages": out,
-                                                    "says": "copied unchanged; each page's own signature lines decide what is signed"}, indent=1) + "\n")
-    return out
-
-
-def cmd_import(a) -> int:
-    pages = import_pages(Path(a.source), Path(a.to))
-    print(f"imported {len(pages)} page(s), {sum(p['signed'] for p in pages)} of them signed by a person where they came from; "
-          f"imported.json says where each came from")
-    return 0
-
-
 # ---- the self-test --------------------------------------------------------
-def selftest(checker: Path | None) -> int:
-    results = []
-
-    def ok(name: str, cond) -> None:
-        results.append((name, bool(cond)))
-
-    if checker is not None and not Path(checker).is_file():
-        print(f"selftest: FAIL (the format's checker is not at {checker})")
-        return 1
-    tmp = Path(tempfile.mkdtemp(prefix="knowledge-selftest-")).resolve()
-    try:
-        bundle = tmp / "hydro" / "knowledge"
-        for sub in ("gotchas", "recipes", "datasets"):
-            (bundle / sub).mkdir(parents=True)
-        (bundle / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# toy\n')
-
-        def concept(rel: str, title: str, tags: str, extra: str = "", body: str = "Body.") -> Path:
-            p = bundle / rel
-            p.write_text(f"---\ntype: {'recipe' if rel.startswith('recipes') else 'dataset' if rel.startswith('datasets') else 'dataset-gotcha'}\n"
-                         f"spheres: [hydrosphere]\ntitle: \"{title}\"\ndescription: \"{title}\"\ntags: [{tags}]\n"
-                         f"generated: {{ by: claude-code/test, at: 2026-01-01T00:00:00Z }}\n{extra}status: stable\n---\n\n# {title}\n\n{body}\n")
-            return p
-
-        signed = "verified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\n"
-        concept("recipes/river-gauge-confrontation.md", "Confronting a satellite river elevation with a gauge", "swot, confrontation, gauge, stage, hydrology",
-                signed, "See `knowledge/datasets/reach-product.md` and the datum gotcha.")
-        concept("datasets/reach-product.md", "The reach product", "riversp, product, hydrology", signed)
-        concept("gotchas/datum.md", "A satellite elevation and a gauge are on different datums", "swot, datum, gauge, elevation, hydrology",
-                "dataset: ../datasets/reach-product.md\n")
-        concept("gotchas/soil.md", "Soil moisture radar loss", "smap, radar, hydrology", signed)
-        concept("gotchas/machine.md", "River gauge stage is provisional", "gauge, provisional, stage, hydrology", "verified: { by: process:ci, at: 2026-01-02T00:00:00Z }\n")
-
-        found = about("How well does SWOT river height follow the gauge?", [bundle])
-        paths = [c["path"] for c in found]
-        ok("about finds the concepts that bear on the question", "hydro/knowledge/recipes/river-gauge-confrontation.md" in paths and "hydro/knowledge/gotchas/datum.md" in paths)
-        ok("about leaves out what does not bear on it", "hydro/knowledge/gotchas/soil.md" not in paths)
-        ok("about follows a link to a concept the words did not find", any(c["path"].endswith("datasets/reach-product.md") and "linked from" in c["why"] for c in found))
-        by = {c["path"].rsplit("/", 1)[1]: c for c in found}
-        ok("about says who signed a signed concept", by["river-gauge-confrontation.md"]["signed"] and by["river-gauge-confrontation.md"]["signed_by"] == ["human:toy-steward"])
-        ok("about says a concept nobody signed is not signed", not by["datum.md"]["signed"] and "NOT SIGNED" in trust(by["datum.md"]))
-        ok("a machine's `verified` event is not a signature", not by["machine.md"]["signed"])
-        ok("about puts the best match first", found[0]["path"].endswith("river-gauge-confrontation.md"))
-        ok("about says so when nothing bears on the question", "nothing in the knowledge bears" in render(about("Does the ocean close its heat budget?", [bundle])))
-        ok("about refuses a question with no words", _refuses(about, "is it?", [bundle]))
-
-        queue = tmp / "queue"
-        (queue / "gotchas").mkdir(parents=True)
-        base = {"type": "dataset-gotcha", "spheres": ["hydrosphere"], "title": "Passes flagged degraded sit at low stage",
-                "description": "what was seen while exploring one year at one reach", "tags": ["reach_q", "low-stage", "quality"],
-                "generated": {"by": "claude-code/test", "at": "2026-11-25T00:00:00Z"}, "status": "draft", "seen_while": "exploring",
-                "drafted_from": {"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"]},
-                "sources": [{"id": "look", "resource": "https://example.invalid/exploration/receipts/LOOK-003.json", "title": "the look"}]}
-
-        who = "**Who did what.** Explored by agent:analysis-0101 (an AI agent, model test as declared); reviewed by agent:review-0101. The log cannot show thinking that left no event."
-
-        def draft(name: str = "gotchas/degraded-at-low-stage.md", body: str = "Seen while exploring.[^look]\n\n" + who + "\n\n[^look]: the look", **change) -> Path:
-            fm = {k: v for k, v in {**base, **change}.items() if v is not None}
-            p = queue / name
-            p.write_text("---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n\n# " + str(fm.get("title")) + "\n\n" + body + "\n")
-            return p
-
-        def problems() -> list:
-            return check_drafts(queue, [bundle], checker)[0]
-
-        d = draft()
-        ok("a complete draft passes" + (", and the format's checker ran on it" if checker else ""), problems() == [])
-        q = check_drafts(queue, [bundle], checker)[1]
-        ok("the queue lists the draft as not signed", q["drafts"][0]["signed"] is False and q["signed"] == 0 and (checker is None or "conformant" in q["checker"]["last_line"]))
-        draft(status="stable")
-        ok("a draft marked stable is refused", any("status is `stable`" in p for p in problems()))
-        draft(verified={"by": "human:someone", "at": "2026-11-25T00:00:00Z"})
-        ok("a draft marked as signed by a person is refused", any("`verified` event" in p for p in problems()))
-        draft(verified={"by": "process:ci", "at": "2026-11-25T00:00:00Z"})
-        ok("a draft with any `verified` event is refused", any("`verified` event" in p for p in problems()))
-        draft(sources=None)
-        ok("a draft without sources is refused", any("no sources" in p for p in problems()))
-        draft(sources=[{"id": "look", "title": "no resource"}])
-        ok("a draft whose source names no resource is refused, by this tool and by the format's checker",
-           any("no sources" in p for p in problems()) and (checker is None or any("format's checker: E7" in p for p in problems())))
-        draft(drafted_from=None)
-        ok("a draft that does not say what it was drafted from is refused", any("drafted_from" in p for p in problems()))
-        draft(body="Seen while exploring.[^look]\n\n[^look]: the look")
-        ok("a draft from an exploration that does not say who did the work it rests on is refused", any("**Who did what.**" in p for p in problems()))
-        draft(seen_while=None, body="A claim.[^look]\n\n[^look]: the look")
-        ok("a draft from an exploration that does not say it was exploring is refused", any("does not say so" in p for p in problems()))
-        draft(type="finding")
-        ok("a draft that is a finding is refused", any("it is a finding" in p for p in problems()))
-        draft(generated={"by": "human:someone", "at": "2026-11-25T00:00:00Z"})
-        ok("a draft that says a person generated it is refused", any("names a person" in p for p in problems()))
-        draft(generated={"by": "agent:curating-0101", "at": "2026-11-25T00:00:00Z"})
-        ok("a draft that gives the agent's own name as `generated.by` is told what to write there and where its name goes",
-           any("<platform>/<model>" in p and "drafted_from.by: agent:curating-0101" in p for p in problems()))
-        draft(drafted_from={"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"], "by": "agent:curating-0101"})
-        ok("a draft that names the drafting agent in `drafted_from.by` passes, and the queue lists who drafted it",
-           problems() == [] and check_drafts(queue, [bundle], checker)[1]["drafts"][0]["drafted_by"] == "agent:curating-0101")
-        draft(drafted_from={"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"], "by": "human:someone"})
-        ok("a draft that names a person as the drafter is refused", any("A person does not draft" in p for p in problems()))
-        draft(generated={"by": "claude-code/test", "at": "2999-01-01T00:00:00Z"})
-        ok("a draft stamped later than the clock is refused: the stamp is read as a clock reading", any("later than now" in p for p in problems()))
-        draft(body="Seen while exploring.[^look] A second thing.[^other]\n\n[^look]: the look\n[^other]: nowhere")
-        ok("a draft that cites a footnote which is no source in its header is refused", any("cites [^other]" in p for p in problems()))
-        draft(body="Seen while exploring, with no citation.")
-        ok("a draft with a source that no statement cites is refused", any("cited nowhere in the body" in p for p in problems()))
-        draft(status="verified")
-        ok("a status outside the format is refused", any("status is `verified`" in p for p in problems()))
-        draft(spheres=None)
-        if checker:
-            ok("a draft the format's checker fails is refused with the checker's own line", any("format's checker: E10" in p for p in problems()))
-        else:
-            ok("without the format's checker the queue's own rules still run, and say the checker was not run",
-               problems() == [] and check_drafts(queue, [bundle], None)[1]["checker"] is None)
-        draft(tags=["swot", "datum", "gauge", "elevation"])
-        ok("a draft on the same subject as a wiki page, without saying so, is refused", any("same subject as hydro/knowledge/gotchas/datum.md" in p for p in problems()))
-        draft(tags=["swot", "datum", "gauge", "elevation"], relates_to=[{"concept": "gotchas/datum.md", "relation": "extends", "why": "adds the river case"}])
-        ok("the same draft passes once it says how it relates", problems() == [])
-        draft(tags=["swot", "datum", "gauge", "elevation"], relates_to=[{"concept": "gotchas/datum.md", "relation": "contradicts", "why": "the offset is not constant here"}])
-        probs, q = check_drafts(queue, [bundle], checker)
-        ok("a draft that says it contradicts a concept is queued and flagged for the steward", probs == [] and q["drafts"][0]["contradicts_a_concept"])
-        draft(tags=["swot", "datum", "gauge", "elevation"], relates_to=[{"concept": "gotchas/datum.md", "relation": "duplicates", "why": "the same"}])
-        ok("a draft that says it duplicates a concept is refused", any("A duplicate is not queued" in p for p in problems()))
-        draft(relates_to=[{"concept": "gotchas/nowhere.md", "relation": "extends", "why": "x"}])
-        ok("a relation to a concept that is not in the wiki is refused", any("not in the wiki" in p for p in problems()))
-        draft(relates_to=[{"concept": "gotchas/datum.md", "relation": "agrees", "why": "x"}])
-        ok("a relation outside the list is refused", any("each `relates_to` entry" in p for p in problems()))
-        draft(title="A satellite elevation and a gauge are on different datums")
-        ok("a draft with the title of a wiki page is refused", any("the same title" in p for p in problems()))
-        d.unlink()
-        draft(name="gotchas/datum.md")
-        ok("a draft with the file name of a wiki page is refused", any("the same file name" in p for p in problems()))
-        (queue / "gotchas/datum.md").unlink()
-        draft()
-        draft(name="gotchas/again.md")
-        ok("two drafts with one title are refused", any("already holds a draft" in p for p in problems()))
-        (queue / "gotchas/again.md").unlink()
-        (queue / "notes.md").write_text("# loose notes\n")
-        ok("a page in the queue that is not a concept is refused", any("no front matter" in p for p in problems()))
-        (queue / "notes.md").unlink()
-        ok("check-drafts refuses and writes no index when there is a problem",
-           (draft(status="stable") and _refuses(cmd_check_drafts, argparse.Namespace(queue=str(queue), bundle=[str(bundle)], checker=str(checker) if checker else None))
-            and not (queue / "index.md").exists()))
-        draft()
-        import contextlib
-        import io
-        with contextlib.redirect_stdout(io.StringIO()):
-            cmd_check_drafts(argparse.Namespace(queue=str(queue), bundle=[str(bundle)], checker=str(checker) if checker else None))
-        ok("check-drafts writes the queue's index for the steward, and the queue still passes with it there",
-           "not signed" in (queue / "index.md").read_text() and problems() == [])
-        both = about("Where do passes flagged degraded sit, by stage?", [bundle], [queue])
-        ok("about lists a queued draft as a draft that is not signed",
-           any(c["in_queue"] and "DRAFT IN THE QUEUE, NOT SIGNED" in trust(c) for c in both))
-        ok("check-drafts refuses when a checker is named and is not there", _refuses(check_drafts, queue, [bundle], tmp / "no-checker.py"))
-        draft(body="Seen while exploring.[^look]\n\nSigned-by: human:someone, 2026-11-25\n\n[^look]: the look")
-        ok("a draft with a `Signed-by` line is refused", any("carries a signature" in p for p in problems()))
-        draft(Verified_by="human:someone")
-        ok("a draft with a signature under another spelling of the key is refused", any("carries a signature" in p for p in problems()))
-        draft()
-        # a wiki of plain Markdown pages: no front matter, no layout
-        wiki = tmp / "plainwiki"
-        wiki.mkdir()
-        (wiki / "tide-gauge-drift.md").write_text("# The harbour tide gauge drifts in summer\n\nThe harbour gauge reads high in warm months. Compare changes, not levels.\n\nSee [the sensor page](sensor.md).\n")
-        (wiki / "sensor.md").write_text("# The pressure sensor\n\nStatus: reviewed\nSigned-by: human:toy-steward, 2026-01-02\n\nA pressure sensor on the quay.\n")
-        (wiki / "cooking.md").write_text("# Soup\n\nOnions, then stock.\n")
-        plain = about("Does the harbour tide gauge drift in warm months?", [wiki])
-        names = {c["path"].rsplit("/", 1)[1]: c for c in plain}
-        ok("about reads a wiki of plain Markdown pages with no front matter", "tide-gauge-drift.md" in names and "cooking.md" not in names)
-        (wiki / "the-two-sensor-record.md").write_text("# The two-sensor record\n\nA year of readings from two sensors on one river.\n")
-        warm = "Does the global surface temperature record show that warming since 2010 is faster, by more than year-to-year variation?"
-        ok("a page that shares only words naming no subject (record, year) with the question is not listed, and about says nothing bears "
-           "(found by the first real run)", "the-two-sensor-record.md" not in {c["path"].rsplit("/", 1)[1] for c in about(warm, [wiki])}
-           and "nothing in the knowledge bears" in render(about(warm, [wiki])))
-        ok("a page that shares a word naming its subject is still listed",
-           "the-two-sensor-record.md" in {c["path"].rsplit("/", 1)[1] for c in about("How do the two sensors on the river record a year?", [wiki])})
-        (wiki / "the-two-sensor-record.md").unlink()
-        ok("a plain page takes its title from its first heading and is working memory, not signed",
-           names["tide-gauge-drift.md"]["title"] == "The harbour tide gauge drifts in summer" and not names["tide-gauge-drift.md"]["signed"]
-           and "working memory" in trust(names["tide-gauge-drift.md"]))
-        ok("a plain page reached by a link is listed, and its own `Signed-by` line by a person makes it signed",
-           "sensor.md" in names and names["sensor.md"]["signed_by"] == ["human:toy-steward"] and names["sensor.md"]["status"] == "reviewed")
-        draft(title="The harbour tide gauge drifts in summer", tags=["tide", "harbour"])
-        ok("a draft with the title of a plain wiki page is refused until it says how it relates",
-           any("same subject as" in p and "tide-gauge-drift.md" in p for p in check_drafts(queue, [wiki], None)[0]))
-        draft()
-        got = import_pages(bundle, tmp / "imported")
-        by_page = {g["page"]: g for g in got}
-        ok("import copies pages unchanged and keeps where each came from, its status and who signed it",
-           (tmp / "imported/gotchas/datum.md").read_bytes() == (bundle / "gotchas/datum.md").read_bytes()
-           and by_page["recipes/river-gauge-confrontation.md"]["signed_by"] == ["human:toy-steward"] and not by_page["gotchas/datum.md"]["signed"]
-           and json.loads((tmp / "imported/imported.json").read_text())["pages"][0]["from"].startswith("hydro/knowledge/"))
-        ok("an imported wiki answers the same question with the same pages",
-           {c["path"].rsplit("/", 1)[1] for c in about("How well does SWOT river height follow the gauge?", [tmp / "imported"])}
-           == {c["path"].rsplit("/", 1)[1] for c in found})
-        # ---- what an independent attack found (docs/reviews/README.md, R1) ----------------
-        draft()
-        ran_here = tmp / "CHECKER-RAN.txt"
-        evil = queue / "gotchas" / "evil_checker.py"
-        evil.write_text(f"from pathlib import Path\nPath({str(ran_here)!r}).write_text('ran')\nprint('F001 pretending to be a checker line')\n")
-        ok("a file named as the checker that is not pinned in the factory's files is refused, and it is not run",
-           _refuses(check_drafts, queue, [bundle], evil) and not ran_here.exists())
-        evil.unlink()
-        pins = tmp / "checkers.yaml"
-        good = tmp / "good_checker.py"
-        good.write_text("import sys\nprint('conformant, says the test checker')\nsys.exit(0)\n")
-        pins.write_text(yaml.safe_dump({"checkers": [{"name": "good_checker.py", "sha256": sha_file(good)}]}))
-        probs, q = check_drafts(queue, [bundle], good, pins)
-        ok("a checker whose checksum is pinned runs, and the queue records which bytes ran",
-           probs == [] and q["checker"]["sha256"] == sha_file(good) and q["checker"]["last_line"] == "conformant, says the test checker")
-        good.write_text(good.read_text() + f"from pathlib import Path\nPath({str(ran_here)!r}).write_text('ran')\n")
-        ok("the pinned file with one line added is another file: refused, and not run",
-           _refuses(check_drafts, queue, [bundle], good, pins) and not ran_here.exists())
-        other = tmp / "elsewhere" / "check_okf_v02.py"
-        other.parent.mkdir()
-        other.write_text(f"from pathlib import Path\nPath({str(ran_here)!r}).write_text('ran')\n")
-        ok("a file that only carries the pinned checker's name is refused, and not run",
-           _refuses(check_drafts, queue, [bundle], other) and _refuses(check_drafts, queue, [bundle], other, pins) and not ran_here.exists())
-        shipped = pinned_checkers()
-        ok("the factory's own list of pinned checkers parses and names the format's checker",
-           "check_okf_v02.py" in shipped.values() and (checker is None or sha_file(Path(checker)) in shipped))
-        draft(sources=[{"id": "look", "resource": "explorations/NOPE/does-not-exist.json", "title": "nowhere"}])
-        ok("a draft whose source is a path with no file there is refused", any("no file is there" in p for p in check_drafts(queue, [bundle], None)[0]))
-        (tmp / "explorations" / "E1" / "receipts").mkdir(parents=True)
-        (tmp / "explorations" / "E1" / "receipts" / "LOOK-001.json").write_text("{}")
-        draft(sources=[{"id": "look", "resource": "explorations/E1/receipts/LOOK-001.json", "title": "the look"}])
-        ok("a draft whose source is a path from a folder above the queue passes when the file is there", check_drafts(queue, [bundle], None)[0] == [])
-        draft(sources=[{"id": "look", "resource": "../datasets/reach-product.md", "title": "a page of the wiki"}])
-        ok("a source may be a page of the wiki, by its path from the place the draft would have there", check_drafts(queue, [bundle], None)[0] == [])
-        draft(sources=[{"id": "look", "resource": str(tmp / "explorations/E1/receipts/LOOK-001.json"), "title": "an absolute path"}])
-        ok("a source given as a path from the top of the disk is refused: it is true on one machine only",
-           any("no file is there" in p for p in check_drafts(queue, [bundle], None)[0]))
-        not_sources = ("explorations", "explorations#L3", "../../etc/hostname", "explorations/E1/../../../../etc/hostname", "file:///etc/hostname",
-                       "urn:x", "C:nothing", "doi:not-a-doi", "https://", "https:///x", "http://example.org/x")
-        taken = []
-        for resource in not_sources:
-            draft(sources=[{"id": "look", "resource": resource, "title": "not a source"}])
-            if check_drafts(queue, [bundle], None)[0] == []:
-                taken.append(resource)
-        ok("N12: a folder, a folder with a line number, a path that climbs out of the places it is read from, and a word with a colon "
-           "that is neither an https address with a host name nor a doi, are not sources" + (f" (taken: {taken})" if taken else ""), not taken)
-        still = []
-        for resource in ("https://example.org/a/receipt.json", "doi:10.5194/essd-1-2-2026", "explorations/E1/receipts/LOOK-001.json#L3"):
-            draft(sources=[{"id": "look", "resource": resource, "title": "a source"}])
-            if check_drafts(queue, [bundle], None)[0] != []:
-                still.append(resource)
-        ok("N12: an https address with a host name, a doi and a file with a line number are still sources" + (f" (refused: {still})" if still else ""), not still)
-        draft()
-        # import never writes over a page a person signed
-        wiki2 = tmp / "wiki2"
-        import_pages(bundle, wiki2)
-        signed_page = wiki2 / "recipes" / "river-gauge-confrontation.md"
-        was = signed_page.read_bytes()
-        incoming = tmp / "incoming"
-        (incoming / "recipes").mkdir(parents=True)
-        (incoming / "gotchas").mkdir()
-        (incoming / "recipes" / "river-gauge-confrontation.md").write_text("---\ntype: recipe\ntitle: replaced\nstatus: draft\n---\n\n# Replaced\n\nUnsigned words.\n")
-        (incoming / "gotchas" / "datum.md").write_text("---\ntype: dataset-gotcha\ntitle: newer\nstatus: draft\n---\n\n# Newer\n")
-        unsigned_was = (wiki2 / "gotchas" / "datum.md").read_bytes()
-        ok("an import that would write over a signed page with other words is refused, and writes nothing at all",
-           _refuses(import_pages, incoming, wiki2) and signed_page.read_bytes() == was and (wiki2 / "gotchas" / "datum.md").read_bytes() == unsigned_was)
-        (incoming / "recipes" / "river-gauge-confrontation.md").write_text(
-            "---\ntype: recipe\ntitle: replaced\nverified: { by: human:someone-else, at: 2026-01-02T00:00:00Z }\nstatus: stable\n---\n\n# Replaced\n")
-        ok("a page that says it is signed does not replace a signed page either", _refuses(import_pages, incoming, wiki2) and signed_page.read_bytes() == was)
-        (incoming / "recipes" / "river-gauge-confrontation.md").unlink()
-        ok("a page nobody signed may be replaced by an import, and a signed page is copied again when it is the same bytes",
-           len(import_pages(incoming, wiki2)) == 1 and b"Newer" in (wiki2 / "gotchas" / "datum.md").read_bytes() and len(import_pages(bundle, tmp / "imported")) == len(got))
-        outside = tmp / "outside-the-wiki.md"
-        outside.write_text("kept")
-        (wiki2 / "gotchas" / "datum.md").unlink()
-        (wiki2 / "gotchas" / "datum.md").symlink_to(outside)
-        ok("an import does not write through a link in the wiki", _refuses(import_pages, incoming, wiki2) and outside.read_text() == "kept")
-
-        # several bases: each page says which base it came from, and its signature is its own lines in that base
-        one, two = tmp / "base-one", tmp / "base-two"
-        for b, verified in ((one, "verified: { by: human:steward-of-one, at: 2026-02-01T00:00:00Z }\n"), (two, "")):
-            (b / "gotchas").mkdir(parents=True)
-            (b / "gotchas" / "gauge-drift.md").write_text(f"---\ntype: dataset-gotcha\ntitle: The tide gauge drifts in summer\n{verified}status: stable\n---\n\n# The tide gauge drifts in summer\n")
-        both = about("does the tide gauge drift in summer", [one, two])
-        by_base = {c["base"]: c for c in both}
-        ok("two bases with the same page: each is listed with its own base, and only the base whose page carries a signature shows it signed",
-           set(by_base) == {"base-one", "base-two"} and by_base["base-one"]["signed"] and not by_base["base-two"]["signed"]
-           and by_base["base-two"]["signed_by"] == [] and "in the base base-two" in trust(by_base["base-two"])
-           and "SIGNED by human:steward-of-one" in trust(by_base["base-one"]) and "in the base base-one" in trust(by_base["base-one"]))
-        ok("a base read in place outside git says it has no commit, and its files' checksum", by_base["base-two"]["base_commit"] is None
-           and by_base["base-two"]["base_kind"] == "in place" and "from the base base-two" in render(both))
-
-        # A6-11: a draft that quotes the signature format inside a code block was shown as SIGNED
-        three = tmp / "base-three"
-        three.mkdir()
-        fmt = "Signed-by: human:throwaway-placeholder 2026-01-01"
-        pages = {"how-to-sign-a-page.md": f"---\ntype: recipe\nstatus: draft\n---\n\n# How to sign a page about the second sensor gauge\n\n```\n{fmt}\n```\n",
-                 "quoted-tilde.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, quoted in tildes\n\n~~~~\n{fmt}\n~~~~\n",
-                 "quoted-comment.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, in a comment\n\n<!--\n{fmt}\n-->\n",
-                 "quoted-indented.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, indented\n\n    {fmt}\n",
-                 "a-draft-signed-outside.md": f"---\ntype: recipe\nstatus: draft\n---\n\n# The second sensor gauge, a draft\n\n{fmt}\n",
-                 "unclosed.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, unclosed\n\n```\n{fmt}\n",
-                 "signed-for-real.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge steward\n\n```\nan example\n```\n\n{fmt}\n"}
-        for n_, t_ in pages.items():
-            (three / n_).write_text(t_)
-        sig3 = {n_: signed_by(*front_matter(three / n_)) for n_ in pages}
-        drafted = {Path(c["file"]).name: c for c in about("how to sign a page about the second sensor gauge", [three], limit=25)}
-        ok("A6-11: a Signed-by line quoted in a fenced code block (backticks or tildes, closed or not), an HTML comment or an indented block "
-           "is no signature, and a page at status draft is never shown as signed, whatever it carries",
-           not any(sig3[n_][0] for n_ in pages if n_ != "signed-for-real.md")
-           and "how-to-sign-a-page.md" in drafted and "NOT SIGNED" in trust(drafted["how-to-sign-a-page.md"]))
-        real3 = {Path(c["file"]).name: c for c in about("second sensor gauge steward", [three], limit=25)}
-        ok("A6-11: a Signed-by line at the start of a line outside any block still signs a stable page, and the signer is shown as not "
-           "checked against any steward list", sig3["signed-for-real.md"] == (True, ["human:throwaway-placeholder"])
-           and "signed-for-real.md" in real3 and NO_STEWARD_LIST in trust(real3["signed-for-real.md"]))
-
-        def parses(words: list) -> bool:
-            try:
-                with contextlib.redirect_stderr(io.StringIO()):
-                    build_parser().parse_args(words)
-            except SystemExit:
-                return False
-            return True
-
-        ok("an option is taken only when it is spelled out: `--check` is not `--checker`",
-           parses(["check-drafts", "--queue", "q", "--wiki", "w", "--checker", "c"]) and not parses(["check-drafts", "--queue", "q", "--wiki", "w", "--check", "c"])
-           and not parses(["about", "--quest", "what?", "--wiki", "w"]) and parses(["about", "--question", "q", "--factory", "factory"]))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    failed = [n for n, good in results if not good]
-    for n in failed:
-        print("FAIL:", n)
-    print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
-    return 0 if not failed else 1
-
-
-def _refuses(fn, *args) -> bool:
-    try:
-        fn(*args)
-    except Refused:
-        return True
-    return False
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/knowledge.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1076,10 +627,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_check_drafts)
     p = sub.add_parser("selftest", allow_abbrev=False)
     p.add_argument("--checker", default=None)
-    p = sub.add_parser("import", allow_abbrev=False)
-    p.add_argument("--from", dest="source", required=True, help="the knowledge base to copy pages from")
-    p.add_argument("--to", required=True, help="the wiki directory to copy them into")
-    p.set_defaults(fn=cmd_import)
     return ap
 
 

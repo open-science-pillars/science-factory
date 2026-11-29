@@ -33,79 +33,20 @@ Fields of this factory, beside the STAC fields: on a Collection,
 `sf:release`. They are plain additional fields, not a STAC extension with a
 schema of its own.
 
-Commands.
+A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. Validation runs inside
+`fresh_data.py describe` and `hub.py findings check`, a search inside a proposal and the opening, and the two indexes
+that matter have their own commands (`openings.py index`, `hub.py findings index`). Its commands `validate`, `search`
+and `index`, which nothing used, were removed at definition 0.27.0.
 
-  validate  validate a static catalog, a Collection or Items against the
-            schemas shipped with pystac, and with pystac's own reading
-  search    the Items of a description or a STAC API that match a query
-  index     write the stac-geoparquet index of a description, and its
-            checksums beside it
-  selftest  the tool tests itself
-
-Usage: stac.py <command> [...]; stac.py selftest
+Usage: stac.py selftest
 """
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start, as in the other tools: run again in a Python that reads no PYTHON variable, no user site and no
-    # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -794,8 +735,9 @@ def write_index(desc_path, out) -> dict:
             con.close()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    side = {"says": "generated by tools/stac.py index from the description named here; never edited by hand and never the record: "
-                    "the record is the STAC JSON in git. Rebuild it with `uv run tools/stac.py index` when the description changes",
+    side = {"says": "generated by tools/stac.py from the description named here; never edited by hand and never the record: "
+                    "the record is the STAC JSON in git. Rebuild it with the command that wrote it (`openings.py index`, `hub.py findings "
+                    "index`) when the description changes",
             "generated_from": {"path": os.path.relpath(os.path.abspath(desc_path), out.parent), "sha256": desc["sha256"]},
             "index_sha256": sha_file(out), "items": len(desc["items"])}
     Path(str(out) + ".json").write_text(json.dumps(side, indent=1) + "\n")
@@ -819,7 +761,7 @@ def index_problems(index) -> list:
     except Refused as r:
         return out + [f"the description it was made from cannot be read: {r}"]
     if now != (s.get("generated_from") or {}).get("sha256"):
-        out.append(f"the description it was made from ({src.name}) has changed since: rebuild the index (`uv run tools/stac.py index`)")
+        out.append(f"the description it was made from ({src.name}) has changed since: rebuild the index (with `openings.py index` or `hub.py findings index`, whichever wrote it)")
     return out
 
 
@@ -979,240 +921,15 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             "text": text, "texts": texts, "integers": {k: sorted(v) for k, v in integers.items()}, "sha256": sha}
 
 
-# ---- commands -----------------------------------------------------------------------------------------------------
-def cmd_validate(a) -> None:
-    desc = read_description(a.path)
-    objs = ([desc["collection"]] if desc.get("collection") else []) + desc["items"]
-    got = validate_objects(objs)
-    for q in got["problems"]:
-        print("stac validate:", q)
-    print(f"stac validate: {'VALID' if not got['problems'] else 'NOT VALID'} ({len(objs)} object(s); {got['how']})")
-    if got["problems"]:
-        raise Refused(f"{len(got['problems'])} problem(s)")
-
-
-def cmd_search(a) -> None:
-    q = query_of(a.collection, a.start, a.end, parse_bbox(a.bbox))
-    got = search(a.catalog, q)
-    print(json.dumps({"query": q, "asked": got["asked"], "how": got["how"], **coverage(got["items"])}, indent=1))
-
-
-def cmd_index(a) -> None:
-    side = write_index(a.description, a.out)
-    print(f"index written: {a.out} ({side['items']} Items, sha256 {side['index_sha256'][:16]}), generated from {side['generated_from']['path']} "
-          f"(sha256 {side['generated_from']['sha256'][:16]}); it is never the record")
-
-
 # ---- self-test ----------------------------------------------------------------------------------------------------
-def selftest() -> int:
-    results = []
-
-    def check(name, ok):
-        results.append((name, bool(ok)))
-
-    def refused(fn, *args, **kw):
-        try:
-            fn(*args, **kw)
-        except Refused as r:
-            return str(r) or "refused"
-        return ""
-    tmp = Path(tempfile.mkdtemp(prefix="stac-selftest-")).resolve()
-    try:
-        data = tmp / "data"
-        data.mkdir()
-        files = []
-        for m in range(1, 4):
-            f = data / f"2025-{m:02d}.csv"
-            f.write_text("time,lat,lon,value\n" + "".join(f"2025-{m:02d}-{d:02d},{30 + m},{-90 - m},{d / 7:.3f}\n" for d in range(1, 11)))
-            files.append(f)
-        col = {"type": "Collection", "stac_version": STAC_VERSION, "stac_extensions": [], "id": "toy-gauges", "description": "a toy record",
-               "license": "other", "extent": {"spatial": {"bbox": [[-93.0, 31.0, -91.0, 33.0]]},
-                                              "temporal": {"interval": [["2025-01-01T00:00:00Z", "2025-03-31T23:59:59Z"]]}},
-               "sf:subject": {"record": "toy"}}
-        items = [make_item(f"toy-2025-{m:02d}", "toy-gauges", dt.date(2025, m, 1), dt.date(2025, m, 10), files[m - 1], tmp / "cat" / "items",
-                           [-90.0 - m, 30.0 + m, -90.0 - m, 30.0 + m], "none", {"sf:count": 10}) for m in range(1, 4)]
-        got = write_description(tmp / "cat", col, items)
-        check("a Collection and its Items, one for each file, with File Info checksums and sizes, are written as static JSON and "
-              "validate against the STAC schemas shipped in pystac, nothing fetched", got["items"] == 3 and not got["ndjson"]
-              and "no schema was fetched" in str(got["validated"]) and (tmp / "cat" / "items" / "toy-2025-02.json").is_file())
-        desc = read_description(tmp / "cat" / "collection.json")
-        a0 = assets_of(desc["items"][0])["data"]
-        check("an asset's checksum is the sha256 of its file, as a sha2-256 multihash, and its href is relative",
-              a0["sha256"] == sha_file(files[0]) and not str(a0["href"]).startswith("/") and a0["size"] == files[0].stat().st_size)
-        bad = json.loads(json.dumps(items[0]))
-        bad["properties"].pop("start_datetime")
-        check("an Item with no datetime and no start is refused by the schema", validate_objects([bad])["problems"])
-        unknown = json.loads(json.dumps(items[0]))
-        unknown["stac_extensions"] = ["https://example.invalid/schema.json"]
-        check("an extension whose schema is not shipped is said to be not validated, and nothing is fetched",
-              any("not validated" in q for q in validate_objects([unknown])["problems"]))
-        check("writing over a folder that holds files is refused", "already holds files" in refused(write_description, tmp / "cat", col, items))
-        many = write_description(tmp / "nd", col, json.loads(json.dumps(items)), ndjson=True)
-        nd = read_description(tmp / "nd" / "collection.json")
-        check("many Items are written as one NDJSON file the Collection links to, and read back the same",
-              many["ndjson"] and [i["id"] for i in nd["items"]] == [i["id"] for i in desc["items"]])
-        meta = to_metadata(desc)
-        check("the description reads into the fresh-data tool's form: subject, items with their dates and counts, files by checksum",
-              meta["meta"]["subject"] == {"record": "toy"} and meta["meta"]["items"][1] == {"id": "toy-2025-02", "start": "2025-02-01",
-                                                                                           "end": "2025-02-10", "count": 10}
-              and {f["name"] for f in meta["meta"]["files"]} == {"2025-01.csv", "2025-02.csv", "2025-03.csv"})
-        cloudy = json.loads(json.dumps(desc))
-        cloudy["items"][0]["properties"]["eo:cloud_cover"] = 12.5
-        check("a property a proposal does not read (a measured value, such as cloud cover) is refused, and left unread when named",
-              "eo:cloud_cover" in refused(to_metadata, cloudy) and to_metadata(cloudy, drop=["eo:cloud_cover"])["stac"]["dropped"] == ["eo:cloud_cover"])
-        q = query_of("toy-gauges", "2025-02-01", None)
-        hit = search(str(tmp / "cat" / "collection.json"), q)
-        check("a query by collection and a time after a cut-off finds the Items after it", coverage(hit["items"])["ids"] == ["toy-2025-02", "toy-2025-03"])
-        box = search(str(tmp / "cat" / "collection.json"), query_of("toy-gauges", None, None, [-92.5, 31.5, -91.5, 32.5]))
-        check("a query with a bounding box keeps only the Items that meet it", coverage(box["items"])["ids"] == ["toy-2025-02"])
-        ndq = search(str(tmp / "nd" / "items.ndjson"), q)
-        check("the same query over NDJSON runs in DuckDB and finds the same Items", coverage(ndq["items"])["ids"] == ["toy-2025-02", "toy-2025-03"]
-              and "DuckDB" in ndq["how"])
-        side = write_index(tmp / "cat" / "collection.json", tmp / "index.parquet")
-        back = read_description(tmp / "index.parquet")
-        check("the stac-geoparquet index is generated from the JSON with DuckDB, read back with its geometry and checksums, and its "
-              "checksums sit beside it", side["items"] == 3 and [i["id"] for i in back["items"]] == ["toy-2025-01", "toy-2025-02", "toy-2025-03"]
-              and back["items"][0]["geometry"]["type"] == "Point" and assets_of(back["items"][0])["data"]["sha256"] == sha_file(files[0])
-              and index_problems(tmp / "index.parquet") == [])
-        (tmp / "cat" / "items" / "toy-2025-03.json").write_text((tmp / "cat" / "items" / "toy-2025-03.json").read_text().replace('"sf:count": 10', '"sf:count": 9'))
-        check("an index whose description changed is stale and said so: it is rebuilt, never trusted", any("has changed since" in q for q in index_problems(tmp / "index.parquet")))
-        con = duck([data])
-        tries = {}
-        for name, sql in (("remote", "SELECT * FROM read_csv('https://example.invalid/x.csv')"), ("install", "INSTALL httpfs"),
-                          ("load", "LOAD httpfs"), ("unlock", "SET enable_external_access = true"), ("outside", f"SELECT * FROM read_csv({sql_text(str(tmp / 'index.parquet.json'))})")):
-            try:
-                con.execute(sql)
-                tries[name] = "ran"
-            except Exception as e:  # noqa: BLE001
-                tries[name] = type(e).__name__
-        inside = con.execute(f"SELECT count(*) FROM read_csv({sql_text(str(files[0]))})").fetchone()[0]
-        con.close()
-        check("the tools' own DuckDB reads what it is given, and cannot read a remote file, install or load an extension, unlock its "
-              "settings or read a file outside what it was given", inside == 10 and all(v != "ran" for v in tries.values()))
-        pq = tmp / "t.parquet"
-        con = duck([tmp])
-        con.execute(f"COPY (SELECT DATE '2025-01-01' + i::INTEGER AS day, 'S' || (i % 3) AS site, i * 0.5 AS v FROM range(40) t(i)) TO {sql_text(str(pq))} (FORMAT parquet)")
-        con.close()
-        tab = parquet_table(pq, lambda n: n == "day", lambda v, c=None: None)
-        check("a Parquet file's date column is read by its statistics and in full, with its text columns",
-              is_parquet(pq) and tab["rows"] == 40 and tab["date_columns"] == ["day"] and tab["row_groups"] and tab["undated"] == 0
-              and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 2, 9) and sorted(tab["text"]["site"]) == ["S0", "S1", "S2"])
-
-        class Fake:
-            def __init__(self, pages):
-                self.pages, self.asked = pages, []
-
-            def open(self, req, timeout=None):
-                self.asked.append((req.get_method(), req.full_url, json.loads(req.data) if req.data else None))
-                return io.BytesIO(json.dumps(self.pages.pop(0)).encode())
-        page2 = {"features": [desc["items"][2]], "links": []}
-        fake = Fake([{"features": [desc["items"][1]], "links": [{"rel": "next", "href": "https://stac.example.invalid/search?page=2", "method": "GET"}]}, page2])
-        api = api_search("https://stac.example.invalid", q, opener=fake)
-        check("a STAC API is asked by its item search, with the query in the body, and its next link followed",
-              coverage(api["items"])["ids"] == ["toy-2025-02", "toy-2025-03"] and fake.asked[0][0] == "POST"
-              and fake.asked[0][2]["collections"] == ["toy-gauges"] and fake.asked[1][0] == "GET")
-        away = Fake([{"features": [], "links": [{"rel": "next", "href": "https://elsewhere.invalid/search"}]}])
-        check("a next link that leaves the API's host is not followed", "leaves its own" in refused(api_search, "https://stac.example.invalid", q, away))
-        hops = {"another scheme": "http://stac.example.invalid/search?page=2", "another port": "https://stac.example.invalid:8443/search?page=2"}
-        check("A5-10: a next link to the same host by another scheme or port is not followed either (" + ", ".join(hops) + ")",
-              all("leaves its own scheme, host or port" in refused(api_search, "https://stac.example.invalid", q,
-                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}, {"features": [], "links": []}])) for h in hops.values()))
-        same = SameOrigin(("https", "stac.example.invalid", None))
-        asked_at = urllib.request.Request("https://stac.example.invalid/search")
-        moved = {}
-        for label, where in (("another host", "https://elsewhere.invalid/x"), ("another scheme", "http://stac.example.invalid/x"),
-                             ("another port", "https://stac.example.invalid:9/x")):
-            try:
-                same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {}, where)
-                moved[label] = "followed"
-            except urllib.error.HTTPError as e:
-                moved[label] = "refused" if "is not followed" in str(e.msg) else "other"
-        check("A5-10: an HTTP redirect from the catalog to another host, scheme or port is not followed; one on its own origin is",
-              set(moved.values()) == {"refused"} and same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {},
-                                                                          "https://stac.example.invalid/search?b=1") is not None)
-        nest = tmp / "nested.parquet"  # A5-02: what the attack hid in a Parquet file, each where the top-level date column did not see it
-        con = duck([tmp])
-        con.execute(f"COPY (SELECT DATE '2024-06-01' AS day, [DATE '2025-03-01'] AS obs_list, {{'t': DATE '2025-05-01', 'v': 4242.4242}} AS reading, "
-                    f"'2025-07-04' AS label, 20200 AS k, MAP {{'2025-08-01': 7.7}} AS m, 1.5 AS v FROM range(2)) TO {sql_text(str(nest))} "
-                    "(FORMAT parquet, KV_METADATA {note: 'SITEB 2025-09-09 value 4242.4242'})")
-        con.close()
-        tab = parquet_table(nest, lambda n: n == "day", lambda v, c=None: None)
-        said_text = "\n".join(tab["texts"])
-        check("A5-02: the fence's reading of a Parquet file holds every column at every depth as text (a list, a struct, a map's keys, a "
-              "text column), the footer's key-value metadata, and every whole number at any depth",
-              all(d in said_text for d in ("2025-03-01", "2025-05-01", "2025-07-04", "2025-08-01", "2025-09-09", "SITEB"))
-              and tab["integers"].get("k") == [20200] and "v" not in tab["integers"])
-
-        # A6-01: a column name that rewrites the fence's query. `d" + "z` beside `d` and a `z` of zeros: pasted between quotes, every
-        # query read `"d" + "z"`, the harmless `d`, in place of the column that holds 2025.
-        inj = tmp / "inj.parquet"
-        con = duck([tmp])
-        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, DATE '2025-03-01' + i::INTEGER AS "d"" + ""z", 0 AS z,
-                    'it''s' AS "q'uote", i * 0.5 AS v FROM range(50) t(i)) TO {sql_text(str(inj))} (FORMAT parquet)""")
-        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, (20150 + i)::INTEGER AS "d"" - ""d"" + ""d", 'x' AS "t"" FROM x --"
-                    FROM range(5) t(i)) TO {sql_text(str(tmp / 'inj2.parquet'))} (FORMAT parquet)""")
-        con.execute(f"""COPY (SELECT DATE '2024-03-01' AS "a{chr(10)}b") TO {sql_text(str(tmp / 'nl.parquet'))} (FORMAT parquet)""")
-        con.close()
-        def read_or_none(f):
-            try:
-                return parquet_table(f, lambda n: False, lambda v, c=None: None)
-            except Refused:
-                return {"date_columns": [], "dated": [(dt.date.min, dt.date.min, 0)], "row_groups": [], "integers": {}, "text": {}}
-        tab = read_or_none(inj)
-        check("A6-01: a column named `d\" + \"z` is read as itself, not as the expression its name spells: the fence sees the 2025 dates "
-              "it holds, in full (the last 2025-04-19) and in its statistics",
-              tab["date_columns"] == ["d", 'd" + "z'] and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 4, 19)
-              and any(g["column"] == 'd" + "z' and str(g["max"]).startswith("2025-04-19") for g in tab["row_groups"]))
-        tab2 = read_or_none(tmp / "inj2.parquet")
-        check("A6-01, variations: a name that spells another expression, and one that spells a comment, are read as the columns they are "
-              "(their whole numbers, their text)", tab2["integers"].get('d" - "d" + "d') == list(range(20150, 20155))
-              and tab2["text"].get('t" FROM x --') == ["x"] and tab["text"].get("q'uote") == ["it's"])
-        check("A6-01: a column name holding a control character (a new line) is refused: the fence reads a column it can name exactly, or "
-              "nothing", "cannot quote it safely" in refused(parquet_table, tmp / "nl.parquet", lambda n: False, lambda v, c=None: None)
-              and sql_ident('a"b') == '"a""b"')
-        import inspect
-        body = inspect.getsource(parquet_table)
-        check("A6-01: no query of the fence's reading of a Parquet file is built from a column's name: columns by position, the path and "
-              "the statistics' column as parameters", "#{pos[" in body and "#{i}" in body and 'f\'"{c}"\'' not in body
-              and '"{n}"' not in body and "sql_text(c)" not in body)
-        whole = tmp / "whole.parquet"
-        con = duck([tmp])
-        con.execute(f"""COPY (SELECT DATE '2024-03-01' + i::INTEGER AS d, (20250301 + i)::DECIMAL(8,0) AS code, (20150 + i)::DOUBLE AS reading,
-                    (20160 + i)::DECIMAL(10,2) AS dec2, [20170.0 + i] AS lst, 0.5 + i AS frac FROM range(20) t(i)) TO {sql_text(str(whole))} (FORMAT parquet)""")
-        con.close()
-        tw = parquet_table(whole, lambda n: n == "d", lambda v, c=None: None)
-        check("A6-08: whole-valued DECIMAL(8,0), DECIMAL(10,2) and DOUBLE values, and whole floats inside a list, are read as whole numbers "
-              "(as dates written as numbers); a value with a fractional part is not",
-              tw["integers"].get("code", [None])[0] == 20250301 and tw["integers"].get("reading", [None])[0] == 20150
-              and tw["integers"].get("dec2", [None])[0] == 20160 and tw["integers"].get("lst", [None])[0] == 20170 and "frac" not in tw["integers"])
-
-        check("a static description that links to the network is refused, not followed", "is local" in refused(_local, tmp / "c.json", "https://x.invalid/i.json"))
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    for name, ok in results:
-        print(("PASS  " if ok else "FAIL  ") + name)
-    good = all(ok for _, ok in results)
-    print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(ok for _, ok in results)} of {len(results)})")
-    return 0 if good else 1
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/stac.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("validate", allow_abbrev=False, help="validate a static description against the schemas shipped with pystac")
-    p.add_argument("path", help="a Collection's or Catalog's JSON, NDJSON of Items, or a stac-geoparquet file")
-    p.set_defaults(fn=cmd_validate)
-    p = sub.add_parser("search", allow_abbrev=False, help="the Items of a description or a STAC API that match a query")
-    p.add_argument("--catalog", required=True, help="a static description (path) or a STAC API (https address)")
-    p.add_argument("--collection", required=True)
-    p.add_argument("--start", default=None, help="the first day, YYYY-MM-DD")
-    p.add_argument("--end", default=None, help="the last day, YYYY-MM-DD")
-    p.add_argument("--bbox", default=None, help="west,south,east,north")
-    p.set_defaults(fn=cmd_search)
-    p = sub.add_parser("index", allow_abbrev=False, help="write the stac-geoparquet index of a description")
-    p.add_argument("--description", required=True)
-    p.add_argument("--out", required=True, help="the index, a .parquet file; its checksums go beside it")
-    p.set_defaults(fn=cmd_index)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")
     return ap
 
@@ -1222,7 +939,6 @@ def main() -> int:
     try:
         if a.cmd == "selftest":
             return selftest()
-        a.fn(a)
     except Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)
         return 2

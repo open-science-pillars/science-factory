@@ -44,73 +44,17 @@ The JSON (`--json`), schema `science-factory/report/v1`:
    "explorations": [the same, with "checks" holding the lead's overclaiming check],
    "totals": {"by_stage", "by_outcome", "seconds_by_stage", "waiting_on_a_person_seconds",
               "models_by_stage", "models_declared", "cost_by_stage" or null, "cost_note",
-              "overclaiming": {"studies", "explorations"}, "checks": {check: {result: n}}}}
+              "overclaiming": {"studies", "explorations"}, "checks": {check: {result: n}}},
+   "timelines": [the timeline of each dataset the workspace's proposals described as STAC, as `openings.py timeline
+                 --json` gives it: {"collection", "periods": [{"item", "start", "end", "state", "records"}], "registry", ...}]}
 """
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
-    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
-    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
-    # hand and last: nothing in that folder is run at start-up.
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -122,27 +66,10 @@ import os  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
 
 
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
 HERE = Path(__file__).resolve().parent
-
-
-def neighbour(name: str):
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py", loader=_SourceOnly(name, str(HERE / f"{name}.py")))
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules[name]
 
 
 waiting = neighbour("waiting")  # it loads the exploring tool, which loads the study tool: one copy of each
@@ -316,7 +243,32 @@ def report(ws: Path, factory: Path) -> dict:
                                                                  "stage; declared by whoever called the tools, like the model, and proven by nothing. "
                                                                  "An event with none adds nothing, so a sum covers only the events that carried one.")
     return {"schema": SCHEMA, "made_at": made_at, "workspace": str(ws), "definition": {"version": stamp.get("version"), "sha256": stamp.get("sha256")},
-            "why_no_score": WHY_NO_SCORE, "studies": st, "explorations": ex, "totals": tot}
+            "why_no_score": WHY_NO_SCORE, "studies": st, "explorations": ex, "totals": tot, "timelines": timelines(ws, factory)}
+
+
+def timelines(ws: Path, factory: Path) -> list:
+    """The timeline of each dataset this workspace's proposals described as STAC (tools/openings.py timeline), one for each
+    description, read from the workspace's records and the registry the definition names, if any."""
+    openings = neighbour("openings")
+    studies = ws / "studies"
+    descs = []
+    for ln in waiting.explore.record_lines(studies / "fresh-data.jsonl") if (studies / "fresh-data.jsonl").is_file() else []:
+        f = studies / str(ln.get("file") or "")
+        try:
+            cat = ((sf.fresh_tool().load(f).get("stac") or {}).get("catalog")) if f.is_file() else None
+        except Exception:  # noqa: BLE001  a proposal that cannot be read names no dataset here
+            cat = None
+        if cat and not str(cat).startswith(("http://", "https://")):
+            d = (f.parent / str(cat)).resolve()
+            if d.is_file() and d not in descs:
+                descs.append(d)
+    out = []
+    for d in descs:
+        try:
+            out.append(openings.timeline(d, [studies], openings.registry_of_definition(factory), "the registry the definition names"))
+        except Exception as e:  # noqa: BLE001  a description or registry that cannot be read is said, not left out
+            out.append({"collection": None, "description": str(d), "periods": [], "registry": "", "says": f"not read: {type(e).__name__}"})
+    return out
 
 
 # ---------------------------------------------------------------- rendering
@@ -344,6 +296,11 @@ def tables(r: dict) -> list:
     out.append(("Each study and exploration", None, ["path", "kind", "stage", "outcome", "time so far or in all", "waiting on a person"],
                 [[x["path"], x["kind"], x["stage"], x["outcome"], span(sum(p["seconds"] for p in x["periods"])) + (" so far" if any(p["so_far"] for p in x["periods"]) else ""),
                   span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"]]))
+    for tl in r.get("timelines") or []:
+        out.append((f"The timeline of {tl.get('collection') or tl['description']}", f"Each period of the dataset, from {tl['registry'] or 'its description'}; "
+                    f"{tl['says']}.", ["period", "Item", "state", "by whom, and how"],
+                    [[f"{p_['start']} to {p_['end']}", p_["item"], p_["state"],
+                      "; ".join(f"{x['state']}: {x['by']}, {x['what']}" for x in p_["records"]) or p_.get("fresh_how", "")] for p_ in tl["periods"]]))
     return out
 
 
@@ -397,105 +354,9 @@ def html_page(r: dict) -> str:
     return "\n".join(parts) + "\n"
 
 
-# ---------------------------------------------------------------- self-test
-def selftest() -> int:
-    results = []
-
-    def check(name: str, ok) -> None:
-        results.append((name, bool(ok)))
-
-    A, XA, person = sf.A, explore.A, "human:throwaway-placeholder"
-    sf.Study.default_model, sf.Study.default_route, sf.PLATFORM_CALL = "selftest-model", sf.PRACTICE, sf._dead_platform
-    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
-        t = Path(t).resolve()
-        ws = t / "ws"
-        (ws / "studies").mkdir(parents=True)
-        empty = report(ws, sf.FACTORY)
-        check("an empty workspace gives a report that counts nothing and still says why it scores nothing",
-              not empty["studies"] and not empty["explorations"] and WHY_NO_SCORE in markdown(empty) and all(v == 0 for v in empty["totals"]["by_outcome"].values()))
-        check("with no cost in any log, the report says plainly that none was recorded", NO_COST in markdown(empty) and empty["totals"]["cost_by_stage"] is None)
-        # a study taken through the opening to its signature, in practice, with a cost on one agent event
-        s = sf._fresh(ws / "studies", "DONE", start=A(id="DONE", question=sf.PLAN["question"], by="agent:coordinating"))
-        s.cost = {"input_tokens": 1000, "output_tokens": 200}
-        sf.cmd_test(s, A(what="known-answers", by="agent:analysis"))
-        s.cost = {"input_tokens": 500, "cost_usd": 0.02}
-        sf.cmd_test(s, A(what="working-data", by="agent:analysis"))
-        s.cost = None
-        sf.cmd_request_lock(s, A(by="agent:coordinating"))
-        sf.cmd_lock(s, A(by=person, evidence=sf.URL, local_practice=True))
-        sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
-        (t / "finding.md").write_text(sf.PRACTICE_WORDS + "\n\nThe gain clearly holds.\n")
-        sf.cmd_attach(s, A(by="agent:analysis", file=str(t / "finding.md")))
-        (t / "v.md").write_text("APPROVE")
-        sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(t / "v.md")))
-        sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=sf._posted(s), comment=None, evidence=None))
-        sf.cmd_signature(s, A(by=person, evidence=sf.URL, decision="signed", anchor=sf._posted(s), comment=None, local_practice=True))
-        # a study refuted, and a study closed before any opening
-        r = sf._fresh(ws / "studies", "REFUTED", start=A(id="REFUTED", question=sf.PLAN["question"], by="agent:coordinating"))
-        (r.d / "toy.py").write_text((r.d / "toy.py").read_text().replace('json.dump({"value": 1.02}, open(out, "w"))', 'json.dump({"value": 1.5}, open(out, "w"))', 1))
-        sf.cmd_test(r, A(what="known-answers", by="agent:analysis"))
-        sf.cmd_test(r, A(what="working-data", by="agent:analysis"))
-        sf.cmd_lock(r, A(by=person, evidence=sf.URL, local_practice=True))
-        sf.cmd_open_held_out(r, A(test="held-out", by="agent:coordinating", local_practice=True))
-        early = sf._fresh(ws / "studies", "EARLY", start=A(id="EARLY", question=sf.PLAN["question"], by="agent:coordinating"))
-        sf.cmd_close(early, A(by="agent:coordinating", outcome="answered-by-existing-knowledge", cite="https://example.invalid/finding", comment=None))
-        pending = sf._fresh(ws / "studies", "PENDING", start=A(id="PENDING", question=sf.PLAN["question"], by="agent:coordinating"))
-        sf.cmd_test(pending, A(what="known-answers", by="agent:analysis"))
-        sf.cmd_test(pending, A(what="working-data", by="agent:analysis"))
-        sf.cmd_request_lock(pending, A(by="agent:coordinating"))
-        # explorations: one waiting on a so what, one ended as a lead noted
-        x1 = waiting._exploration_to_review(t, ws, "X1")
-        x2 = waiting._exploration_to_review(t, ws, "X2")
-        explore.cmd_so_what(x2, XA(by=person, answer="not-interesting", reason="a shared source of error explains it",
-                                   read_lead=sf.sha_file(x2.d / "lead.json"), local_practice=True))
-        rep = report(ws, sf.FACTORY)
-        by = rep["totals"]["by_outcome"]
-        check("studies and explorations are counted by outcome: supported, refuted, stopped, no outcome yet, and a lead noted",
-              (by["supported"], by["refuted"], by["stopped"], by["lead noted (not interesting)"], by["no outcome yet"]) == (1, 1, 1, 1, 2))
-        check("and by stage", rep["totals"]["by_stage"].get("exploring: so-what") == 1 and rep["totals"]["by_stage"].get("confirming: lock") == 1
-              and rep["totals"]["by_stage"].get("confirming: closed") == 1)
-        done = next(x for x in rep["studies"] if x["id"] == "DONE")
-        check("a study's periods run in the order of its stages, each from its first event, and the last says so far",
-              [p["stage"] for p in done["periods"]] == ["ask and plan", "test", "lock (waiting on people)", "open", "review", "signature (waiting on people)",
-                                                       "learn and close"] and done["periods"][-1]["so_far"] and not done["periods"][0]["so_far"])
-        check("the time waiting on a person is the lock and the signature requests' time, and nothing else",
-              done["waiting_on_a_person_seconds"] == sum(p["seconds"] for p in done["periods"] if p["stage"].endswith("(waiting on people)")))
-        check("the models recorded at each stage are counted, and the definition's declared models are shown beside them",
-              done["models"]["test"] == {"selftest-model": 2} and set(rep["totals"]["models_declared"]) == {"analysis", "coordinating", "curating", "review"})
-        check("the cost declared on agent events is summed by stage, and only those events count",
-              done["cost"] == {"test": {"input_tokens": 1500, "output_tokens": 200, "cost_usd": 0.02}}
-              and rep["totals"]["cost_by_stage"] == {"study: test": {"input_tokens": 1500, "output_tokens": 200, "cost_usd": 0.02}}
-              and "proven by nothing" in rep["totals"]["cost_note"])
-        check("the overclaiming warning of the finding is counted", done["overclaiming"] >= 1 and rep["totals"]["overclaiming"]["studies"] >= 1)
-        check("every check of the definition is summarised by result, pending kept apart from pass",
-              "chain-of-custody" in rep["totals"]["checks"] and sum(rep["totals"]["checks"]["chain-of-custody"].values()) == len(rep["studies"])
-              and "overclaiming-in-leads" in rep["totals"]["checks"])
-        x1r = next(x for x in rep["explorations"] if x["id"] == "X1")
-        check("an exploration waiting on a so what counts its time waiting, up to now", x1r["stage"] == "so-what" and x1r["outcome"] == "no outcome yet"
-              and x1r["periods"][-1]["so_far"])
-        md = markdown(rep)
-        check("the Markdown says first why it scores nothing, and has no score or ranking in it",
-              md.splitlines()[2] == WHY_NO_SCORE and "rank" not in md.replace(WHY_NO_SCORE, "").lower() and "score" not in md.replace(WHY_NO_SCORE, "").lower())
-        page = html_page(rep)
-        check("the HTML page is one file: no script, no link to anything, its figures as tables", page.startswith("<!DOCTYPE html>") and "<script" not in page
-              and "href=" not in page and "src=" not in page and page.count("<table>") == len(tables(rep)) - sum(1 for h in tables(rep) if not h[3]))
-        cli = sf.subprocess.run([sys.executable, str(Path(__file__).resolve()), "--workspace", str(ws), "--json"], capture_output=True, text=True,
-                                env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN")})
-        got = json.loads(cli.stdout) if cli.returncode == 0 else {}
-        check("the command prints the JSON its docstring documents", got.get("schema") == SCHEMA
-              and set(got) == {"schema", "made_at", "workspace", "definition", "why_no_score", "studies", "explorations", "totals"})
-        out, page_file = t / "report.md", t / "report.html"
-        cli = sf.subprocess.run([sys.executable, str(Path(__file__).resolve()), "--workspace", str(ws), "--out", str(out), "--html", str(page_file)],
-                                capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")})
-        check("--out and --html write the two files, and nothing is written into the workspace",
-              cli.returncode == 0 and out.read_text().startswith("# What this workspace did") and "<table>" in page_file.read_text()
-              and not list(ws.glob("report*")))
-        _ = x1
-    failed = [n for n, ok in results if not ok]
-    for n, ok in results:
-        print(("PASS  " if ok else "FAIL  ") + n)
-    print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
-    return 0 if not failed else 1
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/report.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def main() -> int:

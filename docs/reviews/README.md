@@ -50,7 +50,7 @@ A reviewer who had not built the tools, on a private copy, every success shown b
 | R1-06 | T-S4, serious | `check-drafts --checker` ran any file and let it say PASS | Fixed: a checker runs only when its checksum is pinned in `factory/checkers.yaml` | `knowledge.py`: the checks of a checker that is not pinned |
 | R1-07 | T-S5, serious | `correct` reversed a lead's meaning after its review | Fixed: any correction after a review undoes the review | `explore.py`: "a correction made after the review is taken, and says the lead must be reviewed again" |
 | R1-08 | T-M1, minor | The lead's number check was easy to slip with other spellings | Fixed for the forms the tool lists | `explore.py`: "a number no look printed is refused in every form it can be written" |
-| R1-09 | T-M2, minor | `import` wrote an unsigned page over a signed one | Fixed: refused whole | `knowledge.py`: the import checks |
+| R1-09 | T-M2, minor | `import` wrote an unsigned page over a signed one | Fixed: refused whole. Removed with the command at definition 0.27.0 (nothing used it; a base is taken by reference now) | none: removed with the command |
 | R1-10 | T-M3, minor | A draft's source need not exist | Fixed for paths; an address is declared, not fetched | `knowledge.py`: "a draft whose source is a path with no file there is refused" |
 | R1-11 | T-M4, minor | `recheck` missed a file a look read without naming it | Fixed: such a file is declared with `--also-reads` and pinned | `explore.py`: "a recheck is refused when a file the look read without naming it has changed" |
 | R1-12 | T-M5, minor | A log rewritten with every hash right checks out alone | Partly fixed: in git a rewrite after a commit fails the log check; finished in R3-05 | `explore.py`: the committed-log checks; see R3-05 |
@@ -126,7 +126,7 @@ A red-team agent that built none of the tools and made none of the earlier fixes
 | R5-08 | A5-08, minor | Outputs on a markdown cell survived the strip | Fixed: outputs come off every kind of cell | `explore.py`: "A5-08" |
 | R5-09 | A5-09, minor | A private member's unparsable pin was quoted on a public hub page by the parser's message | Fixed: a reason is in the hub's own words (the line number only), and a private member's file is never quoted | `hub.py`: "A5-09" |
 | R5-10 | A5-10, minor | The opening checked the catalog's coverage only; a redirect or a `next` link left the catalog's origin; the hub's catalog took any file as an opening's record | Fixed: the opening asks for the Items the lock bound and refuses, unused, one gone or republished; redirects and `next` links stay on one scheme, host and port; the opening link must be the registry's record. A catalog that lies about coverage is a stated limit (list 4) | `openings.py`, `stac.py`, `hub.py`: "A5-10" (five checks) |
-| R5-11 | A5-11, minor | `recheck` of a look logged without `ran_in` ran with the kernel fence off | Fixed: it runs in the fence, in a copy without the log, and is refused where the fence cannot be put up | `explore.py`: "A5-11" (two checks) |
+| R5-11 | A5-11, minor | `recheck` of a look logged without `ran_in` ran with the kernel fence off | Fixed: it ran in the fence, in a copy without the log. Since definition 0.28.0 such a recheck is refused and runs nothing, fence or not (no older log must stay readable) | `explore.py`: "A5-11" (two checks) |
 
 ## R6: the sixth independent attack
 

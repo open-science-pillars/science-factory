@@ -1,0 +1,577 @@
+# Part of tools/sf.py: the start, a plan's steps run fenced, the tests and rehearsals, the definition's stamp. Not a tool and not a module of its own: sf.py runs this file from its source
+# text in its own globals at the place it stood (`_part("steps")`), so every name here is the tool's and the tool's are its.
+
+# ---- commands -----------------------------------------------------------
+def cmd_start(study: Study, a) -> None:
+    if study.log.exists():
+        raise Refused("this study is already started")
+    if not str(a.question).strip().endswith("?"):
+        raise Refused("the question is not a question: `--question` is one sentence ending in a question mark")
+    asked_by = getattr(a, "asked_by", None)
+    if asked_by and (not ACTOR.fullmatch(asked_by) or not asked_by.startswith("human:") or asked_by.lower() in PLACEHOLDER_ACTORS):
+        raise Refused("`--asked-by` names the person who asked, as human:<id>")
+    data = {"id": a.id, "question": a.question}
+    request = getattr(a, "request", None)
+    src = Path(request).resolve() if request else None
+    if src is not None and not src.is_file():
+        raise Refused(f"the request file {request} does not exist")
+    release = release_at_start(study, a, src)
+    study.d.mkdir(parents=True, exist_ok=True)
+    if src is not None:
+        if src.is_relative_to(study.d):
+            dest = src
+        else:
+            dest = study.d / "request.md"  # the request the study answers is kept inside the study
+            if dest.exists() and sha_file(dest) != sha_file(src):
+                raise Refused("the study already holds a different request.md; start with `--request` on that file, or remove it")
+            shutil.copyfile(src, dest)
+        data["request"] = {"file": dest.relative_to(study.d).as_posix(), "sha": sha_file(dest)}
+        figs = exploration_figures_beside(src)
+        if figs:  # a request from an exploration's hand-over brings the exploration's figures, bound here by checksum
+            (study.d / "exploration-figures").mkdir(exist_ok=True)
+            for f in figs:
+                shutil.copyfile(src.parent / f["file"], study.d / "exploration-figures" / Path(f["file"]).name)
+            data["exploration_figures"] = [{**f, "file": f"exploration-figures/{Path(f['file']).name}"} for f in figs]
+        if (src.parent / "hand-over.json").is_file() and (src.parent.parent / "exploration-log.jsonl").is_file():
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                ho = json.loads((src.parent / "hand-over.json").read_text())
+                data["from_exploration"] = {"id": ho.get("from"), "path_from_study": os.path.relpath(src.parent.parent, study.d)}
+    if asked_by:
+        data["asked_by"] = asked_by
+    if release:
+        data["release"] = release
+    for sub in ("receipts", "notes", "verdicts", "data"):
+        (study.d / sub).mkdir(exist_ok=True)
+    study.append(a.by, "study.started", data)
+    print(f"started {a.id}" + (f" (request {data['request']['file']}, sha256 {data['request']['sha'][:12]})" if src else "")
+          + (f". The {release_in_words(release)}; taken from {release['from']}" if release else ""))
+
+
+def exploration_figures_beside(request: Path) -> list:
+    """The figures an exploration's hand-over put beside the request (hand-over/figures.json), each checked against
+    its checksum: [{file (from the hand-over folder), sha256, look, caption}]. Empty when the request is not a hand-over."""
+    listing = Path(request).parent / "figures.json"
+    if Path(request).name != "request.md" or not listing.is_file() or not (Path(request).parent / "hand-over.json").is_file():
+        return []
+    try:
+        figs = json.loads(listing.read_text())["figures"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Refused("the hand-over's figures.json cannot be read; hand the exploration over again")
+    for f in figs:
+        if not re.fullmatch(r"figures/[A-Za-z0-9][A-Za-z0-9_.-]*", str(f.get("file"))) or sha_file(Path(request).parent / f["file"]) != f.get("sha256"):
+            raise Refused(f"the hand-over's figure {f.get('file')} is not the picture the exploration kept (its checksum differs); hand it over again")
+    return figs
+
+
+def figures_for_the_lock(study: Study, plan: dict, ev: list, bound_events: list) -> list:
+    """Every figure the people locking are asked to look at: the exploration's (bound at the start), then each test's and
+    rehearsal's from the run the lock binds. Each {file, sha256, caption, by}; a picture changed since it was kept is refused."""
+    out = []
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    for f in (start["data"].get("exploration_figures") or []) if start else []:
+        out.append({"file": f["file"], "sha256": f["sha256"], "caption": f["caption"], "by": f"the exploration's {f['look']}"})
+    for e in bound_events:
+        who = TEST_NAMES.get(e["data"].get("test"), "") or f"the rehearsal {e['data'].get('id')}"
+        for f in e["data"].get("figures") or []:
+            out.append({"file": f["file"], "sha256": f["sha256"], "caption": f["shows"], "by": who})
+    for f in out:
+        if sha_file(study.d / f["file"]) != f["sha256"]:
+            raise Refused(f"the figure {f['file']} is not the picture that was kept when it was drawn (its checksum differs): a person "
+                          "is shown what the step drew, so run the step again")
+    return out
+
+
+def figures_in_words(figs: list, up: str = "../") -> list:
+    """The figures as Markdown a pull request shows: each picture, with its caption from the step that drew it."""
+    if not figs:
+        return ["No figure was drawn: neither the exploration's looks nor the plan's steps kept one. A number can agree with a claim "
+                "that a picture would show to be wrong; ask for a figure if one would help.", ""]
+    out = [f"Look at each figure yourself before you approve. Do not take the captions, or anyone's \"good agreement\", for it: "
+           f"{len(figs)} figure(s), each bound by checksum in the manifest.", ""]
+    for i, f in enumerate(figs, 1):
+        if str(f["file"]).endswith(".html"):  # a notebook's exported page: an interactive figure, opened in a browser
+            out += [f"[Open the notebook page: {f['caption']}]({up}{f['file']})", "",
+                    f"*Figure {i}, an interactive notebook page exported by {f['by']} (sha256 {f['sha256'][:12]}): {f['caption']}. Download it "
+                    "and open it in a browser (GitHub shows its source); it loads marimo's page code from a public site, and the outputs are "
+                    "inside the file. It is a second run of the notebook, as marimo draws its page: it may show what the look never printed, "
+                    "so nothing on it is quotable.*", ""]
+            continue
+        out += [f"![{f['caption']}]({up}{f['file']})", "", f"*Figure {i}, drawn by {f['by']} (sha256 {f['sha256'][:12]}): {f['caption']}*", ""]
+    return out
+
+
+def request_of(ev: list) -> dict | None:
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    return start["data"].get("request") if start else None
+
+
+def checked_plan(study: Study) -> dict:
+    plan = study.plan()
+    problems = check_plan(plan, study)
+    if problems:
+        raise Refused("the analysis plan does not pass its check: " + "; ".join(problems))
+    return plan
+
+
+def cmd_check_plan(study: Study, a) -> None:
+    problems = check_plan(study.plan(), study)
+    for x in problems:
+        print("plan check:", x)
+    if problems:
+        raise Refused(f"{len(problems)} problem(s) in the analysis plan")
+    note_held_out(study, study.plan(), study.events())  # in a started study: what is held out goes on record, or a change is refused
+    print("plan check: the analysis plan is complete")
+
+
+def passed_names(passes=()) -> list:
+    """The names of the variables a command is given: the short list and every UV_ variable, where the caller
+    has them set, and the names its plan step lists. The three PYTHON settings are added when it runs."""
+    names = {k for k in os.environ if k in PASSED_ON or k.startswith("UV_")}
+    names |= {k for k in passes or () if k in os.environ}
+    return sorted(n for n in names if not n.upper().startswith(("PYTHON", "SF_")))
+
+
+def given_names(passes=()) -> list:
+    """The names of the variables a command of a plan runs under: the fixed list the tool builds for every script
+    (tools/fence.py, `minimal_environment`) and the names its plan step lists. Nothing else of the caller's arrives."""
+    built = fence.minimal_environment(Path("/"), sys.executable, mark=("SF_INSIDE_A_STEP", "1"))
+    return sorted({*built, *(k for k in passes or () if k in os.environ and not k.upper().startswith(("PYTHON", "SF_")))})
+
+
+def not_set(step: dict) -> list:
+    return [n for n in step.get("passes_environment") or [] if n not in os.environ]
+
+
+NOT_COPIED = ("study-log.jsonl", "scorecard.json", "curation-list.json")  # what a command of a plan is never shown
+NOT_COPIED_FOLDERS = ("notes", "verdicts", ".git", "__pycache__")
+RUNS = []  # how each command of this process ran, newest last: what the event of its test, rehearsal or opening records
+
+
+def how_it_ran(since: int = 0) -> dict:
+    """What the log records about how the commands of one step ran: whether the kernel fence was applied and
+    tried for each, what a command could read and write, and anything it left running."""
+    runs = RUNS[since:]
+    if not runs:
+        return {"commands": 0}
+    worst = fence.KERNEL if all(r["confined"] == fence.KERNEL for r in runs) else fence.SCRATCH_ONLY
+    return {"commands": len(runs), "confined": worst, "interpreter": runs[-1].get("interpreter"),
+            "fence": runs[-1].get("fence"), "processes_ended": sum(r.get("ended", 0) for r in runs),
+            "launcher_settings": runs[-1].get("settings") or {}, "interpreter_file": runs[-1].get("interpreter_file")}
+
+
+def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
+    """Run one command of the plan the way a look is run (tools/fence.py): in a scratch copy of the study, with an
+    interpreter prepared beforehand, an environment the tool builds (a fixed short list and the names the plan
+    step lists under `passes_environment`), the kernel fence where the machine has one, and nothing left running
+    afterwards. The command can read its scratch copy, the folders of the files the lock binds and the system's
+    folders; it can write its scratch copy. It is never shown the study log, the notes or the verdicts, and it
+    cannot read the tools. What it wrote is brought back into the study afterwards, except a change to a file the
+    tool keeps, which fails the run. There is no input to read."""
+    try:
+        launcher, script = launch(argv)
+        if launcher is None:
+            return 126
+        at = [str(w) for w in argv].index(script, 1)
+        scratch = fence.make_scratch("sf-step-")
+    except (ValueError, OSError):
+        return 127
+    work = scratch / "work" / "study"
+    try:
+        shutil.copytree(study.d, work, symlinks=True,
+                        ignore=lambda folder, names: [n for n in names if (Path(folder) == study.d and (n in NOT_COPIED or n in NOT_COPIED_FOLDERS))
+                                                      or n == "__pycache__"])
+        before = {}
+        for base, dirs, files in os.walk(work):
+            for name in files + [d for d in dirs if (Path(base) / d).is_symlink()]:
+                q = Path(base) / name
+                before[q.relative_to(work).as_posix()] = os.readlink(q) if q.is_symlink() else sha_file(q)
+        try:
+            ready = fence.prepare_interpreter([str(w) for w in argv[:at]], study.word(script, plan), scratch / "private",
+                                              pin=scripts_pin(), untrusted=[study.d, work])
+        except fence.Cannot as why:
+            print(f"this command was not run: {why}", file=sys.stderr)
+            return 127
+        words = [ready["python"], *[study.expand(t, plan, study_dir=work) for t in argv[at:]]]
+        read = list(ready["read"]) + [str(scratch / "private")]
+        for key in study.code_hashes(plan):  # what the lock binds is what the command may read: a script's folder, or one file
+            if key.startswith("("):
+                continue
+            f = study.word(key, plan)
+            if f.resolve().is_relative_to(study.d):
+                continue
+            read.append(str(f.resolve().parent if f.suffix in IMPORTABLE else f.resolve()))
+        env = fence.minimal_environment(scratch, ready["python"], {k: os.environ[k] for k in passes or () if k in os.environ
+                                                                    and not k.upper().startswith(("PYTHON", "SF_"))},
+                                        mark=("SF_INSIDE_A_STEP", study.d.name))
+        never = [str(p) for p in (study.log, TOOL) if not any(Path(p).resolve().is_relative_to(Path(r).resolve()) for r in read)]
+        try:
+            ran = fence.run_fenced(words, work, env, scratch, read, [str(scratch / s) for s in ("work", "tmp", "cache", "home")],
+                                   never_read=never, never_write=[str(study.d)], inherit=True)
+        except fence.Cannot as why:
+            print(f"this command was not run: {why}", file=sys.stderr)
+            return 127
+        code = ran["code"]
+        RUNS.append({"confined": ran["confined"], "fence": ran["fence"], "ended": ran["ended"], "interpreter": ready["how"],
+                     "settings": ready["settings"], "interpreter_file": ready.get("interpreter")})
+        if ran["not_run"]:
+            print("this command was not run: this machine has a kernel fence and it could not be put up or did not hold ("
+                  + str(ran["fence"].get("why_not")) + ")", file=sys.stderr)
+            return code or 120
+        if ran["left_alive"]:
+            print(f"this command left {ran['left_alive']} process(es) running that could not be ended; the run is a failure", file=sys.stderr)
+            code = code or 97
+        if ran["fence"].get("tools_changed"):
+            print("this command ran without a kernel fence, and what the tools run from changed while it ran ("
+                  + ", ".join(ran["fence"]["tools_changed"][:4]) + "); the run is a failure", file=sys.stderr)
+            code = code or 98
+        kept = []
+        after = set()
+        for base, dirs, files in os.walk(work):
+            dirs.sort()
+            for name in sorted(files) + [d for d in dirs if (Path(base) / d).is_symlink()]:
+                q = Path(base) / name
+                rel = q.relative_to(work).as_posix()
+                after.add(rel)
+                now = os.readlink(q) if q.is_symlink() else sha_file(q)
+                if before.get(rel) == now:
+                    continue
+                if rel in PROTECTED or rel.split("/")[0] in PROTECTED_FOLDERS + ACT_FOLDERS:
+                    kept.append(rel)
+                    continue
+                dest = study.d / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if dest.is_symlink() or dest.is_file():
+                    dest.unlink()
+                if q.is_symlink():
+                    os.symlink(now, dest)
+                else:
+                    shutil.copyfile(q, dest)
+        for rel in sorted(set(before) - after):  # what the command removed is removed, unless the tool keeps it
+            if rel in PROTECTED or rel.split("/")[0] in PROTECTED_FOLDERS + ACT_FOLDERS:
+                kept.append(rel)
+            else:
+                with contextlib.suppress(OSError):
+                    (study.d / rel).unlink()
+        if kept:
+            print("this command changed files the tool keeps (" + ", ".join(kept[:5]) + "); they were left as they stood and the "
+                  "run is a failure", file=sys.stderr)
+            code = code or 94
+        return code
+    except OSError as failure:
+        print(f"this command was not run: {failure}", file=sys.stderr)
+        return 127
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def runnable(study: Study, plan: dict, argv: list) -> bool:
+    first = study.expand(argv[0], plan)
+    return bool(shutil.which(first) or (study.d / first).is_file())
+
+
+def early_data(study: Study, plan: dict, ev: list) -> list:
+    """Held-out data sitting in the study before its opening: every held-out test's own data path is watched."""
+    out = []
+    for t in HELD_OUT_TESTS:
+        spec = plan["tests"].get(t)
+        if spec and not any(e["kind"] == "opening.started" and e["data"]["test"] == t for e in ev):
+            rel = spec.get("data") or plan["data"]["held_out"]["path"]
+            if study.path(rel).exists():
+                out.append(rel)
+    return out
+
+
+def figures_declared(step) -> list:
+    """The figures a test or a rehearsal declares, as {file, shows}: what a person will be asked to look at."""
+    figs = step.get("figures") if isinstance(step, dict) else None
+    return [f for f in figs if isinstance(f, dict) and is_text(f.get("file"))] if isinstance(figs, list) else []
+
+
+def figures_problems(where: str, step: dict) -> list:
+    if "figures" not in step:
+        return []
+    figs = step["figures"]
+    if not isinstance(figs, list) or not figs:
+        return [f"`{where}.figures`: a list of {{file: figures/name.svg, shows: what the picture shows, in words}}"]
+    p = []
+    for f in figs:
+        if not isinstance(f, dict) or set(f) != {"file", "shows"} or not is_text(f.get("file")) or len(str(f.get("shows") or "").split()) < 3:
+            p.append(f"`{where}.figures`: each entry is {{file: figures/name.svg, shows: what the picture shows, in words}}")
+        elif Path(str(f["file"])).suffix.lower() not in PICTURES:
+            p.append(f"`{where}.figures`: `{f['file']}` is not a picture a person can look at ({', '.join(PICTURES)})")
+    return p
+
+
+def figures_drawn(study: Study, step: dict) -> tuple:
+    """(the declared figures that exist, each {file, sha256, shows}; the declared figures that do not)."""
+    have, missing = [], []
+    for f in figures_declared(step):
+        sha = sha_file(study.path(f["file"]))
+        (have.append({"file": f["file"], "sha256": sha, "shows": " ".join(str(f["shows"]).split())}) if sha else missing.append(f["file"]))
+    return have, missing
+
+
+def clear_outputs(study: Study, step: dict) -> Path | None:
+    """Remove what a step is about to write, so a pass is a receipt this run wrote and nothing left behind
+    can steer it."""
+    rp = study.path(step["receipt"]) if step.get("receipt") else None
+    for f in ([rp] if rp else []) + [study.path(w) for w in step.get("writes") or []] + [study.path(g["file"]) for g in figures_declared(step)]:
+        if f.is_file() or f.is_symlink():
+            f.unlink()
+    return rp
+
+
+def run_step(study: Study, plan: dict, argvs: list, passes=()) -> tuple:
+    """Run the commands of one test or rehearsal, then look at what they did to the code identity:
+    (exit code, what went wrong or None, the identity afterwards). A step that leaves behind a file its own
+    command names, without the plan declaring it under `writes`, would change the identity every later step is
+    held to; so would a step that rewrites something it is tested on. Either fails the run, in words."""
+    before = study.code_hashes(plan)
+    code = 0
+    for argv in argvs:
+        code = run_argv(study, plan, argv, passes)
+        if code != 0:
+            break
+    after = study.code_hashes(plan)
+    problem = None
+    if code == 0:
+        new = sorted(k for k in after if k not in before)
+        changed = sorted(k for k in before if after.get(k) != before[k])
+        if new:
+            code, problem = 94, ("this run wrote files that its own command names and the plan does not declare ("
+                                 + ", ".join(new) + "): list them under `writes` for this step, and the tool will remove "
+                                 "them before each run and keep them out of the locked code")
+        elif changed:
+            code, problem = 94, ("this run changed files that are locked with the code (" + ", ".join(changed)
+                                 + "): a step does not write to what it is tested on")
+    return code, problem, after
+
+
+def cmd_test(study: Study, a) -> None:
+    if a.what not in FREE_TESTS:
+        raise Refused(f"`{a.what}` is not a test that runs before the lock (known-answers or working-data); "
+                      "held-out data is run only by `open-held-out`")
+    plan = checked_plan(study)
+    if early_data(study, plan, study.events()):
+        raise Refused("held-out data is present in the workspace before any opening; testing stops here")
+    note_held_out(study, plan, study.events())
+    fenced = release_step_problems(study, plan, study.events())
+    if fenced:
+        raise Refused("under the release set aside, this test is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past the "
+                      "cut-off, as a look is not. Nothing was run")
+    spec = plan["tests"][a.what]
+    untested = promoted_untested(study, plan)
+    if untested:
+        raise Refused("the plan uses promoted methods whose own known-answer tests have not passed in this study on this plan and code: "
+                      + ", ".join(untested) + ". Nothing was run")
+    if not_set(spec):
+        raise Refused(f"the plan passes {', '.join(not_set(spec))} to this test (`passes_environment`) and it is not set in "
+                      "the environment; set it and run again. Nothing was run")
+    passes = spec.get("passes_environment") or ()
+    rp = clear_outputs(study, spec)  # a pass is a receipt this run wrote, never one left behind
+    mark = len(RUNS)
+    code, problem, identity = run_step(study, plan, [spec["command"]], passes)
+    if code == 0 and not rp.is_file():
+        code = 96  # exit 0 and no receipt is not a pass
+    drawn, undrawn = figures_drawn(study, spec)
+    if code == 0 and undrawn:
+        code, problem = 94, "the plan declares figures this test did not draw: " + ", ".join(undrawn)
+    study.append(a.by, "test.run", {"test": a.what, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
+                                    "code": identity, "receipt_sha": sha_file(rp), "problem": problem,
+                                    "env": env_stamp(study, plan), "env_names": given_names(passes),
+                                    "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark)})
+    name = TEST_NAMES.get(a.what, a.what)
+    print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
+    if code != 0:
+        raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
+
+
+def rule_fields(plan: dict) -> list:
+    out = []
+    for r in plan["rules"]:
+        for c in list(r["supported_if"]) + [c for g in r["refuted_if"] for c in g]:
+            out.append((r["id"], c["field"]))
+    return out
+
+
+def unresolved(plan: dict, receipt) -> list:
+    """Rule fields a receipt does not carry as finite numbers."""
+    bad = []
+    for rid, field in rule_fields(plan):
+        try:
+            ok = is_num(dig(receipt, field))
+        except (KeyError, TypeError):
+            ok = False
+        if not ok:
+            bad.append(f"{rid}: {field}")
+    return bad
+
+
+def cmd_rehearse(study: Study, a) -> None:
+    """A rehearsal on working data of something the opening depends on
+    (its fetch path, the form of the finding), so the one opening is not
+    spent discovering that it never worked."""
+    plan = checked_plan(study)
+    reh = next((r for r in plan.get("rehearsals") or [] if r["id"] == a.id), None)
+    if not reh:
+        raise Refused(f"no rehearsal `{a.id}` is in the plan")
+    untested = promoted_untested(study, plan, but=a.id)
+    if untested:
+        raise Refused("the plan uses promoted methods whose own known-answer tests have not passed in this study on this plan and code: "
+                      + ", ".join(untested) + ". Nothing was run")
+    if early_data(study, plan, study.events()):
+        raise Refused("held-out data is present in the workspace before any opening; testing stops here")
+    note_held_out(study, plan, study.events())
+    fenced = release_step_problems(study, plan, study.events())
+    if fenced:
+        raise Refused("under the release set aside, this rehearsal is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past "
+                      "the cut-off, as a look is not. Nothing was run")
+    if not_set(reh):
+        raise Refused(f"the plan passes {', '.join(not_set(reh))} to this rehearsal (`passes_environment`) and it is not set "
+                      "in the environment; set it and run again. Nothing was run")
+    passes = reh.get("passes_environment") or ()
+    rp = clear_outputs(study, reh)
+    mark = len(RUNS)
+    absent = [str(n) for n in reh.get("needs") or [] if not study.word(n, plan).is_file()]
+    if absent:  # what the rehearsal needs is not there: nothing is run, and the attempt is logged as a failure
+        code, problem, identity = 93, "the rehearsal needs these files and they do not exist: " + ", ".join(absent), study.code_hashes(plan)
+    else:
+        code, problem, identity = run_step(study, plan, reh["steps"], passes)
+    if code == 0 and rp is not None:
+        try:
+            missing = unresolved(plan, json.loads(rp.read_text()))
+        except (OSError, ValueError):
+            missing = ["no readable receipt"]
+        if missing:
+            code, problem = 95, "the rehearsal receipt lacks rule fields: " + ", ".join(missing)
+    drawn, undrawn = figures_drawn(study, reh)
+    if code == 0 and undrawn:
+        code, problem = 94, "the plan declares figures this rehearsal did not draw: " + ", ".join(undrawn)
+    study.append(a.by, "rehearsal.run", {"id": a.id, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
+                                         "code": identity, "receipt_sha": sha_file(rp) if rp else None,
+                                         "problem": problem, "env": env_stamp(study, plan),
+                                         "env_names": given_names(passes),
+                                         "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark)})
+    print(f"rehearsal {a.id}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
+    if code != 0:
+        raise Refused(f"rehearsal {a.id} did not pass")
+
+
+def need_person(a, what: str) -> None:
+    if not str(a.by).startswith("human:"):
+        raise Refused(f"{what} is a person's act; the actor must be human:<id>")
+    if str(a.by).lower() in PLACEHOLDER_ACTORS:
+        raise Refused(f"`{a.by}` is the placeholder from the documents; give the person's own id, such as human:jdoe")
+    if not evidence_ok(a.evidence):
+        raise Refused(f"{what} needs --evidence: the https URL of the person's approving review or comment, host name "
+                      "and all (https://.../pull/N is a placeholder), because an actor name typed at a prompt proves nothing")
+
+
+def definition_tool():
+    """The validator, loaded from beside this file by its path: it knows how a definition tree is read and
+    what its checksum is, so the lock, `status` and the scorecard name a definition the same way it does."""
+    if "check_factory" not in sys.modules:
+        import importlib.util
+        spec = _source_spec("check_factory", TOOL.parent / "check_factory.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["check_factory"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["check_factory"]
+
+
+def definition_of(root: Path) -> dict:
+    """The root file of a definition tree, read. Refuses a folder that holds none, and a schema this tool does not know."""
+    fy = Path(root) / "factory.yaml"
+    try:
+        spec = yaml.safe_load(fy.read_text())
+    except (OSError, yaml.YAMLError):
+        spec = None
+    if not isinstance(spec, dict) or not isinstance(spec.get("procedure"), dict):
+        raise Refused(f"{root} is not a factory's definition: it has no factory.yaml with a `procedure` (the definition is a folder "
+                      "rooted at factory.yaml; `tools/check_factory.py` says what is wrong with one)")
+    if spec.get("schemaVersion") not in definition_tool().SCHEMAS:
+        raise Refused(f"the definition at {root} says schema version `{spec.get('schemaVersion')}`, which this study tool does not know")
+    return spec
+
+
+def scripts_pin(root: Path | None = None) -> dict:
+    """What every script the tools run is started with, as the definition pins it (factory.yaml, `scripts`): the Python
+    version and the package index, and where the pin came from. A definition that pins none gets the fence's own default,
+    and the receipt says so. Never the script's header, its folder or a setting of uv's (tools/fence.py, A5-01, A5-05)."""
+    root = Path(root or FACTORY)
+    try:
+        block = (definition_of(root).get("scripts") or {})
+    except Refused:
+        block = {}
+    if not isinstance(block, dict) or not block.get("python"):
+        return dict(fence.PIN)
+    return {"python": str(block["python"]), "package_index": str(block.get("package_index") or fence.PIN["package_index"]),
+            "from": f"the definition ({root.name}/factory.yaml, scripts), version {definition_of(root).get('version')}"}
+
+
+def definition_stamp(root: Path, lock: dict | None = None) -> dict:
+    """Which definition a command read: its folder, the checksum of the whole tree, the version it gives itself,
+    whether it is this factory's own (the factory/ folder in the repository the study tool is in), and whether it
+    is the one the lock recorded."""
+    root = Path(root).resolve()
+    spec = definition_of(root)
+    tree = definition_tool().tree_checksum(root)
+    beside = root == FACTORY.resolve()
+    whole = definition_tool().stamp(root)
+    bases = [{k: b.get(k) for k in ("name", "kind", "reference", "source", "commit", "sha256")}
+             for b in definition_tool().extensions_module().knowledge_bases(root)]
+    out = {"path": "factory/ (this factory's own)" if beside else str(root), "sha256": tree["sha256"], "files": tree["files"],
+           "version": str(spec.get("version")), "models": whole["models"], "skills": whole["skills"],
+           "extensions": whole["extensions"], "knowledge": bases,
+           "tools": definition_tool().tools_checksum(TOOL.parent),
+           "opening_without_verification": ((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock", {}).get("opening_without_verification", "refused")
+           if isinstance(((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock"), dict) else "refused",
+           "this_factorys_own": beside, "remarks": []}
+    if not beside:
+        out["remarks"].append("this is not this factory's own definition (factory/): what it calls done is its own claim")
+    locked = (lock or {}).get("data", {}).get("definition") if lock else None
+    if locked:
+        out["same_as_locked"] = locked.get("sha256") == out["sha256"] and (locked.get("tools") or out["tools"]) == out["tools"]
+        if locked.get("tools") and locked["tools"] != out["tools"]:
+            out["remarks"].append(f"the tools are not the tools the lock recorded (the lock recorded tools/ with sha256 "
+                                  f"{locked['tools'].get('sha256')}, {locked['tools'].get('files')} files; here {out['tools']['sha256']}, {out['tools']['files']} files)")
+        if not out["same_as_locked"]:
+            out["remarks"].append(f"this is not the definition the lock recorded (the lock recorded version {locked.get('version')}, "
+                                  f"sha256 {locked.get('sha256')})")
+            for agent in sorted(set(locked.get("models") or {}) | set(out["models"])):
+                was, is_ = (locked.get("models") or {}).get(agent), out["models"].get(agent)
+                if was != is_:
+                    out["remarks"].append(f"the agent `{agent}` declared {was} at the lock and declares {is_} now")
+            for skill in sorted(set(locked.get("skills") or {}) | set(out["skills"])):
+                if (locked.get("skills") or {}).get(skill) != out["skills"].get(skill):
+                    out["remarks"].append(f"the skill `{skill}` is not the skill the lock recorded (its checksum differs, or it was added or removed)")
+        out["remarks"] += [f"the reference {rel} " + (f"moved from commit {str(was.get('commit'))[:12]} to {str(now_.get('commit'))[:12]}"
+                                                         if was.get("commit") != now_.get("commit") else "has another vendored copy")
+                           + " since the lock" for rel, was in sorted((locked.get("extensions") or {}).items())
+                           for now_ in [out["extensions"].get(rel) or {}] if was != now_ and rel in out["extensions"]]
+        out["remarks"] += [f"the reference {rel} was removed since the lock" for rel in sorted(set(locked.get("extensions") or {}) - set(out["extensions"]))]
+        out["remarks"] += [f"the reference {rel} was added since the lock" for rel in sorted(set(out["extensions"]) - set(locked.get("extensions") or {}))
+                           if "extensions" in locked]
+        was_bases = {b.get("name"): b for b in locked.get("knowledge") or [] if isinstance(b, dict)}
+        for b in bases:
+            w = was_bases.get(b["name"])
+            if w and b["kind"] == "own" and None not in (w.get("sha256"), b["sha256"]) and w.get("sha256") != b["sha256"]:
+                out["remarks"].append(f"this repository's own knowledge base `{b['name']}` changed since the lock (it is read in place, so the lock "
+                                      "records it and does not block on it: pages are accepted into it while a study waits)")
+    return out
+
+
+def models_report(ev: list, definition: dict) -> dict:
+    """The models, both ways: what the definition's agents declare, and what the log's agent events recorded.
+    Both are declarations. A recorded model that no agent of the definition declares is remarked on, because
+    it means the work was done by something the definition does not describe."""
+    declared = definition.get("models") or {}
+    recorded = models_recorded(ev)
+    known = {m.get("model") for m in declared.values()}
+    out = {"declared_by_the_definition": declared, "recorded_in_the_log": recorded,
+           "note": "a model is declared by the definition and by whoever calls the tool; nothing proves which model answered", "remarks": []}
+    for actor, models in recorded.items():
+        for m in models:
+            if m not in known:
+                out["remarks"].append(f"{actor} wrote under the model `{m}`, which no agent of this definition declares")
+    return out

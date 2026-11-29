@@ -38,64 +38,10 @@ Usage: wiki_server.py --wiki DIR      serve one base (newline-delimited JSON-RPC
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start. This tool runs itself again in a Python that reads no PYTHON variable, no user site, no start-up
-    # file (.pth, sitecustomize) and not the folder this file is in, so that none of those can change what it does.
-    # What a hostile environment ran before this line has already run: a stated limit (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    # The packages this tool declares, from the environment its interpreter belongs to, put on the import path by
-    # hand and last: nothing in that folder is run at start-up.
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse
 import importlib.util
@@ -105,19 +51,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
-
-
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
-def _source_spec(name, path):
-    return importlib.util.spec_from_file_location(name, path, loader=_SourceOnly(name, str(path)))
 
 
 sys.dont_write_bytecode = True  # the server loads knowledge.py from beside it and leaves no bytecode folder in the package
@@ -262,106 +196,9 @@ def serve(wiki: Path) -> int:
     return 0
 
 
-def selftest() -> int:
-    results = []
-    tmp = Path(tempfile.mkdtemp(prefix="wiki-server-")).resolve()
-    try:
-        wiki = tmp / "openwiki"
-        wiki.mkdir()
-        (wiki / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# toy\n')
-        (wiki / "tide-gauge-drift.md").write_text("---\ntype: pitfall\nstatus: draft\n---\n\n# The harbour tide gauge drifts in summer\n\nIt reads high in warm months. See [the sensor](sensor.md).\n\n## What to do\n\nCompare changes.\n\n## Why\n\nNot known.\n")
-        (wiki / "sensor.md").write_text("---\ntype: dataset\nstatus: stable\nverified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\n---\n\n# The harbour pressure sensor\n\nA pressure sensor on the harbour quay, beside the tide gauge.\n")
-        (wiki / ".claims").mkdir()
-        (wiki / ".claims" / "x.md").write_text("# managed by another tool\n\nharbour tide gauge\n")
-        (tmp / "secret.md").write_text("# outside the wiki\n")
-        sent = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "openwiki_search", "arguments": {"query": "Does the harbour tide gauge drift in warm months?"}}},
-                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "tide-gauge-drift.md", "section": "What to do"}}},
-                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "../secret.md"}}},
-                {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "openwiki_write", "arguments": {"path": "x.md", "text": "y"}}},
-                {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "sensor.md"}}},
-                {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": ".claims/x.md"}}}]
-        before = sorted((p.as_posix(), p.read_bytes()) for p in tmp.rglob("*") if p.is_file())
-        done = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--wiki", str(wiki)], input="\n".join(json.dumps(m) for m in sent) + "\n",
-                              capture_output=True, text=True)
-        got = {r["id"]: r for r in (json.loads(ln) for ln in done.stdout.splitlines() if ln.strip())}
-
-        def text(i):
-            return got[i]["result"]["content"][0]["text"]
-
-        results.append(("it answers the handshake and stays silent on a notification", got[1]["result"]["protocolVersion"] == PROTOCOL and len(got) == 8))
-        results.append(("it offers exactly two tools, openwiki_search and openwiki_read", [t["name"] for t in got[2]["result"]["tools"]] == ["openwiki_search", "openwiki_read"]))
-        results.append(("search returns the page that bears on the query first, marked as working memory",
-                        text(3).splitlines()[0].startswith("tide-gauge-drift.md |") and "NOT SIGNED" in text(3).splitlines()[0]))
-        results.append(("search says who signed a signed page", any(ln.startswith("sensor.md") and "signed by human:toy-steward" in ln for ln in text(3).splitlines())))
-        results.append(("search does not list files another tool manages", ".claims" not in text(3)))
-        results.append(("read returns one section when asked for it", text(4).startswith("## What to do") and "Compare changes." in text(4) and "Not known" not in text(4)))
-        results.append(("read returns a whole page, front matter included, so its own signature lines can be seen", "verified:" in text(7) and "pressure sensor" in text(7)))
-        results.append(("read refuses a path outside the wiki", "no such page" in text(5)))
-        results.append(("read refuses a file another tool manages", "no such page" in text(8)))
-        results.append(("a tool that writes does not exist", "error" in got[6] and "nothing that writes" in got[6]["error"]["message"]))
-        results.append(("serving changed no file", before == sorted((p.as_posix(), p.read_bytes()) for p in tmp.rglob("*") if p.is_file())))
-        k = knowledge()
-        results.append(("the server's search and knowledge.py give the same pages in the same order",
-                        [ln.split(" | ")[0] for ln in text(3).splitlines()]
-                        == [Path(c["file"]).name for c in k.about("Does the harbour tide gauge drift in warm months?", [wiki], limit=8)]))
-        other = tmp / "another-base"
-        other.mkdir()
-        (other / "sensor.md").write_text("---\ntype: dataset\nstatus: stable\n---\n\n# The harbour pressure sensor\n\nA copy nobody signed here.\n")
-        both = [wiki, other]
-        found = answer(both, {"id": 1, "method": "tools/call", "params": {"name": "openwiki_search", "arguments": {"query": "the harbour pressure sensor"}}})
-        lines = found["result"]["content"][0]["text"].splitlines()
-        mine = [ln for ln in lines if ln.startswith("sensor.md") and "base openwiki at commit" in ln]
-        theirs = [ln for ln in lines if ln.startswith("sensor.md") and "base another-base at commit" in ln]
-        results.append(("served together, the same page in two bases is listed twice, each with its base, and signed only where its own lines sign it",
-                        len(mine) == 1 and len(theirs) == 1 and "signed by human:toy-steward in the base openwiki" in mine[0]
-                        and "NOT SIGNED in the base another-base" in theirs[0]))
-        got2 = answer(both, {"id": 2, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "sensor.md", "base": "another-base"}}})
-        results.append(("read takes the base by name and says which base the page came from and that it is not signed there",
-                        "A copy nobody signed here." in got2["result"]["content"][0]["text"]
-                        and "from the base another-base" in got2["result"]["content"][1]["text"]
-                        and "NOT SIGNED in this base" in got2["result"]["content"][1]["text"]))
-        # A6-03: knowledge.own at the repository's top made the server read every file of the repository, an account and acceptance
-        # cases included. Now such a base is refused before anything is served, and a page is a Markdown file of a declared base.
-        import shutil as _sh
-        repo = tmp / "repo"
-        _sh.copytree(HERE.parent / "factory", repo / "factory", ignore=_sh.ignore_patterns("__pycache__"))
-        fy = repo / "factory" / "factory.yaml"
-        fy.write_text(fy.read_text().replace("  own: openwiki", '  own: "."', 1))
-        (repo / "record" / "analysis").mkdir(parents=True)
-        (repo / "record" / "analysis" / "account.md").write_text("# account of the analysis\n\nATTACK6-MARKER tide gauge\n")
-        try:
-            k.bases_of(repo / "factory")
-            served = "served"
-        except k.Refused as r:
-            served = str(r)
-        results.append(("A6-03: a definition whose own base is the repository's top is served nothing, and says why",
-                        "is not a knowledge base" in served and "repository's top" in served))
-        for own_ in ("record", "openwiki"):
-            fy.write_text(fy.read_text().replace('  own: "."', f"  own: {own_}", 1).replace("  own: record", f"  own: {own_}", 1))
-        (repo / "openwiki").mkdir()
-        (repo / "openwiki" / "page.md").write_text("# a page\n")
-        (repo / "openwiki" / "notes.txt").write_text("not a page\n")
-        try:
-            k.bases_of(repo / "factory")
-            txt = "served"
-        except k.Refused as r:
-            txt = str(r)
-        (repo / "openwiki" / "notes.txt").unlink()
-        (repo / "openwiki" / "data.md.csv").write_text("x\n")
-        results.append(("A6-03: a base holding a file that is no page is refused; a read of a file that is not Markdown finds no page",
-                        "neither a Markdown page nor a figure" in txt and "no such page" in read([repo / "openwiki"], "data.md.csv")))
-        results.append(("loading the knowledge helpers leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))
-    finally:
-        import shutil
-        shutil.rmtree(tmp, ignore_errors=True)
-    failed = [n for n, good in results if not good]
-    for n in failed:
-        print("FAIL:", n)
-    print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
-    return 0 if not failed else 1
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/wiki_server.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def main() -> int:

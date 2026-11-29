@@ -106,9 +106,10 @@ def main() -> int:
              "compare-changes-not-levels.md" in out and "flagged-readings.md" in out and "NOT SIGNED" in out and "SIGNED by" not in out)
 
         # data is set aside first
-        step("a start that sets nothing aside is refused",
-             "REFUSED" in tool("explore.py", "start", *E, "--id", "EXPLORATION-A", "--by", me, "--question", "How closely does the second sensor follow the reference?",
-                               "--request", request, "--subject", "record=two-sensor,sensor=second", "--how", "a later period", "--why", "x", expect=2))
+        step("a start that sets nothing aside is refused: it names a proposal of the fresh data, or why nothing can be set aside",
+             "says what it sets aside before it looks" in tool("explore.py", "start", *E, "--id", "EXPLORATION-A", "--by", me,
+                                                              "--question", "How closely does the second sensor follow the reference?",
+                                                              "--request", request, "--subject", "record=two-sensor,sensor=second", expect=2))
         # the fresh data is proposed by the analysis agent from metadata only, before the exploration starts
         proposal = x / "fresh-data.yaml"
         propose = ("fresh_data.py", "propose", "--kind", "later-period", "--from", "2025-01-01", "--until", "2025-12-31",
@@ -123,8 +124,7 @@ def main() -> int:
              all(w in said for w in ("A later period.", "**Why it suits the question.**", "**What would make it unfair.**",
                                      "Fresh: 12 items, 52 observations", "Not computed here")))
         tool("explore.py", "start", *E, "--id", "EXPLORATION-A", "--by", me, "--question", "How closely does the second sensor follow the reference?",
-             "--request", request, "--subject", "record=two-sensor,sensor=second", "--how", "a later period", "--set-aside-window", "2025-01-01:2025-12-31",
-             "--why", "the following year: the request says only 2024 has been looked at", "--working", "the 2024 record", "--working-window", "2024-01-01:2024-12-31",
+             "--request", request, "--subject", "record=two-sensor,sensor=second", "--working", "the 2024 record", "--working-window", "2024-01-01:2024-12-31",
              "--working-data", data.parent, "--boundary-from", wiki / "the-two-sensor-record.md", "--fresh-data", proposal)
         fit = work / "fit.yaml"
         fit.write_text(yaml.safe_dump({"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
@@ -569,8 +569,7 @@ def main() -> int:
         step("the fresh data is proposed as a STAC query, its Item bound by ID and checksum, after asking the shared registry of openings",
              "As a STAC query" in said and "2025 (" in said and "records no opening" in (xg / "fresh-data.yaml").read_text())
         tool("explore.py", "start", "--exploration", xg, "--id", "EXPLORATION-G", "--by", me, "--question", "How fast does the gauge rise?",
-             "--request", request, "--subject", "record=gauge", "--how", "a later period", "--set-aside-window", "2025-01-01:",
-             "--why", "the year after the one explored", "--working", "2024 at the gauge", "--working-data", gauge,
+             "--request", request, "--working", "2024 at the gauge", "--working-data", gauge,
              "--fresh-data", xg / "fresh-data.yaml")
         tool("explore.py", "known", "--exploration", xg, "--by", me, "--wiki", wiki)
         shutil.copyfile(HERE / "looks" / "duck_slope.py", xg / "looks" / "duck_slope.py")

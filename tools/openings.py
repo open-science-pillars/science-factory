@@ -47,6 +47,10 @@ Commands.
   record    write a study's opening as an Item, into a branch of the registry
   check     what the registry says about a proposal's Items or query
   index     write the stac-geoparquet index of the registry (never the record)
+  timeline  for one dataset described as STAC, each period: working, fresh, set
+            aside, held out or spent, and by which study or exploration and
+            factory, from the description, the local records, the study logs
+            and the registry; a view that writes nothing (Markdown, --json, --html)
   selftest  the tool tests itself, in throwaway git repositories
 
 Usage: openings.py <command> [...]; openings.py selftest
@@ -54,70 +58,14 @@ Usage: openings.py <command> [...]; openings.py selftest
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start, as in the other tools: run again in a Python that reads no PYTHON variable, no user site and no
-    # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
 import datetime as dt  # noqa: E402
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
@@ -131,28 +79,12 @@ from pathlib import Path  # noqa: E402
 import yaml  # noqa: E402
 
 
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
 HERE = Path(__file__).resolve().parent
 
 
-def _load(name: str):
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py", loader=_SourceOnly(name, str(HERE / f"{name}.py")))
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules[name]
-
-
-sf = _load("sf")
+sf = neighbour("sf")
 Refused = sf.Refused
-st = _load("stac")  # loaded after the study tool: its refusals are the study tool's
+st = neighbour("stac")  # loaded after the study tool: its refusals are the study tool's
 ROOT_ID = "science-factory-openings"
 ACTOR = re.compile(r"(human|platform):[A-Za-z0-9_.@/-]+")
 
@@ -536,257 +468,214 @@ def cmd_index(a) -> None:
     print(f"index written: {a.out}, {side['items']} opening(s), sha256 {side['index_sha256'][:16]}; it is generated and never the record")
 
 
-# ---- self-test ----------------------------------------------------------------------------------------------------
-def selftest() -> int:
-    """Two factories, one dataset, one registry, in throwaway folders and git repositories. Every lock and opening is practice
-    (typed by a placeholder person), so this tests the registry's logic, not GitHub."""
-    results = []
+# ---- the timeline of one dataset: each period, and what touched it ------------------------------------------------
+STATES = ("spent", "held out", "set aside", "working", "fresh")  # the strongest first: a period takes the strongest state on it
 
-    def ok(name, cond):
-        results.append((name, bool(cond)))
-    tmp = Path(tempfile.mkdtemp(prefix="openings-selftest-")).resolve()
-    person, fd = "human:throwaway-placeholder", sf.fresh_tool()
-    kept_today, kept_model = sf.TODAY, sf.Study.default_model
-    sf.Study.default_model = "selftest-model"  # every agent event of this self-test is written under this name
+
+def _jsonl(path: Path) -> list:
+    """The lines of a local record that parse as mappings; the timeline reads, and never writes, the record."""
+    out = []
+    for ln in (path.read_text(errors="replace").splitlines() if path.is_file() else []):
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def _overlaps(a0, a1, b0, b1) -> bool:
+    return (a0 or dt.date.min) <= (b1 or dt.date.max) and (b0 or dt.date.min) <= (a1 or dt.date.max)
+
+
+def _day(text):
+    return st.day_of(text) if text and str(text) not in ("..", "") else None
+
+
+def timeline(description, studies: list | None = None, registry=None, registry_from: str | None = None) -> dict:
+    """For one dataset described as STAC: each Item's period, in order, with every record that touches it and the strongest
+    state they give it (spent, held out, set aside, working, fresh), and who did it (study or exploration, and factory). It
+    reads the description (Item IDs, datetimes and file checksums only, never another property), the local record of each
+    folder of studies (openings.jsonl and fresh-data.jsonl, and each study's log for its lock and openings) and the registry
+    of openings; it writes nothing. Whether a registry opening touches a period is decided by `touches`, the rule the lock,
+    the opening and the proposal use, given the period as one Item and its own time."""
+    desc = st.read_description(description)
+    col = desc.get("collection") or {}
+    cid = col.get("id") or next((i.get("collection") for i in desc["items"] if i.get("collection")), None)
+    key = sf.subject_key({}, {"pair": col.get("sf:subject") if isinstance(col.get("sf:subject"), dict) else {"collection": cid}})
+    periods = []
+    for it in sorted(desc["items"], key=lambda i: (st.item_span(i) or (dt.date.max, dt.date.max), i.get("id"))):
+        span = st.item_span(it)
+        sums = {s for a_ in (it.get("assets") or {}).values() if isinstance(a_, dict) for s in [st.sha_of(a_.get("file:checksum"))] if s}
+        periods.append({"item": it.get("id"), "start": span[0].isoformat() if span else None, "end": span[1].isoformat() if span else None,
+                        "files": sorted(sums), "records": []})
+
+    def mark(state, who, what, at, test=lambda p_: False):
+        for p_ in periods:
+            if test(p_):
+                p_["records"].append({"state": state, "by": who, "what": what, "at": at})
+
+    def in_window(w):
+        a0, a1 = _day((w or {}).get("start")), _day((w or {}).get("end"))
+        return lambda p_: p_["start"] and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1)
+
+    def ours(ln) -> bool:  # a local line is of this dataset by the collection it names, or, with none, by its subject
+        return ln.get("collection") == cid if ln.get("collection") else (ln.get("key") or ln.get("subject")) == key
+
+    read_studies = []
+    for folder in [Path(os.path.abspath(s_)) for s_ in studies or []]:
+        read_studies.append(str(folder))
+        for ln in _jsonl(folder / "openings.jsonl"):
+            if not ours(ln):
+                continue
+            if ln.get("kind") == "explored":
+                mark("working", f"exploration {ln.get('study')}", "explored", ln.get("at"), in_window(ln.get("window")))
+            elif ln.get("kind") == "set-aside":
+                sa = ln.get("set_aside") or {}
+                who = f"exploration {ln.get('exploration')}"
+                if sa.get("window"):
+                    mark("set aside", who, f"set aside ({sa.get('how')})", ln.get("at"), in_window(sa["window"]))
+                if sa.get("cut_off"):
+                    mark("set aside", who, f"set aside after the cut-off {sa['cut_off']}", ln.get("at"),
+                         lambda p_, c=_day(sa["cut_off"]): p_["end"] and _day(p_["end"]) > c)
+            elif ln.get("test") and ln.get("study"):
+                mark("spent", f"study {ln.get('study')} (this factory)", f"opened ({ln.get('test')})", ln.get("at"), in_window(ln.get("window")))
+        for ln in _jsonl(folder / "fresh-data.jsonl"):
+            f_ = folder / str(ln.get("file") or "")
+            try:
+                prop = sf.fresh_tool().load(f_) if f_.is_file() else None
+            except Exception:  # noqa: BLE001  a proposal that cannot be read says nothing here
+                prop = None
+            stx = (prop or {}).get("stac") or {}
+            if stx.get("collection") != cid:
+                continue
+            ids = {i["id"] for i in stx.get("items") or []}
+            mark("set aside", f"proposal {f_.name} ({ln.get('fresh_kind')})", "proposed as fresh data", ln.get("at"), lambda p_, s=ids: p_["item"] in s)
+            if not ids and stx.get("query"):
+                a0, a1 = st.interval_of(stx["query"])
+                mark("set aside", f"proposal {f_.name} ({ln.get('fresh_kind')})", "proposed as fresh data, as a query", ln.get("at"),
+                     lambda p_, a0=a0, a1=a1: p_["start"] and _overlaps(_day(p_["start"]), _day(p_["end"]), a0, a1))
+        for log in sorted(folder.glob("*/study-log.jsonl")):
+            ev = _jsonl(log)
+            lock = next((e for e in reversed(ev) if e.get("kind") == "lock.recorded"), None)
+            if not lock:
+                continue
+            opened = any(e.get("kind") == "opening.finished" and e.get("seq", 0) > lock.get("seq", 0) for e in ev)
+            plan_f = log.parent / "analysis-plan.yaml"
+            try:
+                held = ((yaml.safe_load(plan_f.read_text()) or {}).get("data") or {}).get("held_out") or {} if plan_f.is_file() else {}
+                prop = sf.fresh_tool().load(log.parent / str(held.get("fresh_data"))) if held.get("fresh_data") else None
+            except Exception:  # noqa: BLE001
+                held, prop = {}, None
+            stx = (prop or {}).get("stac") or {}
+            if stx.get("collection") != cid:
+                continue
+            ids = {i["id"] for i in stx.get("items") or []}
+            route = (lock.get("data") or {}).get("route") or sf.PRACTICE
+            how = "practice" if route == sf.PRACTICE else "a pull request; its standing is GitHub's, not asked here"
+            if not opened:
+                mark("held out", f"study {log.parent.name} (locked, {how})", "in the locked plan, not yet opened", lock.get("at"), lambda p_, s=ids: p_["item"] in s)
+    registry_words, read_registry = None, None
+    if registry:
+        read_registry = str(Path(os.path.abspath(registry)))
+        for o in openings_in(Path(registry)):
+            pr = o.get("properties") or {}
+            fac = pr.get("sf:factory") or {}
+            who = f"study {pr.get('sf:study')} of {fac.get('alias') or fac.get('name') or 'a factory'}"
+            for p_ in periods:
+                want = {"collection": cid, "ids": {p_["item"]}, "sums": set(p_["files"]),
+                        "query": {"datetime": f"{p_['start']}/{p_['end']}" if p_["start"] else None, "bbox": None}}
+                how, _named = touches(o, want)
+                if how:
+                    p_["records"].append({"state": "spent", "by": who, "what": "opened: " + "; ".join(how) + (" (in practice)" if pr.get("sf:practice") else
+                                          ", as the registry records it (its standing is the registry's words; GitHub is not asked here)"),
+                                          "at": pr.get("datetime")})
+        registry_words = f"the registry of openings at {read_registry}" + (f" ({registry_from})" if registry_from else "")
+    for p_ in periods:
+        states = [r["state"] for r in p_["records"]]
+        p_["state"] = next((s_ for s_ in STATES if s_ in states), "fresh")
+        if p_["state"] == "fresh":
+            p_["fresh_how"] = "fresh: no record read here touches it" + ("" if registry else "; no shared registry was asked, so fresh here only")
+        p_["records"].sort(key=lambda r: (STATES.index(r["state"]), str(r["by"]), str(r["what"])))  # an order that does not hang on the second
+    return {"collection": cid, "subject_key": key, "description": str(Path(os.path.abspath(description))), "description_sha256": desc["sha256"],
+            "studies_read": read_studies, "registry": registry_words or "none asked: what is fresh here is fresh only in the records read",
+            "periods": periods, "says": "a view, never the record: it writes nothing, and reads no measured value"}
+
+
+def registry_timelines(registry, withheld_repositories=()) -> list:
+    """The timeline of each dataset a registry of openings holds, with no description beside it (a hub's): each Item an opening
+    names (its `derived_from` links, or the query where none), with every opening of it, spent, and who opened it. A study of
+    a repository in `withheld_repositories` (a private member, on a public page) is named only as such."""
+    by_col = {}
+    for o in openings_in(Path(registry)):
+        pr = o.get("properties") or {}
+        cid = o.get("collection") or pr.get("sf:collection") or "unnamed"
+        fac = pr.get("sf:factory") or {}
+        who = ("a study of a private member" if fac.get("repository") in set(withheld_repositories)
+               else f"study {pr.get('sf:study')} of {fac.get('alias') or fac.get('name') or 'a factory'}")
+        names = [ln.get("sf:item") for ln in o.get("links") or [] if ln.get("rel") == "derived_from" and ln.get("sf:item")]
+        q = (pr.get("sf:query") or {}).get("datetime")
+        for name in names or [f"the query {q}" if q else "what it opened"]:
+            row = by_col.setdefault(cid, {}).setdefault(name, {"item": name, "start": None, "end": None, "files": [], "records": [], "state": "spent"})
+            row["records"].append({"state": "spent", "by": who, "what": "opened" + (" (in practice)" if pr.get("sf:practice") else ""),
+                                   "at": pr.get("datetime")})
+    return [{"collection": cid, "description": None, "studies_read": [], "registry": f"the registry of openings at {Path(registry).resolve()}",
+             "periods": [rows[k] for k in sorted(rows)], "says": "a view of the registry alone, never the record: an Item no opening names "
+             "is not listed, and nothing here says it is fresh"} for cid, rows in sorted(by_col.items())]
+
+
+def timeline_markdown(tl: dict) -> str:
+    rows = [f"## The timeline of `{tl['collection']}`", "",
+            f"Read: the description ({len(tl['periods'])} Items), the records of {len(tl['studies_read'])} folder(s) of studies, and "
+            f"{tl['registry']}. {tl['says'].capitalize()}.", "", "| Period | Item | State | By whom, and how |", "|---|---|---|---|"]
+    esc = lambda s: str(s).replace("|", "\\|").replace("\n", " ")  # noqa: E731
+    for p_ in tl["periods"]:
+        who = "; ".join(f"{r['state']}: {r['by']}, {r['what']}" + (f" ({r['at']})" if r.get("at") else "") for r in p_["records"]) or p_.get("fresh_how", "")
+        rows.append(f"| {p_['start']} to {p_['end']} | {esc(p_['item'])} | {p_['state']} | {esc(who)} |")
+    return "\n".join(rows) + "\n"
+
+
+def timeline_html(tl: dict) -> str:
+    import html as h
+    cells = "".join(f"<tr class='{h.escape(p_['state'].replace(' ', '-'))}'><td>{h.escape(str(p_['start']))} to {h.escape(str(p_['end']))}</td>"
+                    f"<td>{h.escape(str(p_['item']))}</td><td>{h.escape(p_['state'])}</td><td>"
+                    + "<br>".join(h.escape(f"{r['state']}: {r['by']}, {r['what']}") for r in p_["records"]) + (h.escape(p_.get("fresh_how", "")))
+                    + "</td></tr>" for p_ in tl["periods"])
+    return (f"<section class='timeline'><h2>The timeline of {h.escape(str(tl['collection']))}</h2><p>{h.escape(tl['registry'])}. "
+            f"{h.escape(tl['says'])}.</p><table><tr><th>Period</th><th>Item</th><th>State</th><th>By whom, and how</th></tr>{cells}</table></section>")
+
+
+def cmd_timeline(a) -> None:
+    reg, said = a.registry, "given with --registry"
+    if not reg:
+        reg = registry_of_definition()
+        said = "the registry the definition names" if reg else None
+    tl = timeline(a.catalog, a.studies or [], reg, said)
+    if a.json:
+        print(json.dumps(tl, indent=1))
+    elif a.html:
+        print("<!DOCTYPE html><html><head><meta charset='utf-8'><title>timeline</title></head><body>" + timeline_html(tl) + "</body></html>")
+    else:
+        print(timeline_markdown(tl), end="")
+
+
+def registry_of_definition(factory: Path | None = None):
+    """The registry of openings the definition names (`home.registry` in factory.yaml: a path from the repository's top, or
+    none), or None. A command asks it whenever it is declared; `--registry` stays, to name another."""
+    f = Path(factory or sf.FACTORY)
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            reg = init(tmp / "registry")
-            ok("a registry is a git repository holding a static STAC catalog, valid against the shipped schemas",
-               (reg / ".git").is_dir() and json.loads((reg / "catalog.json").read_text())["type"] == "Catalog" and openings_in(reg) == [])
-            # one dataset, described as STAC: two years published, a third to come
-            data, cat = tmp / "data", tmp / "dataset"
-            data.mkdir()
-            col = {"type": "Collection", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": "river-gauge", "description": "a toy gauge",
-                   "license": "other", "extent": {"spatial": {"bbox": [[-91.5, 30.0, -91.0, 31.0]]}, "temporal": {"interval": [["2024-01-01T00:00:00Z", None]]}},
-                   "sf:subject": {"record": "river-gauge"}, "sf:releases": [{"name": "2026", "cadence": "yearly", "after": "2025-12-31"}]}
-            files = {}
-            for y in (2024, 2025):
-                files[y] = data / f"{y}.csv"
-                files[y].write_text("time,stage\n" + "".join(f"{y}-{m:02d}-01,{m}\n" for m in range(1, 13)))
-            items = [st.make_item(f"gauge-{y}", "river-gauge", dt.date(y, 1, 1), dt.date(y, 12, 1), files[y], cat / "items",
-                                  [-91.2, 30.5, -91.2, 30.5], "none", {"sf:count": 12}) for y in (2024, 2025)]
-            st.write_description(cat, col, items)
+        spec = yaml.safe_load((f / "factory.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    reg = ((spec.get("home") or {}).get("registry")) if isinstance(spec.get("home"), dict) else None
+    return str((f.parent / reg).resolve()) if reg else None
 
-            def workspace(name):
-                (tmp / name / "studies").mkdir(parents=True)
-                return tmp / name
 
-            def proposal(ws, name, **k):
-                out = ws / "proposals" / f"{name}.yaml"
-                fd.cmd_propose(fd.A(metadata=str(cat / "collection.json"), what="w", why="y", unfair="u", studies=str(ws / "studies"), out=str(out), **k))
-                return out
-
-            def study(ws, name, prop, **start):
-                s = sf.Study(ws / "studies" / name)
-                sf.cmd_start(s, sf.A(id=name, question=sf.PLAN["question"], by="agent:coordinating", **start))
-                plan = json.loads(json.dumps(sf.PLAN))
-                plan["study"] = name
-                window = {"start": "2025-01-01", "end": "2025-12-31"} if "later" in prop.name else {"start": "2026-01-01", "end": "2026-12-31"}
-                plan["data"]["held_out"].update(window=window, pair={"record": "river-gauge", "case": name}, fresh_data=os.path.relpath(prop, s.d))
-                (s.d / "toy.py").write_text(sf.TOY.replace("POWER", "0.9").replace("TESTED", "None"))
-                s.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-                sf.cmd_test(s, sf.A(what="known-answers", by="agent:analysis"))
-                sf.cmd_test(s, sf.A(what="working-data", by="agent:analysis"))
-                return s
-
-            def lock(s, **k):
-                sf.cmd_request_lock(s, sf.A(by="agent:coordinating", registry=k.get("registry")))
-                sf.cmd_lock(s, sf.A(by=person, evidence=sf.URL, local_practice=True))
-
-            def opening(s, **k):
-                sf.cmd_open_held_out(s, sf.A(test="held-out", by="agent:coordinating", local_practice=True, **k))
-
-            def merge(branch):  # a person merging the pull request, here by git alone
-                git(reg, "merge", "-q", "--no-ff", "-m", f"Merge {branch}", branch)
-
-            def refusal(fn, *args, **kw):
-                try:
-                    fn(*args, **kw)
-                except Exception as r:  # noqa: BLE001  the refusal of whichever tool refused
-                    if type(r).__name__ != "Refused":
-                        raise
-                    return str(r)
-                return ""
-            a_ws, b_ws = workspace("factory-a"), workspace("factory-b")
-            sf.TODAY = "2027-03-01"
-            # factory A sets aside 2025 (published Items), locks, opens, and the workflow records the opening
-            pa = proposal(a_ws, "later-a", kind="later-period", from_="2025-01-01", until="2025-12-31")
-            sa = study(a_ws, "STUDY-A", pa)
-            lock(sa, registry=str(reg))
-            ok("before a lock, the registry is asked and its answer is in the lock request in plain words",
-               "records no opening of these Items" in (sa.d / "lock-request" / "EVIDENCE.md").read_text())
-            opening(sa, registry=str(reg))
-            ok("an agent never writes an opening into the registry", "never by an agent" in refusal(record, reg, sa.d, "agent:coordinating", False))
-            ok("a person types one only in practice, and a practice lock is recorded only as practice",
-               "only in practice" in refusal(record, reg, sa.d, person, False)
-               and "only as practice" in refusal(record, reg, sa.d, "platform:github", False))
-            got = record(reg, sa.d, person, True)
-            item = json.loads(git(reg, "show", f"{got['branch']}:river-gauge/items/{got['item']}.json").stdout)
-            ok("the opening is an Item in a branch of the registry: its datetime, the study, the lock, links derived_from each data Item opened "
-               "with its file's checksum, marked practice; the checked-out branch is unchanged until it is merged",
-               got["branch"].startswith("practice/") and item["properties"]["sf:study"] == "STUDY-A" and item["properties"]["sf:practice"] is True
-               and [(ln["sf:item"], ln["file:checksum"]) for ln in item["links"] if ln["rel"] == "derived_from"] == [("gauge-2025", "1220" + st.sha_file(files[2025]))]
-               and git(reg, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "main" and openings_in(reg) == []
-               and st.validate_objects([item])["problems"] == [])
-            hub = tmp / "a-hub"
-            hub.mkdir()
-            git(hub, "init", "-q", "-b", "main")
-            (hub / "hub.yaml").write_text("name: a hub\n")
-            git(hub, "add", "-A")
-            git(hub, "commit", "-q", "-m", "a hub")
-            hreg = init(hub / "openings")
-            hgot = record(hreg, sa.d, person, True)
-            listed = git(hub, "ls-tree", "-r", "--name-only", hgot["branch"]).stdout.split()
-            git(hub, "merge", "-q", "--no-ff", "-m", "Merge the opening", hgot["branch"])
-            ok("a registry may be a folder of a hub's repository: made there without a repository of its own, an opening is written "
-               "under that folder on a branch of the hub, and read from there once merged",
-               not (hreg / ".git").exists() and f"openings/river-gauge/items/{hgot['item']}.json" in listed
-               and not any(n.startswith("river-gauge/") for n in listed) and [o["id"] for o in openings_in(hreg)] == [hgot["item"]])
-            ok("an opening not yet merged is not yet the record: factory B may still propose the same set aside", refusal(
-                proposal, b_ws, "later-b0", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)) == "")
-            merge(got["branch"])
-            ok("once merged, a set aside opened by one factory is refused as fresh by the other, in plain words",
-               "NOT FRESH" in (r := refusal(proposal, b_ws, "later-b", kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
-               and "STUDY-A of the factory" in r and "the Item gauge-2025" in r)
-            # A6-06: an opening by a study with this study's ID in another factory was left out as this study's own
-            reg6 = init(tmp / "reg-a6-06")
-            (reg6 / "other-factory-STUDY-1.json").write_text(json.dumps({
-                "type": "Feature", "stac_version": st.STAC_VERSION, "id": "other-factory-STUDY-1", "geometry": None, "links": [], "assets": {},
-                "properties": {"datetime": "2026-10-01T00:00:00Z", "sf:study": "STUDY-1", "sf:factory": {"alias": "another-group-factory"},
-                               "sf:data_sha256": "1" * 64}}))
-            p6 = {"stac": {"collection": "c", "items": [{"id": "x", "assets": {"data": {"sha256": "1" * 64}}}], "query": {}}}
-            said6 = {sid: check(reg6, p6, None, sid)["words"] for sid in ("STUDY-1", "STUDY-2")}
-            mine6 = check(reg6, p6, None, "STUDY-1", factory={"alias": "another-group-factory"})["words"]
-            ok("A6-06: an opening by a study of the same ID in another factory is not this study's own: STUDY-1 is refused as not fresh, as "
-               "STUDY-2 is; only the same study of the same factory (name, alias and repository) is left out",
-               all("NOT FRESH" in w and "another-group-factory" in w for w in said6.values()) and "NOT FRESH" not in mine6)
-            ok("the same file under another Item id is caught by its checksum", any("by its checksum" in h for o in openings_in(reg) for h in touches(o, {
-                "collection": "river-gauge", "ids": {"other-id"}, "sums": {st.sha_file(files[2025])}, "query": {}})[0]))
-            # A5-04: the same file described under another collection name (as the attack did with river-a and river-b)
-            moved = [touches(o, {"collection": "another-name", "ids": {"gauge-2025"}, "sums": {st.sha_file(files[2025])}, "query": {}})
-                     for o in openings_in(reg)]
-            ok("A5-04: the same file under another collection's name is caught by its checksum, and the other collection is named",
-               any(any("by its checksum" in h and "in the collection `river-gauge`" in h for h in how) for how, _n in moved)
-               and not any(any(h.startswith("the Item") for h in how) for how, _n in moved))
-            q25 = {"collections": ["another-name"], "datetime": "2025-01-01T00:00:00Z/2025-12-31T23:59:59Z", "bbox": None}
-            unseen = [touches(o, {"collection": "another-name", "ids": set(), "sums": set(), "query": q25}) for o in openings_in(reg)]
-            ok("A5-04: an overlapping query on another collection, with no file in common, is named and not counted",
-               all(not how for how, _n in unseen) and any("in the collection `river-gauge`" in n_ for _h, named in unseen for n_ in named))
-            cat_b = tmp / "dataset-renamed"  # the same files, described again by another factory under its own collection name
-            st.write_description(cat_b, {**col, "id": "river-b"}, [st.make_item(f"b-{y}", "river-b", dt.date(y, 1, 1), dt.date(y, 12, 1), files[y],
-                                                                             cat_b / "items", [-91.2, 30.5, -91.2, 30.5], "none", {"sf:count": 12})
-                                                                for y in (2024, 2025)])
-            out_b = b_ws / "proposals" / "renamed.yaml"
-            said_b = refusal(fd.cmd_propose, fd.A(metadata=str(cat_b / "collection.json"), what="w", why="y", unfair="u", studies=str(b_ws / "studies"),
-                                                  out=str(out_b), kind="later-period", from_="2025-01-01", until="2025-12-31", registry=str(reg)))
-            ok("A5-04: the attack: the same file described again under another collection name is refused as not fresh at the proposal, "
-               "by its checksum", "NOT FRESH" in said_b and "by its checksum" in said_b and "river-gauge" in said_b and not out_b.exists())
-
-            ok("recording the same opening twice is refused", "already records" in refusal(record, reg, sa.d, person, True))
-            held_now = openings_in(reg)
-            (reg / "merged-by-hand" / "deep").mkdir(parents=True)
-            (reg / "merged-by-hand" / "deep" / "op.json").write_text(json.dumps({**held_now[0], "id": "moved-by-hand"}))
-            moved_ids = [o["id"] for o in openings_in(reg)]
-            shutil.rmtree(reg / "merged-by-hand")
-            ok("A5-04: an opening merged in another layout of the registry's tree is read too; the catalog and collections are not openings",
-               "moved-by-hand" in moved_ids and len(moved_ids) == len(held_now) + 1 and all(o.get("type") == "Feature" for o in held_now))
-            # A5-10: the opening asks the catalog again for the Items the lock bound, and compares their files by checksum
-            cat_c, c_ws = tmp / "dataset-c", workspace("factory-c")
-            st.write_description(cat_c, col, items)
-            pc = c_ws / "proposals" / "later-c.yaml"
-            fd.cmd_propose(fd.A(metadata=str(cat_c / "collection.json"), what="w", why="y", unfair="u", studies=str(c_ws / "studies"), out=str(pc),
-                                kind="later-period", from_="2025-01-01", until="2025-12-31"))
-            sc = study(c_ws, "STUDY-C", pc)
-            lock(sc)
-            it_file = next(q for q in (cat_c / "items").glob("*.json") if json.loads(q.read_text())["id"] == "gauge-2025")
-            kept_item = it_file.read_text()
-            swapped = json.loads(kept_item)
-            for a_ in swapped["assets"].values():
-                a_["file:checksum"] = st.multihash("0" * 64)
-            it_file.write_text(json.dumps(swapped))
-            said_c = refusal(opening, sc)
-            ok("A5-10: an Item the lock bound, republished in the catalog with another file after the lock, refuses the opening, unused",
-               "republished after the lock" in said_c and "gauge-2025" in said_c and not sc.last("opening.started"))
-            gone = json.loads(kept_item)
-            gone["id"] = "gauge-2025-renamed"
-            it_file.write_text(json.dumps(gone))
-            said_gone = refusal(opening, sc)
-            it_file.write_text(kept_item)
-            ok("A5-10: an Item the lock bound that the catalog no longer lists refuses the opening too; listed again as bound, it opens",
-               "is not listed by the catalog now" in said_gone and not sc.last("opening.started")
-               and refusal(opening, sc) == "" and sc.last("opening.finished"))
-
-            # the next release, not yet published: two studies, one in each factory, locked before it; then a third locked after an opening
-            sf.TODAY = "2026-06-01"
-            pc, pd_ = proposal(a_ws, "next-c", kind="next-release", release="2026"), proposal(b_ws, "next-d", kind="next-release", release="2026")
-            sc = study(a_ws, "STUDY-C", pc, fresh_data=str(pc), working_data=[str(files[2025])])
-            sd = study(b_ws, "STUDY-D", pd_, fresh_data=str(pd_), working_data=[str(files[2025])])
-            se = study(b_ws, "STUDY-E", pd_, fresh_data=str(pd_), working_data=[str(files[2025])])
-            lock(sc, registry=str(reg))
-            lock(sd, registry=str(reg))
-            sf.cmd_request_lock(se, sf.A(by="agent:coordinating", registry=str(reg)))  # its request is written while nothing is merged
-            sf.TODAY = "2027-03-01"
-            files[2026] = data / "2026.csv"
-            files[2026].write_text("time,stage\n" + "".join(f"2026-{m:02d}-01,{m}\n" for m in range(1, 13)))
-            new = st.make_item("gauge-2026", "river-gauge", dt.date(2026, 1, 1), dt.date(2026, 12, 31), files[2026], cat / "items",
-                               [-91.2, 30.5, -91.2, 30.5], "none", {"sf:count": 12})
-            (cat / "items" / "gauge-2026.json").write_text(json.dumps(new))
-            c = json.loads((cat / "collection.json").read_text())
-            c["links"].append({"rel": "item", "href": "./items/gauge-2026.json", "type": "application/geo+json"})
-            (cat / "collection.json").write_text(json.dumps(c))
-            for s in (sc, sd, se):  # the fetch keeps the release's own rows
-                plan = yaml.safe_load(s.plan_path.read_text())
-                plan["tests"]["held-out"]["fetch"] = ["{python}", "{study}/toy.py", "fetch-release", "{study}/data/held-out.json"]
-                (s.d / "release-rows.json").write_text(json.dumps([{"time": f"2026-{m:02d}", "Mean": 0.5} for m in range(1, 13)]))
-                s.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-            for s in (sc, sd, se):
-                sf.cmd_test(s, sf.A(what="known-answers", by="agent:analysis"))
-                sf.cmd_test(s, sf.A(what="working-data", by="agent:analysis"))
-            for s in (sc, sd):
-                sf.cmd_request_lock(s, sf.A(by="agent:coordinating", registry=str(reg)))
-                sf.cmd_lock(s, sf.A(by=person, evidence=sf.URL, local_practice=True))
-            import time
-            time.sleep(1.1)  # the log's clock counts seconds, and an opening in the same second as a lock counts as before it
-            opening(sc, registry=str(reg))
-            gc = record(reg, sc.d, person, True)
-            merge(gc["branch"])
-            sf.cmd_request_lock(se, sf.A(by="agent:coordinating"))  # written without asking the registry: it says so
-            ok("a lock request written without the registry says so plainly",
-               "No registry of openings was named" in (se.d / "lock-request" / "EVIDENCE.md").read_text())
-            time.sleep(1.1)
-            sf.cmd_lock(se, sf.A(by=person, evidence=sf.URL, local_practice=True))
-            sd_said = io.StringIO()
-            with contextlib.redirect_stdout(sd_said):
-                opening(sd, registry=str(reg))
-            ok("two studies locked before a release both open it: the second is told, plainly, that the first opened it after its lock",
-               sd.last("opening.finished") is not None and "after this study's lock" in sd_said.getvalue()
-               and "both openings stand" in sd_said.getvalue() and "STUDY-C" in sd_said.getvalue())
-            gd = record(reg, sd.d, person, True)
-            item_d = json.loads(git(reg, "show", f"{gd['branch']}:river-gauge/items/{gd['item']}.json").stdout)
-            ok("an opening of a query bound at the lock links the Items the catalog lists for it, with their checksums",
-               [(ln["sf:item"], st.sha_of(ln.get("file:checksum"))) for ln in item_d["links"] if ln["rel"] == "derived_from"]
-               == [("gauge-2026", st.sha_file(files[2026]))] and item_d["properties"]["sf:query"]["datetime"].startswith("2026-01-01"))
-            e_said = refusal(opening, se, registry=str(reg))
-            ok("a study locked after another opened and published the data is told so plainly, and its opening is refused unused",
-               "NOT FRESH" in e_said and "STUDY-C" in e_said and "before this study's lock" in e_said and se.last("opening.started") is None)
-            sf_ = study(a_ws, "STUDY-F", pc, fresh_data=str(pc), working_data=[str(files[2025])])
-            ok("and a lock request that asks the registry after the opening was merged is refused as not fresh, and writes nothing",
-               "NOT FRESH" in refusal(sf.cmd_request_lock, sf_, sf.A(by="agent:coordinating", registry=str(reg)))
-               and not (sf_.d / "lock-request").exists())
-            side = write_index(reg, tmp / "openings.parquet")
-            back = st.read_description(tmp / "openings.parquet")
-            ok("the stac-geoparquet index of the registry is generated from the merged JSON, checksummed beside it, and never the record",
-               side["items"] == 2 and sorted(i["id"] for i in back["items"]) == sorted(o["id"] for o in openings_in(reg))
-               and json.loads((tmp / "openings.parquet.json").read_text())["index_sha256"] == st.sha_file(tmp / "openings.parquet")
-               and "never the record" in json.loads((tmp / "openings.parquet.json").read_text())["says"])
-    finally:
-        sf.TODAY, sf.Study.default_model = kept_today, kept_model
-        shutil.rmtree(tmp, ignore_errors=True)
-    for name, good in results:
-        print(("PASS  " if good else "FAIL  ") + name)
-    good = all(g for _n, g in results)
-    print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(g for _n, g in results)} of {len(results)})")
-    return 0 if good else 1
+# ---- self-test ----------------------------------------------------------------------------------------------------
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/openings.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -812,6 +701,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--registry", required=True)
     p.add_argument("--out", required=True)
     p.set_defaults(fn=cmd_index)
+    p = sub.add_parser("timeline", allow_abbrev=False, help="each period of one dataset: working, fresh, set aside or spent, and by whom")
+    p.add_argument("--catalog", required=True, help="the dataset's STAC description (a Collection's JSON, a Catalog, NDJSON of Items)")
+    p.add_argument("--studies", action="append", default=None, help="a folder of studies whose records are read; repeatable")
+    p.add_argument("--registry", default=None, help="a clone of the registry of openings (default: the one the definition names, if any)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--html", action="store_true")
+    p.set_defaults(fn=cmd_timeline)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")
     return ap
 

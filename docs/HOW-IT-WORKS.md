@@ -10,9 +10,13 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 |---|---|---|---|
 | wait for the next release | re-validation on a new version | a claim about a product | the release reprocesses the old data too |
 | use next year, or a later period | the split-sample test | a record that keeps growing | a sensor, method or the climate changed between periods |
+| try the drought years, or the flood season | differential split-sample test | whether the idea holds in other conditions | the conditions were judged from the values |
 | try a basin we have not touched | the proxy-basin test | whether a method travels | the basin differs in a way the idea does not cover |
-| keep a random part unopened | a random hold-out | many similar items, nothing to wait for | the items sit close in time or space to those explored |
+| check it against another instrument | independent validation | whether a relation is the world's, not the sensor's | the two share a processing step |
 | score the forecasts later | prospective testing | predictions | the forecast is revised after it is issued |
+| keep a random part unopened | a random hold-out | many similar items, nothing to wait for | the items sit close in time or space to those explored |
+
+These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads); an exploration sets aside a proposal of one of them and nothing else.
 
 A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Across factories, every verified opening is written by the workflow into a shared registry of openings (a STAC catalog in a repository of its own, or in a group's hub: [A-GROUP.md](A-GROUP.md)), and data it records as opened before a lock is refused as fresh.
 

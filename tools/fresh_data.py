@@ -68,65 +68,10 @@ Usage: fresh_data.py <command> [...]; fresh_data.py selftest
 import sys
 
 sys.dont_write_bytecode = True
-if __name__ == "__main__" and not (sys.flags.isolated and sys.flags.no_site and "sf-no-bytecode" in str(sys.pycache_prefix)):
-    # A clean start, as in the other tools: run again in a Python that reads no PYTHON variable, no user site and no
-    # start-up file. What a hostile environment ran before this line has already run (docs/WHAT-IS-ENFORCED.md).
-    import os
-    _again = [sys.executable, "-I", "-S", "-B", "-X", "pycache_prefix=" + ("/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(os.environ.get("TEMP", "."), f"sf-no-bytecode-{os.getpid()}")), os.path.abspath(__file__), *sys.argv[1:]]
-    # uv's own configuration (A6-09). `uv run` reads a uv.toml, a pyproject.toml's [tool.uv] and a .python-version from the folder
-    # it runs in and every folder above, and they choose this tool's interpreter and where its packages come from, before any
-    # line here runs. When uv started this process without `--no-config` and such a file is at or above the repository or the
-    # working folder, the tool refuses, saying so, before it imports a package. Read from /proc on Linux; elsewhere, uv's mark.
-    def _uv_config_refusal():
-        import re as _re
-        try:
-            _pp = os.getppid()
-            _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
-        if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
-            return None
-        found = []
-        for _top in dict.fromkeys([os.getcwd(), os.path.dirname(os.path.abspath(__file__))]):
-            _d = os.path.abspath(_top)
-            while True:
-                for _n in ("uv.toml", "pyproject.toml", ".python-version"):
-                    _f = os.path.join(_d, _n)
-                    if os.path.isfile(_f):
-                        try:
-                            _t = open(_f, encoding="utf-8", errors="replace").read(200000)
-                        except OSError:
-                            _t = "unreadable"
-                        if (_n == "uv.toml" or (_n == "pyproject.toml" and _re.search(r"(?m)^\s*\[+\s*tool\.uv", _t))
-                                or (_n == ".python-version" and not _re.fullmatch(r"\s*((cpython-)?3(\.\d+){0,2}\s*)+", _t))):
-                            found.append(_f)
-                if os.path.dirname(_d) == _d:
-                    break
-                _d = os.path.dirname(_d)
-        return sorted(set(found)) or None
-    _cfg = _uv_config_refusal()
-    if _cfg:
-        sys.stderr.write("REFUSED: A UV CONFIGURATION AT OR ABOVE THE REPOSITORY OR THE WORKING FOLDER (" + ", ".join(_cfg) + ") CHOSE WHERE "
-                         "THIS TOOL'S OWN PACKAGES AND INTERPRETER CAME FROM, AND UV READ IT. NOTHING WAS RUN. Start the tool with "
-                         "`uv run --no-config " + sys.argv[0] + " ...` (or UV_NO_CONFIG=1), or remove that file.\n")
-        sys.exit(2)
-    if os.name == "posix":
-        os.execv(sys.executable, _again)
-    import subprocess
-    sys.exit(subprocess.call(_again))
-if __name__ == "__main__":
-    import os
-    import sysconfig
-    _env = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-    _lib = ([os.path.join(_env, "lib", f"python{sys.version_info.major}.{sys.version_info.minor}", "site-packages"),
-             os.path.join(_env, "Lib", "site-packages")] if os.path.isfile(os.path.join(_env, "pyvenv.cfg"))
-            else [sysconfig.get_paths()["purelib"], sysconfig.get_paths()["platlib"]])
-    sys.path += [p for p in dict.fromkeys(_lib) if os.path.isdir(p) and p not in sys.path]
-if __name__ == "__main__" and not sys.flags.safe_path and sys.path:
-    _own = __file__.replace("\\", "/").rpartition("/")[0]
-    del sys.path[0]
-    sys.path[:] = [p for p in sys.path if p != _own]
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
 import contextlib  # noqa: E402
@@ -143,19 +88,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import yaml  # noqa: E402
-import importlib.machinery  # noqa: E402
 import importlib.util  # noqa: E402
-
-
-class _SourceOnly(importlib.machinery.SourceFileLoader):
-    """A module of this factory is loaded from its source text, compiled here, and never from cached bytecode beside it."""
-
-    def get_code(self, fullname):
-        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
-
-
-def _source_spec(name, path):
-    return importlib.util.spec_from_file_location(name, path, loader=_SourceOnly(name, str(path)))
 
 
 HERE = Path(__file__).resolve().parent
@@ -168,22 +101,12 @@ class Refused(Exception):
 
 def _fence():
     """tools/fence.py, by its path: what says whether this process was started from inside a look."""
-    if "fence" not in sys.modules:
-        spec = _source_spec("fence", HERE / "fence.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["fence"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["fence"]
+    return neighbour("fence")
 
 
 def _stac():
     """tools/stac.py, by its path: STAC descriptions read, written, validated and queried."""
-    if "stac" not in sys.modules:
-        spec = _source_spec("stac", HERE / "stac.py")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules["stac"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["stac"]
+    return neighbour("stac")
 
 
 def is_stac(path) -> bool:
@@ -200,20 +123,34 @@ def is_stac(path) -> bool:
     return isinstance(obj, dict) and obj.get("type") in ("Collection", "Catalog", "FeatureCollection") and "stac_version" in json.dumps(obj)[:100000]
 
 
-KINDS = {  # the name on the command line: (the words people read, a caution the tool adds, how explore.py sets it aside)
+# The one list of the kinds of fresh data: every tool, page and skill that names a kind reads it here. For each, the name on
+# the command line: (the words people read, a caution the tool adds, how an exploration sets it aside, and what that set
+# aside names: a window of dates, sites, or release and record names; a random set aside is drawn only at a lock).
+KINDS = {
     "next-release": ("the next data release (wait for it)",
                      "A new release can reprocess the old data too: if the working data changes with it, compare like with like, "
-                     "and say which version of the working data the method was built on.", "a new release"),
+                     "and say which version of the working data the method was built on.", "a new release", "releases"),
     "later-period": ("a later period",
                      "A later period checks the idea only if nothing else changed at the same time: a new sensor, new processing, "
                      "a dam, a land-use change or a climate regime shift between the periods makes the check unfair, in either direction.",
-                     "a later period"),
+                     "a later period", "window"),
+    "contrasting-conditions": ("a period of contrasting conditions",
+                               "A period chosen for its conditions (a drought, a flood season, a cold year) checks the idea under those "
+                               "conditions only, and only if they were judged from the metadata or from knowledge, never from the values: "
+                               "say how they were judged.", "a period of contrasting conditions", "window"),
     "another-site": ("another site or region",
                      "Another site checks the idea only where the idea should hold: a site unlike the working sites in climate, "
-                     "instrument, processing or the way it was chosen tests something else.", "sites never opened"),
+                     "instrument, processing or the way it was chosen tests something else.", "sites never opened", "sites"),
+    "another-record": ("a different instrument or record",
+                       "Another instrument or record measures through other errors: agreement there is strong evidence, and a "
+                       "difference may be the instrument's, not the idea's. Say how the two are put on one scale.",
+                       "a different instrument or record", "releases"),
+    "forecasts-scored-later": ("forecasts scored later",
+                               "A forecast is scored on data that does not exist yet: the check waits for the period to pass, and what "
+                               "is scored must be fixed before then.", "forecasts scored later", "window"),
     "random": ("a random set aside",
                "Neighbouring sites and times are not independent: a random part of one record checks less than it seems, and "
-               "least of all when the items are close in time or space to the working data.", "a random set aside"),
+               "least of all when the items are close in time or space to the working data.", "a random set aside", None),
 }
 TOP_KEYS = ("what", "subject", "items", "releases", "files", "source", "note")  # a metadata file has these keys and no others
 ITEM_KEYS = ("id", "site", "region", "series", "start", "end", "time", "date", "release", "version", "count", "lat", "lon", "name", "note")
@@ -425,29 +362,41 @@ def propose(a) -> dict:
         if a.kind not in ("later-period", "next-release"):
             raise Refused("`--bbox` goes with a later period or the next release: the fresh data is then the Items after a date that meet the box")
     rule, fresh, working, neither, members, seed, population = {}, [], [], [], [], None, []
-    explore = ["--how", KINDS[a.kind][2]]
-    if a.kind == "later-period":
+    if a.kind in ("later-period", "contrasting-conditions", "forecasts-scored-later"):
+        words = KINDS[a.kind][0]
         if not (a.from_ and DATE.fullmatch(a.from_)) or (a.until and not DATE.fullmatch(a.until)):
-            raise Refused("a later period starts on a date: `--from YYYY-MM-DD`, and may end on one (`--until YYYY-MM-DD`)")
+            raise Refused(f"{words} starts on a date: `--from YYYY-MM-DD`, and may end on one (`--until YYYY-MM-DD`)")
+        if a.kind == "contrasting-conditions" and not a.until:
+            raise Refused("a period of contrasting conditions ends on a date too: `--until YYYY-MM-DD`")
         if a.until and a.until < a.from_:
             raise Refused("`--until` is before `--from`")
         rule = {"from": a.from_, "until": a.until}
         for it in items:
             s = span(it)
             if s is None:
-                raise Refused(f"item {it['id']} has no dates (`start` and `end`, or `time`): a later period is chosen by dates")
+                raise Refused(f"item {it['id']} has no dates (`start` and `end`, or `time`): {words} is chosen by dates")
             if s[0] >= a.from_ and (not a.until or s[1] <= a.until):
                 fresh.append(it)
-            elif s[1] < a.from_:
+            elif s[1] < a.from_ or (a.kind == "contrasting-conditions" and s[0] > a.until):
                 working.append(it)
             else:
                 neither.append(it)
+        if a.kind == "forecasts-scored-later" and (fresh or neither):
+            raise Refused(f"forecasts are scored on data that does not exist yet, and the metadata already lists data from {a.from_} on "
+                          f"({(fresh or neither)[0]['id']}): that is a later period (`--kind later-period`)")
         if box is not None:  # Items in the period that do not meet the box are neither fresh nor to be explored: the window still fences them
             away = [it for it in fresh if not _stac().bbox_meets(got["stac"]["items"][it["id"]]["bbox"], box)]
             fresh = [it for it in fresh if it not in away]
             neither += away
         members = [it["id"] for it in fresh]
-        explore += ["--set-aside-window", f"{a.from_}:{a.until or ''}"]
+    elif a.kind == "another-record":
+        names = [s.strip() for s in (getattr(a, "records", None) or "").split(",") if s.strip()]
+        if not names:
+            raise Refused("a different instrument or record names it: `--records NAME`, the `series` or `release` its items carry")
+        rule = {"records": names}
+        for it in items:
+            (fresh if (it.get("series") in names or it.get("release") in names) else working).append(it)
+        members = [it["id"] for it in fresh]
     elif a.kind == "another-site":
         sites = [s.strip() for s in (a.sites or "").split(",") if s.strip()]
         regions = [s.strip() for s in (a.regions or "").split(",") if s.strip()]
@@ -457,7 +406,6 @@ def propose(a) -> dict:
         for it in items:
             (fresh if (it.get("site") in sites or it.get("region") in regions) else working).append(it)
         members = sorted({it.get("site") or it["id"] for it in fresh})
-        explore += ["--set-aside-sites", ",".join(members)]
     elif a.kind == "next-release":
         if not str(a.release or "").strip():
             raise Refused("the next release is named: `--release NAME`, as the provider names it")
@@ -498,7 +446,6 @@ def propose(a) -> dict:
                                "per_period_from": "the release's `per_period`" if per is not None else
                                "the series whose items reach the last period before the cut-off: " + (", ".join(going) or "none")}
         members = [it["id"] for it in fresh]
-        explore += ["--set-aside-release", name, "--release-cut-off", cut]
     else:  # random
         f = 0.2 if a.fraction is None else a.fraction
         if not 0 < f < 1:
@@ -515,10 +462,9 @@ def propose(a) -> dict:
         members = []  # to be drawn at the lock, from what nobody here can choose; no seed is made
         rule = {"fraction": f, "draw_over": unit, "k": k, "of": len(population), "method": DRAW, "drawn_at": DRAWN_AT}
         working = list(items)  # until the draw, every item may still be drawn: an exploration cannot set any aside, nor explore one
-        explore = []
     if not working and a.kind != "random":
         raise Refused("this proposal leaves no working data: everything the metadata lists would be kept unopened")
-    if not fresh and a.kind not in ("next-release", "random"):
+    if not fresh and a.kind not in ("next-release", "random", "forecasts-scored-later"):
         raise Refused("this proposal keeps nothing: no item in the metadata falls in it")
     releases = [r for r in meta.get("releases") or [] if r.get("name") == rule.get("release")]
     size = {"fresh_items": len(fresh), "working_items": len(working), "fresh_observations": observations(fresh),
@@ -539,8 +485,8 @@ def propose(a) -> dict:
         if rule.get("periods") else "")
     size["not_computed_here"] = NOT_COMPUTED + (VARIABILITY if a.kind == "next-release" else "")
     held = {"pair": meta["subject"]}
-    if a.kind == "later-period":
-        held["window"] = {"start": a.from_, "end": a.until or "CHOOSE: the last date of the later period"}
+    if KINDS[a.kind][3] == "window":
+        held["window"] = {"start": a.from_, "end": a.until or "CHOOSE: the last date of the period"}
     proposal = {
         "says": "a proposal of the fresh data for a confirming study, made from metadata only; written by tools/fresh_data.py",
         "kind": a.kind, "kind_in_words": KINDS[a.kind][0],
@@ -549,7 +495,7 @@ def propose(a) -> dict:
         "subject": meta["subject"], "rule": rule, "members": members, "test_size": size,
         "metadata": {"file": os.path.basename(got["path"]), "sha256": got["sha256"], "items": len(items),
                      "fields": sorted({k for it in items for k in it}), "what": meta.get("what")},
-        "set_aside_with": explore, "held_out_for_the_plan": held,
+        "set_aside_as": KINDS[a.kind][2], "held_out_for_the_plan": held,
         "proposed": {"by": a.by, "model": a.model, "at": now(), "tool_sha256": sha_file(TOOL)},
     }
     if got.get("stac"):
@@ -569,7 +515,7 @@ def stac_block(a, got: dict, rule: dict, fresh: list, working: list, box) -> dic
     (what the fence lets a look read)."""
     st, sx = _stac(), got["stac"]
     cid = sx["collection"]
-    if a.kind == "later-period":
+    if KINDS[a.kind][3] == "window":  # a later period, a period of contrasting conditions, forecasts scored later: the period is the query
         q = st.query_of(cid, a.from_, a.until, box)
     elif a.kind == "next-release":
         first = (dt.date.fromisoformat(rule["cut_off"]) + dt.timedelta(days=1)).isoformat()
@@ -894,15 +840,11 @@ def cmd_propose(a) -> None:
     studies = Path(os.path.abspath(a.studies))
     got = propose(a)
     p, seed = got["proposal"], got["seed"]
-    if getattr(a, "registry", None):  # the shared registry of openings: data another study opened is not fresh
+    reg = getattr(a, "registry", None) or (neighbour("openings").registry_of_definition() if p.get("stac") else None)
+    if reg:  # the shared registry of openings (given, or the one the definition names): data another study opened is not fresh
         if not p.get("stac"):
             raise Refused("`--registry` checks a proposal made from a STAC description, and this one is made from the factory's own form")
-        if "openings" not in sys.modules:
-            spec = _source_spec("openings", HERE / "openings.py")
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules["openings"] = mod
-            spec.loader.exec_module(mod)
-        said = sys.modules["openings"].check(a.registry, p)
+        said = neighbour("openings").check(reg, p)
         if said["before"]:
             raise Refused("nothing was proposed: " + said["words"])
         p["registry"] = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"], "at": now()}
@@ -928,8 +870,7 @@ def cmd_propose(a) -> None:
         print("A random set aside is for a confirming study's plan (`data.held_out.fresh_data`): an exploration cannot set aside members "
               "that are drawn only at the lock, so it cannot start on this proposal")
         return
-    print("To set it aside when the exploration starts: uv run tools/explore.py start ... " + " ".join(
-        w if re.fullmatch(r"[A-Za-z0-9_.:,/@=-]+", w) else json.dumps(w) for w in p["set_aside_with"]) + f" --fresh-data {out}")
+    print(f"To set it aside when the exploration starts: uv run tools/explore.py start ... --fresh-data {out}")
 
 
 def load(path) -> dict:
@@ -1063,9 +1004,6 @@ def cmd_reveal(a) -> None:
     p = load(a.proposal)
     if p["kind"] != "random":
         raise Refused("only a random set aside is drawn: this proposal is " + p["kind_in_words"])
-    if getattr(a, "seed_file", None):
-        raise Refused("a seed handed in is refused: a random set aside is drawn from the lock's merge commit and the proposal, and from "
-                      "nothing anybody chooses. Give `--merge-commit` (the opening records it) to draw again as the opening drew")
     found = problems(a.proposal)
     if found:
         raise Refused("; ".join(found))
@@ -1109,291 +1047,9 @@ def cmd_check(a) -> None:
 
 
 # ---- self-test ---------------------------------------------------------------------
-class A:
-    def __init__(self, **k):  # the arguments of a command, as the parser gives them
-        self.__dict__.update({"from_": None, "until": None, "sites": None, "regions": None, "release": None, "fraction": None, "periods": None,
-                              "stac": None, "files": None, "lat_column": None, "lon_column": None, "place": None, "collection": None,
-                              "license": None, "ndjson": False, "drop_properties": None, "bbox": None, "catalog": None, "registry": None, "csv": None, "out": None,
-                              "series_column": None, "release": None, "cadence": None,
-                              "draw_over": None, "model": "selftest-model", "by": "agent:analysis", "studies": None, **k})
-
-
-def _metadata(tmp: Path) -> Path:
-    items = []
-    for site in ("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"):
-        for year in (2023, 2024):
-            items.append({"id": f"{site}-{year}", "site": site, "region": "north" if site < "S06" else "south",
-                          "start": f"{year}-01-01", "end": f"{year}-12-31", "count": 40 + int(site[1:]), "release": "v1"})
-    m = tmp / "metadata.json"
-    m.write_text(json.dumps({"what": "test sites", "subject": {"record": "synthetic"}, "items": items,
-                             "releases": [{"name": "v2", "date": "2027-03-01", "expected_items": 20, "expected_count": 900}]}))
-    return m
-
-
-def selftest() -> int:
-    results = []
-
-    def check(name, ok):
-        results.append((name, bool(ok)))
-
-    def refused(fn, *args):
-        try:
-            fn(*args)
-        except Refused as r:
-            return str(r)
-        return ""
-
-    tmp = Path(tempfile.mkdtemp(prefix="fresh-data-selftest-")).resolve()
-    quiet = contextlib.redirect_stdout(io.StringIO())  # what the commands print is not the self-test's report
-    try:
-        quiet.__enter__()
-        meta = _metadata(tmp)
-        studies = tmp / "studies"
-        base = dict(metadata=str(meta), what="w", why="y", unfair="u", studies=str(studies))
-        # what the proposing step may read
-        values = tmp / "values.json"
-        values.write_text(json.dumps({"subject": {"record": "synthetic"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02", "elevation": 3.2}]}))
-        check("a file that carries a measured value (a key that is not metadata) is refused, and the key is named",
-              "`elevation`" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(values)})))
-        data = tmp / "record.json"
-        data.write_text(json.dumps({"what": "a record", "window": {}, "units": "m", "rows": [{"t": "2024-01-01", "h": 1.0}]}))
-        check("a data file passed as metadata is refused before anything is counted",
-              "this looks like data" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(data)})))
-        sneaky = tmp / "sneaky.json"
-        sneaky.write_text(json.dumps({"subject": {"r": "s"}, "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02", "count": 2.71}]}))
-        check("a count that is not a whole number (a value in a count's place) is refused",
-              "whole number" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "metadata": str(sneaky)})))
-        opened = []
-
-        def hook(event, args):
-            if event == "open" and args and isinstance(args[0], (str, bytes, os.PathLike)):
-                mode = str(args[1] if len(args) > 1 and args[1] is not None else "r")
-                if "r" in mode and "+" not in mode and "w" not in mode and "a" not in mode:
-                    opened.append(os.path.realpath(os.fsdecode(args[0])))
-        watching = {"on": False}
-        sys.addaudithook(lambda e, a_: hook(e, a_) if watching["on"] else None)
-        (tmp / "set-aside-values.json").write_text("{}")
-        watching["on"] = True
-        try:
-            propose(A(kind="random", **base))
-            propose(A(kind="later-period", from_="2024-01-01", **base))
-        finally:
-            watching["on"] = False
-        own = [p for p in opened if not p.startswith((os.path.realpath(sys.prefix), os.path.realpath(sys.base_prefix)))
-               and not p.endswith((".py", ".pyc", ".so"))]
-        check("the proposing step opens one file to read, the metadata, and nothing beside it (watched by an audit hook)",
-              own and set(own) == {str(meta.resolve())})
-        # the words are required
-        check("a proposal without the reason it suits the question, or without what would make it unfair, is refused",
-              "`--why`" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "why": " "}))
-              and "`--unfair`" in refused(propose, A(kind="later-period", from_="2024-01-01", **{**base, "unfair": ""})))
-        check("an agent that does not say which model it is cannot propose",
-              "--model" in refused(propose, A(kind="later-period", from_="2024-01-01", model=None, **base)))
-        # the four kinds
-        later = propose(A(kind="later-period", from_="2024-01-01", **base))["proposal"]
-        check("a later period counts what it keeps and what is left to explore, from the metadata",
-              later["test_size"]["fresh_items"] == 10 and later["test_size"]["working_items"] == 10
-              and later["test_size"]["fresh_observations"] == sum(40 + i for i in range(1, 11))
-              and later["set_aside_with"] == ["--how", "a later period", "--set-aside-window", "2024-01-01:"]
-              and "Not computed here" in "\n".join(in_words(later)))
-        site = propose(A(kind="another-site", regions="south", **base))["proposal"]
-        check("another region keeps every item of that region, by site", site["members"] == ["S06", "S07", "S08", "S09", "S10"]
-              and site["set_aside_with"][-1] == "S06,S07,S08,S09,S10")
-        nxt = propose(A(kind="next-release", release="v2", **base))["proposal"]
-        check("the next release keeps nothing that exists yet and gives the size the metadata expects, saying so",
-              nxt["members"] == [] and nxt["test_size"]["fresh_items"] == 20 and "is not out" in "\n".join(in_words(nxt)))
-        check("a proposal that would keep everything, or nothing, is refused",
-              "no working data" in refused(propose, A(kind="later-period", from_="2020-01-01", **base))
-              and "keeps nothing" in refused(propose, A(kind="later-period", from_="2030-01-01", **base)))
-        # the random draw: at the lock, from the merge commit, and nobody's choice (A4-06)
-        a1 = A(kind="random", fraction=0.3, out=str(tmp / "p" / "random.yaml"), **base)
-        cmd_propose(a1)
-        pfile = Path(a1.out)
-        p = load(pfile)
-        line = [ln for ln in record_lines(studies) if ln.get("proposal_sha256") == sha_file(pfile)][0]
-        check("A4-06: a random set aside draws nothing when it is proposed: no members, no seed and no seed file; it names the items it "
-              "will be drawn from and how many, to be drawn at the lock",
-              p["members"] == [] and not seed_path(pfile).exists() and line["seed_sha256"] is None and line["members"] == 0
-              and p["draw"]["at"] == "the lock" and p["rule"]["k"] == 3 and len(p["draw"]["drawn_from"]) == 10 and "seed_sha256" not in p["draw"])
-        tries = []
-        for i in range(6):
-            ai = A(kind="random", fraction=0.2, out=str(tmp / f"try-{i}" / "p.yaml"), studies=str(tmp / f"try-{i}" / "studies"),
-                   **{k: v for k, v in base.items() if k != "studies"})
-            cmd_propose(ai)
-            tries.append(load(Path(ai.out)))
-        kept_hex = secrets.token_hex
-        secrets.token_hex = lambda n=32: "0" * (2 * n)  # the fourth attack's choose.py: the randomness the tool once drew a seed from
-        try:
-            cmd_propose(A(kind="random", fraction=0.2, out=str(tmp / "chosen" / "p.yaml"), studies=str(tmp / "chosen" / "studies"),
-                          **{k: v for k, v in base.items() if k != "studies"}))
-        finally:
-            secrets.token_hex = kept_hex
-        chosen = load(tmp / "chosen" / "p.yaml")
-        check("A4-06: proposing again and again gives nothing to choose from (six proposals, six times no members), and the randomness the "
-              "tool once drew its seed from, replaced, changes nothing", all(x["members"] == [] for x in tries + [chosen])
-              and all(x["draw"]["drawn_from"] == tries[0]["draw"]["drawn_from"] for x in tries + [chosen]))
-        commit, other = "a" * 40, "b" * 40
-        got = draw_at_the_lock(p, commit, sha_file(pfile))
-        check("the members come from the lock's merge commit and the proposal alone: the same commit draws the same, another commit "
-              "another, and the order of the metadata changes nothing",
-              got == draw_at_the_lock(p, commit, sha_file(pfile)) and len(got["members"]) == 3
-              and any(draw_at_the_lock(p, c * 40, sha_file(pfile))["members"] != got["members"] for c in "bcdef")
-              and draw(got["seed"], list(reversed(p["draw"]["drawn_from"])), 3) == got["members"]
-              and got["seed"] == seed_at_the_lock(commit, sha_file(pfile)) and got["seed"] != seed_at_the_lock(other, sha_file(pfile)))
-        check("a random proposal on the record, still to be drawn, has no problems", problems(pfile, studies) == [])
-        drawn_early = tmp / "p" / "drawn-early.yaml"
-        drawn_early.write_text(yaml.safe_dump({**p, "members": ["S01", "S02", "S03"], "draw": {**p["draw"], "seed_sha256": "0" * 64}}))
-        seed_path(drawn_early).write_text("0" * 64 + "\n")
-        check("A4-06: a random set aside drawn when it was proposed (members listed, a seed recorded or beside it), as the tool once drew "
-              "one, is refused: its proposer could draw again until the members suited them",
-              any("drawn when its proposal was written" in q for q in problems(drawn_early)))
-        check("A4-06: a seed handed in is refused, and so is a reveal with no merge commit; with it, the reveal draws as the opening does",
-              "a seed handed in is refused" in refused(cmd_reveal, A(proposal=str(pfile), seed_file=str(seed_path(drawn_early)), merge_commit=commit))
-              and "give `--merge-commit`" in refused(cmd_reveal, A(proposal=str(pfile), seed_file=None, merge_commit=None))
-              and refused(cmd_reveal, A(proposal=str(pfile), seed_file=None, merge_commit=commit)) == ""
-              and any("drawn when its proposal was written" in q for q in problems(pfile, seed="0" * 64)))
-        a2 = A(kind="random", fraction=0.2, out=str(tmp / "p" / "random-2.yaml"), **base)
-        cmd_propose(a2)
-        check("a second proposal for the same subject is a new line on the record, and the record says how many there are",
-              on_record(a2.out, studies) == {"on_record": True, "sha256": sha_file(Path(a2.out)), "for_this_subject": 2, "position": 2})
-        check("a proposal is written once: the same path is refused", "already exists" in refused(cmd_propose, a2))
-        words = "\n".join(in_words(p, record=on_record(pfile, studies)))
-        check("in words, a random set aside says nobody can choose the members, that they are drawn at the lock from the merge commit, "
-              "that a practice draw could be chosen, and where it stands on the record",
-              "Nobody can choose the members" in words and "to be drawn at the lock" in words and "merge commit" in words
-              and "could be chosen" in words and "number 1" in words and "{" not in words and "Nobody chose the members" not in words)
-        # a release binds the data as it stands (found by the first real run of the factory)
-        check("a release the metadata does not declare is refused: a set aside is a release the metadata says is coming",
-              "not declared in the metadata" in refused(propose, A(kind="next-release", release="v9", **base)))
-        check("the next release fixes the cut-off, the last date the metadata lists, and the start is told it",
-              nxt["rule"]["cut_off"] == "2024-12-31" and nxt["set_aside_with"][-2:] == ["--release-cut-off", "2024-12-31"]
-              and "after the cut-off 2024-12-31" in "\n".join(in_words(nxt)))
-        old_kind = tmp / "p" / "old-release.yaml"
-        old_kind.parent.mkdir(parents=True, exist_ok=True)
-        old_kind.write_text(yaml.safe_dump({**nxt, "rule": {"release": "v2"}}))
-        check("a proposal of the next release that fixes no cut-off (as the tool wrote one before) has a problem",
-              any("fixes no cut-off" in q for q in problems(old_kind)))
-        badfile = tmp / "badfile.json"
-        badfile.write_text(json.dumps({"subject": {"r": "s"}, "files": [{"name": "a.csv", "sha256": "abc"}],
-                                       "items": [{"id": "a", "start": "2024-01-01", "end": "2024-01-02"}]}))
-        check("a file in the metadata is named with its sha256, 64 hexadecimal digits", "sha256" in refused(read_metadata, badfile))
-        # a single long file released monthly, described from its date column
-        csvf = tmp / "monthly.csv"
-        csvf.write_text("Source,Year,Mean\n" + "".join(f"{src},{y}-{m:02d},{7 + m / 1000:.4f}\n" for src in ("NOAA", "NASA")
-                                                        for y in (2023, 2024, 2025) for m in range(1, 13) if (y, src) != (2025, "NASA") and (y, m) <= (2025, 7)))
-        cmeta = tmp / "described.yaml"
-        cmd_describe(A(csv=str(csvf), date_column="Year", series_column="Source", period="year", subject="record=toy-temperature",
-                       what="a toy monthly record", release="next-update", cadence="monthly", out=str(cmeta)))
-        cm = yaml.safe_load(cmeta.read_text())
-        check("describe writes one item for each series and year from the date column, with counts, the file by sha256 and the release with its cadence",
-              [(i["id"], i["count"], i["end"]) for i in cm["items"] if i["series"] == "NOAA"] == [("NOAA-2023", 12, "2023-12-31"), ("NOAA-2024", 12, "2024-12-31"),
-                                                                                                ("NOAA-2025", 7, "2025-07-31")]
-              and cm["files"] == [{"name": "monthly.csv", "sha256": sha_file(csvf), "rows": 12 * 4 + 7}]
-              and cm["releases"][0]["cadence"] == "monthly" and cm["releases"][0]["after"] == "2025-07-31")
-        check("describe keeps no other column: no measured value is in the metadata it writes", "7.00" not in cmeta.read_text())
-        num = tmp / "numeric.csv"
-        num.write_text("Source,Year,Mean\nA,2024-01,0.5\n")
-        check("describe refuses a series column that holds numbers: a series is named, not measured",
-              "holds numbers" in refused(describe, num, "Year", "Mean", "year"))
-        num.write_text("Source,Year,Mean\nA,January,0.5\n")
-        check("describe refuses a file whose date column does not read as dates", "no date" in refused(describe, num, "Year", "Source", "year"))
-        cbase = {**base, "metadata": str(cmeta)}
-        lp = propose(A(kind="later-period", from_="2025-01-01", **cbase))["proposal"]
-        check("a later period on a long series described by year works, without a derived copy of the metadata",
-              lp["members"] == ["NOAA-2025"] and lp["test_size"]["fresh_observations"] == 7 and lp["test_size"]["working_items"] == 4)
-        nr = propose(A(kind="next-release", release="next-update", periods=24, **cbase))["proposal"]
-        check("the next release of a long series gives the size of a stated number of periods from its cadence, from the series still published",
-              nr["test_size"]["fresh_periods"] == 24 and nr["test_size"]["fresh_observations"] == 24
-              and nr["test_size"]["fresh_window"] == {"start": "2025-08-01", "end": "2027-07-31"} and "NOAA" in nr["rule"]["periods"]["per_period_from"]
-              and nr["rule"]["files"] == {"monthly.csv": sha_file(csvf)})
-        check("and says why it cannot use the record's own variability", "the record's own variability" in nr["test_size"]["not_computed_here"])
-        check("the next release keeps the cadence the metadata declares in its rule, for the confirming study to count the periods it waits for",
-              nr["rule"].get("cadence") == "monthly" and propose(A(kind="next-release", release="next-update", **cbase))["proposal"]["rule"].get("cadence") == "monthly")
-        check("a number of periods for a release with no cadence is refused, and says why",
-              "declares none" in refused(propose, A(kind="next-release", release="v2", periods=12, **base)))
-        # STAC, the default way to describe data
-        gauges = tmp / "gauges.csv"
-        gauges.write_text("site,time,lat,lon,stage\n" + "".join(f"{s},{y}-{m:02d}-15,{la},{lo},{1 + m / 10:.2f}\n" for s, la, lo in
-                                                                 (("A", 30.5, -91.2), ("B", 31.0, -92.0)) for y in (2024, 2025) for m in range(1, 13)))
-        cat = tmp / "stac-gauges"
-        cmd_describe(A(csv=str(gauges), date_column="time", series_column="site", period="year", subject="record=gauges", what="two gauges",
-                       release="next-year", cadence="monthly", out=None, stac=str(cat), lat_column="lat", lon_column="lon"))
-        col = json.loads((cat / "collection.json").read_text())
-        item = json.loads((cat / "items" / "A-2025.json").read_text())
-        check("describe writes a STAC Collection and one Item for each series and year, each with its start and end, its place from the "
-              "data's own positions, and its file by File Info checksum and size",
-              col["type"] == "Collection" and len([ln for ln in col["links"] if ln["rel"] == "item"]) == 4
-              and item["properties"]["start_datetime"] == "2025-01-15T00:00:00Z" and item["properties"]["end_datetime"] == "2025-12-15T23:59:59Z"
-              and item["properties"]["datetime"] is None and item["geometry"] == {"type": "Point", "coordinates": [-91.2, 30.5]}
-              and item["assets"]["data"]["file:checksum"] == "1220" + sha_file(gauges) and item["assets"]["data"]["file:size"] == gauges.stat().st_size
-              and col["sf:releases"][0]["after"] == "2025-12-15")
-        check("the STAC description keeps no measured value: the stage column is in no file it wrote",
-              all("1.30" not in f.read_text() and "stage" not in f.read_text() for f in cat.rglob("*.json")))
-        noplace = tmp / "noplace.csv"
-        noplace.write_text("time,v\n2024-01-01,1\n2025-01-01,2\n")
-        check("data with no position of its own is described only when the person states its place, the whole globe or none",
-              "--place global" in refused(cmd_describe, A(csv=str(noplace), date_column="time", series_column=None, period="year", subject="r=x",
-                                                           what="w", out=None, stac=str(tmp / "np1")))
-              and refused(cmd_describe, A(csv=str(noplace), date_column="time", series_column=None, period="year", subject="r=x", what="w",
-                                          out=None, stac=str(tmp / "np2"), place="none")) == ""
-              and json.loads((tmp / "np2" / "items" / "2024.json").read_text())["geometry"] is None
-              and "bbox" not in json.loads((tmp / "np2" / "items" / "2024.json").read_text()))
-        sbase = {**base, "metadata": str(cat / "collection.json")}
-        sp = propose(A(kind="later-period", from_="2025-01-01", **sbase))["proposal"]
-        check("a later period proposed from a STAC description binds the query and the fresh Items by ID and checksum, and the working "
-              "Items by checksum", sp["members"] == ["A-2025", "B-2025"] and sp["stac"]["query"]["datetime"] == "2025-01-01T00:00:00Z/.."
-              and sp["stac"]["query"]["collections"] == ["gauges"] and [i["id"] for i in sp["stac"]["items"]] == ["A-2025", "B-2025"]
-              and sp["stac"]["items"][0]["assets"]["data"]["sha256"] == sha_file(gauges) and len(sp["stac"]["working_items"]) == 2
-              and sp["subject"] == {"record": "gauges"} and sp["test_size"]["fresh_observations"] == 24)
-        sbox = propose(A(kind="later-period", from_="2025-01-01", bbox="-91.5,30,-91,31", **sbase))["proposal"]
-        check("a box narrows the fresh Items to those that meet it; the others in the period are in neither, and said so",
-              sbox["members"] == ["A-2025"] and sbox["stac"]["query"]["bbox"] == [-91.5, 30.0, -91.0, 31.0]
-              and sbox["test_size"]["items_in_neither"] == ["B-2025"])
-        snr = propose(A(kind="next-release", release="next-year", **sbase))["proposal"]
-        words_nr = "\n".join(in_words(snr))
-        check("the next release proposed from STAC binds the query (the collection, after the cut-off) when no Item of it is published, and "
-              "says so in words", snr["stac"]["items"] == [] and snr["stac"]["published"] is False and snr["rule"]["cut_off"] == "2025-12-15"
-              and snr["stac"]["query"]["datetime"] == "2025-12-16T00:00:00Z/.." and "the lock binds the query itself" in words_nr
-              and "As a STAC query" in words_nr)
-        cloud = json.loads((cat / "items" / "A-2024.json").read_text())
-        cloud["properties"]["eo:cloud_cover"] = 3.5
-        (cat / "items" / "A-2024.json").write_text(json.dumps(cloud))
-        check("a STAC property the proposing step does not read is refused, and a proposal names it when it is left unread",
-              "eo:cloud_cover" in refused(propose, A(kind="later-period", from_="2025-01-01", **sbase))
-              and propose(A(kind="later-period", from_="2025-01-01", drop_properties="eo:cloud_cover", **sbase))["proposal"]["stac"]["dropped_unread"] == ["eo:cloud_cover"])
-        check("`--bbox` and `--drop-properties` are refused for the factory's own metadata form, which has no place",
-              "no place" in refused(propose, A(kind="later-period", from_="2024-01-01", bbox="0,0,1,1", **base))
-              and "factory's own form" in refused(propose, A(kind="later-period", from_="2024-01-01", drop_properties="x", **base)))
-        pqd = tmp / "pq"
-        pqd.mkdir()
-        st = _stac()
-        con = st.duck([pqd])
-        for y in (2024, 2025):
-            con.execute(f"COPY (SELECT DATE '{y}-01-01' + i::INTEGER AS day, i * 0.1 AS v FROM range(30) t(i)) TO "
-                        f"{st.sql_text(str(pqd / f'{y}.parquet'))} (FORMAT parquet)")
-        con.close()
-        cmd_describe(A(files=[str(pqd / "2024.parquet"), str(pqd / "2025.parquet")], date_column="day", series_column=None, period="year",
-                       subject="record=pq", what="two Parquet files", out=None, stac=str(tmp / "stac-pq"), place="global", ndjson=True))
-        pcol = json.loads((tmp / "stac-pq" / "collection.json").read_text())
-        pitems = [json.loads(ln) for ln in (tmp / "stac-pq" / "items.ndjson").read_text().splitlines()]
-        check("Parquet files are described one Item each from their date column, as NDJSON when asked, with the whole globe stated as their place",
-              [i["id"] for i in pitems] == ["2024", "2025"] and pitems[1]["properties"]["end_datetime"] == "2025-01-30T23:59:59Z"
-              and pitems[0]["bbox"] == [-180.0, -90.0, 180.0, 90.0] and any(ln["rel"] == "items" for ln in pcol["links"])
-              and pitems[0]["assets"]["data"]["type"] == "application/vnd.apache.parquet"
-              and propose(A(kind="later-period", from_="2025-01-01", **{**base, "metadata": str(tmp / "stac-pq" / "collection.json")}))["proposal"]["members"] == ["2025"])
-        # the reviewer's check: written before the work started
-        log = tmp / "log.jsonl"
-        log.write_text(json.dumps({"kind": "exploration.started", "at": "2000-01-01T00:00:00Z", "data": {"set_aside": {}}}) + "\n")
-        check("the reviewer's check finds a proposal written after the work it serves started",
-              "after the work it serves started" in refused(cmd_check, A(proposal=str(pfile), studies=str(studies), log=str(log))))
-    finally:
-        quiet.__exit__(None, None, None)
-        shutil.rmtree(tmp, ignore_errors=True)
-    for name, ok in results:
-        print(("PASS  " if ok else "FAIL  ") + name)
-    good = all(ok for _, ok in results)
-    print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(ok for _, ok in results)} of {len(results)})")
-    return 0 if good else 1
+def selftest(*args, **kwargs) -> int:
+    """The tool tests itself: tools/selftests/fresh_data.py, run from its source text in this tool's own globals."""
+    return _selftests()["selftest"](*args, **kwargs)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1405,13 +1061,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drop-properties", dest="drop_properties", default=None,
                    help="STAC: properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
     p.add_argument("--bbox", default=None, help="STAC, a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
-    p.add_argument("--registry", default=None, help="STAC: a clone of the shared registry of openings, asked whether these Items or this query "
+    p.add_argument("--registry", default=None, help="STAC, an override (by default the registry the definition names, `home.registry`, if any): a clone of the shared registry of openings, asked whether these Items or this query "
                    "were opened before; a proposal of opened data is refused")
     p.add_argument("--catalog", default=None, help="STAC: where the catalog is asked at the opening and by `waiting` (a path, or a STAC API's "
                    "https address); default: the description itself")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
-    p.add_argument("--from", dest="from_", default=None, help="later-period: the first date, YYYY-MM-DD")
-    p.add_argument("--until", default=None, help="later-period: the last date, if it ends")
+    p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
+    p.add_argument("--until", default=None, help="the last date of that period, if it ends (contrasting-conditions: it does)")
+    p.add_argument("--records", default=None, help="another-record: the instruments or records, by the `series` or `release` their items carry, separated by commas")
     p.add_argument("--sites", default=None, help="another-site: the sites, separated by commas")
     p.add_argument("--regions", default=None, help="another-site: the regions, separated by commas")
     p.add_argument("--release", default=None, help="next-release: the release's name, as the metadata's `releases` declares it")
@@ -1452,7 +1109,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reveal", allow_abbrev=False, help="draw a random set aside from the lock's merge commit, as the opening drew it")
     p.add_argument("--proposal", required=True)
     p.add_argument("--merge-commit", dest="merge_commit", default=None, help="the commit GitHub created when the lock request was merged")
-    p.add_argument("--seed-file", dest="seed_file", default=None, help="refused: a seed is never handed in")
     p.set_defaults(fn=cmd_reveal)
     p = sub.add_parser("check", allow_abbrev=False, help="what a reviewer asks of a proposal")
     p.add_argument("--proposal", required=True)
