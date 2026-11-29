@@ -331,7 +331,7 @@ NOTE_ROUTES = {"missing": "draft the page at status draft in the queue of drafts
                "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
 NOTE_OPTIONS = ((["--kind"], {"required": True, "help": ", ".join(NOTE_KINDS)}), (["--about"], {"required": True, "help": "what the note is about: a page, a field, a step"}),
                 (["--text"], {"required": True, "help": "what was seen, in words"}),
-                (["--evidence"], {"default": None, "help": "a file that shows it, read from the study's or exploration's folder; it must exist"}))
+                (["--evidence"], {"default": None, "help": "a file that shows it, by a path inside the study's or exploration's own folder (no `..`, not absolute, no link); it must exist"}))
 RESOLVE_OPTIONS = ((["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
                    (["--disposition"], {"required": True, "help": ", ".join(NOTE_DISPOSITIONS)}),
                    (["--ref"], {"default": None, "help": "for drafted: the draft's path in the queue or the pull request; for linked: the page's "
@@ -353,6 +353,25 @@ def json_file(p: Path, obj: dict) -> str:
     return sha_file(p)
 
 
+def evidence_file(work: Study, given: str) -> Path:
+    """A note's evidence: a plain file inside the work's own folder, by a path from that folder. A path that leaves it (`..`, an
+    absolute path) or passes through a link, to a file or a folder, is refused (A7-06), as is one that is not a file."""
+    rel = Path(str(given))
+    if not str(given).strip() or rel.is_absolute() or ".." in rel.parts:
+        raise Refused(f"the evidence {given} is not a path inside the work's own folder: a note's evidence is a file of the study or "
+                      "exploration, named by a path from its folder, with no `..` and not absolute")
+    q = work.d
+    for part in rel.parts:
+        q = q / part
+        if q.is_symlink():
+            raise Refused(f"the evidence {given} passes through a link ({q.relative_to(work.d).as_posix()}): a note's evidence is a plain "
+                          "file of the work's own folder, never a link out of it")
+    if not q.is_file() or not q.resolve().is_relative_to(work.d.resolve()):
+        raise Refused(f"the evidence file {given} does not exist in the work's own folder (paths are read from the folder of the study "
+                      "or exploration)")
+    return work.d / rel
+
+
 def raise_note(work: Study, ev: list, a, append, write=json_file, extra: dict | None = None) -> dict:
     """Raise a note in a study or an exploration: one of the kinds, numbered by the log, its evidence a file by checksum, read
     from the work's own folder. The note's file is written first and the log's event keeps its words and the file's checksum,
@@ -363,10 +382,8 @@ def raise_note(work: Study, ev: list, a, append, write=json_file, extra: dict | 
     nid = f"NOTE-{sum(1 for e in ev if e['kind'] == 'note.raised') + 1:03d}"
     evidence = None
     if a.evidence:
-        f = (work.d / a.evidence).resolve()
-        if not f.is_file():
-            raise Refused(f"the evidence file {a.evidence} does not exist (paths are read from the folder of the study or exploration)")
-        evidence = {"path": os.path.relpath(f, work.d), "sha256": sha_file(f)}
+        f = evidence_file(work, a.evidence)
+        evidence = {"path": f.relative_to(work.d).as_posix(), "sha256": sha_file(f)}
     fp = work.d / "notes" / f"{nid}.json"
     if fp.exists():
         raise Refused(f"{fp.name} already exists and is not in the log")

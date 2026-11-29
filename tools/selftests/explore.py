@@ -632,6 +632,19 @@ def selftest() -> int:
         quiet(cmd_note, y, A(kind="missing", about="the A product", text="the flag is not described", evidence="receipts/LOOK-001.json"))
         ok("a note is a file and a log event, and says it comes from exploring",
            json.loads((y.d / "notes/NOTE-001.json").read_text())["way"] == WAY and last(y.events(), "note.raised")["data"]["text"])
+        # A7-06: a note's evidence was read from anywhere: `..`, an absolute path, a link out of the folder
+        (y.d.parent / "outside-a7-06.json").write_text("{}\n")
+        (y.d / "receipts" / "link-a7-06.json").symlink_to(y.d.parent / "outside-a7-06.json")
+        (y.d / "linked-a7-06").symlink_to(y.d.parent, target_is_directory=True)
+        notes_before = sum(1 for e in y.events() if e["kind"] == "note.raised")
+        why_06 = [said(cmd_note, y, A(kind="missing", about="x", text="y", evidence=ev_)) for ev_ in
+                  ("../outside-a7-06.json", str(y.d.parent / "outside-a7-06.json"), "receipts/link-a7-06.json",
+                   "linked-a7-06/outside-a7-06.json", "receipts/../../outside-a7-06.json")]
+        ok("A7-06: a note's evidence outside the exploration's own folder (by `..`, an absolute path, a link to a file or a folder) is "
+           "refused, and no note is recorded", all("own folder" in w for w in why_06)
+           and sum(1 for e in y.events() if e["kind"] == "note.raised") == notes_before)
+        (y.d / "receipts" / "link-a7-06.json").unlink()
+        (y.d / "linked-a7-06").unlink()
         lead = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
                             "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A follows B closely over the year, on changes.", "how_it_was_found": "By pairing the two records and scoring changes.",
                 "evidence": ["LOOK-001"], "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "keeping all moves the gain"}],
