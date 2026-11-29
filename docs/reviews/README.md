@@ -178,7 +178,11 @@ A red-team agent that built none of the tools and made none of the earlier fixes
 | R7-10 | A7-10, minor | The registry's own-study rule matched factories by self-declared names, so two practice factories, or two copies with the shipped names, were one factory | Fixed: an opening typed in practice, or a factory missing its name, alias or repository or still carrying a shipped one, is never any study's own, and the check says to name the factory; the repository is `procedure.platform.repository` whatever the route, compared without regard to case. A renamed copy that names another's repository is not caught | `openings.py`: "A7-10" (two checks) |
 
 ## DR: found while drawing the diagrams
+
 The author's own findings, made while drawing the diagrams of the documents, after the seventh attack (not independent).
+
+| Label | What was found | What became of it | Test |
+|---|---|---|---|
 | DR-1 | No tool stopped working data being committed to a repository; the exploring tool refused it only inside the exploration and the studies | Fixed: the validator refuses a data file in the repository as git would commit it (by its ending, a Zarr store, or over 25 MB) outside the examples, a test's `fixtures` folder and a study's held-out data path, and says where data belongs. Data kept outside the repository, and what git ignores, are not seen (row 1.20) | `check_factory.py`: "D1" (two checks) |
 | DR-2 | `fresh_data.py`'s docstring said four kinds of fresh data; `KINDS` holds seven | Fixed: the docstring names the seven | `fresh_data.py`: "D2" |
 | DR-3 | The timeline marked a period working only from explorations' records, so data a study tested on, or opened with no line of the record, could show as fresh | Fixed: a study's own log counts: what its tests and rehearsals were given, by checksum, is working, and an opening it records spends the period | `openings.py`: "D3" |

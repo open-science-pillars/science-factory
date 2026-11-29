@@ -37,7 +37,9 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **Item**: one STAC record of data: its time, its place, and its files with their checksums and sizes.
 - **Collection**: a STAC record of a dataset, which its Items belong to.
 - **stac-geoparquet**: STAC Items stored as one GeoParquet file; here only a generated, checksummed index, never the record.
-- **registry of openings**: a static STAC catalog in a repository of its own, one Item for each opening, shared by every factory (`tools/openings.py`).
+- **registry of openings**: a static STAC catalog in a repository of its own or a hub, one Item for each opening, shared by every factory (`tools/openings.py`).
+- **spent**: data once opened; working data for every later question.
+- **timeline**: the view of one dataset's periods, each working, fresh, set aside, held out or spent, and by whom (`openings.py timeline`); never the record.
 - **subject** (`pair` in a plan): what the data is about, as key and value; the records match on it.
 - **window**: the period a study holds out, from one date to another.
 

@@ -1,48 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 760" width="960" height="760" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">The definition tree</title>
-  <desc id="desc">The folder factory/, rooted at factory.yaml. Beside it: agents, one folder each with agent.md and its own skills; shared skills; harnesses (Claude Code, by hand, GitHub); runners; scorers (checks and judges); benchmarks; automations; templates; checkers.yaml; and change-log.jsonl.</desc>
+  <desc id="desc">The folder factory/, rooted at factory.yaml, which holds the stages, the two acts by people and the platform block: where the acts are carried and asked about (the harness, the repository, the protected branch, the merge methods and the approvals). Beside it, on the left: agents, one folder each with agent.md and the skills that agent alone uses; harnesses (claude-code, by-hand, github); scorers, the checks a tool works out and the judges a model applies, all behind the firewall, so none reads what an opening produced; automations, declared and not wired; checkers.yaml, the knowledge checkers pinned by checksum. On the right: skills shared by several agents; runners, of which only local is built; benchmarks, suites of sealed cases; templates (the request, the analysis plan, the kinds of question); change-log.jsonl, every change with its prediction. Below, extensions by reference: a small file named for the reference (in skills, an agent's skills, knowledge or methods) names another repository and a full commit; extensions.py fetch copies what it names from that repository at that commit into vendor/, every file by checksum, committed with the reference so the lock binds it; extensions.py verify and the validator fetch the source again and compare the copy file by file.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="960" height="560" fill="#FFFFFF"/>
-  <rect x="360" y="24" width="240" height="50" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="480.0" y="49.0" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">factory/factory.yaml</text>
-  <path d="M 480 74 L 480 110" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <path d="M 150 110 L 810 110" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="40" y="140" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="245.0" y="160.9" text-anchor="middle" dy="0.35em" font-size="14">agents/&lt;name&gt;/agent.md</text>
-  <text x="245.0" y="179.1" text-anchor="middle" dy="0.35em" font-size="14">and its own skills/</text>
-  <path d="M 150 110 L 150 140" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="510" y="140" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="715.0" y="160.9" text-anchor="middle" dy="0.35em" font-size="14">skills/</text>
-  <text x="715.0" y="179.1" text-anchor="middle" dy="0.35em" font-size="14">(shared skills)</text>
-  <path d="M 810 110 L 810 140" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="40" y="222" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="245.0" y="242.9" text-anchor="middle" dy="0.35em" font-size="14">harnesses/</text>
-  <text x="245.0" y="261.1" text-anchor="middle" dy="0.35em" font-size="14">claude-code, by-hand, github</text>
-  <path d="M 150 200 L 150 222" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="510" y="222" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="715.0" y="252.0" text-anchor="middle" dy="0.35em" font-size="14">runners/&lt;name&gt;.yaml</text>
-  <path d="M 810 200 L 810 222" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="40" y="304" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="245.0" y="324.9" text-anchor="middle" dy="0.35em" font-size="14">scorers/&lt;name&gt;/scorer.md</text>
-  <text x="245.0" y="343.1" text-anchor="middle" dy="0.35em" font-size="14">(checks and judges)</text>
-  <path d="M 150 282 L 150 304" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="510" y="304" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="715.0" y="334.0" text-anchor="middle" dy="0.35em" font-size="14">benchmarks/&lt;suite&gt;/</text>
-  <path d="M 810 282 L 810 304" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="40" y="386" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="245.0" y="416.0" text-anchor="middle" dy="0.35em" font-size="14">automations/</text>
-  <path d="M 150 364 L 150 386" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="510" y="386" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="715.0" y="416.0" text-anchor="middle" dy="0.35em" font-size="14">templates/</text>
-  <path d="M 810 364 L 810 386" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="40" y="468" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="245.0" y="498.0" text-anchor="middle" dy="0.35em" font-size="14">checkers.yaml</text>
-  <path d="M 150 446 L 150 468" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <rect x="510" y="468" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="715.0" y="498.0" text-anchor="middle" dy="0.35em" font-size="14">change-log.jsonl</text>
-  <path d="M 810 446 L 810 468" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="0" y="0" width="960" height="760" fill="#FFFFFF"/>
+  <rect x="310" y="24" width="340" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="480.0" y="46.9" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">factory/factory.yaml</text>
+  <text x="480.0" y="65.1" text-anchor="middle" dy="0.35em" font-size="14">the stages, the acts, the platform block</text>
+  <path d="M 480 88 L 480 116" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 150 116 L 810 116" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="40" y="146" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="245.0" y="166.9" text-anchor="middle" dy="0.35em" font-size="14">agents/&lt;name&gt;/agent.md</text>
+  <text x="245.0" y="185.1" text-anchor="middle" dy="0.35em" font-size="14">and its own skills/</text>
+  <rect x="510" y="146" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="715.0" y="166.9" text-anchor="middle" dy="0.35em" font-size="14">skills/</text>
+  <text x="715.0" y="185.1" text-anchor="middle" dy="0.35em" font-size="14">shared by several agents</text>
+  <path d="M 150 116 L 150 146" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 116 L 810 146" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="40" y="228" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="245.0" y="248.9" text-anchor="middle" dy="0.35em" font-size="14">harnesses/</text>
+  <text x="245.0" y="267.1" text-anchor="middle" dy="0.35em" font-size="14">claude-code, by-hand, github</text>
+  <rect x="510" y="228" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="715.0" y="248.9" text-anchor="middle" dy="0.35em" font-size="14">runners/&lt;name&gt;.yaml</text>
+  <text x="715.0" y="267.1" text-anchor="middle" dy="0.35em" font-size="14">only local is built</text>
+  <path d="M 150 206 L 150 228" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 206 L 810 228" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="40" y="310" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="245.0" y="330.9" text-anchor="middle" dy="0.35em" font-size="14">scorers/: checks and judges,</text>
+  <text x="245.0" y="349.1" text-anchor="middle" dy="0.35em" font-size="14">behind the firewall</text>
+  <rect x="510" y="310" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="715.0" y="330.9" text-anchor="middle" dy="0.35em" font-size="14">benchmarks/&lt;suite&gt;/</text>
+  <text x="715.0" y="349.1" text-anchor="middle" dy="0.35em" font-size="14">sealed cases</text>
+  <path d="M 150 288 L 150 310" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 288 L 810 310" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="40" y="392" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="245.0" y="412.9" text-anchor="middle" dy="0.35em" font-size="14">automations/</text>
+  <text x="245.0" y="431.1" text-anchor="middle" dy="0.35em" font-size="14">declared, not wired</text>
+  <rect x="510" y="392" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="715.0" y="412.9" text-anchor="middle" dy="0.35em" font-size="14">templates/</text>
+  <text x="715.0" y="431.1" text-anchor="middle" dy="0.35em" font-size="14">request, plan, kinds of question</text>
+  <path d="M 150 370 L 150 392" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 370 L 810 392" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <rect x="40" y="474" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="245.0" y="494.9" text-anchor="middle" dy="0.35em" font-size="14">checkers.yaml</text>
+  <text x="245.0" y="513.1" text-anchor="middle" dy="0.35em" font-size="14">pinned by checksum</text>
+  <rect x="510" y="474" width="410" height="60" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="715.0" y="494.9" text-anchor="middle" dy="0.35em" font-size="14">change-log.jsonl</text>
+  <text x="715.0" y="513.1" text-anchor="middle" dy="0.35em" font-size="14">every change, its prediction</text>
+  <path d="M 150 452 L 150 474" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 452 L 810 474" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <text x="480.0" y="584.0" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">Extensions, by reference</text>
+  <rect x="40" y="602" width="240" height="84" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="160.0" y="625.8" text-anchor="middle" dy="0.35em" font-size="14">A reference, &lt;ref&gt;.yaml:</text>
+  <text x="160.0" y="644.0" text-anchor="middle" dy="0.35em" font-size="14">a source repository</text>
+  <text x="160.0" y="662.2" text-anchor="middle" dy="0.35em" font-size="14">and a full commit</text>
+  <rect x="360" y="602" width="240" height="84" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
+  <text x="480.0" y="625.8" text-anchor="middle" dy="0.35em" font-size="14">Another repository:</text>
+  <text x="480.0" y="644.0" text-anchor="middle" dy="0.35em" font-size="14">skills, a knowledge base</text>
+  <text x="480.0" y="662.2" text-anchor="middle" dy="0.35em" font-size="14">or methods, at that commit</text>
+  <rect x="680" y="602" width="240" height="84" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="800.0" y="625.8" text-anchor="middle" dy="0.35em" font-size="14">vendor/: the copy, every</text>
+  <text x="800.0" y="644.0" text-anchor="middle" dy="0.35em" font-size="14">file by checksum, committed</text>
+  <text x="800.0" y="662.2" text-anchor="middle" dy="0.35em" font-size="14">with its reference</text>
+  <path d="M 150 534 L 150 602" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 810 534 L 810 602" fill="none" stroke="#374151" stroke-width="1.25"/>
+  <path d="M 280 644 L 360 644" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="296.8" y="633.5" width="46.5" height="21.0" fill="#FFFFFF"/>
+  <text x="320.0" y="644.0" text-anchor="middle" dy="0.35em" font-size="14">names</text>
+  <path d="M 600 628 L 680 628" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="616.8" y="617.5" width="46.5" height="21.0" fill="#FFFFFF"/>
+  <text x="640.0" y="628.0" text-anchor="middle" dy="0.35em" font-size="14">fetch</text>
+  <path d="M 680 662 L 600 662" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="612.9" y="651.5" width="54.2" height="21.0" fill="#FFFFFF"/>
+  <text x="640.0" y="662.0" text-anchor="middle" dy="0.35em" font-size="14">verify</text>
+  <text x="480.0" y="718.0" text-anchor="middle" dy="0.35em" font-size="14">fetch copies what the reference names at its commit; verify, and the validator, fetch it again</text>
+  <text x="480.0" y="740.0" text-anchor="middle" dy="0.35em" font-size="14">and compare it file by file; the lock binds the copy with the rest of the definition</text>
 </svg>

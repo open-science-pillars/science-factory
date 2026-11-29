@@ -1,38 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">Fresh data, chosen by an agent and approved by people</title>
-  <desc id="desc">From left to right: a metadata file, which lists what data exists and no measured value; the analysis agent proposes the fresh data from it, with the kind, exactly what, why it suits, what would make it unfair and the size of the test; the review agent checks the choice is fair and came before any look; people approve it with the plan at the lock; only then does the tool open the fresh data, once. Below: for a random set aside the tool draws the members from a seed it makes, records only the seed's hash, and reveals the seed at the lock so anybody can draw again.</desc>
+  <desc id="desc">From left to right: a STAC description of the data, metadata only (dates, places, releases, each file by its checksum, never a measured value); the analysis agent proposes the fresh data from it as a STAC query (the collection, the time, the box) with its reasons; the review agent checks the choice is fair and came before any look; people approve it with the plan at the lock; only then does the tool open the fresh data, once, for steps that are given only the files the lock binds. Below the proposal, the release fence: for the next release the proposal fixes the cut-off, the last date of the data as it stands, and the lock binds it with every file's checksum and the fresh Items by ID, so nothing past the cut-off is looked at. Below the lock, a random set aside: nothing is drawn when it is proposed; the opening draws the members from the merge commit GitHub confirms for the lock request and the proposal's checksum, so nobody chooses them. At the bottom, the registry of openings, a static STAC catalog in git shared across factories: each verified opening is written into it as an Item (a practice one only into a local branch, marked practice), and it is asked at the proposal, the lock request and the opening; data it records as opened, matched by file checksum, Item or query, is refused as not fresh.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
     </marker>
   </defs>
-  <rect x="0" y="0" width="960" height="420" fill="#FFFFFF"/>
-  <rect x="20" y="70" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="106.0" y="96.8" text-anchor="middle" dy="0.35em" font-size="14">Metadata only:</text>
-  <text x="106.0" y="115.0" text-anchor="middle" dy="0.35em" font-size="14">dates, places,</text>
-  <text x="106.0" y="133.2" text-anchor="middle" dy="0.35em" font-size="14">versions, counts</text>
-  <rect x="208" y="70" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="294.0" y="96.8" text-anchor="middle" dy="0.35em" font-size="14">The analysis agent</text>
-  <text x="294.0" y="115.0" text-anchor="middle" dy="0.35em" font-size="14">proposes it, with</text>
-  <text x="294.0" y="133.2" text-anchor="middle" dy="0.35em" font-size="14">its reasons</text>
-  <path d="M 192 115 L 208 115" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="396" y="70" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="482.0" y="96.8" text-anchor="middle" dy="0.35em" font-size="14">The review agent</text>
-  <text x="482.0" y="115.0" text-anchor="middle" dy="0.35em" font-size="14">checks it is fair</text>
-  <text x="482.0" y="133.2" text-anchor="middle" dy="0.35em" font-size="14">and came first</text>
-  <path d="M 380 115 L 396 115" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="584" y="70" width="172" height="90" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
-  <text x="670.0" y="105.9" text-anchor="middle" dy="0.35em" font-size="14">People approve it</text>
-  <text x="670.0" y="124.1" text-anchor="middle" dy="0.35em" font-size="14">at the lock</text>
-  <path d="M 568 115 L 584 115" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="772" y="70" width="172" height="90" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
-  <text x="858.0" y="105.9" text-anchor="middle" dy="0.35em" font-size="14">The fresh data,</text>
-  <text x="858.0" y="124.1" text-anchor="middle" dy="0.35em" font-size="14">opened once</text>
-  <path d="M 756 115 L 772 115" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="120" y="240" width="720" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="480.0" y="266.8" text-anchor="middle" dy="0.35em" font-size="14">A random set aside: the tool draws the members from a seed it makes,</text>
-  <text x="480.0" y="285.0" text-anchor="middle" dy="0.35em" font-size="14">the proposal keeps only the seed's hash, and the lock request</text>
-  <text x="480.0" y="303.2" text-anchor="middle" dy="0.35em" font-size="14">reveals the seed so anybody can draw again and get the same members</text>
-  <path d="M 294 160 L 294 240" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <text x="480.0" y="370.0" text-anchor="middle" dy="0.35em" font-size="14">The next release, a later period, another site or region, or a random set aside.</text>
+  <rect x="0" y="0" width="960" height="560" fill="#FFFFFF"/>
+  <rect x="20" y="60" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="106.0" y="86.8" text-anchor="middle" dy="0.35em" font-size="14">A STAC description:</text>
+  <text x="106.0" y="105.0" text-anchor="middle" dy="0.35em" font-size="14">metadata only,</text>
+  <text x="106.0" y="123.2" text-anchor="middle" dy="0.35em" font-size="14">files by checksum</text>
+  <rect x="208" y="60" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="294.0" y="86.8" text-anchor="middle" dy="0.35em" font-size="14">The analysis agent</text>
+  <text x="294.0" y="105.0" text-anchor="middle" dy="0.35em" font-size="14">proposes a STAC</text>
+  <text x="294.0" y="123.2" text-anchor="middle" dy="0.35em" font-size="14">query, with reasons</text>
+  <rect x="396" y="60" width="172" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="482.0" y="86.8" text-anchor="middle" dy="0.35em" font-size="14">The review agent</text>
+  <text x="482.0" y="105.0" text-anchor="middle" dy="0.35em" font-size="14">checks it is fair</text>
+  <text x="482.0" y="123.2" text-anchor="middle" dy="0.35em" font-size="14">and came first</text>
+  <rect x="584" y="60" width="172" height="90" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
+  <text x="670.0" y="95.9" text-anchor="middle" dy="0.35em" font-size="14">People approve it</text>
+  <text x="670.0" y="114.1" text-anchor="middle" dy="0.35em" font-size="14">at the lock</text>
+  <rect x="772" y="60" width="172" height="90" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
+  <text x="858.0" y="77.7" text-anchor="middle" dy="0.35em" font-size="14">The fresh data,</text>
+  <text x="858.0" y="95.9" text-anchor="middle" dy="0.35em" font-size="14">opened once, by</text>
+  <text x="858.0" y="114.1" text-anchor="middle" dy="0.35em" font-size="14">steps that read only</text>
+  <text x="858.0" y="132.3" text-anchor="middle" dy="0.35em" font-size="14">what the lock binds</text>
+  <path d="M 192 105.0 L 208 105.0" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M 380 105.0 L 396 105.0" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M 568 105.0 L 584 105.0" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <path d="M 756 105.0 L 772 105.0" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="208" y="210" width="360" height="100" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="388.0" y="241.8" text-anchor="middle" dy="0.35em" font-size="14">The release fence: the proposal fixes</text>
+  <text x="388.0" y="260.0" text-anchor="middle" dy="0.35em" font-size="14">the cut-off; the lock binds it, the fresh</text>
+  <text x="388.0" y="278.2" text-anchor="middle" dy="0.35em" font-size="14">Items by ID and every file's checksum</text>
+  <path d="M 330 150 L 330 210" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="584" y="210" width="236" height="100" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="702.0" y="232.7" text-anchor="middle" dy="0.35em" font-size="14">A random set aside: drawn</text>
+  <text x="702.0" y="250.9" text-anchor="middle" dy="0.35em" font-size="14">at the opening, from the</text>
+  <text x="702.0" y="269.1" text-anchor="middle" dy="0.35em" font-size="14">merge commit GitHub</text>
+  <text x="702.0" y="287.3" text-anchor="middle" dy="0.35em" font-size="14">confirms for the lock</text>
+  <path d="M 670 150 L 670 210" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="20" y="370" width="924" height="90" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="482.0" y="396.8" text-anchor="middle" dy="0.35em" font-size="14">The registry of openings: a static STAC catalog in git, shared across factories</text>
+  <text x="482.0" y="415.0" text-anchor="middle" dy="0.35em" font-size="14">Each verified opening is written in as an Item. Asked at the proposal, the lock and the opening:</text>
+  <text x="482.0" y="433.2" text-anchor="middle" dy="0.35em" font-size="14">data it records as opened, matched by file checksum, Item or query, is refused as not fresh</text>
+  <path d="M 858 150 L 858 370" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="823.2" y="324.5" width="69.6" height="21.0" fill="#FFFFFF"/>
+  <text x="858.0" y="335.0" text-anchor="middle" dy="0.35em" font-size="14">recorded</text>
+  <path d="M 106 370 L 106 180 L 250 180 L 250 150" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="82.8" y="269.5" width="46.5" height="21.0" fill="#FFFFFF"/>
+  <text x="106.0" y="280.0" text-anchor="middle" dy="0.35em" font-size="14">asked</text>
+  <text x="480.0" y="500.0" text-anchor="middle" dy="0.35em" font-size="14">Seven kinds: the next release, a later period, contrasting conditions, another site or region,</text>
+  <text x="480.0" y="522.0" text-anchor="middle" dy="0.35em" font-size="14">another instrument or record, forecasts scored later, and a random set aside.</text>
 </svg>
