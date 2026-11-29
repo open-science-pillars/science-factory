@@ -653,9 +653,10 @@ def landlock() -> int:
     return v if v > 0 else 0
 
 
-def _confine(read: list, write: list) -> str | None:
-    """From here on this process and everything it starts may open only what is listed. Returns why it could not,
-    or None when it is done."""
+def _confine(read: list, write: list, listed: list = ()) -> str | None:
+    """From here on this process and everything it starts may open only what is listed: `read` to read (a folder with all
+    below it), `write` to write, and `listed`, folders it may list and not read a file of (A7-02: a plan's step finds the
+    bound modules beside its script, and reads only those). Returns why it could not, or None when it is done."""
     libc = ctypes.CDLL(None, use_errno=True)
     v = libc.syscall(444, None, 0, 1)
     if v <= 0:
@@ -677,8 +678,10 @@ def _confine(read: list, write: list) -> str | None:
         _pack_ = 1
         _fields_ = [("allowed", ctypes.c_uint64), ("fd", ctypes.c_int32)]
 
-    for paths, access in ((read, 1 | 4 | 8), (write, handled)):  # execute, read a file, list a folder; or everything
+    for paths, access in ((read, 1 | 4 | 8), (write, handled), (listed, 8)):  # execute, read a file, list a folder; everything; list only
         for q in paths:
+            if access == 8 and not os.path.isdir(q):
+                continue
             try:
                 fd = os.open(q, os.O_PATH | os.O_CLOEXEC)
             except OSError:
@@ -768,7 +771,7 @@ def inside(spec_path: str, fd: int) -> int:
         try:
             os.setsid()
             if spec["kernel"]:
-                why = _confine([*spec["read"], f"/proc/{os.getpid()}"], spec["write"])
+                why = _confine([*spec["read"], f"/proc/{os.getpid()}"], spec["write"], spec.get("list") or [])
                 if why:
                     report["why_not"] = why
                     say()
@@ -841,7 +844,7 @@ def children() -> list:
 
 def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, write: list, never_read: list = (),
                never_write: list = (), kernel: bool | None = None, merged: bool = False, inherit: bool = False,
-               on_start=None) -> dict:
+               on_start=None, listed: list = ()) -> dict:
     """Run one command and wait until nothing it started is left. `argv[0]` is an interpreter by its path.
     Returns {code, out, err, ended, left_alive, confined, fence, not_run}: `confined` is `kernel` only when the
     keeper reported that the fence was applied and that every trial against it failed; `fence` is that report, with
@@ -860,6 +863,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     (scratch / "kept-out.txt").write_text("a script inside the fence cannot read this\n")
     readable = [q for q in dict.fromkeys([*(q for q in SYSTEM_FOLDERS if os.path.exists(q)), *map(str, read), str(THIS)]) if os.path.exists(q)]
     writable = [q for q in dict.fromkeys([*map(str, write), *WRITABLE_DEVICES, SHARED_MEMORY]) if os.path.exists(q)]
+    listable = [q for q in dict.fromkeys(map(str, listed)) if os.path.isdir(q)]  # folders it may list, not read a file of
     try:
         shared_before = set(os.listdir(SHARED_MEMORY))
     except OSError:
@@ -867,7 +871,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     must_not_read = [str(scratch / "kept-out.txt"), *map(str, never_read)]
     must_not_write = [str(scratch), str(own_environment()), str(TOOLS), *map(str, never_write)]
     spec = {"kernel": use_kernel, "argv": [str(w) for w in argv], "cwd": str(cwd), "env": env, "read": readable,
-            "write": writable, "must_not_read": must_not_read, "must_not_write": must_not_write,
+            "write": writable, "list": listable, "must_not_read": must_not_read, "must_not_write": must_not_write,
             "why_no_kernel": None if use_kernel else ("this machine has no Landlock (it is not Linux 5.13 or later with Landlock switched on)"
                                                       if not landlock() else "the caller asked for no kernel fence")}
     spec_file = scratch / "fence-spec.json"
@@ -923,6 +927,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     held = bool(use_kernel and report.get("applied") and report.get("tried") and not report.get("why_not"))
     fence = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
              "could_read": readable if held else "anything its user can", "could_write": writable if held else "anything its user can",
+             **({"could_list_only": listable} if listable and held else {}),
              "landlock": landlock(), "not_kept_from": NOT_KEPT_FROM, "duckdb": DUCKDB_LOCK}
     if shared_before is not None:
         left = []
@@ -959,10 +964,11 @@ class Prepared:
         self.env = minimal_environment(scratch, self.python, passes, mark=mark)
         self.read = [*ready["read"], str(scratch / "private")]
 
-    def run(self, words: list, cwd: Path, also_read: list = (), **how) -> dict:
-        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit and on_start."""
+    def run(self, words: list, cwd: Path, also_read: list = (), also_list: list = (), **how) -> dict:
+        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit and on_start.
+        `also_read` are files and folders it may read besides its own; `also_list`, folders it may list and not read (A7-02)."""
         return run_fenced([self.python, *words], cwd, self.env, self.scratch, [*self.read, *also_read],
-                          [str(self.scratch / sub) for sub in SCRATCH_WRITES], **how)
+                          [str(self.scratch / sub) for sub in SCRATCH_WRITES], listed=list(also_list), **how)
 
 
 def judged(ran: dict, who: str, shown: int = 5) -> dict:

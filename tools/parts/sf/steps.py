@@ -159,14 +159,76 @@ def how_it_ran(since: int = 0) -> dict:
             "launcher_settings": runs[-1].get("settings") or {}, "interpreter_file": runs[-1].get("interpreter_file")}
 
 
+def step_reach(study: Study, plan: dict) -> tuple:
+    """What a command of the plan may read outside its scratch copy of the study (A7-02): (each file the lock binds outside the
+    study, by its real path; each folder of a bound Python file, which it may list and not read, so that Python can find the
+    bound modules beside it; why not, a list of sentences). A bound file in the tools' folder, or a listed folder that is that
+    folder or lies in it, is a reason not to run: a step never reads the tools."""
+    files, folders, why, of_tools = [], [], [], []
+    tools = TOOL.parent.resolve()
+    for key in study.code_hashes(plan):  # what the lock binds is what the command may read, file by file
+        if key.startswith("("):
+            continue
+        f = study.word(key, plan).resolve()
+        if f.is_relative_to(study.d.resolve()) or not f.is_file():
+            continue
+        if f.is_relative_to(tools):
+            of_tools.append(key)
+            continue
+        files.append(str(f))
+        if f.suffix in IMPORTABLE:
+            folders.append(str(f.parent))
+    if of_tools:
+        why.append(f"the plan names {len(of_tools)} file(s) of the tools ({', '.join(sorted(of_tools)[:3])}"
+                   + (", and more" if len(of_tools) > 3 else "") + "), a file of the tools or one beside a tool it names: a plan's step "
+                   "is never given the tools")
+    for d in sorted(set(folders)):
+        if Path(d).is_relative_to(tools) or tools.is_relative_to(Path(d)):
+            why.append(f"`{d}`, the folder of a bound Python file, is, holds or lies in the tools' folder: a plan's step is never given "
+                       "the tools; keep the plan's code in a folder of its own")
+    return sorted(set(files)), sorted(set(folders)), why
+
+
+def tools_named_problems(study: Study, plan: dict) -> list:
+    """The plan check's word on a command that names the tools (A7-02): a plan's step is never given them."""
+    return [f"`code`: {w}; name the plan's own code, in the study or in a method's folder" for w in step_reach(study, plan)[2]]
+
+
+def step_window_problems(study: Study, plan: dict) -> list:
+    """Why a test or a rehearsal on working data may not run (A7-02): a file the lock binds outside the study, other than Python
+    code, holds a date inside the plan's held-out window, read as the fence reads a file a look is given. A step, like a look, is
+    given no file of its own held-out window. (The files of the study itself are the study's, bound by the lock and shown in
+    its request; they are not read here.)"""
+    held = (plan.get("data") or {}).get("held_out") or {}
+    windows = [w for w in [held.get("window"), *[(t or {}).get("window") for t in (plan.get("tests") or {}).values() if isinstance(t, dict)]]
+               if isinstance(w, dict) and w.get("start") and w.get("end")]
+    if not windows:
+        return []
+    ex = explore_tool()
+    sa = {"window": {"start": str(windows[0]["start"]), "end": str(windows[0]["end"])},
+          "also_set_aside": [{"start": str(w["start"]), "end": str(w["end"])} for w in windows[1:]]}
+    out = []
+    files, _folders, _why = step_reach(study, plan)
+    for f in files:
+        if Path(f).suffix in IMPORTABLE:
+            continue
+        try:
+            found = ex.file_problems(Path(f), sa, f, written=True)
+        except Exception as e:  # noqa: BLE001  a file the fence cannot read is not given
+            found = [f"`{f}` could not be read by the fence ({type(e).__name__})"]
+        out += [q.replace("set-aside window", "plan's held-out window") for q in found]
+    return out
+
+
 def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
     """Run one command of the plan the way a look is run (tools/fence.py): in a scratch copy of the study, with an
     interpreter prepared beforehand, an environment the tool builds (a fixed short list and the names the plan
     step lists under `passes_environment`), the kernel fence where the machine has one, and nothing left running
-    afterwards. The command can read its scratch copy, the folders of the files the lock binds and the system's
-    folders; it can write its scratch copy. It is never shown the study log, the notes or the verdicts, and it
-    cannot read the tools. What it wrote is brought back into the study afterwards, except a change to a file the
-    tool keeps, which fails the run. There is no input to read."""
+    afterwards. The command can read its scratch copy, each file the lock binds outside the study (file by file: the
+    folder of a bound Python file it may list, not read, A7-02) and the system's folders; it can write its scratch copy.
+    It is never shown the study log, the notes or the verdicts, and it cannot read the tools: a plan naming a file of
+    the tools fails its check and is not run. What it wrote is brought back into the study afterwards, except a change
+    to a file the tool keeps, which fails the run. There is no input to read."""
     try:
         launcher, script = launch(argv)
         if launcher is None:
@@ -193,18 +255,14 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
         words = [study.expand(t, plan, study_dir=work) for t in argv[at:]]
-        bound = []
-        for key in study.code_hashes(plan):  # what the lock binds is what the command may read: a script's folder, or one file
-            if key.startswith("("):
-                continue
-            f = study.word(key, plan)
-            if f.resolve().is_relative_to(study.d):
-                continue
-            bound.append(str(f.resolve().parent if f.suffix in IMPORTABLE else f.resolve()))
+        bound, listed, why_not = step_reach(study, plan)
+        if why_not:
+            print("this command was not run: " + "; ".join(why_not[:3]), file=sys.stderr)
+            return 127
         read = [*ready.read, *bound]
-        never = [str(p) for p in (study.log, TOOL) if not any(Path(p).resolve().is_relative_to(Path(r).resolve()) for r in read)]
+        never = [str(p) for p in (study.log, TOOL, TOOL.parent) if not any(Path(p).resolve().is_relative_to(Path(r).resolve()) for r in read)]
         try:
-            ran = ready.run(words, work, also_read=bound, never_read=never, never_write=[str(study.d)], inherit=True)
+            ran = ready.run(words, work, also_read=bound, also_list=listed, never_read=never, never_write=[str(study.d)], inherit=True)
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
@@ -357,6 +415,10 @@ def cmd_test(study: Study, a) -> None:
     if fenced:
         raise Refused("under the release set aside, this test is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past the "
                       "cut-off, as a look is not. Nothing was run")
+    inside = step_window_problems(study, plan)
+    if inside:
+        raise Refused("this test is refused: " + "; ".join(inside[:4]) + ". A step on working data is given no file of the plan's own "
+                      "held-out window, as a look is given none of its set-aside window (A7-02). Nothing was run")
     spec = plan["tests"][a.what]
     untested = promoted_untested(study, plan)
     if untested:
@@ -424,6 +486,10 @@ def cmd_rehearse(study: Study, a) -> None:
     if fenced:
         raise Refused("under the release set aside, this rehearsal is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past "
                       "the cut-off, as a look is not. Nothing was run")
+    inside = step_window_problems(study, plan)
+    if inside:
+        raise Refused("this rehearsal is refused: " + "; ".join(inside[:4]) + ". A step on working data is given no file of the plan's own "
+                      "held-out window, as a look is given none of its set-aside window (A7-02). Nothing was run")
     if not_set(reh):
         raise Refused(f"the plan passes {', '.join(not_set(reh))} to this rehearsal (`passes_environment`) and it is not set "
                       "in the environment; set it and run again. Nothing was run")
