@@ -4,7 +4,7 @@ An exploration by hand, in about ten minutes, on the synthetic record shipped he
 
 ## 1. A folder, the data, and your request
 
-Run everything from the top of a clone, with no uv setting set and empty (`UV_NATIVE_TLS=`): uv refuses those.
+Run everything from the top of a clone. uv refuses a setting of its own that is set and empty (`UV_NATIVE_TLS=`), and the tools refuse a uv setting or file that would choose their packages ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md), step 3).
 
 ```
 W=$(mktemp -d)
@@ -18,7 +18,7 @@ REVIEWER=human:ANOTHER-COLLEAGUE
 M=
 ```
 
-Put your id in `ME` and your colleagues' in the other two. `M`, the model, stays empty for a person; agents give their names (`agent:coordinating`, `agent:review`) and model.
+Put your id in `ME` and your colleagues' in the other two. `M`, the model, stays empty for a person; agents give their names (`agent:coordinating`, `agent:review`) and a model.
 
 ## 2. Read what is known
 
@@ -41,7 +41,7 @@ uv run tools/fresh_data.py propose --metadata examples/stand-alone/stac/collecti
   --by $ME --out $X/fresh-data.yaml --studies $W/studies
 ```
 
-The description is a STAC Collection with one Item for each month, metadata only: each 2024 Item names the record's file by checksum, and 2025 has no file yet. The tool reads STAC and nothing else; to describe data of your own, `uv run tools/fresh_data.py describe --csv <file> --date-column <dates> --stac <a new folder>` writes one (the skill `propose-fresh-data` says more). It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that: the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside.
+The description is a STAC Collection with one Item for each month, metadata only: each 2024 Item names the record's file by checksum, and 2025 has no file yet. The tool reads STAC and nothing else; `uv run tools/fresh_data.py describe --csv <file> --date-column <dates> --stac <a new folder>` writes one for data of your own (the skill `propose-fresh-data` says more). It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that; the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside:
 
 ```
 uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \
@@ -81,7 +81,7 @@ uv run tools/explore.py look --exploration $X --by $ME --why "the same, without 
 
 Each prints the gain and is logged by checksum. A look sees only itself and the files its command names; your own scripts go in `$X/looks/`.
 
-Parquet working data enters a look only after the fence has read its date column, every row, and found none set aside or undated. A look may use DuckDB on it; inside the fence DuckDB loads and installs no extension and reads no file outside the look's folder, so give it the path as the look sees it (`examples/stand-alone/looks/duck_slope.py` in full):
+A look given Parquet working data gets a copy the tool writes from the file's declared columns, after the fence has read every row for dates; nothing set aside or undated gets in ([WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md), row 1.36). A look may use DuckDB on it. Inside the fence DuckDB loads or installs no extension and reads no file outside the look's folder, so give it the path as the look sees it (`examples/stand-alone/looks/duck_slope.py` in full):
 
 ```
 import duckdb, os, sys
@@ -91,14 +91,14 @@ print(con.execute(f"SELECT regr_slope(stage, epoch(day) / 86400) FROM read_parqu
 
 ## Working in a notebook
 
-A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link (marimo runs an export's cells, and a session's, in a child process, where DuckDB cannot start inside the fence):
+A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link. marimo runs an export's cells, and a session's, in a child process, where DuckDB cannot start inside the fence; and the page draws itself with marimo's frontend from the web, so it shows nothing offline.
 
 ```
 uv run tools/explore.py look --exploration $X --by $ME --why "the gain, in a notebook" --export html \
   -- uv run looks/gain_nb.py $W/data/record-2024.json
 ```
 
-To work in it by hand, open a session: marimo's editor inside the fence, given only the working data you name (as the notebook's arguments, as in a look), at an address only this machine can reach. Each save is kept as a version; a cell run is not logged. End it with Ctrl-C, then run the notebook once as a look: a number seen only in a session is never quotable.
+To work in it by hand, open a session: marimo's editor inside the fence, given only the working data you name, at an address only this machine can reach. Each save is kept as a version; a cell run is not logged. End it with Ctrl-C, then run the notebook once as a look: a number seen only in a session is never quotable.
 
 ```
 uv run tools/explore.py session --exploration $X --by $ME --notebook looks/gain_nb.py --data $W/data/record-2024.json
@@ -113,7 +113,7 @@ uv run tools/explore.py choice --exploration $X --by $ME --choice "leave out rea
   --alternative "keep every reading" --rests-on "the wiki page on flagged readings" --look LOOK-002
 ```
 
-The tool notes it was written after two looks, and the lead says so; when you can, record a choice before the look it governs.
+The tool notes it was written after two looks, and the lead says so. When you can, record a choice before the look it governs.
 
 ## 7. Write up the lead, and have it reviewed
 
@@ -172,7 +172,7 @@ uv run tools/explore.py ask-so-what --exploration $X --by $COORDINATOR --model "
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice
 ```
 
-Other answers: `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Typed, a so what is practice. On GitHub it is a tracking-issue comment whose first lines are `so-what: worth-confirming`, `exploration: explorations/EXPLORATION-1` and `lead: ` with the first 16 characters of `$SHA`; the workflow records it, and GitHub is asked who wrote it wherever it is used.
+Other answers: `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Typed, a so what is practice. On GitHub it is a tracking-issue comment whose first lines are `so-what: worth-confirming`, `exploration: explorations/EXPLORATION-1` and `lead: ` with the first 16 characters of `$SHA`. The workflow records it, and GitHub is asked who wrote it wherever it is used.
 
 ## 9. End, and hand over
 
@@ -182,3 +182,7 @@ uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M
 ```
 
 Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (on GitHub the hand-over refuses a comment GitHub does not confirm). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
+
+`explore.py status` says where it stands, in the tool's words:
+
+![The status of EXPLORATION-1 after the hand-over, as explore.py prints it: ended as a lead handed over to STUDY-1, two looks, one choice, the reviewer named, the so what worth-confirming with the standing practice, both looks under the kernel fence, the models as declared, and 2025 set aside as a later period.](screenshots/terminal-explore-status.png)

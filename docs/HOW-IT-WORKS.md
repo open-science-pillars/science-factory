@@ -16,15 +16,13 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 | score the forecasts later | prospective testing | predictions | the forecast is revised after it is issued |
 | keep a random part unopened | a random hold-out | many similar items, nothing to wait for | the items sit close in time or space to those explored |
 
-These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads); an exploration sets aside a proposal of one of them and nothing else.
+These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads). An exploration sets aside a proposal of one of them and nothing else.
 
-A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Across factories, every verified opening is written by the workflow into a shared registry of openings (a STAC catalog in a repository of its own, or in a group's hub: [A-GROUP.md](A-GROUP.md)), and data it records as opened before a lock is refused as fresh.
+A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Across factories, the workflow writes every verified opening into a shared registry of openings (a STAC catalog in a repository of its own, or in a group's hub: [A-GROUP.md](A-GROUP.md)). Data it records as opened before a lock is refused as fresh.
 
-![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once.](diagrams/fresh-data.svg)
+![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once, by steps that read only what the lock binds.](diagrams/fresh-data.svg)
 
 ![One dataset over three releases: working data explored freely, a release set aside and held out, spent at the opening and working data from then on, the next release fresh, and the registry of openings refusing the same data as fresh twice.](diagrams/life-of-a-dataset.svg)
-
-![A group: scientists work through Claude on their own machines, where the data lives; their study repositories on GitHub pin one definition and carry every act by a person; the hub gathers them and keeps the registry of openings and the catalog of verified findings.](diagrams/a-group.svg)
 
 ## Exploring: most of the work
 
@@ -32,9 +30,9 @@ Plot, compare, try a method, see where it breaks, look again: nothing here is sl
 
 1. **Read what is known**, never data: where the fresh data's boundary falls (a change of processing, a release) comes from a page.
 2. **Set the fresh data aside**, exactly as the agent proposed it from metadata (`tools/fresh_data.py`). The rest is working data.
-3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, logged by checksum with any figure it draws; one that reaches for what was set aside is refused. A notebook can also be worked in by hand inside the fence, and is then run once as a look before anything it showed is quoted.
+3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, given a copy of the working data it names, and logged by checksum with any figure it draws; one that reaches for what was set aside is refused. A notebook can also be worked in by hand inside the fence, then run once as a look before anything it showed is quoted.
 4. **Record choices and notes as you go**, each choice with its alternatives and how many looks had run when it was written.
-5. **Write up the lead, have it reviewed, ask a person so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it; then a person who knows the field answers worth confirming, try instead, not interesting, or needs an expert, by a comment on the tracking issue on GitHub (not a pull request: the so what spends nothing, so it is lighter than the two acts). Only `worth-confirming` sends it on. A lead is never a finding.
+5. **Write up the lead, have it reviewed, ask a person so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it. Then a person who knows the field answers worth confirming, try instead, not interesting, or needs an expert, by a comment on the tracking issue (not a pull request: the so what spends nothing, so it is lighter than the two acts). Only `worth-confirming` sends it on. A lead is never a finding.
 
 ![The exploring loop: read what is known, set the fresh data aside, look, record choices, write up a lead and have it reviewed.](diagrams/exploring-loop.svg)
 
@@ -48,10 +46,10 @@ A lead that others will rely on is tested once on the fresh data, in five stages
 | 2. Plan | The analysis agent reads the wiki, reads only metadata, proposes the fresh data, and writes the plan: what is estimated, on which data, what counts for or against. |
 | 3. Test on known answers | The plan check, known-answer tests (synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and rehearsals of the opening, repeated freely. |
 | The lock | People approve plan, code and fresh data together by merging a pull request carrying the evidence in plain words and every figure. |
-| 4. Check once | The tool fetches the fresh data and runs the locked analysis on it, once, and never for the agent that ran the tests. |
+| 4. Check once | At the coordinating agent's call, not the agent that ran the tests, the tool fetches the fresh data and runs the locked analysis on it, once. Each step is given only the files the lock binds. |
 | 5. Review, sign, learn | The finding is written from the run's records, with who did each step. A review agent that did none of the study checks every number. The steward signs, or declines, by a second pull request. Notes go to the wiki as drafts; what should change goes into the definition. |
 
-Every step goes into a **study log** that is only added to; once committed, with its fingerprints posted outside the workspace, a later edit shows.
+Every step goes into a **study log** that is only added to. Once committed, with its fingerprints posted outside the workspace, a later edit shows.
 
 ![The confirming loop: the definition sets the stages; an agent does each stage's labor; people make the lock and the signature; the fresh data is opened once.](diagrams/confirming-loop.svg)
 
@@ -65,7 +63,7 @@ Work raises notes (something missing or wrong, with evidence). The curating agen
 
 Data used to explore cannot confirm what the exploring found. Only the tool fetches the fresh data, once, and inconclusive is the result for that data. After the opening a review can send back the write-up, never the analysis; changing the analysis makes the study an exploration again, on the record.
 
-When nothing can be kept unopened, the honest alternative is blind analysis (shift the quantity by an amount nobody knows, decide everything, remove the shift); it is not built here, nor is the watching study for data that keeps arriving ([proposals/watching-studies.md](proposals/watching-studies.md)).
+When nothing can be kept unopened, the honest alternative is blind analysis (shift the quantity by an amount nobody knows, decide everything, remove the shift). It is not built here, nor is the watching study for data that keeps arriving ([proposals/watching-studies.md](proposals/watching-studies.md)).
 
 ## Why it is built this way
 
