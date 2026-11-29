@@ -56,8 +56,11 @@ What it checks:
               the paragraph in the role file that begins with the label
               stands, word for word, in each skill named for it
 
-Usage: check_roles.py [--root DIR]      check the repository
-       check_roles.py --selftest        every disagreement it claims to catch is caught
+These are the `roles` rule of the validator: `uv run tools/check_factory.py` runs them, and says which failed. This
+file has one command of its own, its self-test. (Its own command line for the check, `check_roles.py [--root DIR]`,
+was removed at definition 0.27.0: it ran the same rule as the validator.)
+
+Usage: check_roles.py --selftest        every disagreement it claims to catch is caught
 """
 import sys
 
@@ -413,32 +416,9 @@ def selftest(*args, **kwargs) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent, help="the repository (default: the one this file is in)")
-    ap.add_argument("--use-workspace-code", dest="use_workspace_code", action="store_true",
-                    help="read the parsers of tools that are not this package's own (refused without it); the output then says so in capitals")
-    ap.add_argument("--selftest", action="store_true")
-    a = ap.parse_args()
-    root = a.root.resolve()
-    if a.selftest:
-        return selftest(root)
-    spec = _source_spec("check_factory", Path(__file__).resolve().parent / "check_factory.py")
-    cf = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cf)
-    foreign = cf.foreign_code(root / "factory", root)
-    if foreign:
-        print("check-roles: " + cf.foreign_code_words(foreign, f"the repository at {root}", a.use_workspace_code))
-        if not a.use_workspace_code:
-            print("check-roles: NOT CHECKED (nothing was loaded)")
-            return 2
-    found = problems(root)
-    for q in found:
-        print("check-roles:", q)
-    if found:
-        print(f"check-roles: FAIL ({len(found)} problem(s): factory/agents/, factory/factory.yaml and the commands they show do not agree)")
-        return 1
-    print(f"check-roles: PASS ({len(roles_in(root))} roles; factory/agents/ and the `agents` block of factory.yaml say the same thing, and "
-          "every command the role files, the skills and AGENTS.md show parses under its tool's options)")
-    return 0
+    ap.add_argument("--selftest", action="store_true", required=True, help="the rule tests itself; the rule is run by tools/check_factory.py")
+    ap.parse_args()
+    return selftest(Path(__file__).resolve().parent.parent)
 
 
 if __name__ == "__main__":

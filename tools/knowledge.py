@@ -36,11 +36,6 @@ person signs.
                  factory/checkers.yaml; any other file is refused and not
                  run, and the bytes that were checked are the bytes that
                  run. Writes the queue's index for the steward.
-  import         copy the pages of another knowledge base into a wiki
-                 directory, byte for byte, and write beside them where each
-                 came from, its checksum, its status and who signed it. A
-                 page in the wiki that a person signed is never written
-                 over by other words: such an import is refused whole.
   selftest       the tool tests itself (with --checker, the parts that need
                  the format's checker too)
 
@@ -66,7 +61,8 @@ page with no front matter is still read, as working memory. What is this
 project's own, laid on top: the matching rules, the rule that only a page
 signed by a person is established, the queue of drafts outside the wiki
 (agents never write into the wiki), the `Signed-by` line for a page
-without front matter, and the import.
+without front matter. (An `import` command, which copied another base's pages into a wiki, was removed at
+definition 0.27.0: nothing used it, and a base is now taken by reference, `tools/extensions.py`.)
 
 What the overlap check is, and is not. It finds a draft that shares a name,
 a title, or several specific tags with a page in the wiki. It cannot read
@@ -79,7 +75,6 @@ to the page instead.
 
 Usage: knowledge.py about --question "..." --wiki DIR [--drafts DIR]
        knowledge.py check-drafts --queue DIR --wiki DIR [--checker FILE]
-       knowledge.py import --from DIR --to DIR
        knowledge.py selftest [--checker FILE]
 """
 import sys
@@ -604,45 +599,6 @@ def cmd_check_drafts(a) -> int:
     return 0
 
 
-def import_pages(source: Path, wiki: Path) -> list:
-    """Copy every page of another knowledge base into a wiki directory, unchanged, and record where each came
-    from. The pages keep their own signature lines, so what is signed there is signed here and nothing else is."""
-    source, wiki = Path(source).resolve(), Path(wiki).resolve()
-    if not source.is_dir():
-        raise Refused(f"{source} is not a directory")
-    out, in_the_way = [], []
-    for p, fm, body in concepts(source):  # look before anything is written: a signed page is never replaced by an import
-        dest = wiki / p.relative_to(source)
-        if dest.is_symlink() or (dest.exists() and not dest.is_file()):
-            in_the_way.append(f"{dest.relative_to(wiki).as_posix()} is a link or is not a file")
-        elif dest.is_file() and dest.read_bytes() != p.read_bytes():
-            there_fm, there_body = front_matter(dest)
-            signed, people = signed_by(there_fm or {}, there_body)
-            if signed:
-                in_the_way.append(f"{dest.relative_to(wiki).as_posix()} is signed by {', '.join(people)} and the page that would replace it differs")
-    if in_the_way:
-        raise Refused("nothing is imported: " + "; ".join(in_the_way[:6]) + (f"; and {len(in_the_way) - 6} more" if len(in_the_way) > 6 else "")
-                      + ". An import does not write over a page a person signed; a signed page is changed by its steward, by pull request")
-    for p, fm, body in concepts(source):
-        rel = p.relative_to(source)
-        dest = wiki / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(p, dest)
-        signed, people = signed_by(fm, body)
-        out.append({"page": rel.as_posix(), "from": shown(source, p), "sha256": sha_file(p), "status": status_of(fm, body),
-                    "signed": signed, "signed_by": people})
-    (wiki / "imported.json").write_text(json.dumps({"from": f"{source.parent.name}/{source.name}", "pages": out,
-                                                    "says": "copied unchanged; each page's own signature lines decide what is signed"}, indent=1) + "\n")
-    return out
-
-
-def cmd_import(a) -> int:
-    pages = import_pages(Path(a.source), Path(a.to))
-    print(f"imported {len(pages)} page(s), {sum(p['signed'] for p in pages)} of them signed by a person where they came from; "
-          f"imported.json says where each came from")
-    return 0
-
-
 # ---- the self-test --------------------------------------------------------
 def selftest(*args, **kwargs) -> int:
     """The tool tests itself: tools/selftests/knowledge.py, run from its source text in this tool's own globals."""
@@ -671,10 +627,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_check_drafts)
     p = sub.add_parser("selftest", allow_abbrev=False)
     p.add_argument("--checker", default=None)
-    p = sub.add_parser("import", allow_abbrev=False)
-    p.add_argument("--from", dest="source", required=True, help="the knowledge base to copy pages from")
-    p.add_argument("--to", required=True, help="the wiki directory to copy them into")
-    p.set_defaults(fn=cmd_import)
     return ap
 
 

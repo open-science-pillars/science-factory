@@ -48,7 +48,7 @@ The rules, by name (the name is printed with each broken rule):
               configurations and cases; a runner's contract (the twelve
               keys factory.yaml lists); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
-              skills say the same thing (every rule of check_roles.py)
+              skills say the same thing (every rule of check_roles.py, which has no command line of its own)
   acts        the acts by people are exactly the stages people do, and no
               agent may call them
   skills      a skill's name is used once; a skill in an agent's own

@@ -981,9 +981,6 @@ def cmd_reveal(a) -> None:
     p = load(a.proposal)
     if p["kind"] != "random":
         raise Refused("only a random set aside is drawn: this proposal is " + p["kind_in_words"])
-    if getattr(a, "seed_file", None):
-        raise Refused("a seed handed in is refused: a random set aside is drawn from the lock's merge commit and the proposal, and from "
-                      "nothing anybody chooses. Give `--merge-commit` (the opening records it) to draw again as the opening drew")
     found = problems(a.proposal)
     if found:
         raise Refused("; ".join(found))
@@ -1088,7 +1085,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reveal", allow_abbrev=False, help="draw a random set aside from the lock's merge commit, as the opening drew it")
     p.add_argument("--proposal", required=True)
     p.add_argument("--merge-commit", dest="merge_commit", default=None, help="the commit GitHub created when the lock request was merged")
-    p.add_argument("--seed-file", dest="seed_file", default=None, help="refused: a seed is never handed in")
     p.set_defaults(fn=cmd_reveal)
     p = sub.add_parser("check", allow_abbrev=False, help="what a reviewer asks of a proposal")
     p.add_argument("--proposal", required=True)

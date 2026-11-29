@@ -140,10 +140,18 @@ def selftest() -> int:
         check("A4-06: a random set aside drawn when it was proposed (members listed, a seed recorded or beside it), as the tool once drew "
               "one, is refused: its proposer could draw again until the members suited them",
               any("drawn when its proposal was written" in q for q in problems(drawn_early)))
-        check("A4-06: a seed handed in is refused, and so is a reveal with no merge commit; with it, the reveal draws as the opening does",
-              "a seed handed in is refused" in refused(cmd_reveal, A(proposal=str(pfile), seed_file=str(seed_path(drawn_early)), merge_commit=commit))
-              and "give `--merge-commit`" in refused(cmd_reveal, A(proposal=str(pfile), seed_file=None, merge_commit=None))
-              and refused(cmd_reveal, A(proposal=str(pfile), seed_file=None, merge_commit=commit)) == ""
+        handed = io.StringIO()
+        with contextlib.redirect_stderr(handed):
+            try:
+                build_parser().parse_args(["reveal", "--proposal", str(pfile), "--seed-file", str(seed_path(drawn_early)), "--merge-commit", commit])
+                handed_in = None
+            except SystemExit as gone:
+                handed_in = gone.code
+        check("A4-06: a seed handed in is refused (the command has no option for one, and refuses it by its exit code and in words), and so "
+              "is a reveal with no merge commit; with it, the reveal draws as the opening does",
+              handed_in == 2 and "unrecognized arguments: --seed-file" in handed.getvalue()
+              and "give `--merge-commit`" in refused(cmd_reveal, A(proposal=str(pfile), merge_commit=None))
+              and refused(cmd_reveal, A(proposal=str(pfile), merge_commit=commit)) == ""
               and any("drawn when its proposal was written" in q for q in problems(pfile, seed="0" * 64)))
         a2 = A(kind="random", fraction=0.2, out=str(tmp / "p" / "random-2.yaml"), **base)
         cmd_propose(a2)

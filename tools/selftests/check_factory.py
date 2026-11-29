@@ -490,9 +490,6 @@ def selftest() -> int:
         results.append(("the command line refuses to validate a definition whose tools or harness code are not its own, runs none of "
                         "that code, and says it is not validated", got.returncode == 2 and "NOT VALIDATED" in got.stdout
                         and "not this package's own" in got.stdout and "tools/sf.py" in got.stdout and not marker.exists()))
-        got = cli("check_roles.py", "--root", crafted)
-        results.append(("check_roles.py refuses a repository whose tools are not its own, and loads none of them",
-                        got.returncode == 2 and "not this package's own" in got.stdout and not marker.exists()))
         got = cli("sf.py", "status", "--study", crafted / "studies" / "S1", "--factory", crafted / "factory")
         got2 = cli("waiting.py", "--workspace", crafted, "--factory", crafted / "factory")
         got3 = cli("report.py", "--workspace", crafted, "--factory", crafted / "factory")
@@ -529,7 +526,7 @@ def selftest() -> int:
         (a69 / "uv.toml").write_text(planted["uv.toml"])
         (a69 / "sub").mkdir()
         nc = by_uv("--no-config", "tools/check_factory.py", "--checksum")
-        below = by_uv("../tools/check_roles.py", "--root", "..", where=a69 / "sub")
+        below = by_uv("../tools/check_factory.py", "--checksum", where=a69 / "sub")
         (a69 / "uv.toml").unlink()
         (a69 / ".python-version").write_text("3.13\n")
         plain = by_uv("tools/check_factory.py", "--checksum")

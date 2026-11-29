@@ -184,15 +184,6 @@ def selftest(checker: Path | None) -> int:
         ok("a draft with the title of a plain wiki page is refused until it says how it relates",
            any("same subject as" in p and "tide-gauge-drift.md" in p for p in check_drafts(queue, [wiki], None)[0]))
         draft()
-        got = import_pages(bundle, tmp / "imported")
-        by_page = {g["page"]: g for g in got}
-        ok("import copies pages unchanged and keeps where each came from, its status and who signed it",
-           (tmp / "imported/gotchas/datum.md").read_bytes() == (bundle / "gotchas/datum.md").read_bytes()
-           and by_page["recipes/river-gauge-confrontation.md"]["signed_by"] == ["human:toy-steward"] and not by_page["gotchas/datum.md"]["signed"]
-           and json.loads((tmp / "imported/imported.json").read_text())["pages"][0]["from"].startswith("hydro/knowledge/"))
-        ok("an imported wiki answers the same question with the same pages",
-           {c["path"].rsplit("/", 1)[1] for c in about("How well does SWOT river height follow the gauge?", [tmp / "imported"])}
-           == {c["path"].rsplit("/", 1)[1] for c in found})
         # ---- what an independent attack found (docs/reviews/README.md, R1) ----------------
         draft()
         ran_here = tmp / "CHECKER-RAN.txt"
@@ -246,31 +237,6 @@ def selftest(checker: Path | None) -> int:
                 still.append(resource)
         ok("N12: an https address with a host name, a doi and a file with a line number are still sources" + (f" (refused: {still})" if still else ""), not still)
         draft()
-        # import never writes over a page a person signed
-        wiki2 = tmp / "wiki2"
-        import_pages(bundle, wiki2)
-        signed_page = wiki2 / "recipes" / "river-gauge-confrontation.md"
-        was = signed_page.read_bytes()
-        incoming = tmp / "incoming"
-        (incoming / "recipes").mkdir(parents=True)
-        (incoming / "gotchas").mkdir()
-        (incoming / "recipes" / "river-gauge-confrontation.md").write_text("---\ntype: recipe\ntitle: replaced\nstatus: draft\n---\n\n# Replaced\n\nUnsigned words.\n")
-        (incoming / "gotchas" / "datum.md").write_text("---\ntype: dataset-gotcha\ntitle: newer\nstatus: draft\n---\n\n# Newer\n")
-        unsigned_was = (wiki2 / "gotchas" / "datum.md").read_bytes()
-        ok("an import that would write over a signed page with other words is refused, and writes nothing at all",
-           _refuses(import_pages, incoming, wiki2) and signed_page.read_bytes() == was and (wiki2 / "gotchas" / "datum.md").read_bytes() == unsigned_was)
-        (incoming / "recipes" / "river-gauge-confrontation.md").write_text(
-            "---\ntype: recipe\ntitle: replaced\nverified: { by: human:someone-else, at: 2026-01-02T00:00:00Z }\nstatus: stable\n---\n\n# Replaced\n")
-        ok("a page that says it is signed does not replace a signed page either", _refuses(import_pages, incoming, wiki2) and signed_page.read_bytes() == was)
-        (incoming / "recipes" / "river-gauge-confrontation.md").unlink()
-        ok("a page nobody signed may be replaced by an import, and a signed page is copied again when it is the same bytes",
-           len(import_pages(incoming, wiki2)) == 1 and b"Newer" in (wiki2 / "gotchas" / "datum.md").read_bytes() and len(import_pages(bundle, tmp / "imported")) == len(got))
-        outside = tmp / "outside-the-wiki.md"
-        outside.write_text("kept")
-        (wiki2 / "gotchas" / "datum.md").unlink()
-        (wiki2 / "gotchas" / "datum.md").symlink_to(outside)
-        ok("an import does not write through a link in the wiki", _refuses(import_pages, incoming, wiki2) and outside.read_text() == "kept")
-
         # several bases: each page says which base it came from, and its signature is its own lines in that base
         one, two = tmp / "base-one", tmp / "base-two"
         for b, verified in ((one, "verified: { by: human:steward-of-one, at: 2026-02-01T00:00:00Z }\n"), (two, "")):

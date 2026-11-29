@@ -60,6 +60,18 @@ The factory changed its words three times on 2026-11-25 and 2026-11-26: once to 
 | plan key `claim_class` | removed |
 | request line "What could be held out" | "Data I have not looked at" |
 
+## Removed in the simplification (definitions 0.26.0 to 0.31.0)
+
+Commands, options and words that the simplification of November 2026 took out, each with what to use now. Nothing a person or an agent needs went with them; a check that answered a finding stayed, or moved with the code it checks.
+
+| Removed | At | Use now |
+|---|---|---|
+| `stac.py validate`, `stac.py search`, `stac.py index` | 0.27.0 | nothing called them: validation runs in `fresh_data.py describe` and `hub.py findings check`, a search in a proposal and the opening, and the indexes have `openings.py index` and `hub.py findings index`; `stac.py` keeps `selftest` |
+| `knowledge.py import` (and R1-09's checks with it) | 0.27.0 | a knowledge base by reference (`factory/knowledge/<name>.yaml`, `tools/extensions.py`); R1-09 is recorded as removed with the command, not as fixed again |
+| `sf.py show-finding` | 0.27.0 | `sf.py status --study DIR --finding` |
+| `check_roles.py [--root DIR] [--use-workspace-code]` | 0.27.0 | `check_factory.py`, whose `roles` rule runs the same checks; `check_roles.py --selftest` stays |
+| `fresh_data.py reveal --seed-file` | 0.27.0 | nothing: a seed is never handed in, and the command now has no option for one, so the parser refuses it |
+
 ## The records that were here
 
 Until November 2026 this repository kept the runs it had made: two practice runs, a blind test, and a demo on real data run twice. They were taken out when the repository became the factory only, because a record names the code it ran by checksum and stops matching tools that go on changing. They are at commit `ad0c459`, which is in the history of `main`, and at the branch `records-2026-11` where the repository is published on GitHub, with the tools as they stood then. A number the reviews cite from one of those records is historical.

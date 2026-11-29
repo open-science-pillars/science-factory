@@ -91,8 +91,6 @@ Commands, by stage. Each has one name.
   Review, sign and learn
     attach                the written finding joins the record; its first
                           line says so when the lock is not verified
-    show-finding          the finding under a first line that says how
-                          its two acts stand now
     review                a review agent that did none of the study
                           records approve or block, after the finding
     request-signature     write the signature request into the study:
@@ -925,6 +923,8 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
 
 
 def cmd_status(study: Study, a) -> None:
+    if getattr(a, "finding", False):
+        return cmd_show_finding(study, a)  # what `show-finding` printed, before it became this option
     print(json.dumps(stage_of(study, Path(a.factory)), indent=1))
 
 
@@ -1408,7 +1408,6 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
     'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge. In a place with no network a person may open on the merge alone (--people-not-verified REASON): that is logged, and the study is not signed until somebody verifies it", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind',
     'attach': 'the written finding joins the record; its first line says so when the lock is not verified',
-    'show-finding': 'the finding under a first line that says how its two acts stand now',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
     'request-signature': 'write the signature request into the study: the finding, the review, the outcome, and what merging would sign. Nothing is signed',
     'signature': 'the steward signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), or, for practice, typed (--local-practice)',
@@ -1483,7 +1482,6 @@ def build_parser() -> argparse.ArgumentParser:
                                              "people not verified, and not signed, until `verify-acts` succeeds"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
-    add("show-finding", cmd_show_finding)
     add("held-out-change", cmd_held_out_change, by, (["--reason"], {"required": True, "help": "why what is held out changed; the lock shows it"}))
     add("void-unread", cmd_void_unread, held_out, by, evidence, (["--reason"], {"required": True}))
     add("review", cmd_review, by, (["--verdict"], {"required": True}), (["--file"], {"required": True}))
@@ -1496,7 +1494,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("resolve", cmd_resolve, by, comment, (["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
         (["--disposition"], {"required": True}), (["--ref"], {"default": None}))
     add("close", cmd_close, by, comment, anchor, (["--outcome"], {"required": True}), (["--cite"], {"default": None}))
-    add("status", cmd_status, proc)
+    add("status", cmd_status, proc, (["--finding"], {"action": "store_true",
+                                                     "help": "print the finding in force under a first line that says how the study's two acts stand now"}))
     add("fingerprint", cmd_fingerprint)
     add("check-log", cmd_check_log, anchor,
         (["--change-log"], {"default": None, "dest": "change_log", "help": "the change log, to check this study's change records against"}))
