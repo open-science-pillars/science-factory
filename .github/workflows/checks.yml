@@ -48,10 +48,6 @@ jobs:
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
-      - name: The local runner passes the compute contract
-        run: uv run --no-config compute/adapter.py conformance
-      - name: The conformance test fails every deliberately wrong runner
-        run: uv run --no-config compute/adapter.py conformance --self-check
       # The self-tests below include every attack an independent reviewer made on these tools (docs/reviews/README.md, R1 to
       # R6). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
       # this machine's loopback address, where verify_acts.py --selftest also builds the fourth attack's stand-in for GitHub

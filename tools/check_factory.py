@@ -38,8 +38,7 @@ The rules, by name (the name is printed with each broken rule):
               model (one the harness lists; a concrete model, never a
               router and never `auto`) and runner; the coordinator; who
               does each stage; each stage's checks and each scorer's check
-              (names the study tool can evaluate); a runner's contract (the twelve
-              keys factory.yaml lists); a pinned checker's checksum
+              (names the study tool can evaluate); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
               skills say the same thing (every rule of check_roles.py, which has no command line of its own)
   acts        the acts by people are exactly the stages people do, and no
@@ -409,7 +408,6 @@ FACTORY = {
     "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
                             "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
-    "runner_contract!": {"keys!": ("map", TEXT), "rules_for_every_runner": STRINGS},
     "measure": {"scorecard": TEXT, "blind_test_of_the_system": TEXT, "improving_the_procedure": {"rule": TEXT, "change_log": TEXT}},
 }
 AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "may_call!": STRINGS, "must_never_see!": STRINGS,
@@ -422,7 +420,7 @@ HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("o
            "platform": {"name!": TEXT, "api!": TEXT, "token_from!": STRINGS, "token_needs!": STRINGS, "asks!": STRINGS, "proves!": STRINGS,
                         "does_not_prove!": STRINGS}}
 RUNNER = {"description!": TEXT, "platform": {"os!": TEXT, "arch!": TEXT, "linux": {"dockerImage!": TEXT}},
-          "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "contract!": ("map", TEXT), "open_questions!": STRINGS}
+          "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "open_questions": STRINGS}
 SCORER = {"description!": TEXT, "type!": ("one", ("deterministic",)), "check!": TEXT, "applies_to": ("one", ("study", "exploration")), "phrases": TEXT}
 PHRASES = {"phrases!": [{"pattern!": TEXT, "why!": TEXT, "when": ("one", ("not-supported",)), "unless": TEXT}],
            "precision": {"digits_beyond_uncertainty!": WHOLE}}
@@ -664,12 +662,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     for k in ("default", "tests"):
         if k in where and where[k] not in runners:
             bad("references", f"factory.yaml: where_it_runs.{k} names `{where[k]}`, which is not a file in runners/")
-    contract = (spec.get("runner_contract") or {}).get("keys") if isinstance(spec.get("runner_contract"), dict) else None
-    for name, r in runners.items():
-        if r is not None and isinstance(contract, dict) and isinstance(r.get("contract"), dict) and set(r["contract"]) != set(contract):
-            odd = sorted(set(r["contract"]) ^ set(contract))
-            bad("references", f"runners/{name}.yaml: its contract table does not have exactly the keys factory.yaml lists under "
-                              f"runner_contract.keys (differs in: {', '.join(odd)})")
     ck = root / "checkers.yaml"
     if ck.is_file():
         try:

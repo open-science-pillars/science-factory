@@ -20,12 +20,12 @@ The path is the name: an agent is called what its folder is called, a runner wha
 
 | Path | What it is | Read by |
 |---|---|---|
-| `factory.yaml` | the root: schema version, identity, agent defaults, the stages and who does each, the two acts, the runner contract | `sf.py` (stages, acts); `check_factory.py` (all); people (blocks marked for people) |
+| `factory.yaml` | the root: schema version, identity, agent defaults, the stages and who does each, the two acts | `sf.py` (stages, acts); `check_factory.py` (all); people (blocks marked for people) |
 | `agents/<name>/agent.md` | one agent: harness, model, runner and permissions in front matter; instructions in the body | a harness; the validator; the lock (declared models) |
 | `agents/<name>/skills/<skill>/` | a skill that agent alone uses | that agent; the lock, by checksum |
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-fresh-data`) | those agents; the lock, by checksum |
 | `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts by people as pull requests an agent opens (`github`) | you or a workflow; the validator |
-| `runners/<name>.yaml` | where a job computes, and how it keeps the job contract; `local` is built | people; the validator |
+| `runners/<name>.yaml` | where a job computes; `local`, this machine, is the one built | people; the validator |
 | `scorers/<name>/scorer.md` | one check, worked out by a tool; an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py` |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
@@ -57,7 +57,7 @@ The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `rehearsa
 | `procedure.acts_by_people` | the lock and the signature: `who`, the `command` no agent may call, the `route` (`pull-request` or `practice`), and for a pull request `opening_needs` and `shows` |
 | `procedure.so_what` | a person's answer to a reviewed lead: `who`, the `command` no agent may call, the `route` (`told-the-agent`, the default, which the agent records with `explore.py told-the-agent`, or `practice`), and the four `answers` |
 | `procedure.knowledge_acceptance` | the steward's acceptance of drafts into the wiki: `who` and the `route`, as for the so what (`knowledge.py told-the-agent`, or `practice`) |
-| `where_it_runs`, `runner_contract.keys` | runner files, and the twelve keys every runner fills in |
+| `where_it_runs` | runner files |
 
 The acts must be exactly the stages `done_by: people`, both declared the same way. A factory whose acts are `practice` is valid, and every study under it is practice.
 
@@ -77,7 +77,7 @@ The acts must be exactly the stages `done_by: people`, both declared the same wa
 
 ## Runners
 
-A runner is where a job computes (this machine, a cluster, a cloud batch service, a platform beside the data): a file in `runners/` with a status, a `contract` table of the twelve keys, and open questions. Only `local` is built; the study tool runs every command where it is called. The contract and its proof: [compute/README.md](../compute/README.md), `compute/adapter.py`.
+A runner is where a job computes: a file in `runners/` with a status and what it is for. Only `local` is built; the study tool runs every command where it is called. A job contract for runners elsewhere (a cluster, a batch service, beside the data), with its conformance test, was removed in definition 0.42.0; git history holds it (`compute/` at 0.41.0).
 
 ## Checks and the report
 

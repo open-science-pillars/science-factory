@@ -91,8 +91,6 @@ def selftest() -> int:
              lambda d: edit(d, "scorers/notes-curated/scorer.md", "type: deterministic", "type: judge"), "type")
         case("a deterministic scorer naming a check the tool does not have",
              lambda d: edit(d, "scorers/notes-curated/scorer.md", "check: notes-on-curation-list", "check: notes-look-tidy"), "is not one the study tool evaluates")
-        case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/local.yaml", "  cancel:", "  stop:"),
-             "does not have exactly the keys")
         case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
              lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "/tmp/planted/python3"'), "scripts.python is `/tmp/planted/python3`")
         case("A5-01: the definition pins the scripts' interpreter by a program's name", lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "pypy"'),

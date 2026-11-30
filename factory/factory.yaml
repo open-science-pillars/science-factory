@@ -250,36 +250,10 @@ mcp_servers:
     for_people: true
 
 where_it_runs:   # for people: the study tool does not read this block. The tool runs every command on the machine it is
-                 # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
+                 # called on; runners/local.yaml says so.
   default: local
   tests: local
-  opening_held_out_data: "by hand, from a fresh clone of the merged lock (sf.py open-held-out, then sf.py opening-report to tell the person what came out), and a system trial's in the workspace. Other runners an opening could be sent to (a cluster scheduler, MAAP beside the data) are a proposal, docs/proposals/runners-not-built.md"
-
-# The contract every runner keeps (compute/adapter.py is the contract and its
-# proof). Each file in runners/ fills in one table with exactly these twelve
-# keys; a cell is a mapping (how this runner does it) or the words "open
-# question". The validator fails a runner file whose table has other keys.
-runner_contract:
-  keys:
-    submit: "how a job spec becomes a job at this runner"
-    idempotency: "how the same key is the same job, how a different spec under a used key is refused, and what happens when a submit worked and its answer was lost"
-    status: "how queued, running, done, failed and cancelled are told apart, a job that died included"
-    exit: "where the job's own exit code comes from"
-    markers: "who writes `fetch.started`, and when; how the job's own markers come back"
-    collect: "how the declared outputs and the run log come back, and nothing else"
-    cancel: "how a job is stopped, and how the runner knows it is gone"
-    argv: "how the spec's argv, with its tokens, becomes the command that runs"
-    manifest: "who hashes the files the inputs manifest names, and what holds a job back when one differs"
-    resources: "which resources are honoured; any other is refused at submit"
-    clean_interpreter: "whether the interpreter and libraries are ones the method builder could not have changed"
-    blinds_the_method_builder: "whether running here keeps the withheld values from whoever built the method"
-  rules_for_every_runner:
-    - "A job is named by its idempotency key and its id is derived from the key, so the id is known before submit. The same key with the same spec is the same job and nothing runs twice; the same key with a different spec is refused."
-    - "A runner knows only its own jobs. The study log, not the runner, is what limits openings to one: it is to record the opening, with the job id, before the job is submitted, and close it when the job is collected. That wiring is not built."
-    - "The marker that decides whether an opening is used up is `fetch.started`, written by the runner before the job can reach the data, never by the method after it. A job that has the marker has used the opening up, however it ended. A job without it never started, and a person may void it."
-    - "The run log is evidence, not proof. It says what the runner observed and names what it only carried as declared. The receipt still names its inputs by hash, and the study tool still checks the locked plan and code."
-    - "Credentials live in the runner's own secret store and are given to the job that is the opening and to no other: never in a repository, a prompt, or an environment an agent works in. A job's environment is built from a short list plus the names its spec asks for, and those names are in the run log."
-    - "What a job wrote stays at the runner until a person removes it: the contract has no verb to delete a job. Where a data provider asks to see results first, each runner has to say how long that is before an opening is sent to it."
+  opening_held_out_data: "by hand, from a fresh clone of the merged lock (sf.py open-held-out, then sf.py opening-report to tell the person what came out), and a system trial's in the workspace."
 
 measure:         # how this factory is measured and changed
   scorecard: "the checks in scorers/ (the scorers of the deterministic kind), worked out from one study's log by `sf.py scorecard`; a check that cannot be judged yet says `pending`, and the overclaiming check says `warn` and never fails. The overclaiming check of leads is worked out by `explore.py`"
