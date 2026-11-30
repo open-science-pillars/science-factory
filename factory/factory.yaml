@@ -169,7 +169,7 @@ procedure:
   # are pull requests, and so do the so what and the knowledge acceptance when they are, and none of them names these
   # fields itself. The acts' checksum in the change log is taken over the acts with these fields in them.
   platform:
-    harness: github                          # a folder in harnesses/: what carries the acts and records them afterwards
+    harness: github                          # a folder in harnesses/: what carries the acts and records them afterwards; `local`, alone in this block, is local mode (harnesses/local/README.md)
     repository: example-org/example-studies  # a placeholder: owner/name of the repository on the platform where the studies live; the verification asks about it and no other
     protected_branch: main                   # the merge that is the act lands here
     merge_methods: [merge]                   # how the platform may bring the request onto the branch: merge (two parents, which git can show), squash (one parent: nothing until verified); never a rebase merge
