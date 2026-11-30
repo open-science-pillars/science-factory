@@ -1,19 +1,36 @@
 # For scientists: what you do
 
-You ask Claude a question about your data. Claude and the agents it starts do the work: they explore, propose the fresh data that will check the idea, build and test the method, review, and write up. You do three things: you answer Claude's questions, you tell it what you think of what it found, and you approve the few pull requests that cannot be undone.
+You ask Claude a question about your data. Claude and the agents it starts do the work: they explore, propose the fresh data that will check the idea, build and test the method, review, and write up. You do three things: you answer Claude's questions, you tell it what you think of what it found, and you make the few decisions that cannot be undone.
 
-Your decisions come in two kinds, by what they cost if wrong:
+The commands, files and rules are for the agents and maintainers ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md), [FIRST-STUDY.md](FIRST-STUDY.md), [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md)). You do not need them.
 
-- **You tell the agent.** Whether a lead is worth confirming (or what to try instead, or that it needs an expert, or is not interesting), and which drafted pages go into the wiki. The agent records your answer in your words, with your name, as "told the agent". Nothing is opened, spent or signed on it.
-- **You approve on GitHub.** The lock (the plan and the code, before the fresh data is opened), the void of a failed opening, and the steward's signature on a finding. Each is a pull request an agent opened; your approval is the decision, and GitHub merges it once the checks pass.
+## Two ways to work
 
-The commands, the files and the rules the tools hold are for the agents and maintainers: [FIRST-EXPLORATION.md](FIRST-EXPLORATION.md), [FIRST-STUDY.md](FIRST-STUDY.md), [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). You do not need them.
+The factory runs the same way in both; only the place where you make your decisions differs.
+
+![The same factory run two ways: on your own machine the agent works inside a kernel sandbox and you make the act in your own terminal, into a ledger the sandbox cannot write; on GitHub the agent's App opens a pull request, you approve it, auto-merge merges it, and GitHub's answer verifies it.](diagrams/two-modes.svg)
+
+| | On your own machine (local mode) | On GitHub |
+|---|---|---|
+| Suits | one scientist working alone, offline if need be | a study others will rely on, or a group |
+| Runs on | a Mac, or Linux | any machine, with the repository on GitHub |
+| How you lock or sign | you run one command in a terminal of your own | you press **Approve** on the pull request the agent opened |
+| What keeps the agent from doing it | the agent's session runs in a sandbox the kernel keeps (Seatbelt on a Mac, Landlock on Linux): it can read your record of acts and never write it | GitHub never counts the author's own approval, and the agent is the author |
+| How it stands | `confirmed on this machine` | `verified`, once GitHub is asked |
+| What it does not show | that anyone else checked | that the approvers are the right people |
+
+You can start on your machine and move to GitHub later: acts made locally keep their standing, and new ones follow GitHub's route.
+
+## What you decide
+
+Your decisions come in two kinds, by what they cost if wrong.
+
+- **You tell the agent.** Whether a lead is worth confirming (or what to try instead, or that it needs an expert, or is not interesting), and which drafted pages join the wiki. The agent records your answer in your words, with your name, as "told the agent". Nothing is opened, spent or signed on it.
+- **You make the act.** The lock (the plan and code, before the fresh data is opened), the void of an opening whose fetch failed, and the steward's signature on a finding. The agent prepares each as a request; only you can make it.
 
 ## Talking to Claude
 
-Start a conversation in the repository where your science lives, wherever you use Claude. Claude first asks the factory what waits on you and walks you through each item.
-
-Early on, Claude asks you plain questions only you can answer, one at a time:
+Start a conversation in the repository where your science lives. Claude first asks the factory what waits on you and walks you through each item. Early on it asks plain questions only you can answer, one at a time:
 
 - What difference would matter to you, and where does that number come from?
 - Which data could you supply that nobody working on this has looked at?
@@ -23,64 +40,66 @@ Early on, Claude asks you plain questions only you can answer, one at a time:
 
 Your answers go into the request it writes, under "What you told the agent", in your words. If you do not know, say so: that is recorded too.
 
-## What a pull request asks you
+## What a request asks you
 
-Each request an agent opens begins the same way, readable in about thirty seconds:
+Every request begins the same way, readable in about thirty seconds:
 
 1. **What you are deciding.**
-2. **What the agent recommends, and why.** Its view, never the decision. It may say merge, ask for changes, or close.
-3. **What each answer leads to**: approve and merge, ask for changes, or close without merging.
+2. **What the agent recommends, and why.** Its view, never the decision.
+3. **What each answer leads to.**
 4. **What being wrong would cost.**
 
-Then what you told the agent, then a five-minute version (the figures that carry the claim, inline with their captions; what the reviewer said; what was tried; what it depends on), then the full record as links. Look at each figure yourself, not only its caption.
+Then what you told the agent, a five-minute version (the figures that carry the claim, with their captions; what the reviewer said; what was tried; what it depends on), and the full record. Look at each figure yourself, not only its caption.
 
-To decide, use GitHub's own **Approve** in the review: that is the decision, and GitHub merges once the required checks pass (auto-merge). Until you approve, the check `request-check` says "Waiting on your approval: nothing is wrong". To ask for changes, comment on the pull request; the agent writes it again. To say no, close it.
-
-| The pull request | What it asks you | Who approves |
+| The request | What it asks you | Who decides |
 |---|---|---|
 | **Lock** | Lock this plan and code, so the fresh data is opened once and judged by these rules? | the scientist and the steward |
 | **Void** | An opening's fetch failed and read nothing: may it be tried once more? | the scientist and the steward |
-| **Signature** | Sign this finding as the steward, or record that you decline? | the steward |
-| **Factory update** | Bring the factory's definition and tools to a newer version? | the steward |
+| **Signature** | Sign this finding as the steward, or decline? | the steward |
+| **Factory update** (GitHub) | Bring the factory's definition and tools to a newer version? | the steward |
 
-A group that wants the so what and the knowledge acceptance as pull requests too can say so in the definition; then they appear here, and the steward's approval of an acceptance signs the pages.
+**On your machine,** Claude tells you a request is ready and names the one command. If the decision is yours, run it in a terminal of your own, not in Claude's session, for example `uv run tools/sf.py lock --study studies/<study> --by human:<you> --local` (the signature adds `--decision signed` or `declined`). Inside the sandbox the command refuses, so an act in the record was made outside it. Then let the agent commit it: the fresh data opens only on a lock that is in a commit. To ask for changes, say so; to say no, leave it undone.
 
-After the lock, you do nothing until something comes back. A workflow opens the fresh data once, when it has arrived, and opens an issue that tells you what came out, in the same shape. The finding is then written, reviewed by an agent that did none of the work, and comes to the steward as a signature request.
+**On GitHub,** use GitHub's own **Approve** in the review. That is the decision: GitHub merges once the required checks pass (auto-merge). Until you approve, the check `request-check` says "Waiting on your approval: nothing is wrong". To ask for changes, comment on the pull request; to say no, close it. If the check fails, it says why in plain words: do not approve, and ask Claude what it means.
+
+After the lock you do nothing until something comes back. The fresh data is opened once, when it has arrived, and you are told what came out, in the same shape. The finding is then written, reviewed by an agent that did none of the work, and comes to the steward as a signature request.
 
 ## How your decisions stand
 
-Working alone, you see "approved by you" for what you approved, and "you told the agent" for what you said; Claude names no standing unless something does not check out. The record, a group's views and public findings keep the full standing:
+Working alone (`home.audience: one-scientist` in the definition, or a CODEOWNERS file naming only you), you read "approved by you" and "you told the agent", and Claude names no standing unless something does not check out. The record, a group's views and public findings keep the full standing, one of five:
 
-- **verified**: GitHub, asked, said the merge was a pull request into the protected branch, approved by enough people other than its author. Only this opens fresh data or signs a finding.
-- **merge found, people not verified**: git shows the merge, which a copy of the repository could fake; GitHub has not been asked yet. The job that follows the merge asks at once, so this normally lasts minutes; if it stays, run the settings check (below).
-- **told the agent**: what you told the agent, in your words, as it recorded them. It says exactly that: nobody checks who spoke. It steers the work and starts a confirming study's plan, never its lock.
-- **confirmed on this machine**: local mode (below). You made the act in your own terminal, and this machine's ledger holds it. It opens fresh data and signs a local finding, labelled local everywhere, and claims nothing about anyone else verifying it.
-- **practice**: typed at a command line, for trying the tools out. It counts for nothing, and a practice study never closes as a signed finding.
+- **told the agent**: what you told the agent, in your words, as it recorded them. Nobody checks who spoke. It steers the work, never opens or signs.
+- **confirmed on this machine**: an act you made in your own terminal, held in this machine's record of acts (`acts/ledger.jsonl`). It opens fresh data and signs a finding marked local everywhere, and claims nothing about anyone else checking it.
+- **merge found, people not verified**: git shows the merge, which a copy of the repository could fake; GitHub has not been asked yet. This normally lasts minutes.
+- **verified**: GitHub, asked, said people other than the request's author approved it on the protected branch. On GitHub only this opens fresh data or signs a finding.
+- **practice**: typed at a command line, for trying the tools out. It counts for nothing.
 
-## Working on one machine, with no platform (local mode)
+## Setting up on your machine
 
-If you work alone and want no GitHub, the factory can run on your machine alone ([the local harness](../factory/harnesses/local/README.md)). The agent's session runs in a sandbox that may read the acts ledger and never write it. When a request is ready, Claude tells you; you read it (the thirty seconds first) and, if it is yours, run the one command it names in a terminal of your own, such as `uv run tools/sf.py lock --study studies/<study> --by human:<you> --local`. The command refuses inside the agent's sandbox, so an act in the ledger was made outside it.
+You need `git` and [`uv`](https://docs.astral.sh/uv/). Ask Claude to set the factory up in local mode in your repository: it copies the factory in, sets the definition's platform to `harness: local` (and `home.audience: one-scientist`), records the change, and renders the files Claude Code reads. Then, yourself:
 
-A Mac is supported. The guard is the kernel: Landlock on Linux, and on a Mac Seatbelt, macOS's own sandbox, which the launcher puts on with `sandbox-exec` (the same sandbox also fences each look, and keeps it off the network). Elsewhere local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here". A local history can be rewritten: to show when you locked, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates (a lock registered at OSF, for one). Moving to GitHub later keeps every local act's standing; new acts follow GitHub's route.
+1. **Start Claude through the launcher**, every time: `uv run factory/harnesses/local/sandboxed.py -- claude`. It puts the agent's whole session in the sandbox. A session started any other way is not kept out of your record of acts.
+2. **Run the settings check**: `uv run tools/doctor.py --repo .`. It says whether the kernel sandbox is here, whether the record's folder is yours alone, and whether Claude Code's settings deny it. (At 0.43.0 it reports those settings missing even after they are rendered, because it compares them with the harness's list only; `.claude/settings.json` should deny `Edit(/acts/**)` and keep Claude Code's sandbox on.)
 
-## What you set up once
+On a Mac the sandbox is Seatbelt, macOS's own, which the launcher starts with `sandbox-exec`; on Linux it is Landlock. The same kernel fence keeps each of the agent's looks at the data to its scratch folder. Elsewhere (Windows) local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
 
-An agent does the set-up: it copies the factory into your repository, fills in the definition and the workflows, and opens that as a pull request. What only you can do, in a browser:
+Two things to know. A local history can be rewritten: to show when you locked, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates. And a random set aside, in local mode, is drawn from your lock's own record, so the study says it could have been chosen; prefer a later period, the next release or another site.
+
+## Setting up on GitHub
+
+An agent copies the factory into your repository, fills in the definition and the workflows, and opens that as a pull request. What only you can do, in a browser:
 
 1. **Create the repository** on GitHub, where your science lives.
-2. **Make the repository's GitHub App**, so that agents open the requests and you can approve them (GitHub never counts the author's own approval). In your account's or organization's Settings, Developer settings, GitHub Apps, New GitHub App: any name, webhook off, repository permissions Contents, Pull requests and Issues read and write. Install it on this repository only.
+2. **Make the repository's GitHub App**, so that agents open the requests and you can approve them. In Settings, Developer settings, GitHub Apps, New GitHub App: any name, webhook off, repository permissions Contents, Pull requests and Issues read and write. Install it on this repository only.
 3. **Add the secrets**: in the repository's Settings, Secrets and variables, Actions, add `SF_AGENT_APP_ID` (the App's ID) and `SF_AGENT_APP_KEY` (its private key, the whole file); then delete the downloaded key.
 4. **Set the rules** for the protected branch (`main`): require a pull request, the approvals the definition asks, review from code owners, stale approvals dismissed, the status check `request-check`; block force pushes; allow merge commits, switch squash and rebase merging off, and tick **Allow auto-merge**. Let `github-actions[bot]` bypass the pull request rule, and nobody else: it records your acts.
 5. **Turn on Pages** with the source GitHub Actions, for the report.
 
-Then ask Claude to run the settings check: `uv run tools/doctor.py --repo .`, with a read token for that one command. It reads the branch rules or rulesets, auto-merge, Pages, whether the App opens requests, CODEOWNERS (who is asked to review each request, two accounts where the App is not set up, every login a real account), the required check, the merge methods and the secrets' names, and says exactly what is missing and where to fix it in a browser, one line each. Run it again after you change a setting. Without a token it says what it could not check; it never says all is well when it could not look.
+Then ask Claude to run the settings check, `uv run tools/doctor.py --repo .`, with a read token for that one command. It reads the branch rules, auto-merge, Pages, whether the App opens requests, CODEOWNERS, the required check, the merge methods and the secrets' names, and says what is missing and where to fix it, one line each. Without a token it says what it could not check; it never says all is well when it could not look.
 
 ## Where to look when something waits
 
-- **GitHub's review requests.** When the App opens a request, GitHub asks the code owners of its folder to review it, so it appears in your notifications and under Pull requests, Review requests.
 - **Claude.** Ask "what waits on me?" at the start of any conversation.
-- **The tracking issue** of each study or exploration: a workflow keeps its stage label and the label `waiting-on-a-person` in step.
-- **The waiting list**: `uv run tools/waiting.py` lists everything that waits on a person, oldest first, each with what is wanted, since when, and the page to open.
-- **The report** on the repository's Pages: what every study and exploration did.
-
-If a pull request's check fails, it says why in plain words: do not approve it, and ask Claude what it means.
+- **The waiting list**: `uv run tools/waiting.py` lists everything that waits on a person, oldest first, each with what is wanted, since when, and the step to take (on your machine, the command to run).
+- **On GitHub**: your review requests (GitHub asks the code owners of a request's folder when the App opens it), and the label `waiting-on-a-person` on each study's tracking issue.
+- **The report**: `uv run tools/report.py --workspace . --html report.html`, or on GitHub the repository's Pages: what every study and exploration did.
