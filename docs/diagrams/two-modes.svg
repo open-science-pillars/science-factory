@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 700" width="1040" height="700" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
+  <title id="title">The same factory, run two ways: on one machine, and on GitHub</title>
+  <desc id="desc">Two panels. Left, on your own machine (local mode, a Mac or Linux): Claude and the agents work inside the agent's sandbox, which the kernel keeps (Seatbelt on a Mac, Landlock on Linux) and which the launcher sandboxed.py starts. Inside it the agents explore, test and write the request with sf.py request-lock. The request goes to you; you read the thirty seconds first and, if the decision is yours, run sf.py lock --local in a terminal of your own, outside the sandbox. That command writes the acts ledger, acts/ledger.jsonl, which lies outside the sandbox: the sandbox may read it and never write it, so the same command run inside the sandbox refuses. The act stands confirmed on this machine. Right, on GitHub: the agent writes the same request and pushes it to a branch agent/...; the repository's GitHub App opens the pull request, so its bot is the author, and turns auto-merge on. The check request-check says waiting on your approval, nothing is wrong. You press Approve; auto-merge merges it on the protected branch, and a job records the act as merge found, people not verified. GitHub, asked wherever the standing is used, answers verified. At the foot, for both: the fresh data opens once, only on a lock that stands confirmed on this machine or verified. Amber marks what a person does; red, the fresh data.</desc>
+  <defs>
+    <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
+      <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1040" height="700" fill="#FFFFFF"/>
+  <text x="235.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">On your own machine (local mode)</text>
+  <rect x="20" y="60" width="440" height="250" rx="10" fill="#FFFFFF" stroke="#374151" stroke-width="2.5"/>
+  <text x="34.0" y="82.0" text-anchor="start" dy="0.35em" font-size="14" font-weight="600">The agent's sandbox: Seatbelt (Mac), Landlock (Linux)</text>
+  <rect x="50" y="100" width="360" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="230.0" y="122.9" text-anchor="middle" dy="0.35em" font-size="14">Claude and the agents explore,</text>
+  <text x="230.0" y="141.1" text-anchor="middle" dy="0.35em" font-size="14">build and test the method</text>
+  <rect x="50" y="204" width="360" height="82" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="230.0" y="226.8" text-anchor="middle" dy="0.35em" font-size="14">sf.py request-lock writes the request:</text>
+  <text x="230.0" y="245.0" text-anchor="middle" dy="0.35em" font-size="14">the thirty seconds first, then</text>
+  <text x="230.0" y="263.2" text-anchor="middle" dy="0.35em" font-size="14">the evidence and the manifest</text>
+  <path d="M 230 164 L 230 204" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="50" y="370" width="360" height="82" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
+  <text x="230.0" y="392.8" text-anchor="middle" dy="0.35em" font-size="14">You, in a terminal of your own:</text>
+  <text x="230.0" y="411.0" text-anchor="middle" dy="0.35em" font-size="14">sf.py lock --local</text>
+  <text x="230.0" y="429.2" text-anchor="middle" dy="0.35em" font-size="14">(refused inside the sandbox)</text>
+  <path d="M 230 310 L 230 370" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="123.8" y="324.0" width="212.4" height="22.2" fill="#FFFFFF"/>
+  <text x="230.0" y="335.0" text-anchor="middle" dy="0.35em" font-size="14">Claude tells you it is ready</text>
+  <rect x="50" y="500" width="360" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="230.0" y="522.9" text-anchor="middle" dy="0.35em" font-size="14">The acts ledger, acts/ledger.jsonl,</text>
+  <text x="230.0" y="541.1" text-anchor="middle" dy="0.35em" font-size="14">outside the sandbox: only you write it</text>
+  <path d="M 230 452 L 230 500" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <text x="240.0" y="476.0" text-anchor="start" dy="0.35em" font-size="14">writes</text>
+  <path d="M 460 250 L 490 250 L 490 532 L 410 532" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="493.0" y="369.0" width="51.8" height="58.6" fill="#FFFFFF"/>
+  <text x="497.0" y="380.0" text-anchor="start" dy="0.35em" font-size="14">reads,</text>
+  <text x="497.0" y="398.2" text-anchor="start" dy="0.35em" font-size="14">never</text>
+  <text x="497.0" y="416.4" text-anchor="start" dy="0.35em" font-size="14">writes</text>
+  <rect x="95" y="590" width="270" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
+  <text x="230.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: confirmed on this machine</text>
+  <path d="M 230 564 L 230 590" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <text x="795.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">On GitHub</text>
+  <rect x="580" y="60" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="795.0" y="82.9" text-anchor="middle" dy="0.35em" font-size="14">The agent writes the same request and</text>
+  <text x="795.0" y="101.1" text-anchor="middle" dy="0.35em" font-size="14">pushes it to a branch agent/...</text>
+  <rect x="580" y="150" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="795.0" y="172.9" text-anchor="middle" dy="0.35em" font-size="14">The repository's GitHub App opens the pull</text>
+  <text x="795.0" y="191.1" text-anchor="middle" dy="0.35em" font-size="14">request (its bot is the author), auto-merge on</text>
+  <path d="M 795 124 L 795 150" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="580" y="240" width="430" height="82" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
+  <text x="795.0" y="262.8" text-anchor="middle" dy="0.35em" font-size="14">You press Approve on the pull request</text>
+  <text x="795.0" y="281.0" text-anchor="middle" dy="0.35em" font-size="14">(until then request-check says: waiting on</text>
+  <text x="795.0" y="299.2" text-anchor="middle" dy="0.35em" font-size="14">your approval, nothing is wrong)</text>
+  <path d="M 795 214 L 795 240" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="580" y="348" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="795.0" y="370.9" text-anchor="middle" dy="0.35em" font-size="14">Auto-merge merges it on the protected branch;</text>
+  <text x="795.0" y="389.1" text-anchor="middle" dy="0.35em" font-size="14">a job records it: merge found, people not verified</text>
+  <path d="M 795 322 L 795 348" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="580" y="438" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
+  <text x="795.0" y="460.9" text-anchor="middle" dy="0.35em" font-size="14">GitHub, asked wherever the standing is used,</text>
+  <text x="795.0" y="479.1" text-anchor="middle" dy="0.35em" font-size="14">says who approved</text>
+  <path d="M 795 412 L 795 438" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="690" y="590" width="210" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
+  <text x="795.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: verified</text>
+  <path d="M 795 502 L 795 590" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
+  <rect x="160" y="650" width="720" height="40" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
+  <text x="520.0" y="670.0" text-anchor="middle" dy="0.35em" font-size="14">Both: the fresh data opens once, only on a lock that stands confirmed on this machine or verified</text>
+</svg>
