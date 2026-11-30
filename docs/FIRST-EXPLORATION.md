@@ -163,7 +163,7 @@ uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --mode
   --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's own act (an approval on GitHub, or a command in their own terminal in local mode). The tool's message after `ask-so-what` still names `explore.py so-what` and says no agent records the answer; with the default route the agent records it as above. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's own act (an approval on GitHub, or a command in their own terminal in local mode). The tool's message after `ask-so-what` says the same: the person tells the agent, which records their words with `told-the-agent`. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice

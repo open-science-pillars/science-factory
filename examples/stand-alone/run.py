@@ -483,12 +483,14 @@ def main() -> int:
              practice["acts"]["practice"] is True and "cannot close as a signed finding" in practice["acts"]["lock"]["note"]
              and "practice lock" in tool("sf.py", "open-held-out", *S, "--by", coordinator, expect=2)
              and not any(json.loads(ln)["kind"] == "opening.started" for ln in (trial / "study-log.jsonl").read_text().splitlines()))
-        # The three standings of an act. This example can show the first only: `merge found, people not verified` needs a
-        # merge in a repository, and `verified` needs the platform to be asked, and a scratch folder has neither.
+        # The five standings of an act. This example can show the first only: `told the agent` is a steer's, `merge found, people
+        # not verified` needs a merge in a repository, `verified` needs the platform to be asked, and `confirmed on this machine`
+        # a factory in local mode, and a scratch folder in practice mode has none of them.
         checked = json.loads(tool("sf.py", "verify-acts", *S, "--by", coordinator, answer=True))
-        step("the status names the three standings an act can have and gives this lock the first, practice; asked to verify it, the tool "
+        step("the status names the five standings an act can have and gives this lock the first, practice; asked to verify it, the tool "
              "says a typed lock has nothing to verify and stays practice",
-             practice["acts"]["standings"].startswith("each act has one of three standings: practice; merge found, people not verified; verified.")
+             practice["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, people not "
+                                                      "verified; verified; confirmed on this machine.")
              and practice["acts"]["lock"]["standing"] == "practice" and checked["acts"]["lock"]["standing"] == "practice"
              and "nothing to verify" in checked["acts"]["lock"]["said"] and checked["acts"]["signature"]["standing"] is None)
         standings_shown = f"{practice['acts']['standings'].split('.')[0]}. The lock of STUDY-B: {practice['acts']['lock']['standing']}."
@@ -625,8 +627,9 @@ def main() -> int:
                                 would be asked to approve), and a practice lock, typed here because a scratch folder
                                 has no protected branch
                                 {standings_shown}
-                                The second standing is what git on a clone can show of a merged request; the third is
-                                what the platform answers when `sf.py verify-acts` asks it. Neither can be shown here.
+                                The second is a steer's, never a lock's; the third is what git on a clone can show of a
+                                merged request; the fourth is what the platform answers when `sf.py verify-acts` asks
+                                it; the fifth is a local act the ledger holds. None of them can be shown here.
   studies/openings.jsonl        the record of what has been set aside and opened, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice lock (tools/waiting.py), in plain words

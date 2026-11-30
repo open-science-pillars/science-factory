@@ -112,7 +112,9 @@ def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
         how = ["On this factory the so what is typed (practice):", "", practice]
     return "\n".join([
         f"# The so what: is lead version {lead['version']} of {lead['exploration']} worth confirming?", "",
-        "An agent drafted this question; the answer is a person's, and no agent records it. The lead was reviewed "
+        "An agent drafted this question; the answer is a person's. " + ("They tell the agent, which records it in their words and "
+                                                                       "never chooses it. " if route == TOLD_ROUTE else
+                                                                       "They type it themselves; no agent records it. ") + "The lead was reviewed "
         f"(verdict `{verdict['data']['verdict']}`, `{verdict['data']['file']}`). Read the lead (`lead.md`) and look at its figures yourself before you answer.", "",
         *figures_for_the_question(lead, x),
         f"**What the lead shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
@@ -160,8 +162,10 @@ def cmd_ask_so_what(x: Exploration, a) -> None:
     dest.write_text(render_question(lead, q, x, last(ev, "review.verdict")))
     x.add(a.by, "so-what.asked", {"n": n, "file": f"so-what/{dest.name}", "sha": sf.sha_file(dest), "of_lead_version": on["data"]["version"],
                                   "of_lead_json_sha": on["data"]["json_sha"]})
-    print(f"so-what question {n} written ({WAY}): so-what/{dest.name}. It is for a person; the answer is theirs (`explore.py so-what`), "
-          "and no agent records it")
+    told = so_what_declared().get("route") == TOLD_ROUTE
+    print(f"so-what question {n} written ({WAY}): so-what/{dest.name}. It is for a person; the answer is theirs. "
+          + ("They tell you, and you record it in their words (`explore.py told-the-agent`), never choosing it" if told else
+             "They type it themselves (`explore.py so-what`), and no agent records it"))
 
 
 def cmd_so_what(x: Exploration, a) -> None:
