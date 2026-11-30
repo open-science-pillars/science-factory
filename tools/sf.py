@@ -641,16 +641,15 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
     signs = decision == "signed"
     return common.layered_summary(
         title=f"Signature request: {plan['study']}",
-        deciding=(f"Whether to {'sign' if signs else 'record that you decline to sign'}, as the steward, the finding of {plan['study']}, "
-                  f"which asked: {words_of(plan['question'], 22)} The opening gave, under the locked rules: {words_of(outcomes_in_words(rep), 12)}"),
+        deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
+                  f"{words_of(plan['question'], 12)} The opening gave: {words_of(outcomes_in_words(rep), 8)}"),
         recommend=recommend, why=why,
-        leads_to={"merge": ("The finding is signed once GitHub confirms who approved, and the study can close as signed." if signs else
-                            "Your decision not to sign is recorded, and the study closes unsigned."),
-                  "change": "Nothing is recorded. The agent revises the finding as you ask and writes this again.",
-                  "close": "Nothing is recorded, and the study waits for your decision."},
-        wrong=("Signing a wrong finding puts your name on a claim others build on; only a new study undoes it. Declining a sound one "
-               "leaves it unsigned until another study." if signs else
-               "Declining a sound finding keeps it out of the knowledge base until another study. Signing later needs a new request."),
+        leads_to={"merge": ("Signed once GitHub confirms who approved; the study can close as signed." if signs else
+                            "Your decision not to sign is recorded; the study closes unsigned."),
+                  "change": "Nothing is recorded; the agent revises the finding and asks again.",
+                  "close": "Nothing is recorded; the study waits for you."},
+        wrong=("A wrong finding signed carries your name into later work; only a new study undoes it." if signs else
+               "A sound finding declined stays out of the knowledge base until another study."),
         asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in opening_figures(study, ev)], up="../",
         verdict=(f"{reviews}. The reviewer did none of the study." if reviews else "No review agent that did none of the study has recorded a verdict."),
         tried=(f"Before the lock, {len(runs)} runs of the plan's tests and rehearsals; then {len(standing_openings(ev))} opening(s) of the "

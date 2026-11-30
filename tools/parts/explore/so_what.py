@@ -409,10 +409,15 @@ def so_what_manifest(x: Exploration, ev: list, answer: str, words: dict, in_word
 
 
 SO_WHAT_WRONG = {
-    "worth-confirming": "If it is not worth it, a confirming study spends fresh data and people's time on an unremarkable result.",
+    "worth-confirming": "If it is not worth it, a study spends fresh data and time on an unremarkable result.",
     "try-instead": "If the lead was worth confirming as it stands, it waits while the agent looks elsewhere.",
     "not-interesting": "If it mattered, the lead is dropped, and nobody else may pick it up.",
     "needs-an-expert": "Little: the lead waits for the expert, and their answer decides."}
+ANSWER_LEADS_TO_SHORT = {
+    "worth-confirming": "The lead goes to a confirming study.",
+    "try-instead": "The agent explores your direction; a new lead is reviewed and asked again.",
+    "not-interesting": "The exploration ends on the lead, noted; nothing is handed over.",
+    "needs-an-expert": "The lead waits for that expert's so what."}
 
 
 def so_what_top(x: Exploration, ev: list, m: dict, recommend: str, why: str, asked: list) -> list:
@@ -423,13 +428,13 @@ def so_what_top(x: Exploration, ev: list, m: dict, recommend: str, why: str, ask
     figs = [{"file": f, "caption": next((g["caption"] for g in figures_of_the_lead(lead, x) if g["file"] == f), f)} for f in m["figures"]]
     return sf.common.layered_summary(
         title=f"So what on {m['id']}: {m['answer']}",
-        deciding=(f"Whether `{m['answer']}` is your answer on this lead: {sf.words_of(summ.get('looks_true') or lead.get('what_looks_true'), 25)} "
-                  "Is it worth confirming?"),
+        deciding=(f"Whether **{m['answer']}** is your answer on this lead: {sf.words_of(summ.get('looks_true') or lead.get('what_looks_true'), 20)}"),
         recommend=recommend, why=why,
-        leads_to={"merge": ANSWER_LEADS_TO[m["answer"]][0].upper() + ANSWER_LEADS_TO[m["answer"]][1:] + ".",
-                  "change": "Nothing is decided. Tell the agent what you meant, and it writes this again.",
-                  "close": "Nothing is decided, and the lead waits for your so what."},
-        wrong=SO_WHAT_WRONG[m["answer"]], asked=asked, figures=figs, up="../",
+        leads_to={"merge": ANSWER_LEADS_TO_SHORT[m["answer"]],
+                  "change": "Nothing is decided; tell the agent what you meant.",
+                  "close": "Nothing is decided; the lead waits for you."},
+        wrong=SO_WHAT_WRONG[m["answer"]], asked=[("Your answer, in your words, as the agent took them down:", " ".join(m["in_words"].split()))] + list(asked),
+        figures=figs, up="../",
         verdict=f"{rv['by']}, who did none of the exploring: {rv['verdict']}.",
         tried=(f"{tried.get('looks', 0)} looks run and logged, {tried.get('failed', 0)} failed, {tried.get('refused', 0)} refused at the fence."),
         depends_on=(f"{' '.join(str(summ.get('cannot_settle')).split())}" if summ.get("cannot_settle") else "What the lead rests on: "

@@ -310,11 +310,11 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
 # begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds on a
 # phone, what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
-RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes first", "close": "close it without merging"}
+RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
-WHY_WORDS = 40              # the most words the agent's reason may take there
+WHY_WORDS = 30              # the most words the agent's reason may take there
 PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: a phone shows about that on one screen
 FEW_LINES_WORDS = 80        # each part of the five-minute version, before it points to the details
 
@@ -411,7 +411,7 @@ def phone_problems(text: str) -> list:
         out.append("it holds a checksum, which belongs in the record")
     if _re.search(r"(^|\s)/[A-Za-z]", part):
         out.append("it holds a path of a machine")
-    long = [p for p in _re.split(r"\n\s*\n", part) if len(p.split()) > PARAGRAPH_WORDS]
+    long = [p for p in _re.split(r"\n\s*\n|\n(?=- )", part) if len(p.split()) > PARAGRAPH_WORDS]
     if long:
         out.append(f"a paragraph takes {len(long[0].split())} words, more than a phone shows on a screen ({PARAGRAPH_WORDS})")
     return out

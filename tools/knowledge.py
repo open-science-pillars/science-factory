@@ -695,11 +695,10 @@ def acceptance_top(m: dict, recommend: str, why: str, asked: list, queue: Path) 
     return common.layered_summary(
         title=f"Knowledge acceptance: {len(m['pages'])} page(s) into the wiki", recommend=recommend, why=why,
         deciding=f"Whether, as the steward, to accept into the wiki, signed by you: {titles}. Agents read signed pages as established.",
-        leads_to={"merge": "The pages enter the wiki once recorded, signed by you once GitHub confirms who approved; later work reads them.",
-                  "change": "Nothing enters. The agent revises the drafts as you ask and writes this again.",
-                  "close": "Nothing enters; the drafts stay in the queue, unsigned, until declined or asked again."},
-        wrong=("A wrong page signed is read as established by every later exploration and study, until someone corrects it. Holding "
-               "back a sound one means the next agent does not see it."),
+        leads_to={"merge": "The pages enter the wiki, signed by you once GitHub confirms who approved.",
+                  "change": "Nothing enters; the agent revises the drafts and asks again.",
+                  "close": "Nothing enters; the drafts stay in the queue, unsigned."},
+        wrong="A wrong page signed is read as established by later work until corrected. A sound one held back goes unread.",
         asked=asked, verdict="The queue's rules passed (check-drafts): each page is at status draft, has sources and says what it was drafted from.",
         tried="Each page was drafted from notes and leads of the work named in its front matter.",
         depends_on="Its sources: " + ("; ".join(sources[:5]) or "none listed") + ".",

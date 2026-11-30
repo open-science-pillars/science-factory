@@ -14,7 +14,7 @@ class A:
                         reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
                         record_merge=None, platform_record=None, author_permission=None, in_words=None,
                         notebook=None, data=None, port=None, idle_minutes=60,
-                        recommend="merge", why="the words are the person's and the lead was reviewed", asked=None)
+                        recommend="merge", asked=None)  # `why` above also serves as the reason of a recommendation
         self.__dict__.update(defaults)
         self.__dict__.update(kw)
 

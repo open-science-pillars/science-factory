@@ -953,19 +953,18 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list) -> 
     runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
     came = from_the_request(study, ev)
     rel, fresh = d.get("release"), got.get("fresh")
-    what = (f"the release after {rel['cut_off']}" if rel else words_of(fresh["proposal"].get("kind_in_words"), 8).rstrip(".")
+    what = (f"the release after {rel['cut_off']}" if rel else words_of(fresh["proposal"].get("kind_in_words"), 6).rstrip(".")
             if fresh else "a blind test case the tool makes" if is_system_trial(plan) else "the data the plan holds out")
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(
         title=f"Lock request: {plan['study']}",
-        deciding=f"Whether to lock the plan and code of {plan['study']}, which asks: {words_of(plan['question'], 22)} Once locked, its fresh "
-                 f"data ({what}) is opened once and judged by rules that cannot change.",
+        deciding=f"Whether to lock {plan['study']}, which asks: {words_of(plan['question'], 14)} Locked, its fresh data ({what}) opens once, "
+                 "judged by rules that cannot change.",
         recommend=recommend, why=why,
-        leads_to={"merge": "The plan is locked. The fresh data is opened once, when it has arrived, and you are told what came out.",
-                  "change": "Nothing is locked. The agent changes the plan as you ask and writes this again.",
-                  "close": "Nothing is locked, and the fresh data stays unopened."},
-        wrong="Locking a weak plan spends the fresh data: it opens once, and its answer stands for that data. Holding back a sound "
-              "plan costs only time.",
+        leads_to={"merge": "Locked. The fresh data opens once when it arrives, and you are told what came out.",
+                  "change": "Nothing is locked; the agent changes the plan and asks again.",
+                  "close": "Nothing is locked; the fresh data stays unopened."},
+        wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
         asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
         verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
                  "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),
@@ -1003,8 +1002,8 @@ def cmd_request_lock(study: Study, a) -> None:
 
 def cmd_check_request(study: Study, a) -> None:
     """Does the request in the study still match the files it was made from? The pull request's required check."""
-    if a.act not in ("lock", "signature"):
-        raise Refused("`--act` is lock or signature")
+    if a.act not in ("lock", "signature", VOID_ACT):
+        raise Refused("`--act` is lock, signature or void")
     problems = request_problems(study, a.act, Path(getattr(a, "factory", None) or FACTORY))
     if problems:
         raise Refused(f"the {a.act} request does not match the files as they stand: " + "; ".join(problems[:8])
@@ -1612,17 +1611,15 @@ def opening_report(study: Study, test: str) -> list:
     figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
     lines = common.layered_summary(
         title=f"What came out: {plan['study']}, opening {d.get('n')} of {test}",
-        deciding=("Nothing yet. The fresh data was opened once" + (f", and under the locked rules it gave: {words_of(outcomes, 14)}" if ran else
-                  ", and the fetch failed: nothing was read, as far as the study shows." if failed else ", and the locked analysis did not finish.")
-                  + " You decide at the signature, after the finding is written and reviewed."),
+        deciding=("Nothing yet. The fresh data was opened once" + (f"; under the locked rules: {words_of(outcomes, 10)}" if ran else
+                  "; the fetch failed, and nothing was read." if failed else "; the locked analysis did not finish.")
+                  + " You decide at the signature."),
         recommend="merge" if ran else "change", who="opening workflow",
-        why=("Read the outcome and the figures now; nothing waits on you until the signature request." if ran else
-             "The opening did not give a result; see what failed before anything else is asked of you."),
-        leads_to={"merge": "The analysis agent writes the finding from the receipt, a reviewer who did none of the study checks it, and the "
-                           "steward gets a signature request.",
-                  "change": ("A failed fetch that left nothing behind can be voided by a pull request you approve, and the opening tried once more."),
-                  "close": "The study can close with what the opening gave: a result under the locked rules is final for this data."},
-        wrong="The outcome is final for this data: inconclusive is a result, and the next chance is the next data held out.",
+        why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
+        leads_to={"merge": "The finding is written and reviewed, then the steward is asked to sign.",
+                  "change": "A failed fetch that left nothing can be voided, by a pull request you approve.",
+                  "close": "The study closes on what the opening gave."},
+        wrong="Nothing can be undone here: the outcome is final for this data, and inconclusive is a result.",
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
         tried=f"One opening of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
         depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the receipt `{d.get('receipt')}`.",
@@ -1789,13 +1786,12 @@ def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend
     return common.layered_summary(
         title=f"Void request: {plan['study']}, opening {n} of {test}",
         deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
-                  "wrote nothing into the study, so the tool says no fresh data was read. Voided, it may be tried once more."),
+                  "wrote nothing, so no fresh data was read. Voided, it may be tried once more."),
         recommend=recommend, why=why,
-        leads_to={"merge": "The opening is voided once recorded; a new opening waits until GitHub confirms who approved, then tries once more.",
-                  "change": "Nothing is voided. The agent finds out more about the failure and writes this again.",
-                  "close": "Nothing is voided: the opening stays used up, and this fresh data is lost to the study."},
-        wrong=("If the failed fetch did read data somewhere the tool cannot see, voiding lets the same fresh data be opened twice. Not "
-               "voiding a clean failure loses the fresh data to the study."),
+        leads_to={"merge": "Voided once GitHub confirms who approved; then the opening is tried once more.",
+                  "change": "Nothing is voided; the agent looks into the failure and asks again.",
+                  "close": "Nothing is voided; the opening stays used up."},
+        wrong="If the fetch read data the tool cannot see, the same fresh data opens twice. Not voiding a clean failure loses it.",
         asked=asked, verdict="No reviewer reads a void: the tool's checks are below.",
         tried=f"Opening {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
         depends_on=("The study's files as the opening's record shows them: no held-out data, no receipt and nothing new or changed during "
