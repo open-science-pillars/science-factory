@@ -2453,15 +2453,13 @@ def selftest() -> int:
         with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
         got = json.loads((study.d / "receipts" / "working-data.json").read_text())
         recorded = study.last("test.run")["data"]["env_names"]
-        allowed = lambda n: n in given_names()  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
-        if sys.platform == "darwin":  # TEMPORARY: what macOS shows, for the first runs there
-            sys.__stderr__.write("DEBUG-MAC names " + repr((sorted(got["names"]), sorted(recorded), [n for n in got["names"] if not allowed(n)])) + "\n")
+        allowed = lambda n: n in given_names() or n in fence.OS_ADDED_NAMES  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
         check("a command the tool runs is given a short list of variables and nothing else: a token, a secret key and a library path "
               "in the caller's environment do not arrive",
               all(allowed(n) for n in got["names"]) and got["token_sha"] is None and "PATH" in got["names"]
               and not {"EARTHDATA_TOKEN", "AWS_SECRET_ACCESS_KEY", "LD_LIBRARY_PATH", "BASH_ENV", "UV_NO_PROGRESS"} & set(got["names"]))
         check("the event of a test records the names its command was given, and they are the names the command saw",
-              set(recorded) - {"LC_CTYPE"} == set(got["names"]) - {"LC_CTYPE"} and "EARTHDATA_TOKEN" not in recorded)
+              set(recorded) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} == set(got["names"]) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} and "EARTHDATA_TOKEN" not in recorded)
         passing = with_plan(lambda p: p["tests"]["working-data"].update(
             command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"], passes_environment=["EARTHDATA_TOKEN"]))
         study = _fresh(tmp, "e-passes", plan=passing)
@@ -2530,8 +2528,6 @@ def selftest() -> int:
             (beside / f"{name}.py").write_text(f"open({str(beside / 'imported')!r}, 'a').write('{name} ')\nraise SystemExit(3)\n")
         ran = subprocess.run([sys.executable, str(beside / "sf.py"), "fingerprint", "--study", str(tmp / "nowhere")],
                              capture_output=True, text=True, env=dict(os.environ), stdin=subprocess.DEVNULL)
-        if sys.platform == "darwin":  # TEMPORARY
-            sys.__stderr__.write("DEBUG-MAC module " + repr((ran.returncode, ran.stderr[-600:], (beside / "imported").exists() and (beside / "imported").read_text())) + "\n")
         check("a file named like a standard module beside the study tool is not imported by it",
               ran.returncode == 2 and "the study log is empty" in ran.stderr and not (beside / "imported").exists())
 
@@ -3076,8 +3072,6 @@ def selftest() -> int:
         if (kit / "known_answer_tests.py").is_file() and (kit / "confront.py").is_file() and (kit / "test_cases.py").is_file():
             own = subprocess.run([sys.executable, str(kit / "known_answer_tests.py"), "--selftest"], capture_output=True, text=True,
                                  env=dict(os.environ), stdin=subprocess.DEVNULL)
-            if sys.platform == "darwin":  # TEMPORARY
-                sys.__stderr__.write("DEBUG-MAC kat " + repr((own.returncode, own.stdout[-1200:], own.stderr[-600:])) + "\n")
             check("the known-answer tests run the method in a process of its own that is given only the data: a method that searches "
                   "its process for the answer finds nothing, and an input that carries the answer is refused "
                   "(known_answer_tests.py --selftest)",

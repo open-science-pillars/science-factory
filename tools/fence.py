@@ -363,6 +363,12 @@ def guard_folder(scratch: Path) -> Path:
 
 
 # ---- the environment a script is given --------------------------------------------
+# Names the operating system itself adds to every process it starts, whatever environment it was given: on macOS,
+# CoreFoundation's __CF_USER_TEXT_ENCODING (the user's id and text encoding, seen on macOS 26 in CI, 2026-11-30). A script
+# sees it though nobody passed it; it carries no secret and no choice of code.
+OS_ADDED_NAMES = ("__CF_USER_TEXT_ENCODING",) if sys.platform == "darwin" else ()
+
+
 def minimal_environment(scratch: Path, python: str, passes: dict | None = None, mark: tuple = ("SF_INSIDE_A_STEP", "1")) -> dict:
     """The whole environment of a script the tools run. Built here, never the caller's: a PATH of the interpreter's
     folder and the system's, a home, a temporary folder and a bytecode cache inside the scratch folder, the

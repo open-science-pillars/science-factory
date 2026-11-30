@@ -518,7 +518,7 @@ def selftest(executor: Path | None) -> int:
         check("the method's process is started with the executor, two files, the planned handling and nothing else: a built "
               "environment, no input, an empty folder",
               all(r["arguments"] == ["--executor", "--batch", "--out", "--tolerance-minutes", "--screen-reach-q"]
-                  and set(r["environment"]) - {"LC_CTYPE"} <= {"PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
+                  and set(r["environment"]) - {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"} <= {"PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "PYTHONDONTWRITEBYTECODE",
                                                                  "PYTHONNOUSERSITE", "PYTHONPYCACHEPREFIX"}
                   and r["input_is_empty"] and r["folder_is_empty"] for r in saw))
         spec = importlib.util.spec_from_file_location("searcher", searcher)
