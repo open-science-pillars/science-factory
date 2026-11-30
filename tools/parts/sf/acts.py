@@ -967,11 +967,17 @@ def recommendation_of(a) -> tuple:
     return a.recommend, " ".join(str(a.why).split()), asked_of(a)
 
 
-def readable_top(lines: list) -> list:
+def readable_top(lines: list, why: str | None = None) -> list:
     """The request's lines, refused when its thirty-second part would not read in thirty seconds (common.top_problems): the agent's
-    `--why` is the part it controls, so the refusal says to shorten it."""
+    `--why` is the part it controls, so the refusal says how many words it takes and how many it may take here."""
     problems = common.top_problems("\n".join(lines))
     if problems:
+        total, mine = common.counted_words(common.thirty_seconds("\n".join(lines))), common.counted_words(why)
+        room = common.THIRTY_SECOND_WORDS - (total - mine)
+        if why is not None and total > common.THIRTY_SECOND_WORDS:
+            problems[0] += (f"; `--why` takes {mine} of them: say it in {room} or fewer" if room >= 3 else
+                            f"; `--why` takes {mine} of them, and the rest already takes {total - mine}: a tool's words are too long here, "
+                            "which is a fault to raise")
         raise Refused("the top of the request would not read in thirty seconds: " + "; ".join(problems)
                       + ". Say `--why` in fewer words; the full reasoning belongs in the record. Nothing was written")
     return lines
@@ -1007,7 +1013,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
         deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
                  "judged by fixed rules.",
         recommend=recommend, why=why,
-        leads_to={"merge": ("Locked on this machine, in the ledger the agent cannot write; " if local else "Locked; ")
+        leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
                            + "the fresh data opens once when it arrives, and you are told the result.",
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
@@ -1037,7 +1043,7 @@ def cmd_request_lock(study: Study, a) -> None:
                     repository=(acts_declared(factory).get("lock") or {}).get("repository"),
                     after_opening=got["data"]["after_opening"])
     manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
-    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory))) + lock_summary(study, got, factory)[2:], manifest)
+    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory)), why) + lock_summary(study, got, factory)[2:], manifest)
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
@@ -1815,7 +1821,7 @@ def cmd_request_void(study: Study, a) -> None:
                "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
                "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
                "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
-    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None)))) + details, manifest)
+    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
           "a person's approval and merge of the pull request that carries it is the void")

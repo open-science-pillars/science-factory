@@ -321,7 +321,7 @@ def knowledge_bases(factory) -> list:
 # thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
-LOCAL_RECOMMENDATIONS = {"merge": "make the act in your own terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
+LOCAL_RECOMMENDATIONS = {"merge": "make it in your terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
@@ -407,6 +407,11 @@ def five_minutes(text: str) -> str:
     return text[start:end].strip() if start >= 0 and end > start else ""
 
 
+def counted_words(text: str) -> int:
+    """The words of a thirty-second part as the limit counts them: Markdown's marks are not words."""
+    return len(re.sub(r"[#*`|\-]", " ", str(text or "")).split())
+
+
 def top_problems(text: str) -> list:
     """Why the thirty-second part of `text` would not read in thirty seconds, first thing, wherever it is read (a page, a pull
     request, a chat); empty when it does."""
@@ -414,8 +419,8 @@ def top_problems(text: str) -> list:
     if not part:
         return ["it has no thirty-second part (" + ", ".join(LAYERS) + ")"]
     _re = re
-    words = len(_re.sub(r"[#*`|\-]", " ", part).split())
-    out = [f"it takes {words} words, more than {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
+    words = counted_words(part)
+    out = [f"it takes {words} words, and may take {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
     if any(ln.lstrip().startswith("|") for ln in part.splitlines()):
         out.append("it holds a table, which belongs in the five-minute version")
     if "```" in part or "`" in part:

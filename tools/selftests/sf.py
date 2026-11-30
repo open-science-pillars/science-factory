@@ -329,7 +329,7 @@ def _selftest_local(tmp: Path, check) -> None:
         counted = re.search(r"it takes (\d+) words, and may take 150; `--why` takes (\d+) of them: say it in (\d+) or fewer", too_long)
         check("local mode: a lock request over the thirty seconds' limit is refused with the words it takes, the words it may take, and "
               "how many words `--why` may have; nothing is written",
-              bool(counted) and int(counted.group(2)) == len(long_why.split())
+              bool(counted) and int(counted.group(2)) == common.counted_words(long_why)
               and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "lock-request").exists())
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
