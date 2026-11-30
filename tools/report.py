@@ -174,7 +174,9 @@ def study_report(d: Path, ws: Path, factory: Path, made_at: str) -> dict:
     except (Refused, OSError, ValueError, KeyError, TypeError) as r:
         checks = {"(the checks)": f"could not be worked out: {r}"}
     over = sf.study_overclaiming(study, factory, ev) or {}
-    return {"path": d.relative_to(ws).as_posix(), "id": d.name, "kind": "system trial" if sf.is_system_trial(plan) else "confirming",
+    local = sf.route_of(first(ev, "lock.recorded")) == sf.LOCAL  # local mode: labelled so, wherever the study is shown
+    return {"path": d.relative_to(ws).as_posix(), "id": d.name,
+            "kind": ("system trial" if sf.is_system_trial(plan) else "confirming") + (" (local: acts made on this machine)" if local else ""),
             "stage": stage, "outcome": study_outcome(ev, plan), "periods": ps,
             "waiting_on_a_person_seconds": sum(p["seconds"] for p in ps if p["waiting_on_a_person"]),
             "models": models, "cost": cost, "overclaiming": len(over.get("flags") or []), "checks": checks}

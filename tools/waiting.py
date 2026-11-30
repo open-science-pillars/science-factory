@@ -302,6 +302,14 @@ def study_items(c: Ctx, d: Path) -> tuple:
                                         + (" --decision signed" if act == "signature" else ""), stale=stale[:4]))
                 continue
             who = "the scientist and the steward" if act == "lock" else "the steward"
+            if c.routes.get(act) == sf.LOCAL:
+                out.append(item(f"{act}-request-not-merged", f"the {act}: {who} read the request and, if it is theirs, make the {act} on this "
+                                "machine, in a terminal of their own", asked["at"], "people",
+                                f"read {rel}/{act}-request/EVIDENCE.md and look at each figure yourself; then run the command in your own "
+                                "terminal, outside the agent's session (it refuses inside the agent's sandbox, which cannot write the ledger)",
+                                command=f"{c.tool('sf.py')} {act} {S} --by human:YOUR-ID --local" + (" --decision signed" if act == "signature" else ""),
+                                summary=request_summary(study.d / f"{act}-request")))
+                continue
             out.append(item(f"{act}-request-not-merged", f"the {act}: {who} read the request, approve and merge its pull request into "
                             f"`{c.branch}`", asked["at"], "people",
                             f"read {rel}/{act}-request/EVIDENCE.md (the pull request shows it) and look at each figure yourself; approve and "

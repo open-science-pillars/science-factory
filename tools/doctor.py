@@ -22,6 +22,10 @@ about the settings a clone cannot show:
                    every login an account GitHub knows, and no error GitHub reports in the file
   secrets          SF_AGENT_APP_ID and SF_AGENT_APP_KEY present, where the token may list secret names (never values)
 
+In local mode (`harness: local`) it asks no platform, and checks instead: the kernel backend that keeps the agent's sandbox from
+writing the acts ledger (Landlock; with none it says "the agent's sandbox is not enforced by the kernel here"), that the
+ledger's folder is the person's and nobody else may write it, and that the Claude Code settings denying it are rendered.
+
 Each finding is one line: `ok:`, `MISSING:` with what to do in a browser, or `NOT CHECKED:` with why. Offline, or with a
 token that may not see a setting, it says what it could not check; it never says all is well when something went
 unchecked. Run it again after changing a setting. It writes nothing, and it makes no act.
@@ -101,6 +105,48 @@ def covers(lines: list, path: str) -> list:
     return found
 
 
+def local_mode(repo: Path, spec: dict, say, out: list) -> list:
+    """Local mode (factory/harnesses/local/): no platform is asked. The ledger's folder is the person's alone, the kernel backend that
+    keeps the agent's sandbox from writing it is here or not, and the Claude Code settings that deny it are rendered."""
+    fence = neighbour("fence")
+    try:
+        harness = yaml.safe_load((repo / "factory" / "harnesses" / "local" / "harness.yaml").read_text()) or {}
+        rel = harness["ledger"]["path"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        say("missing", "factory.yaml says `harness: local`, and factory/harnesses/local/harness.yaml names no ledger", "copy the local harness from the science factory")
+        return out
+    say("ok", "local mode: the acts are made on this machine and kept in " + rel + "; no platform is asked")
+    guard = fence.ledger_guard()
+    if guard["kernel"]:
+        say("ok", guard["words"])
+    else:
+        say("missing", guard["words"], "start the agent's session on a machine with a kernel backend (Landlock on Linux; macOS's sandbox is the next "
+            "backend); until then every local standing says so")
+    folder = (repo / rel).parent
+    if not folder.exists():
+        say("ok", f"the ledger's folder {folder.name}/ is not there yet: the first act makes it")
+    else:
+        st = folder.stat()
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            say("missing", f"the ledger's folder {folder.name}/ belongs to another account", f"make it yours: chown -R \"$USER\" {folder.name}")
+        elif st.st_mode & 0o022:
+            say("missing", f"the ledger's folder {folder.name}/ may be written by others than you", f"chmod go-w {folder.name} {rel}")
+        else:
+            say("ok", f"the ledger's folder {folder.name}/ is yours, and nobody else may write it")
+    render = repo / "factory" / "harnesses" / "claude-code" / "render.py"
+    want = (harness["ledger"].get("claude_code_settings") or {})
+    try:
+        have = json.loads((repo / ".claude" / "settings.json").read_text())
+    except (OSError, ValueError):
+        have = None
+    if have == want:
+        say("ok", "the Claude Code settings deny the agent writes to the ledger's folder (.claude/settings.json, rendered)")
+    else:
+        say("missing", "the Claude Code settings that deny the agent writes to the ledger are not rendered (.claude/settings.json)",
+            f"uv run {render.relative_to(repo).as_posix()}")
+    return out
+
+
 def doctor(repo: Path, call=None) -> list:
     """The findings, each {"state": ok|missing|not checked, "what", "fix"?}. `call(path)` asks GitHub; None means offline."""
     out = []
@@ -111,6 +157,8 @@ def doctor(repo: Path, call=None) -> list:
         say("missing", "factory/factory.yaml: there is no factory here to check", "copy factory/ and tools/ into this repository by a pull request (docs/CREATE-A-FACTORY.md)")
         return out
     plat = ((spec.get("procedure") or {}).get("platform") or {})
+    if plat.get("harness") == "local":
+        return local_mode(repo, spec, say, out)
     name, branch = str(plat.get("repository") or ""), str(plat.get("protected_branch") or "main")
     approvals, methods = int(plat.get("approvals") or 1), [str(m) for m in plat.get("merge_methods") or ["merge"]]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", name) or name in PLACEHOLDER_REPOSITORIES:

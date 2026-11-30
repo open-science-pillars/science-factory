@@ -99,6 +99,7 @@ jobs:
           uv run --no-config factory/harnesses/github/verify_request.py --selftest
           uv run --no-config factory/harnesses/github/record_act.py --selftest
           uv run --no-config factory/harnesses/github/verify_acts.py --selftest
+          uv run --no-config factory/harnesses/local/sandboxed.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/describe_record.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/plot_xy.py --selftest
       # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0): a release set aside
