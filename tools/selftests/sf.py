@@ -2455,7 +2455,7 @@ def selftest() -> int:
         recorded = study.last("test.run")["data"]["env_names"]
         allowed = lambda n: n in given_names()  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
         if sys.platform == "darwin":  # TEMPORARY: what macOS shows, for the first runs there
-            print("DEBUG-MAC names", sorted(got["names"]), "recorded", sorted(recorded), "not allowed", [n for n in got["names"] if not allowed(n)])
+            sys.__stderr__.write("DEBUG-MAC names " + repr((sorted(got["names"]), sorted(recorded), [n for n in got["names"] if not allowed(n)])) + "\n")
         check("a command the tool runs is given a short list of variables and nothing else: a token, a secret key and a library path "
               "in the caller's environment do not arrive",
               all(allowed(n) for n in got["names"]) and got["token_sha"] is None and "PATH" in got["names"]
@@ -2531,7 +2531,7 @@ def selftest() -> int:
         ran = subprocess.run([sys.executable, str(beside / "sf.py"), "fingerprint", "--study", str(tmp / "nowhere")],
                              capture_output=True, text=True, env=dict(os.environ), stdin=subprocess.DEVNULL)
         if sys.platform == "darwin":  # TEMPORARY
-            print("DEBUG-MAC module", ran.returncode, repr(ran.stderr[-600:]), (beside / "imported").exists() and (beside / "imported").read_text())
+            sys.__stderr__.write("DEBUG-MAC module " + repr((ran.returncode, ran.stderr[-600:], (beside / "imported").exists() and (beside / "imported").read_text())) + "\n")
         check("a file named like a standard module beside the study tool is not imported by it",
               ran.returncode == 2 and "the study log is empty" in ran.stderr and not (beside / "imported").exists())
 
@@ -3077,7 +3077,7 @@ def selftest() -> int:
             own = subprocess.run([sys.executable, str(kit / "known_answer_tests.py"), "--selftest"], capture_output=True, text=True,
                                  env=dict(os.environ), stdin=subprocess.DEVNULL)
             if sys.platform == "darwin":  # TEMPORARY
-                print("DEBUG-MAC kat", own.returncode, repr(own.stdout[-1200:]), repr(own.stderr[-600:]))
+                sys.__stderr__.write("DEBUG-MAC kat " + repr((own.returncode, own.stdout[-1200:], own.stderr[-600:])) + "\n")
             check("the known-answer tests run the method in a process of its own that is given only the data: a method that searches "
                   "its process for the answer finds nothing, and an input that carries the answer is refused "
                   "(known_answer_tests.py --selftest)",
