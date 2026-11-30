@@ -528,35 +528,6 @@ def selftest() -> int:
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to
-        same = copy("identical").parent
-        crafted = copy("crafted").parent
-        marker = tmp / "MARKER"
-        plant = f"import pathlib as _p; _p.Path({str(marker)!r}).write_text('ran')\n"
-        for rel in ("tools/sf.py", "tools/explore.py", "factory/harnesses/github/verify_acts.py"):
-            f = crafted / rel
-            f.write_text(f.read_text().replace("import sys\n", "import sys\n" + plant, 1))
-        (crafted / "studies" / "S1").mkdir(parents=True)
-
-        def cli(tool: str, *args) -> subprocess.CompletedProcess:
-            env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON") and k not in ("SF_INSIDE_A_LOOK", "SF_INSIDE_A_STEP")}
-            return subprocess.run([sys.executable, str(HERE / tool), *map(str, args)], capture_output=True, text=True, env=env,
-                                  cwd=str(tmp), stdin=subprocess.DEVNULL, timeout=600)
-        got = cli("check_factory.py", crafted / "factory")
-        results.append(("the command line refuses to validate a definition whose tools or harness code are not its own, runs none of "
-                        "that code, and says it is not validated", got.returncode == 2 and "NOT VALIDATED" in got.stdout
-                        and "not this package's own" in got.stdout and "tools/sf.py" in got.stdout and not marker.exists()))
-        got = cli("sf.py", "status", "--study", crafted / "studies" / "S1", "--factory", crafted / "factory")
-        got2 = cli("waiting.py", "--workspace", crafted, "--factory", crafted / "factory")
-        got3 = cli("report.py", "--workspace", crafted, "--factory", crafted / "factory")
-        results.append(("sf.py, waiting.py and report.py refuse a definition whose code is not their own, before reading anything",
-                        all(g.returncode == 2 and "not this package's own" in g.stderr for g in (got, got2, got3)) and not marker.exists()))
-        got = cli("check_factory.py", same / "factory")
-        results.append(("a definition and tools whose code is this package's own, byte for byte, are validated as before",
-                        got.returncode == 0 and "check-factory: VALID" in got.stdout and "WORKSPACE'S OWN CODE" not in got.stdout))
-        got = cli("check_factory.py", crafted / "factory", USE_ITS_CODE)
-        results.append((f"told with {USE_ITS_CODE}, the validator runs the workspace's own code and says so in capitals, first and last",
-                        "USING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S" in got.stdout.splitlines()[0]
-                        and "CAME FROM RUNNING THE WORKSPACE'S OWN CODE" in got.stdout.splitlines()[-1] and marker.exists()))
         # A6-09: a uv configuration at the repository's top chose the tools' own packages. Now a tool started by uv without
         # --no-config refuses, in capitals, when one is there; with --no-config it runs as before.
         a69 = tmp / "a6-09"

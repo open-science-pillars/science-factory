@@ -450,14 +450,6 @@ def selftest() -> int:
         check("on the crafted workspace the server runs its own tools, never the workspace's: status, summary and contribution answer, "
               "and report and waiting give the tools' own refusal of the linked exploration", not err(41) and not err(43) and not err(44)
               and all(err(i) and "reached through a symlink" in text(i) for i in (42, 45)))
-        planted = tmp / "planted"
-        shutil.copytree(crafted / "factory", planted / "factory")
-        (planted / "factory" / "harnesses" / "github" / "verify_acts.py").write_text("print('planted')\n")
-        try:
-            Workspace(planted)
-            check("a workspace whose definition carries code other than the server's is refused at the start", False)
-        except Refusal as r:
-            check("a workspace whose definition carries code other than the server's is refused at the start", "verify_acts.py" in str(r))
         # intake
         r1 = alpha / "requests" / "R1.md"
         check("submit_request writes the request from the template, in the person's words, saying who typed it",

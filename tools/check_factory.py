@@ -246,41 +246,9 @@ def unbound_files(factory: Path, tools: Path) -> list:
     return out
 
 
-# A definition, or a repository's tools, that a command is pointed at may sit in a workspace nobody vouches for. The tools
-# load code from there (a definition's harness verifier, the parsers of a repository's tools), so they compare it first with
-# their own, byte for byte, as the factory server does, and refuse code that differs unless told to run it (USE_ITS_CODE).
 # The words of the stub's comment, in every tool and harness script (the self-test's A6-09 check reads them)
 STUB_WORDS = ("The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its",
               "source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).")
-USE_ITS_CODE = "--use-workspace-code"
-USE_ITS_CODE_HELP = ("run the code of a definition or of tools that are not this package's own (refused without it): for a workspace "
-                     "you trust; the output then says so in capitals")
-
-
-code_of = common.code_of  # every file a tool could run or load, by path, with its checksum; a link as a link
-
-
-def foreign_code(definition: Path | None, repository: Path | None = None) -> list:
-    """The files of code, in a definition tree that is not this package's own factory/ and in the tools/ of a repository that
-    is not this package's own, that differ from this package's own, by path. Empty when there are none."""
-    out = []
-    if definition is not None and Path(definition).resolve() != (REPO / "factory").resolve():
-        out += [f"factory/{k}" for k in common.code_differing((REPO / "factory").resolve(), Path(definition).resolve())]
-        if Path(definition).is_symlink():
-            out.append("factory/: a link")
-    if repository is not None and Path(repository).resolve() != REPO.resolve() and (Path(repository) / "tools").exists():
-        out += [f"tools/{k}" for k in common.code_differing(HERE, (Path(repository) / "tools").resolve())]
-    return out
-
-
-def foreign_code_words(found: list, where: str, allowed: bool) -> str:
-    """What a tool says about code that is not its own: a refusal, or, when told to run it, a warning in capitals."""
-    listed = ", ".join(found[:4]) + (f" and {len(found) - 4} more" if len(found) > 4 else "")
-    if allowed:
-        return (f"USING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S: {where} carries code that differs from the tools that are running "
-                f"({listed}), and {USE_ITS_CODE} says to run it. Nothing here vouches for that code")
-    return (f"{where} carries code that is not this package's own ({listed}): this tool would load it and run it in its own name. Run "
-            f"that workspace's own tools on it, or pass {USE_ITS_CODE} if you trust it")
 
 
 def acts_change_problems(root: Path, spec: dict | None = None) -> list:
@@ -1652,7 +1620,6 @@ def main() -> int:
     ap.add_argument("--repository", type=Path, default=None, help="the repository the tools are in (default: the folder the tree is in)")
     ap.add_argument("--summary", nargs=2, metavar=("OLD", "NEW"), default=None, help="what changed between two trees; a tree is a folder or git:<ref>:<path>")
     ap.add_argument("--checksum", action="store_true", help="print the tree's checksum, as the lock binds it")
-    ap.add_argument(USE_ITS_CODE, dest="use_workspace_code", action="store_true", help=USE_ITS_CODE_HELP)
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -1674,12 +1641,6 @@ def main() -> int:
             print(f"check-factory: NOT VALIDATED: {e}")
             return 2
         return 0
-    foreign = foreign_code(a.root, a.repository or Path(a.root).resolve().parent)
-    if foreign and not a.use_workspace_code:
-        print(f"check-factory: NOT VALIDATED: {foreign_code_words(foreign, f'the definition at {a.root} or the tools beside it', False)}")
-        return 2
-    if foreign:
-        print("check-factory: " + foreign_code_words(foreign, f"the definition at {a.root} or the tools beside it", True))
     word, code, problems, nv = result(a.root, a.repository)
     for q in problems:
         print("check-factory:", q)
@@ -1695,8 +1656,6 @@ def main() -> int:
         print(f"check-factory: INVALID ({len(problems)} broken rule(s))")
     else:
         print(f"check-factory: NOT VALIDATED ({len(nv)} thing(s) could not be told; this is never a pass)")
-    if foreign:
-        print("check-factory: THE RESULT ABOVE CAME FROM RUNNING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S")
     return code
 
 

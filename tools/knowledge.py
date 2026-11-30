@@ -1002,8 +1002,6 @@ def main() -> int:
         refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest(Path(a.checker) if a.checker else None)
-        if getattr(a, "factory", None) and isinstance(a.factory, str):
-            _sf(study_tool().refuse_foreign_definition, a.factory, False, "knowledge.py")
         return a.fn(a)
     except Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)

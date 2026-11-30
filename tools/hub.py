@@ -1323,7 +1323,6 @@ def cmd_where(a) -> int:
 
 
 def cmd_member_status(a) -> int:
-    sf.refuse_foreign_definition(a.factory, a.use_workspace_code, "hub.py")
     sf.LIVE = {}
     got = member_status(a.kind, a.workspace, a.repository, a.assignees, a.factory)
     Path(a.out).write_text(json.dumps(got, indent=1) + "\n")
@@ -1411,7 +1410,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--repository", default=None, help="the member's owner/name (default: GITHUB_REPOSITORY, or the definition's)")
     p.add_argument("--assignees", default=None, help="waiting: a JSON file of {issue number: [login]}, as the workflow read them")
     p.add_argument("--factory", type=Path, default=sf.FACTORY)
-    p.add_argument(sf.USE_ITS_CODE, dest="use_workspace_code", action="store_true", help=sf.USE_ITS_CODE_HELP)
     p.set_defaults(fn=cmd_member_status)
     p = sub.add_parser("add-finding", allow_abbrev=False, help="a member's workflow: a signed, verified finding into the hub's catalog, on a branch")
     p.add_argument("--hub", required=True, help="a clone of the hub")

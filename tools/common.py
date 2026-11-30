@@ -111,28 +111,6 @@ def json_lines(path, keep_unreadable: bool = True) -> list:
     return out
 
 
-# ---------------------------------------------------------------- code, by checksum
-def code_of(tree) -> dict:
-    """Every file of a tree that a tool could run or load (a .py file, a shell script, bytecode, anything executable), by
-    path, with its checksum; a link counts, as a link."""
-    out, tree = {}, Path(tree)
-    if not tree.is_dir():
-        return out
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc", ".pyo") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = sha_bytes(f.read_bytes())
-    return out
-
-
-def code_differing(mine, theirs) -> list:
-    """The paths, sorted, whose code (as `code_of` reads it) differs between two trees, or is in one of them only."""
-    a, b = code_of(mine), code_of(theirs)
-    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
-
-
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
 # is a pull request reads all five, the so what and the knowledge acceptance as pull requests included. A copy made before

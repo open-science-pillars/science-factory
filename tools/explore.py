@@ -2350,7 +2350,6 @@ def main() -> int:
         sf.refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest()
-        sf.refuse_foreign_definition(getattr(a, "factory", None), False, "explore.py")
         sf.LIVE = {}  # this command asks the platform about each so what once
         x = Exploration(a.exploration)
         x.model = getattr(a, "model", None)

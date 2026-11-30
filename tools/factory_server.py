@@ -138,7 +138,7 @@ FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-
                       "request-lock", "request-signature", "request-so-what", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}
 FORBIDDEN_OPTIONS = {"--local-practice", "--record-merge", "--platform-record", "--record-comment", "--author-permission", "--evidence",
-                     "--nothing-set-aside", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html", "--use-workspace-code"}
+                     "--nothing-set-aside", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html"}
 
 
 class Refusal(Exception):
@@ -224,9 +224,7 @@ def audience_of(w) -> str:
 
 
 class Workspace:
-    """A folder the server reaches. Its own definition (factory/) is used when it has one, and only when every file of it a
-    tool could run or load is this server's own, byte for byte: the tools load a definition's harness code (the verifier),
-    so a workspace's own code would otherwise run in the server's name."""
+    """A folder the server reaches. Its own definition (factory/) is used when it has one."""
 
     def __init__(self, folder: Path):
         self.root = Path(folder).resolve()
@@ -235,12 +233,6 @@ class Workspace:
         self.own_factory = (not own.is_symlink() and own.is_dir() and not (own / "factory.yaml").is_symlink()
                             and (own / "factory.yaml").is_file())
         self.factory = own if self.own_factory else (PACKAGE / "factory").resolve()
-        if self.own_factory and self.factory.resolve() != (PACKAGE / "factory").resolve():
-            differ = common.code_differing((PACKAGE / "factory").resolve(), self.factory)  # the validator's reading of code
-            if differ:
-                raise Refusal(f"the workspace {self.name} has its own definition whose code is not this server's ({', '.join(differ[:4])}"
-                              f"{' and more' if len(differ) > 4 else ''}): this server would run that code in its name. Start a server from "
-                              "that workspace's own tools to reach it")
 
 
 def inside(root: Path, rel, what: str) -> Path:
