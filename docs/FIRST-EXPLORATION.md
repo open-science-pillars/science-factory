@@ -1,4 +1,6 @@
-# Your first exploration
+# The first exploration: a reference for agents and maintainers
+
+*This page is the reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead: there, the agent runs these commands, does the set-up (the copy of the factory, the workflows, the definition, by a pull request), and the person approves and merges the pull requests it opens. Where a person appears below, it is to approve and merge a pull request, or to type an act in practice.*
 
 An exploration by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analysis/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three people take part, since whoever explores may not name the reviewer, hand over or review: colleagues, or the coordinating and review agents.
 
@@ -170,7 +172,8 @@ A reviewed lead is often right and unremarkable, so a person who knows the field
 ```
 uv run tools/explore.py ask-so-what --exploration $X --by $COORDINATOR --model "$M" --file question.yaml --read-lead $SHA
 uv run tools/explore.py request-so-what --exploration $X --by $COORDINATOR --model "$M" --answer worth-confirming \
-  --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
+  --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA \
+  --recommend merge --why "These are the person's words, and the review found no hole the answer depends on."
 ```
 
 `request-so-what` writes `$X/so-what-request/` (the person's answer and words first, then the lead, its figures and the review) and prints the commands that push it to a branch `agent/so-what-...`, where the repository's GitHub App opens the pull request. The person approves and merges it; the merge is their so what, recorded after it as `merge found, people not verified` and `verified` on GitHub's answer, as the lock is. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. A comment on the tracking issue is the fallback the question describes. To try the tools out, the person types it, and it is practice:
