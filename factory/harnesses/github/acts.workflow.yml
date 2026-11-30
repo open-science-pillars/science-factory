@@ -122,7 +122,7 @@ jobs:
             python3 -I -c 'import json, sys; print(json.dumps({"name": "request-check", "status": "completed", "conclusion": sys.argv[1], "output": {"title": sys.argv[2], "summary": sys.argv[2]}}))' "$c" "$t" > "$f"
           fi
           python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); d.update(head_sha=sys.argv[2], details_url=sys.argv[3]); print(json.dumps(d))' "$f" "$HEAD_SHA" "$DETAILS" > "$RUNNER_TEMP/post.json"
-          gh api --method POST "repos/${{ github.repository }}/check-runs" --input "$RUNNER_TEMP/post.json" > /dev/null
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/post.json" > /dev/null
           python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["conclusion"] + ": " + d["output"]["title"])' "$f" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The job fails only when the request does not check out (waiting on an approval is no failure)
         env:
