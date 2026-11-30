@@ -24,7 +24,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `agents/<name>/agent.md` | one agent: harness, model, runner and permissions in front matter; instructions in the body | a harness; the validator; the lock (declared models) |
 | `agents/<name>/skills/<skill>/` | a skill that agent alone uses | that agent; the lock, by checksum |
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-fresh-data`) | those agents; the lock, by checksum |
-| `harnesses/<name>/` | what starts an agent (`claude-code`, `by-hand`), or carries the acts as pull requests (`github`) | you or a workflow; the validator |
+| `harnesses/<name>/` | what starts an agent (`claude-code`, `by-hand`), or carries the acts by people as pull requests an agent opens (`github`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes, and how it keeps the job contract; `local` is built | people; the validator |
 | `scorers/<name>/scorer.md` | one check (worked out by a tool) or judge (a rubric for a model); an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py`; `scorers.py` |
 | `benchmarks/<suite>/` | a blind test suite | `benchmark.py` |
@@ -56,9 +56,9 @@ The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `rehearsa
 | `agentDefaults` | the harness, model and runner an agent gets when its file names none |
 | `procedure.coordinator` | the agent that follows `sf.py status` and starts the others |
 | `procedure.agents` | what each agent does, in a sentence its file quotes word for word |
-| `procedure.platform` | where the acts are carried and asked about, written once: the `harness`, the `repository` (owner/name), the `protected_branch`, the `merge_methods` (`merge`, `squash`; never a rebase) and the `approvals`. Acts that are pull requests read all five; a so what that is a comment reads the harness and the repository; none names these fields itself. The acts' checksum in the change log covers them |
+| `procedure.platform` | where the acts are carried and asked about, written once: the `harness`, the `repository` (owner/name), the `protected_branch`, the `merge_methods` (`merge`, `squash`; never a rebase) and the `approvals`. Acts that are pull requests read all five, the so what as a pull request included; a so what that is a comment reads the harness and the repository; none names these fields itself. The acts' checksum in the change log covers them |
 | `procedure.acts_by_people` | the lock and the signature: `who`, the `command` no agent may call, the `route` (`pull-request` or `practice`), and for a pull request `opening_needs` and `shows` |
-| `procedure.so_what` | a person's answer to a reviewed lead: `who`, the `command` no agent may call, the `route` (`comment`, on the platform, or `practice`) and the four `answers` |
+| `procedure.so_what` | a person's answer to a reviewed lead: `who`, the `command` no agent may call, the `route` (`pull-request`, which an agent writes up with `explore.py request-so-what` and a person approves and merges; `comment`; or `practice`), a `fallback` (`comment`) for a pull request, and the four `answers`. A pull request needs acts that are pull requests |
 | `where_it_runs`, `runner_contract.keys` | runner files, and the twelve keys every runner fills in |
 
 The acts must be exactly the stages `done_by: people`, both declared the same way. A factory whose acts are `practice` is valid, and every study under it is practice.

@@ -256,8 +256,8 @@ def main() -> int:
             return [i for g in waiting_now()["groups"] if g["path"] == path for i in g["items"] if i["what"] == what]
 
         asked = waiting_for("so-what-wanted", "explorations/EXPLORATION-A")
-        step("what waits on a person (tools/waiting.py) lists the reviewed lead once, for a person's so what, with the lines of the "
-             "comment on the tracking issue", len(asked) == 1 and asked[0]["who"] == "people" and f"lead: {lead_read()[:16]}" in asked[0]["next_step"]["do"])
+        step("what waits on a person (tools/waiting.py) lists the reviewed lead once, for a person's so what, with the command the agent runs "
+             "to write up their words", len(asked) == 1 and asked[0]["who"] == "people" and f"--read-lead {lead_read()}" in asked[0]["next_step"]["command"])
         # the person's so what: is the reviewed lead worth confirming? An agent drafts the question; only a person answers
         step("the exploration cannot end as a lead before a person has said the reviewed lead is worth confirming",
              "worth confirming" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2))
@@ -271,8 +271,16 @@ def main() -> int:
              "What would make it unremarkable" in (x / "so-what" / "QUESTION-001.md").read_text()
              and "a person's answer" in tool("explore.py", "so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--read-lead", lead_read(),
                                               "--local-practice", expect=2))
+        said_req = tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "try-instead", "--direction",
+                        "look at the low end of the record, where the degraded readings sit", "--in-words",
+                        "Before anything else, look at the low end of the record, where the degraded readings sit.", "--read-lead", lead_read())
+        step("on GitHub the person tells the agent and the agent writes it up: request-so-what writes a request a person approves and merges, "
+             "records nothing as decided, and prints the agent's route with paths from the workspace",
+             (x / "so-what-request" / "EVIDENCE.md").is_file() and "git switch -c agent/so-what-EXPLORATION-A" in said_req
+             and len(waiting_for("so-what-request-not-merged", "explorations/EXPLORATION-A")) == 1
+             and "matches the files" in tool("explore.py", "check-request", *E))
         person = "human:throwaway-placeholder"  # nobody: a name for a scratch folder, typed here and nowhere that is kept
-        step("typed at a command line, a person's so what is refused unless it says it is practice: on GitHub it is a comment on the tracking issue",
+        step("typed at a command line, a person's so what is refused unless it says it is practice: on GitHub it is the merge of their pull request",
              "--local-practice" in tool("explore.py", "so-what", *E, "--by", person, "--answer", "worth-confirming", "--read-lead", lead_read(), expect=2))
         tool("explore.py", "so-what", *E, "--by", person, "--answer", "try-instead", "--direction", "look at the low end of the record, where the degraded readings sit",
              "--read-lead", lead_read(), "--local-practice")

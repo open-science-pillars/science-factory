@@ -18,7 +18,8 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **exploring**: looking at data to find out what is there; it ends in a lead, a note, a method or a stop.
 - **confirming**: testing one claim, stated in advance, once, on fresh data.
 - **lead**: what an exploration found that looks true and is worth testing; never a finding.
-- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; no agent records it.
+- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, the agent writes it up, and the person approves and merges its pull request; no agent records it.
+- **so-what request**: what `explore.py request-so-what` writes from the person's words: their answer and words first, the lead, its figures and the review, and a manifest of checksums.
 - **lead noted**: how an exploration ends when a person says its lead is not interesting; not a failure.
 - **finding**: the signed result of a confirming study, and nothing else.
 - **the wall**: data used to explore is never used to confirm what the exploring found.
@@ -67,7 +68,9 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **opening**: the one run of the locked analysis on the fresh data.
 - **access gate**: the step of the study tool that fetches the fresh data at the opening, and nothing else does.
 - **signature**: the steward's decision on the finding, by merging a second pull request.
-- **standing**: how an act stands: `practice`, `merge found, people not verified`, or `verified`.
+- **act by a person**: the lock, the signature or a so what: one gesture, approving and merging a pull request an agent opened.
+- **the agent's route**: a request pushed to a branch `agent/...`, where the repository's GitHub App opens the pull request, so the App's bot is its author and a person's approval counts.
+- **standing**: how an act stands: `practice`, `merge found, people not verified`, or `verified` (for a so what given as a comment, `comment recorded, person not verified` in the middle).
 - **verification**: GitHub asked, wherever a standing is used or by `sf.py verify-acts`, whether an act is a merge people approved; a verification kept in the log is a note.
 - **awaiting verification**: a study whose signature is recorded and whose acts are not both verified; not signed.
 - **practice**: an act typed at a command line, for trying the tools; a practice study never closes as a signed finding.

@@ -44,4 +44,4 @@ Standings come in the tools' words: with a read token in the server's environmen
 
 ## Why your acts are not tools
 
-The so what, the lock and the signature each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool records, prepares or verifies one, opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.
+The so what, the lock and the signature each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly, and you approve and merge it on GitHub), opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.

@@ -27,6 +27,7 @@ Every review and attack made of this factory, one line per finding: its label, w
 | R7 | Seventh independent attack: definition 0.36.0 (the simplification's parts, R6's fixes) and every blocker and serious finding of R1 to R6 again | 2026-11-29 | yes | 10: 1 blocker, 3 serious, 6 minor | below | the author only |
 | DR | Found while drawing the diagrams of the documents | 2026-11-29 | no | 4 | below | the author only |
 | WR | The first real run, on a public monthly global temperature record, by separate agents from the role files | 2026-11-26 | separate agents, two models | 19 | [the change log](../../factory/change-log.jsonl), definition 0.14.0, parts 1 to 5 | the author only |
+| G | The first runs on GitHub, in the first study repository | 2026-11-29 | no, the owner's runs | 8 | below | the author only |
 
 A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and applied to the documents as they then stood. It found no fault in the tools beyond R1 to R3 and its own list of false statements, which were corrected.
 
@@ -34,7 +35,7 @@ A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and a
 
 - **An eighth independent attack**, on the fixes of R7: git reading a repository's own objects and the refusal of a clone with replace refs, grafts, borrowed objects or a shallow history, blob names worked out from the bytes read, the exact clean start, uv's settings refused at a tool's start, and the rest of R7's fixes. Nobody but their author has tested them; R6's fixes were attacked again by R7, and R5's only where R6 reached them.
 - **An eighth independent attack**, on the fixes of R7: the Parquet copy a look is given and the types the fence reads, a plan's step given the bound files one by one, signatures in plain text only, the registry's identity of a factory and the hub's public timeline, and the data rule of the validator. Nobody but their author has tested them.
-- **A first run on GitHub**: the workflow in `factory/harnesses/github/`, the required check, the recording job, and `verify-acts` asking GitHub itself. None has ever run there. Step 7 of that folder's checklist is that run.
+- **A first act on GitHub**: a lock or a so what approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 9 of `factory/harnesses/github/README.md`'s checklist is that run.
 - **A real model run** of the three judges in `factory/scorers/`, and of the agents under the Claude Code harness (`factory/harnesses/claude-code/`), whose per-call check has never been called by Claude Code.
 
 Each is an issue on GitHub, labelled `owed`, once the repository's labels are made (`factory/harnesses/github/README.md`).
@@ -187,6 +188,21 @@ The author's own findings, made while drawing the diagrams of the documents, aft
 | DR-2 | `fresh_data.py`'s docstring said four kinds of fresh data; `KINDS` holds seven | Fixed: the docstring names the seven | `fresh_data.py`: "D2" |
 | DR-3 | The timeline marked a period working only from explorations' records, so data a study tested on, or opened with no line of the record, could show as fresh | Fixed: a study's own log counts: what its tests and rehearsals were given, by checksum, is working, and an opening it records spends the period | `openings.py`: "D3" |
 | DR-4 | The so what read in places as if it were a pull request | Checked against the code (`explore.py so-what` takes a comment on the tracking issue, or practice): no page called it a pull request, and HOW-IT-WORKS's exploring step now says it is a comment on the tracking issue | none (words) |
+
+## G: the first runs on GitHub
+
+What the first runs showed, in the first study repository's set-up (definition 0.38.0); fixed in 0.39.0.
+
+| Label | What was shown | What became of it | Test |
+|---|---|---|---|
+| G1 | The request check failed to start on the pull request that set the factory up: its base had no factory | Fixed: with no factory on the protected branch the step passes with a note, and fails saying the protected branch has no factory yet when the pull request carries a request (WHAT-IS-ENFORCED row 1.49) | `record_act.py`: "G1", on the workflow's own step |
+| G2 | `actions/checkout@v4` and `astral-sh/setup-uv@v5` were forced onto Node 24 | Fixed: every template and the CI use `checkout@v5`, `setup-uv@v7`, `create-github-app-token@v2` | `record_act.py`: "G2" |
+| G3 | A repository's visibility cannot be changed from a session | A person's setting; the checklist says what a person does in a browser | none (settings) |
+| G4 | `ask-so-what` wrote the exploration's absolute path, of the machine it ran on, into the question | Fixed: every path written for a person is from the top of the repository | `explore.py`: "G4" |
+| G5 | The report's deploy failed with a bare Not Found while Pages was off | Fixed: the job says to turn on GitHub Pages with the source GitHub Actions and skips the publishing without failing; the hub's page the same | `record_act.py`: "G5" |
+| G6 | Every pull request made from a session was the person's own, so the person could not approve it | The agent's route: the repository's GitHub App opens each request from a branch `agent/...` (`agent-requests.workflow.yml`), and the checklist says how a person makes the App. The commits are still pushed through the session's account | `record_act.py`: a request the App's bot authored passes the check |
+| G7 | The so-what job refused the owner's own comment: GitHub showed the job's token less membership than the session saw | Fixed: membership is GitHub's collaborator permission (write, maintain, admin), never `author_association` (row 1.48) | `explore.py`, `verify_acts.py`: "G7" |
+| G8 | Typing `so-what:` lines with a path and a checksum is plumbing a scientist should never see | This change: every act by a person is approving and merging a pull request an agent opened, the so what included (`explore.py request-so-what`); the comment stays as a fallback (row 1.24) | `record_act.py`, `explore.py`, `waiting.py`: the so-what request |
 
 ## WR: the first real run
 

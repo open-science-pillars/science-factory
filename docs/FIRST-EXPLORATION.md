@@ -165,14 +165,19 @@ Answer each hole by looking again and revising, or by writing it in as a limit; 
 
 ## 8. The so what: is it worth confirming?
 
-A reviewed lead is often right and unremarkable, so a person who knows the field says so what. The coordinator may draft `question.yaml` from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`; the answer is never an agent's:
+A reviewed lead is often right and unremarkable, so a person who knows the field says so what. On GitHub that is two steps for the person: tell the agent, then approve its pull request. The coordinator drafts the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and says their answer in plain words, and the coordinator writes it up as they said it:
 
 ```
 uv run tools/explore.py ask-so-what --exploration $X --by $COORDINATOR --model "$M" --file question.yaml --read-lead $SHA
-uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice
+uv run tools/explore.py request-so-what --exploration $X --by $COORDINATOR --model "$M" --answer worth-confirming \
+  --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-Other answers: `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Typed, a so what is practice. On GitHub it is a tracking-issue comment whose first lines are `so-what: worth-confirming`, `exploration: explorations/EXPLORATION-1` and `lead: ` with the first 16 characters of `$SHA`. The workflow records it, and GitHub is asked who wrote it wherever it is used.
+`request-so-what` writes `$X/so-what-request/` (the person's answer and words first, then the lead, its figures and the review) and prints the commands that push it to a branch `agent/so-what-...`, where the repository's GitHub App opens the pull request. The person approves and merges it; the merge is their so what, recorded after it as `merge found, people not verified` and `verified` on GitHub's answer, as the lock is. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. A comment on the tracking issue is the fallback the question describes. To try the tools out, the person types it, and it is practice:
+
+```
+uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice
+```
 
 ## 9. End, and hand over
 
@@ -181,7 +186,7 @@ uv run tools/explore.py end --exploration $X --by $ME --model "$M" --outcome lea
 uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M" --study-id STUDY-1 --local-practice
 ```
 
-Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (on GitHub the hand-over refuses a comment GitHub does not confirm). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
+Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (on GitHub the hand-over refuses a so what GitHub does not confirm). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
 
 `explore.py status` says where it stands, in the tool's words:
 
