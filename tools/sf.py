@@ -586,7 +586,7 @@ def cmd_signature(study: Study, a) -> None:
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
         body = signature_summary(study, plan, ev, rep, att, a.decision)
         top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)), why)
-        msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
+        msha, ssha = write_request(study, "signature-request", top + body[2:], manifest, a.by)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
               "Nothing is signed. " + ("The steward reads it and makes the signature on this machine" if local_declared(factory) else

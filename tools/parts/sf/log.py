@@ -84,6 +84,19 @@ class Study:
         if actor.lower() in PLACEHOLDER_ACTORS:
             raise Refused(f"`{actor}` is the placeholder from the documents; give the actor's own id, such as human:jdoe")
 
+    def check_writer(self, actor: str):
+        """For an agent: the model it declares, checked as an event of its would be. Called before a command writes any file,
+        so a refusal leaves nothing behind (a request folder with no event in the log was the fault)."""
+        if not str(actor).startswith("agent:"):
+            return None
+        model = self.model or Study.default_model
+        if not model:
+            raise Refused(NO_MODEL)
+        why = model_problem(model)
+        if why:
+            raise Refused(f"--model `{model}`: {why}")
+        return str(model)
+
     def append(self, actor: str, kind: str, data: dict, f=None) -> dict:
         self.check_actor(actor)
         if PLATFORM_ACTOR.fullmatch(actor or "") and kind != "act.verification" and not (
@@ -103,13 +116,7 @@ class Study:
         prev = ev[-1]["hash"] if ev else "genesis"
         body = {"seq": len(ev), "at": now(), "actor": actor, "kind": kind, "data": data}
         if str(actor).startswith("agent:"):
-            model = self.model or Study.default_model
-            if not model:
-                raise Refused(NO_MODEL)
-            why = model_problem(model)
-            if why:
-                raise Refused(f"--model `{model}`: {why}")
-            body["model"] = str(model)
+            body["model"] = self.check_writer(actor)
             if self.cost:
                 body["cost"] = dict(self.cost)
         e = {**body, "prev": prev, "hash": self._digest(prev, body)}
