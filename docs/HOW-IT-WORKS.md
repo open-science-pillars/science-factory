@@ -18,11 +18,11 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 
 These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads). An exploration sets aside a proposal of one of them and nothing else.
 
-A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Across factories, the workflow writes every verified opening into a shared registry of openings (a STAC catalog in a repository of its own, or in a group's hub: [A-GROUP.md](A-GROUP.md)). Data it records as opened before a lock is refused as fresh.
+A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/openings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
 
 ![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once, by steps that read only what the lock binds.](diagrams/fresh-data.svg)
 
-![One dataset over three releases: working data explored freely, a release set aside and held out, spent at the opening and working data from then on, the next release fresh, and the registry of openings refusing the same data as fresh twice.](diagrams/life-of-a-dataset.svg)
+![One dataset over three releases: working data explored freely, a release set aside and held out, spent at the opening and working data from then on, the next release fresh, and the record of openings marking a second study of the same data as exploratory.](diagrams/life-of-a-dataset.svg)
 
 ## Exploring: most of the work
 

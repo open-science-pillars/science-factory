@@ -36,17 +36,14 @@ Today's words, one line each, in groups. What a word used to be is in git histor
 - **STAC**: the SpatioTemporal Asset Catalog, an open standard that describes data as Items grouped in Collections; the default description of data here.
 - **Item**: one STAC record of data: its time, its place, and its files with their checksums and sizes.
 - **Collection**: a STAC record of a dataset, which its Items belong to.
-- **registry of openings**: a static STAC catalog in a repository of its own or a hub, one Item for each opening, shared by every factory (`tools/openings.py`).
 - **spent**: data once opened; working data for every later question.
-- **timeline**: the view of one dataset's periods, each working, fresh, set aside, held out or spent, and by whom (`openings.py timeline`); never the record.
 - **subject** (`pair` in a plan): what the data is about, as key and value; the records match on it.
 - **window**: the period a study holds out, from one date to another.
 
 ## A group
 
-- **hub**: a repository a group keeps when it shares one factory across several study repositories: `hub.yaml`, the group's knowledge base, registry of openings and catalog of findings, and one combined page (`tools/hub.py`); it keeps no studies.
+- **hub**: a repository a group keeps when it shares one factory across several study repositories: `hub.yaml`, the group's knowledge base, and one combined page of what each member is doing and what waits on whom (`tools/hub.py`); it keeps no studies and no record of openings.
 - **member**: a study repository a hub lists, public or private, with the GitHub logins of the people who work in it; it puts its report and waiting list on its branch `factory-status` for the hub to read.
-- **catalog of findings**: a static STAC catalog in a hub, one Item for each signed finding whose lock and signature GitHub confirmed, with its provenance and the finding by checksum; nothing practice or unverified enters it.
 
 ## A study
 
