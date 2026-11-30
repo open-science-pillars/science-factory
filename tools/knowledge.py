@@ -340,7 +340,8 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
             p, fm, body = by_path[q]
             signed, people = signed_by(fm, body)
             at = next((str(e.get("at")) for e in events_of(fm) if str(e.get("by", "")).startswith("human:")), None)
-            found.append({"path": shown(root, p), "file": str(p.resolve()), "sha256": sha_file(p), "type": fm.get("type") or "page",
+            told = next((e for e in events_of(fm) if e.get("route") == "told-the-agent" and e.get("told_by")), None)
+            found.append({"accepted_told_by": told.get("told_by") if told else None,"path": shown(root, p), "file": str(p.resolve()), "sha256": sha_file(p), "type": fm.get("type") or "page",
                           "title": title_of(p, fm, body), "status": status_of(fm, body), "signed": signed, "signed_by": people, "signed_at": at,
                           "generated_by": (fm.get("generated") or {}).get("by") if isinstance(fm.get("generated"), dict) else None,
                           "severity": fm.get("severity"), "stale_after": str(fm.get("stale_after")) if fm.get("stale_after") else None,
@@ -358,6 +359,9 @@ def trust(c: dict) -> str:
     if c["signed"]:
         return (f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where} ({NO_STEWARD_LIST}); "
                 f"status {c['status']}")
+    if c.get("accepted_told_by"):
+        return (f"ACCEPTED, NOT SIGNED{where}: the steward told the agent to accept it ({c['accepted_told_by']}, as the agent was told; standing "
+                f"told the agent): read it as accepted working memory, not as established (status {c['status']})")
     return f"NOT SIGNED{where}: working memory (status {c['status'] or 'not stated'}; written by {c['generated_by'] or 'not stated'})"
 
 
