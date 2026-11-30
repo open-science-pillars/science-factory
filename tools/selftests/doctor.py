@@ -17,7 +17,8 @@ NOT_FOUND = {"message": "Not Found", "documentation_url": "https://docs.github.c
 
 
 def answers(**over) -> dict:
-    base = {f"/repos/{REPO}": (200, {"full_name": REPO, "allow_merge_commit": True, "allow_squash_merge": False, "allow_rebase_merge": False}),
+    base = {f"/repos/{REPO}": (200, {"full_name": REPO, "allow_merge_commit": True, "allow_squash_merge": False, "allow_rebase_merge": False,
+                                     "allow_auto_merge": True}),
             f"/repos/{REPO}/branches/main/protection": (200, GOOD_PROTECTION),
             f"/repos/{REPO}/rules/branches/main": (200, []),
             f"/repos/{REPO}/pages": (200, {"url": f"https://api.github.com/repos/{REPO}/pages", "status": "built", "build_type": "workflow"}),
@@ -60,14 +61,15 @@ def selftest() -> int:
         off = doctor(repo, None)
         said = in_words(off)
         ok("offline it reads the files, and says of every setting on GitHub that it was not checked, and never that all is as needed",
-           not [f for f in off if f["state"] == "missing"] and sum(f["state"] == "not checked" for f in off) == 7
+           not [f for f in off if f["state"] == "missing"] and sum(f["state"] == "not checked" for f in off) == 8
            and "as needed. That is every setting" not in said and "no token in the environment" in said)
         good = doctor(repo, answers())
         ok("a repository set up as the factory needs, by branch protection, has nothing missing and nothing unchecked",
            not [f for f in good if f["state"] != "ok"] and in_words(good).rstrip().endswith("it cannot see who the right people are"))
         ok("it wrote nothing in the repository", before == {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()})
         bad = doctor(repo, answers(**{
-            f"/repos/{REPO}": (200, {"full_name": REPO, "allow_merge_commit": True, "allow_squash_merge": True, "allow_rebase_merge": True}),
+            f"/repos/{REPO}": (200, {"full_name": REPO, "allow_merge_commit": True, "allow_squash_merge": True, "allow_rebase_merge": True,
+                                     "allow_auto_merge": False}),
             f"/repos/{REPO}/branches/main/protection": (404, {"message": "Branch not protected"}),
             f"/repos/{REPO}/rules/branches/main": (200, RULES),
             f"/repos/{REPO}/pages": (404, NOT_FOUND),
@@ -82,6 +84,7 @@ def selftest() -> int:
            "merging, Pages, the App's failed run, GitHub's error in CODEOWNERS, an account GitHub does not know; and that it could not list the secrets",
            "MISSING: `main` does not require the status check request-check (rulesets). Fix: Settings > Rules" in text
            and "MISSING: squash merging is allowed" in text and "MISSING: rebase merging is allowed" in text
+           and "MISSING: auto-merge is not allowed" in text and "Fix: Settings > General > Pull Requests: tick Allow auto-merge" in text
            and "MISSING: GitHub Pages is off" in text and "Source: GitHub Actions" in text
            and "MISSING: the agent-requests workflow's last run ended failure" in text
            and "MISSING: GitHub finds an error in CODEOWNERS, line 2" in text and "MISSING: CODEOWNERS names @example-scientist, and GitHub has no such account" in text
@@ -94,7 +97,8 @@ def selftest() -> int:
                                          f"/repos/{REPO}/actions/workflows/agent-requests.yml/runs?per_page=1": (200, {"total_count": 0, "workflow_runs": []})}))
         ok("a token that may not see the merge methods or the protection says so, and with no run of the agent-requests workflow it cannot tell "
            "whether the App opens requests", sum(f["state"] == "not checked" for f in hidden) >= 3
-           and any("has not run yet" in f["what"] for f in hidden) and any("merge methods" in f["what"] and f["state"] == "not checked" for f in hidden))
+           and any("has not run yet" in f["what"] for f in hidden) and any("merge methods" in f["what"] and f["state"] == "not checked" for f in hidden)
+           and any(f["what"].startswith("auto-merge") and f["state"] == "not checked" for f in hidden))
         one = a_repository(tmp / "one", owners="@example-steward")
         single = doctor(one, answers(**{f"/repos/{REPO}/actions/workflows/agent-requests.yml/runs?per_page=1": (200, {"total_count": 0, "workflow_runs": []})}))
         ok("where the App is not known to open requests, one account on a request's line is missing: its author could not approve it; "

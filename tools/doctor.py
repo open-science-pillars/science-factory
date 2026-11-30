@@ -13,6 +13,8 @@ about the settings a clone cannot show:
                    merging, as many approvals as the definition asks, review from code owners, stale approvals
                    dismissed, the required check `request-check`, no force pushes, administrators not exempt
   merge methods    merge commits allowed; squash only where the definition lists it; rebase merging off
+  auto-merge       "Allow auto-merge" on, so that approving is the one gesture (agent-requests.workflow.yml turns it on
+                   for each request it opens, and GitHub merges once the approval and the required checks are in)
   Pages            on, with the source GitHub Actions (for the report)
   the App          whether the repository's GitHub App opens requests: by the last run of the agent-requests
                    workflow; with no run it says it cannot tell
@@ -134,7 +136,10 @@ def doctor(repo: Path, call=None) -> list:
         app_runs = runs[0] if runs else ([] if runs == [] else None)
     app_ok = isinstance(app_runs, dict) and app_runs.get("conclusion") == "success"
     logins = set()
+    told = common.so_what_declared(spec).get("route") != "pull-request"  # a so what told to the agent has no request folder to own
     for what, path in REQUEST_PATHS.items():
+        if what == "the so what" and told:
+            continue
         owners = covers(lines, path.replace("*", "X"))
         if co and not owners:
             say("missing", f"CODEOWNERS names nobody for {what} ({path})", f"add a line `{path} @LOGIN @LOGIN` to .github/CODEOWNERS, by a pull request")
@@ -150,7 +155,7 @@ def doctor(repo: Path, call=None) -> list:
     if any("THE-" in o for _p, owners in lines for o in owners):
         say("missing", "CODEOWNERS still holds the template's placeholders (@THE-...)", "put the real logins or teams in their place, by a pull request")
     if call is None:
-        for what in ("the protected branch's rules (branch protection or rulesets)", "the merge methods", "GitHub Pages", "whether the App opens requests",
+        for what in ("the protected branch's rules (branch protection or rulesets)", "the merge methods", "auto-merge", "GitHub Pages", "whether the App opens requests",
                      "that each CODEOWNERS login is an account", "GitHub's errors in CODEOWNERS", "the secrets SF_AGENT_APP_ID and SF_AGENT_APP_KEY"):
             say("not checked", f"{what}: no token in the environment ({', '.join(TOKENS)}), so GitHub was not asked")
         return out
@@ -173,6 +178,14 @@ def doctor(repo: Path, call=None) -> list:
             say("missing", "rebase merging is allowed", "Settings > General > Pull Requests: untick Allow rebase merging")
         if seen["allow_merge_commit"] and not seen["allow_rebase_merge"] and (not seen["allow_squash_merge"] or "squash" in methods):
             say("ok", "the merge methods are the ones the definition allows")
+    # auto-merge: the person's approval is the one gesture only where GitHub may merge after it
+    if r.get("allow_auto_merge") is None:
+        say("not checked", "auto-merge: this token is not shown whether the repository allows it (that needs write access to the repository)")
+    elif r.get("allow_auto_merge"):
+        say("ok", "auto-merge is allowed: GitHub merges each request once the person approves and the required checks pass")
+    else:
+        say("missing", "auto-merge is not allowed: approving is not the one gesture, and a person has to merge each request after approving it",
+            "Settings > General > Pull Requests: tick Allow auto-merge")
     # the branch: classic protection, then rulesets (readable with read access)
     rules = {}
     st, prot = call(f"/repos/{name}/branches/{branch}/protection")
