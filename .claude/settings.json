@@ -1,0 +1,16 @@
+{
+ "permissions": {
+  "deny": [
+   "Bash(uv run tools/sf.py lock:*)",
+   "Bash(uv run --no-config tools/sf.py lock:*)",
+   "Bash(uv run tools/sf.py signature:*)",
+   "Bash(uv run --no-config tools/sf.py signature:*)",
+   "Bash(uv run tools/sf.py void-unread:*)",
+   "Bash(uv run --no-config tools/sf.py void-unread:*)",
+   "Bash(uv run tools/explore.py so-what:*)",
+   "Bash(uv run --no-config tools/explore.py so-what:*)",
+   "Bash(uv run tools/knowledge.py accept:*)",
+   "Bash(uv run --no-config tools/knowledge.py accept:*)"
+  ]
+ }
+}
