@@ -696,6 +696,47 @@ def _confine(read: list, write: list, listed: list = ()) -> str | None:
     return None
 
 
+# ---- the guard of the acts ledger (local mode) -----------------------------------------
+# In local mode the acts by people are written to a ledger the agent's sandbox may read and never write
+# (factory/harnesses/local/). Its protection is held behind this one interface, so that a backend for another system can
+# stand beside the Landlock one: `ledger_guard()` says which backend this machine has and what it holds, and
+# `deny_ledger(ledger_dir)` puts it on for this process and everything it starts. Landlock is the one backend built;
+# macOS's sandbox is the next. With no backend, local acts still work, and every standing and the settings check say so.
+NO_KERNEL_GUARD = "the agent's sandbox is not enforced by the kernel here: the claude-code harness's write-deny settings are the only guard of the ledger"
+
+
+def ledger_guard() -> dict:
+    """{"backend": "landlock" or None, "kernel": whether the kernel can deny the agent's sandbox writes to the ledger, "words"}."""
+    v = landlock()
+    if v:
+        return {"backend": "landlock", "version": v, "kernel": True,
+                "words": f"the kernel (Landlock {v}) keeps a session started by the local harness from writing the ledger"}
+    return {"backend": None, "version": 0, "kernel": False, "words": NO_KERNEL_GUARD}
+
+
+def writable_all_but(denied: Path) -> list:
+    """Every path a sandboxed session may write so that it can write anything but `denied` and what lies below it: at each
+    folder on the way down from the root, everything beside the way; below `denied`, nothing. Landlock grants and never
+    denies, so this is how one folder is kept out. A new file cannot be made directly in a folder on the way (the
+    repository's top among them); everything beside the way is writable as it is."""
+    denied = Path(os.path.abspath(denied))
+    out, here = [], Path(denied.anchor)
+    for part in denied.relative_to(denied.anchor).parts:
+        with contextlib.suppress(OSError):
+            out += [str(here / n) for n in sorted(os.listdir(here)) if n != part]
+        here = here / part
+    return out
+
+
+def deny_ledger(ledger_dir: Path) -> str | None:
+    """Put the ledger's guard on for this process and everything it starts: read and run anything, write anything but the
+    ledger's folder. Returns why it could not (no backend here), or None when it is on."""
+    guard = ledger_guard()
+    if guard["backend"] != "landlock":
+        return guard["words"]
+    return _confine(read=["/"], write=writable_all_but(Path(ledger_dir)))
+
+
 def _try(must_not_read: list, must_not_write: list) -> tuple:
     """After the fence is on: try each thing that must fail. (what was tried and kept out, what was NOT kept out)."""
     kept_out, leaks = [], []
