@@ -431,11 +431,103 @@ def selftest(only: str | None = None) -> int:
         finally:
             sf.Study.default_model = sf.Study.default_route = None
             sf.PLATFORM_CALL = None
+    if only is None:
+        results += workflow_checks()
     for name, passed in results:
         print(("PASS  " if passed else "FAIL  ") + name)
     good = bool(results) and all(passed for _n, passed in results)
     print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(p for _n, p in results)} of {len(results)})")
     return 0 if good else 1
+
+
+def workflow_steps(template: str) -> dict:
+    """{step name: (its run text, its env)} of a workflow template beside this file, every job's."""
+    import yaml
+    spec = yaml.safe_load((HERE / template).read_text())
+    return {st.get("name"): (st["run"], st.get("env") or {}) for job in spec["jobs"].values() for st in job["steps"] if st.get("run")}
+
+
+def run_step(text: str, cwd: Path, env: dict, stubs: str = "") -> tuple:
+    """(exit code, what it printed, the job summary, the step's outputs) of one workflow step's text run with bash, as a runner
+    runs it, with `stubs` (shell functions standing in for gh or uv) in front: nothing here asks GitHub or runs a tool."""
+    import shutil
+    runner = Path(tempfile.mkdtemp(prefix="sf-runner-"))
+    try:
+        full = {"PATH": os.environ.get("PATH", ""), "HOME": str(runner), "RUNNER_TEMP": str(runner), "GITHUB_STEP_SUMMARY": str(runner / "summary.md"),
+                "GITHUB_OUTPUT": str(runner / "output.txt"), "GITHUB_REPOSITORY": "example-org/example-studies", **env}
+        done = subprocess.run(["bash", "-e", "-c", stubs + "\n" + text], cwd=cwd, env=full, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        read = lambda n: (runner / n).read_text() if (runner / n).is_file() else ""  # noqa: E731
+        return done.returncode, done.stdout + done.stderr, read("summary.md"), read("output.txt")
+    finally:
+        shutil.rmtree(runner, ignore_errors=True)
+
+
+def workflow_checks() -> list:
+    """The workflow templates' own steps, run with bash on a scratch layout as a runner would: the request check on the pull request
+    that sets the factory up (G1), the Pages check (G5), and the actions every template and the repository's own CI use (G2)."""
+    import re as _re
+    import yaml
+    out = []
+    W = lambda name, passed: out.append((name, bool(passed)))  # noqa: E731
+    with tempfile.TemporaryDirectory() as t:
+        work = Path(t)
+        head = work / "head"
+        g = lambda *w: check.git(head, "-c", "user.name=selftest", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", *w)  # noqa: E731
+        head.mkdir()
+        g("init", "-q", "-b", "main")
+        (head / "README.md").write_text("an empty study repository\n")
+        g("add", "-A"), g("commit", "-q", "-m", "start")
+        base = g("rev-parse", "HEAD").stdout.strip()
+        (head / "tools").mkdir()
+        (head / "tools" / "sf.py").write_text("# the factory, being set up\n")
+        g("add", "-A"), g("commit", "-q", "-m", "set the factory up")
+        setup = g("rev-parse", "HEAD").stdout.strip()
+        (head / "studies" / "S1" / "lock-request").mkdir(parents=True)
+        (head / "studies" / "S1" / "lock-request" / "manifest.json").write_text("{}\n")
+        g("add", "-A"), g("commit", "-q", "-m", "and a request with it")
+        with_request = g("rev-parse", "HEAD").stdout.strip()
+        (work / "base").mkdir()
+        text, env = workflow_steps("acts.workflow.yml")["Check the request"]
+        env = {k: "" for k in env}
+        uv = 'uv() { echo "uv $*"; }\n'  # stands in for the tool, which this check does not run
+        code, said, summary, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": setup, "IMAGE_BASE": "https://x.invalid"}, uv)
+        W("G1: on the pull request that sets the factory up, whose base has no factory, the request check passes with a plain note "
+          "and runs nothing", code == 0 and "the protected branch has no factory yet, and this pull request carries no request" in summary
+          and "uv run" not in said)
+        code, said, summary, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
+        W("G1: one that also carries a request fails, saying the protected branch has no factory yet",
+          code == 1 and "the protected branch has no factory yet: a request is checked with the factory of the protected branch" in summary
+          and "studies/S1/lock-request/manifest.json" in summary)
+        (work / "base" / "factory" / "harnesses" / "github").mkdir(parents=True)
+        (work / "base" / "factory" / "harnesses" / "github" / "verify_request.py").write_text("# the protected branch's check\n")
+        code, said, _s, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
+        W("G1: with a factory on the protected branch, the step runs its verify_request.py on the pull request's head",
+          code == 0 and "uv run --no-config base/factory/harnesses/github/verify_request.py --repo head --tools base/tools" in said)
+    for template in ("report.workflow.yml", "hub/hub.workflow.yml"):
+        spec = yaml.safe_load((HERE / template).read_text())
+        steps = workflow_steps(template)
+        name = "Is GitHub Pages on, with the source GitHub Actions?"
+        if name not in steps:
+            W(f"G5: {template} asks whether Pages is on before it publishes", False)
+            continue
+        text, env = steps[name]
+        answers = {"off": 'gh() { echo "HTTP 404: Not Found" >&2; return 1; }', "legacy": 'gh() { echo legacy; }', "on": 'gh() { echo workflow; }'}
+        got = {k: run_step(text, Path(tempfile.gettempdir()), {"GH_TOKEN": "x"}, stub) for k, stub in answers.items()}
+        upload = next(st for job in spec["jobs"].values() for st in job["steps"] if str(st.get("uses", "")).startswith("actions/upload-pages-artifact"))
+        W(f"G5: {template}: with Pages off the job says to turn on GitHub Pages with the source GitHub Actions and passes, publishing "
+          "nothing; with Pages on from a branch it says so too; with the source GitHub Actions it publishes",
+          got["off"][0] == 0 and "turn on GitHub Pages with the source GitHub Actions" in got["off"][2] and "on=false" in got["off"][3]
+          and got["legacy"][0] == 0 and "with the source legacy" in got["legacy"][2] and "on=false" in got["legacy"][3]
+          and got["on"][0] == 0 and "on=true" in got["on"][3] and not got["on"][2]
+          and upload.get("if") == "steps.pages.outputs.on == 'true'" and spec["jobs"]["publish"].get("if") == "needs.build.outputs.pages == 'true'")
+    want = {"actions/checkout": 5, "astral-sh/setup-uv": 7, "actions/create-github-app-token": 2}
+    files = sorted(HERE.rglob("*.workflow.yml")) + sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+    old = [f"{f.relative_to(ROOT)}: {m.group(0)}" for f in files for m in _re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", f.read_text())
+           if m.group(1) in want and int(m.group(2)) < want[m.group(1)]]
+    W("G2: every workflow template and the repository's own CI use actions/checkout@v5, astral-sh/setup-uv@v7 and "
+      "actions/create-github-app-token@v2 or later, which run on Node 24" + (f" (older: {', '.join(old[:4])})" if old else ""),
+      not old and any("create-github-app-token@v2" in f.read_text() for f in files))
+    return out
 
 
 def main() -> int:
