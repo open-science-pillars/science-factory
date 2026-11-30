@@ -321,6 +321,7 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
 # thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
+LOCAL_RECOMMENDATIONS = {"merge": "make the act in your own terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
@@ -363,17 +364,18 @@ def _clip(text: str, words: int) -> str:
 
 
 def layered_summary(*, title: str, deciding: str, recommend: str, why: str, leads_to: dict, wrong: str, asked=(), figures=(),
-                    verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "") -> list:
+                    verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "", local: bool = False) -> list:
     """The top of a request's EVIDENCE.md and of its pull request's body, as Markdown lines. `leads_to` maps each of
     RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
     them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
     wrote the request), and it is said to be that one's view and not the decision."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
+    words = LOCAL_RECOMMENDATIONS if local else RECOMMENDATIONS  # local mode: the act is one command the person runs outside the agent's sandbox
     out = [f"# {title}", "", f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
            f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
-           f"**{RECOMMENDATIONS[recommend][0].upper() + RECOMMENDATIONS[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
+           f"**{words[recommend][0].upper() + words[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
            f"## {LAYERS[2]}", ""]
-    out += [f"- **{RECOMMENDATIONS[k][0].upper() + RECOMMENDATIONS[k][1:]}:** {' '.join(str(leads_to[k]).split())}" for k in RECOMMENDATIONS]
+    out += [f"- **{words[k][0].upper() + words[k][1:]}:** {' '.join(str(leads_to[k]).split())}" for k in RECOMMENDATIONS]
     out += ["", f"## {LAYERS[3]}", "", " ".join(str(wrong).split()), ""]
     out += [f"## {TOLD}", ""]
     out += [f"- *{q}* {a}" for q, a in asked] or ["The agent recorded no question asked of you for this request."]
@@ -465,6 +467,9 @@ def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -
         return f"{what}: not made yet"
     if standing == "verified":
         return f"{what}: approved by you" if one else f"{what}: verified, approved by " + (", ".join(approved_by) or "the accounts GitHub names")
+    if str(standing).startswith("confirmed on this machine"):
+        rest = str(standing)[len("confirmed on this machine"):].lstrip("; ")
+        return (f"{what}: approved by you, on this machine (local)" if one else f"{what}: confirmed on this machine (local)") + (f"; {rest}" if rest else "")
     if standing == "told the agent":
         return f"{what}: you told the agent" if one else f"{what}: told the agent (the person's word, recorded by the agent; checked by nothing)"
     if standing == "practice":

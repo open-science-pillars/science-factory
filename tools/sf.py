@@ -252,6 +252,7 @@ NO_FINDING = "confirmatory study, waiting for the finding to be attached"
 NO_REVIEW = "confirmatory study, waiting for the review agent"
 READY = "confirmatory study, ready for the steward's signature"
 SIGNED = "confirmatory study, signed by the steward"  # only with a lock and a signature that are both verified
+LOCAL_SIGNED = "confirmatory study, signed by the steward on this machine (local: nobody else verified it)"  # both acts confirmed on this machine
 AWAITING = "confirmatory study, signature recorded, awaiting verification"  # the steward decided `signed`; the people are not verified
 PRACTICE_SIGNED = "practice study, signature typed at a command line: not a signed finding"
 DECLINED = "confirmatory study, the steward declined to sign"
@@ -526,7 +527,9 @@ def cmd_attach(study: Study, a) -> None:
     lock_standing = standing_of(ev, lock_e, ask_now(study, ev, lock_e, "lock", getattr(a, "factory", None)))
     first = " ".join(next((ln for ln in f.read_text(errors="replace").splitlines() if ln.strip()), "").split())
     for standing, words, what in ((PRACTICE, PRACTICE_WORDS, "was typed at a command line (a practice lock)"),
-                                  (MERGE_FOUND, UNVERIFIED_WORDS, "is a merge found with git whose people are not verified")):
+                                  (MERGE_FOUND, UNVERIFIED_WORDS, "is a merge found with git whose people are not verified"),
+                                  (CONFIRMED_HERE, LOCAL_WORDS, "was made on this machine (local mode)"),
+                                  (CONFIRMED_NO_KERNEL, LOCAL_WORDS, "was made on this machine (local mode)")):
         if lock_standing == standing and words not in first:
             raise Refused(f"this study's lock {what}, and its finding has to say so in its first line. Make this sentence the first "
                           f"line of the finding, word for word, and attach again: {words}")
@@ -583,17 +586,28 @@ def cmd_signature(study: Study, a) -> None:
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
         body = signature_summary(study, plan, ev, rep, att, a.decision)
-        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked))
+        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)))
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
               "Nothing is signed. The steward's approval and merge of the pull request that carries it, on the protected branch, is "
               "the signature")
-        for line in request_commands(study, "signature", manifest.get("protected_branch")):
+        for line in request_commands(study, "signature", manifest.get("protected_branch"), factory):
             print(line)
         return
-    need_person(a, "the steward's signature")
-    refuse_typed_act(a, "signature", factory)
+    local = bool(getattr(a, "local", False))
+    if local:
+        problems = request_problems(study, "signature", factory)
+        if problems:
+            raise Refused("the signature is made on the signature request as it stands, and it does not match the files: "
+                          + "; ".join(problems[:6]) + ". The agent writes it again (`sf.py request-signature`); nothing was recorded")
+        asked = json.loads((study.d / "signature-request" / "manifest.json").read_text())
+        if asked.get("decision") != a.decision:
+            raise Refused(f"the signature request asks you to decide `{asked.get('decision')}`, and `--decision` says {a.decision}: the act is "
+                          "made on the request you read; the agent writes another for the other decision")
+    else:
+        need_person(a, "the steward's signature")
+        refuse_typed_act(a, "signature", factory)
     if a.decision == "signed":
         if rep["status"] != READY:
             raise Refused(f"only a study whose log check says it is ready is recorded as signed (this one is: {rep['status']})")
@@ -602,9 +616,13 @@ def cmd_signature(study: Study, a) -> None:
         if sha_file(study.d / att["data"]["file"]) != att["data"]["sha"]:
             raise Refused(f"the finding on disk ({att['data']['file']}) is not the one that was attached; the signature names "
                           "a finding by its checksum, so restore the attached text")
-    study.append(a.by, "signature.recorded", {"decision": a.decision, "evidence": a.evidence, "route": PRACTICE,
-                                              "status_at_decision": rep["status"], "comment": a.comment,
-                                              "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None})
+    data = {"decision": a.decision, "evidence": None if local else a.evidence, "status_at_decision": rep["status"], "comment": a.comment,
+            "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None}
+    if local:
+        record_local_act(study, a, "signature.recorded", data, factory)
+        print(f"the steward's signature: {a.decision}, on this machine (local mode)" + (f" (finding {att['data']['file']}, sha256 {att['data']['sha'][:12]})" if att else ""))
+        return
+    study.append(a.by, "signature.recorded", {**data, "route": PRACTICE})
     print(f"the steward's signature: {a.decision} (practice: typed at a command line)"
           + (f" (finding {att['data']['file']}, sha256 {att['data']['sha'][:12]})" if att else ""))
 
@@ -632,19 +650,20 @@ def outcomes_in_words(rep: dict) -> str:
     return ", ".join(said) or "no result"
 
 
-def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list) -> list:
+def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list, local: bool = False) -> list:
     """The layered top of a signature request (common.layered_summary)."""
     lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
     standing = standing_of(ev, lock, ask_now(study, ev, lock, "lock"))
     reviews = "; ".join(f"{who}: {verdict}" for who, verdict in sorted(rep["reviews"].items()))
     runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
     signs = decision == "signed"
-    return common.layered_summary(
+    return common.layered_summary(local=local, 
         title=f"Signature request: {plan['study']}",
         deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
                   f"{words_of(plan['question'], 12)} The opening gave: {words_of(outcomes_in_words(rep), 8)}"),
         recommend=recommend, why=why,
-        leads_to={"merge": (f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed." if signs else
+        leads_to={"merge": (("Signed on this machine, labelled local; the study can close as a local signed finding." if local else
+                             f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else
                             "Your decision not to sign is recorded; the study closes unsigned."),
                   "change": "Nothing is recorded; the agent revises the finding and asks again.",
                   "close": "Nothing is recorded; the study waits for you."},
@@ -744,7 +763,19 @@ def cmd_close(study: Study, a) -> None:
                           "only a system trial does")
         if a.outcome in SIGNED_FINDINGS:  # a signed finding rests on two acts by people that were merged pull requests
             lock = study.last("lock.recorded")
-            typed = [what for what, e in (("lock", lock), ("signature", sig)) if route_of(e) != PULL_REQUEST]
+            local = [route_of(e) == LOCAL for e in (lock, sig)]
+            typed = [what for what, e in (("lock", lock), ("signature", sig)) if route_of(e) not in (PULL_REQUEST, LOCAL)]
+            if any(local) and not typed:  # local mode: a signed local finding, labelled so, on two acts the ledger holds
+                if not all(local):
+                    raise Refused(f"`{a.outcome}` is refused: one of this study's acts was made on this machine and the other on the platform; "
+                                  "a study closes as a signed finding on two acts made the same way")
+                rep_ = check_log(study, getattr(a, "anchor", None))
+                if rep_["status"] != LOCAL_SIGNED:
+                    raise Refused(f"`{a.outcome}` needs a study whose log check says `{LOCAL_SIGNED}`; this one says: {rep_['status']}"
+                                  + "".join("; " + x for x in rep_["problems"][:3]))
+                study.append(a.by, "study.closed", {"outcome": a.outcome, "cite": a.cite, "comment": a.comment, "local": True})
+                print(f"closed: {a.outcome} (local: signed on this machine, nobody else verified it)")
+                return
             if typed:
                 raise Refused(f"`{a.outcome}` is refused: this study's {' and '.join(typed)} was typed at a command line (practice), "
                               "and a study closes as a signed finding only when its lock and its signature were pull requests merged "
@@ -934,13 +965,23 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
                                           "protected branch's name, which a clone can make by itself, and the platform, asked now, did not "
                                           "confirm it (no token, no network, or an answer that does not bear it out). The names are from a file "
                                           "handed to the tool and prove nothing. A study with such an act is not signed; `sf.py verify-acts` asks the platform"})
+        elif route_of(e) == LOCAL:
+            now_ = live_for(live, e) or local_answer(study, e)
+            out[name] = {"route": LOCAL, "standing": now_["standing"], "made_by": e["actor"], "ledger": now_["ledger"],
+                         "approved_by": [e["actor"].partition(":")[2]], "problems": now_["problems"],
+                         "note": ("LOCAL: made on this machine by a process that could write the acts ledger, outside the agent's sandbox; "
+                                  "it opens fresh data and signs a local finding here, and claims nothing about anyone else verifying it"
+                                  if now_["standing"] in LOCAL_CONFIRMED else
+                                  "LOCAL, NOT IN THE LEDGER: the study log says this act was made here, and this machine's ledger does not hold "
+                                  "it, so it counts for nothing")}
         else:
             out[name] = {"route": PRACTICE, "standing": PRACTICE, "typed_by": e["actor"],
                          "note": "PRACTICE: typed at a command line, with no approval the platform recorded. This study cannot close as a signed finding"}
     if any(isinstance(v, dict) and v["route"] == PRACTICE for v in out.values()):
         out["practice"] = True
     out["standings"] = ("each act has one of three standings: " + "; ".join(STANDINGS) + ". `verified` is the platform's answer asked "
-                        "now; with no token or no network an act from a merge is at most `" + MERGE_FOUND + "`")
+                        "now; with no token or no network an act from a merge is at most `" + MERGE_FOUND + "`. In local mode an act made on "
+                        f"this machine stands `{CONFIRMED_HERE}` while the ledger holds it")
     return out
 
 
@@ -1193,7 +1234,8 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
         status = EXPLORATORY
     elif sig and sig["data"]["decision"] == "signed":
         acts = (standing_of(ev, locks[-1], live_for(asked, locks[-1])), standing_of(ev, sig, live_for(asked, sig)))
-        status = (PRACTICE_SIGNED if PRACTICE in acts else SIGNED if acts == (VERIFIED, VERIFIED) else AWAITING) + ending
+        status = (PRACTICE_SIGNED if PRACTICE in acts else SIGNED if acts == (VERIFIED, VERIFIED)
+                  else LOCAL_SIGNED if all(x in LOCAL_CONFIRMED for x in acts) else AWAITING) + ending
     elif sig:
         status = DECLINED + ending
     elif failed:
@@ -1497,6 +1539,9 @@ def build_parser() -> argparse.ArgumentParser:
     practice = (["--local-practice"], {"action": "store_true", "dest": "local_practice",
                                        "help": "practice mode: record this act from the command line, with no pull request. For trying "
                                                "the tools out; the study says so everywhere and never closes as a signed finding"})
+    local = (["--local"], {"action": "store_true", "dest": "local",
+                           "help": "local mode: the person makes this act on this machine, in a terminal of their own, outside the agent's "
+                                   "sandbox; refused unless it can write the acts ledger, which that sandbox cannot"})
     record_merge = (["--record-merge"], {"default": None, "dest": "record_merge", "metavar": "COMMIT",
                                          "help": "record this act from the merge commit of its approved pull request (run by the job that follows the merge)"})
     platform_rec = (["--platform-record"], {"default": None, "dest": "platform_record",
@@ -1514,7 +1559,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
         recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
-    add("lock", cmd_lock, by, evidence, proc, practice, record_merge, platform_rec)
+    add("lock", cmd_lock, by, evidence, proc, practice, local, record_merge, platform_rec)
     add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry,
         (["--people-not-verified"], {"default": None, "dest": "people_not_verified", "metavar": "REASON",
                                      "help": "for a place with no network only: open on a lock that is a merge found with git, whose "
@@ -1525,12 +1570,12 @@ def build_parser() -> argparse.ArgumentParser:
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
     add("held-out-change", cmd_held_out_change, by, (["--reason"], {"required": True, "help": "why what is held out changed; the lock shows it"}))
-    add("void-unread", cmd_void_unread, held_out, by, evidence, proc, practice, record_merge, platform_rec, (["--reason"], {"default": None}))
+    add("void-unread", cmd_void_unread, held_out, by, evidence, proc, practice, local, record_merge, platform_rec, (["--reason"], {"default": None}))
     add("request-void", cmd_request_void, held_out, by, proc, (["--reason"], {"required": True, "help": "what failed, in a few words"}),
         recommend, why, asked)
     add("review", cmd_review, by, (["--verdict"], {"required": True}), (["--file"], {"required": True}))
     add("attach", cmd_attach, by, (["--file"], {"required": True}))
-    add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, record_merge, platform_rec,
+    add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
         (["--decision"], {"default": None, "help": "signed or declined; a recorded merge takes it from the merged request"}))
     add("note", cmd_note, by, *NOTE_OPTIONS)
     add("curation-list", cmd_curation_list)

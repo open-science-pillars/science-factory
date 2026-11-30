@@ -183,6 +183,123 @@ def _refusal(fn, *args) -> str:
     return ""
 
 
+def local_factory(tmp: Path) -> Path:
+    """A copy of the definition in local mode (`harness: local`, the acts `route: local`), its change recorded, as a scientist who
+    works alone would set it (factory/harnesses/local/README.md)."""
+    lf = tmp / "local-package" / "factory"
+    shutil.copytree(FACTORY, lf, ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp / "local-package" / "tools").symlink_to(TOOL.parent)  # the copy's harness scripts start from the tools beside it
+    text = (lf / "factory.yaml").read_text()
+    plat = text.index("\n  platform:\n")
+    end = text.index("\n  acts_by_people:\n")
+    text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
+    text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
+    text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("      opening_without_verification:"))
+    (lf / "factory.yaml").write_text(text)
+    spec = yaml.safe_load(text)
+    with (lf / "change-log.jsonl").open("a") as f:
+        f.write(json.dumps({"change": "local mode, for a self-test", "predicted": "the acts are made on this machine",
+                            "context": {"acts_sha256": definition_tool().acts_sha256(spec), "definition_version": spec["version"]}}) + "\n")
+    return lf
+
+
+def _selftest_local(tmp: Path, check) -> None:
+    """Local mode: the acts made on this machine, by a process that can write the ledger, which the agent's sandbox cannot."""
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    saved = Study.default_route
+    Study.default_route = None  # the real routes: nothing here is practice unless it says so
+    try:
+        study = _fresh(ws / "studies", "LOCAL-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        person = "human:throwaway-placeholder"
+        ledger = ws / "acts" / "ledger.jsonl"
+        check("local mode: the lock is refused under an agent's name and without `--local` (typed, it is practice), and nothing is written",
+              "a person's act" in _refusal(cmd_lock, study, A(by="agent:coordinating", local=True, factory=str(lf)))
+              and "--local" in _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(lf)))
+              and not study.last("lock.recorded") and not ledger.exists())
+        guard = fence.ledger_guard()
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:  # a child that puts the agent's sandbox on itself, then tries the act
+            os.close(r)
+            why = fence.deny_ledger(ws / "acts")
+            said = _refusal(cmd_lock, study, A(by=person, local=True, factory=str(lf)))
+            os.write(w, json.dumps({"why": why, "said": said}).encode())
+            os._exit(0)
+        os.close(w)
+        with os.fdopen(r) as fh:
+            inside = json.loads(fh.read() or "{}")
+        os.waitpid(pid, 0)
+        if guard["kernel"]:
+            check("local mode: from inside a Landlock sandbox that denies the ledger's folder, the act is refused and nothing is recorded",
+                  inside.get("why") is None and "running inside the agent's sandbox" in inside.get("said", "")
+                  and not study.last("lock.recorded") and not ledger.exists())
+        else:
+            check("local mode: with no kernel backend the sandbox cannot be put on, and it says so", fence.NO_KERNEL_GUARD in str(inside.get("why")))
+            study = Study(study.d)  # the child's lock, made with no sandbox, stands; the checks below go on from it
+        if not study.last("lock.recorded"):
+            cmd_lock(study, A(by=person, local=True, factory=str(lf)))
+        lock_e = study.last("lock.recorded")
+        status = stage_of(study, lf)
+        want = CONFIRMED_HERE if guard["kernel"] else CONFIRMED_NO_KERNEL
+        check("local mode: made outside the sandbox, the lock is recorded with a ledger entry naming its event, and status shows it as "
+              "local, `confirmed on this machine`",
+              lock_e["data"]["route"] == LOCAL and ledger.is_file() and json.loads(ledger.read_text().splitlines()[-1])["event"]["hash"] == lock_e["hash"]
+              and status["acts"]["lock"]["standing"] == want and "LOCAL" in status["acts"]["lock"]["note"]
+              and "on this machine" in status["in_plain_words"][0])
+        if not guard["kernel"]:
+            check("local mode: with no kernel backend the standing says the agent's sandbox is not enforced by the kernel here",
+                  "not enforced by the kernel" in status["acts"]["lock"]["standing"])
+        # a practice lock in local mode does not open; a forged local lock does not either
+        prac = _fresh(ws / "studies", "LOCAL-PRACTICE")
+        cmd_test(prac, A(what="known-answers", by="agent:analysis"))
+        cmd_test(prac, A(what="working-data", by="agent:analysis"))
+        cmd_lock(prac, A(by=person, evidence=URL, local_practice=True, factory=str(lf)))
+        check("local mode: the opening is refused on a practice lock unless it says practice",
+              "practice lock" in _refusal(cmd_open_held_out, prac, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not prac.last("opening.started"))
+        forged = _fresh(ws / "studies", "LOCAL-FORGED")
+        cmd_test(forged, A(what="known-answers", by="agent:analysis"))
+        cmd_test(forged, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(forged, A(by="agent:coordinating", factory=str(lf)))
+        forged.append(person, "lock.recorded", {**lock_evidence(forged, A(by=person, factory=str(lf)))["data"], "evidence": None, "route": LOCAL})
+        check("local mode: a local lock written into the study log by hand, which the ledger does not hold, stands `not in this machine's "
+              "ledger` and opens nothing", stage_of(forged, lf)["acts"]["lock"]["standing"] == NOT_IN_LEDGER
+              and "ledger" in _refusal(cmd_open_held_out, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not forged.last("opening.started"))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        check("local mode: the fresh data opens on the local lock, with no word of practice", bool(study.last("opening.finished"))
+              and study.last("opening.started")["data"]["lock_standing"] == want)
+        (tmp / "local-bare.md").write_text("SUPPORTED, from the receipts\n")
+        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\nSUPPORTED, from the receipts\n")
+        check("local mode: the finding is refused until its first line says it is local",
+              "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        (tmp / "local-ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
+        posted = _posted(study)
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        cmd_signature(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
+        rep = check_log(study, posted, factory=lf)
+        check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
+              "line, status's plain words, and it closes as a signed finding marked local",
+              rep["status"] == LOCAL_SIGNED and rep["finding_first_line"].startswith("SIGNED ON THIS MACHINE, LOCAL")
+              and "Nobody else has verified it" in rep["finding_first_line"]
+              and "on this machine" in stage_of(study, lf)["in_plain_words"][1]
+              and _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted, factory=str(lf))) == ""
+              and study.last("study.closed")["data"].get("local") is True)
+        text = ledger.read_text().splitlines()
+        ledger.write_text("\n".join(text[:-1] + [text[-1].replace(person, "human:someone-else")]) + "\n")
+        check("local mode: a ledger edited by hand breaks its chain, and the act it names no longer stands",
+              stage_of(study, lf)["acts"]["signature"]["standing"] == NOT_IN_LEDGER)
+    finally:
+        Study.default_route = saved
+
+
 def _selftest_figures(tmp: Path, check) -> None:
     """Figures at the lock and at the signature: the exploration's, brought by its hand-over and bound at the start, and the
     ones the plan's steps declare, each shown as a picture with its caption and bound by checksum in the request."""
@@ -3186,6 +3303,8 @@ def selftest() -> int:
         _selftest_fence_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_step_reach(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_local(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fresh_data(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
