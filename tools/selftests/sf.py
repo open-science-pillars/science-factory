@@ -229,6 +229,9 @@ def _selftest_figures(tmp: Path, check) -> None:
           and "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend="approve"))
           and "say it in 30" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", why="because " * 40))
           and "QUESTION=ANSWER" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", asked=["what difference matters"]))
+          and "would not read in thirty seconds on a phone" in _refusal(readable_top, common.layered_summary(
+              title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
+              wrong="w"))
           and not (study.d / "lock-request").exists())
     cmd_request_lock(study, A(by="agent:coordinating", recommend="change", why="The figure of the residual shows a bend the rule does not test.",
                               asked=["What difference would matter to you?=Five percent, from our release rule."]))

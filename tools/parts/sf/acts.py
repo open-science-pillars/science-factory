@@ -931,6 +931,16 @@ def recommendation_of(a) -> tuple:
     return a.recommend, " ".join(str(a.why).split()), asked_of(a)
 
 
+def readable_top(lines: list) -> list:
+    """The request's lines, refused when its thirty-second part would not read on a phone (common.phone_problems): the agent's
+    `--why` is the part it controls, so the refusal says to shorten it."""
+    problems = common.phone_problems("\n".join(lines))
+    if problems:
+        raise Refused("the top of the request would not read in thirty seconds on a phone: " + "; ".join(problems)
+                      + ". Say `--why` in fewer words; the full reasoning belongs in the record. Nothing was written")
+    return lines
+
+
 def words_of(text, n: int) -> str:
     """At most n words of `text`, on one line, ending in a full stop."""
     w = " ".join(str(text or "").split()).split(" ")
@@ -958,10 +968,10 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list) -> 
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(
         title=f"Lock request: {plan['study']}",
-        deciding=f"Whether to lock {plan['study']}, which asks: {words_of(plan['question'], 14)} Locked, its fresh data ({what}) opens once, "
-                 "judged by rules that cannot change.",
+        deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
+                 "judged by fixed rules.",
         recommend=recommend, why=why,
-        leads_to={"merge": "Locked. The fresh data opens once when it arrives, and you are told what came out.",
+        leads_to={"merge": "Locked; the fresh data opens once when it arrives, and you are told the result.",
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
         wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
@@ -990,7 +1000,7 @@ def cmd_request_lock(study: Study, a) -> None:
                     repository=(acts_declared(factory).get("lock") or {}).get("repository"),
                     after_opening=got["data"]["after_opening"])
     manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
-    msha, ssha = write_request(study, "lock-request", lock_top(study, got, recommend, why, asked) + lock_summary(study, got, factory)[2:], manifest)
+    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked)) + lock_summary(study, got, factory)[2:], manifest)
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
@@ -1819,7 +1829,7 @@ def cmd_request_void(study: Study, a) -> None:
                "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
                "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
                "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
-    msha, ssha = write_request(study, f"{VOID_ACT}-request", void_top(study, plan, a.test, n, reason, recommend, why, asked, ev) + details, manifest)
+    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev)) + details, manifest)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
           "a person's approval and merge of the pull request that carries it is the void")

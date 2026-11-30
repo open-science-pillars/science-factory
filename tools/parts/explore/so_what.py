@@ -512,7 +512,7 @@ def cmd_request_so_what(x: Exploration, a) -> None:
     manifest.update(log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "model": getattr(a, "model", None), "at": sf.now()},
                     protected_branch=declared.get("protected_branch"), repository=declared.get("repository"))
     manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": w} for q, w in asked])
-    msha, ssha = sf.write_request(x, SO_WHAT_REQUEST, so_what_top(x, ev, manifest, recommend, why, asked) + so_what_summary(x, ev, manifest)[2:],
+    msha, ssha = sf.write_request(x, SO_WHAT_REQUEST, sf.readable_top(so_what_top(x, ev, manifest, recommend, why, asked)) + so_what_summary(x, ev, manifest)[2:],
                                   manifest)
     x.add(a.by, "so-what.requested", {"manifest_sha": msha, "summary_sha": ssha, "answer": a.answer, "of_lead_version": on["data"]["version"],
                                       "of_lead_json_sha": on["data"]["json_sha"]})

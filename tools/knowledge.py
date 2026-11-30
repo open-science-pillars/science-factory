@@ -728,7 +728,7 @@ def cmd_request_acceptance(a) -> int:
                "merge moves each page into the wiki, and the platform's answer about who approved signs it.", ""]
     for p in m["pages"]:
         details += [f"## {p['title']}", "", f"From `{p['draft']}` to `{p['to']}`.", "", "```markdown", *(queue / p["draft"]).read_text().rstrip().splitlines(), "```", ""]
-    msha, ssha = _sf(sf.write_request, Queue(queue), ACCEPT_FOLDER, acceptance_top(m, recommend, why, asked, queue) + details, m)
+    msha, ssha = _sf(sf.write_request, Queue(queue), ACCEPT_FOLDER, _sf(sf.readable_top, acceptance_top(m, recommend, why, asked, queue)) + details, m)
     Queue(queue).add("acceptance.requested", {"manifest_sha": msha, "summary_sha": ssha, "pages": [p["draft"] for p in m["pages"]], "by": a.by})
     print(f"acceptance request written: {rel_to_repo(queue)}/{ACCEPT_FOLDER}/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing "
           "enters the wiki: the steward's approval and merge of the pull request that carries it is the acceptance")

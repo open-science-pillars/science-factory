@@ -583,7 +583,7 @@ def cmd_signature(study: Study, a) -> None:
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
         body = signature_summary(study, plan, ev, rep, att, a.decision)
-        top = signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked)
+        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked))
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
