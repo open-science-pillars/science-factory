@@ -36,6 +36,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v7
+      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
+        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: What waits on a person, in plain words, to the job summary

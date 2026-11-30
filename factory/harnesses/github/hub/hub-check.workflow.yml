@@ -31,6 +31,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: head
       - uses: astral-sh/setup-uv@v7
+      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
+        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       # The tools come from the protected branch, never from the pull request, so a pull request cannot bring its own check.
