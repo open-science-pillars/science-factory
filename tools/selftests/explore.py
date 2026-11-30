@@ -1291,12 +1291,34 @@ def selftest() -> int:
            and last(sw.events(), "so-what.asked")["actor"] == "agent:tester-coordinating")
         ok("the question shows the options the lead sets out, none chosen (found by the first real run: they had no key of their own)",
            "b. look at the low-stage readings first" in (sw.d / "so-what" / "QUESTION-001.md").read_text())
+        qtext = (sw.d / "so-what" / "QUESTION-001.md").read_text()
+        ok("G4: the question writes the exploration's path from the top of the repository, never a path of the machine it ran on",
+           f"--exploration explorations/{sw.d.name} " in qtext and str(tmp) not in qtext and str(sw.d) not in qtext)
+        ok("the question tells the person to tell the agent in their own words, and the agent to write it up with request-so-what for the "
+           "person to approve and merge; the comment is named only as the fallback",
+           "Tell the agent your answer, in your own words" in qtext and "explore.py request-so-what" in qtext
+           and qtext.index("request-so-what") < qtext.index("so-what: worth-confirming") and "Only where that route cannot be used" in qtext)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            cmd_request_so_what(sw, A(by="agent:tester-coordinating", answer="try-instead", direction="look at the low-stage readings first",
+                                      in_words="Interesting, but look at the low-stage readings first, then come back.", read_lead=sf.sha_file(sw.d / "lead.json")))
+        ok("request-so-what records nothing as decided: the lead still waits on the person, and the request names the question it answers",
+           so_what_now(sw.events()) is None and last(sw.events(), "so-what.requested")["data"]["answer"] == "try-instead"
+           and json.loads((sw.d / "so-what-request" / "manifest.json").read_text())["question"]["file"] == "so-what/QUESTION-001.md"
+           and stage_of(sw)["so_what_request"] == "so-what-request/EVIDENCE.md" and str(tmp) not in printed.getvalue())
+        ok("check-request passes on the request as written, and fails once a file it binds changes (here the lead's words)",
+           said(cmd_check_request, sw, A()) == "" and (lambda keep: ((sw.d / "lead.md").write_text(keep + "\nchanged\n"),
+                                                                   "lead" in said(cmd_check_request, sw, A()), (sw.d / "lead.md").write_text(keep))[1])((sw.d / "lead.md").read_text())
+           and said(cmd_check_request, sw, A()) == "")
+        ok("a merge is recorded only under the platform's name, never by an agent", "platform's name" in said(
+            cmd_so_what, sw, A(by="agent:tester-coordinating", record_merge="a" * 40, platform_record=str(tmp / "none.json"))))
         ok("an agent cannot record the answer, by any route: not under its own name, not as practice, not as the platform without a comment",
            "a person's answer" in so_what(sw, by="agent:tester-coordinating") and "a person's answer" in so_what(sw, by="agent:tester-review")
            and "platform's name" in said(cmd_so_what, sw, A(by="agent:tester-coordinating", record_comment=str(tmp / "none.json")))
            and not count(sw.events(), "so-what.recorded"))
-        ok("typed without saying practice, a so what is refused on a factory whose so what is a comment on the platform",
-           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == COMMENT)
+        ok("typed without saying practice, a so what is refused on a factory whose so what is a pull request on the platform, with a comment as its fallback",
+           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == SO_WHAT_PR
+           and so_what_declared().get("fallback") == COMMENT)
         ok("a so what for a lead the person did not read is refused", "--read-lead" in so_what(sw, read_lead="0" * 64))
         ok("each answer that needs words is refused without them, and words that belong to another answer are refused",
            "direction" in so_what(sw, "try-instead") and "reason" in so_what(sw, "not-interesting") and "expertise" in so_what(sw, "needs-an-expert")
