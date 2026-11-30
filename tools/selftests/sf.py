@@ -85,7 +85,8 @@ URL = "https://example.invalid/review/1"
 
 class A:  # a tiny argparse stand-in for the selftest
     def __init__(self, **k):
-        self.__dict__.update(k)
+        # every request carries the agent's recommendation (`--recommend`, `--why`); a check that wants none passes recommend=None
+        self.__dict__.update({"recommend": "merge", "why": "the tests passed on exactly this plan and code", "asked": None, **k})
 
 
 def _fresh(tmp: Path, name: str, power: float = 0.9, tested: str = "None", plan: dict | None = None, start: A | None = None) -> Study:

@@ -13,7 +13,8 @@ class A:
                         also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
                         reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
                         record_merge=None, platform_record=None, author_permission=None, in_words=None,
-                        notebook=None, data=None, port=None, idle_minutes=60)
+                        notebook=None, data=None, port=None, idle_minutes=60,
+                        recommend="merge", why="the words are the person's and the lead was reviewed", asked=None)
         self.__dict__.update(defaults)
         self.__dict__.update(kw)
 

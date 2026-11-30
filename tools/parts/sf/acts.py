@@ -909,11 +909,74 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     return out
 
 
+def asked_of(a) -> list:
+    """The questions the agent asked the person early and their answers (`--asked QUESTION=ANSWER`), or a refusal."""
+    asked, problem = common.parse_asked(getattr(a, "asked", None))
+    if problem:
+        raise Refused(problem)
+    return asked
+
+
+def recommendation_of(a) -> tuple:
+    """(recommend, why, asked): the agent's recommendation, refused when there is none, and what it recorded from the person."""
+    problem = common.recommendation_problem(getattr(a, "recommend", None), getattr(a, "why", None))
+    if problem:
+        raise Refused(problem + ". Nothing was written")
+    return a.recommend, " ".join(str(a.why).split()), asked_of(a)
+
+
+def words_of(text, n: int) -> str:
+    """At most n words of `text`, on one line, ending in a full stop."""
+    w = " ".join(str(text or "").split()).split(" ")
+    t = " ".join(w[:n]).rstrip(".,;:") + ("..." if len(w) > n else "")
+    return t if t.endswith((".", "?", "!", "...")) else t + "."
+
+
+def rule_in_words(plan: dict) -> str:
+    """The plan's primary rule, in a line: what would count for the idea."""
+    rules = plan.get("rules") or []
+    r = next((x for x in rules if x.get("role") == "primary"), rules[0] if rules else None)
+    if not r:
+        return "the plan has no rule"
+    return f"the rule {r['id']}: supported if {conds_text(r['supported_if'])}, refuted if " + ", or ".join(conds_text(g) for g in r["refuted_if"])
+
+
+def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list) -> list:
+    """The layered top of a lock request (common.layered_summary): what a person reads first, on a phone."""
+    plan, d, ev = got["plan"], got["data"], got["ev"]
+    runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
+    came = from_the_request(study, ev)
+    rel, fresh = d.get("release"), got.get("fresh")
+    what = (f"the release after {rel['cut_off']}" if rel else words_of(fresh["proposal"].get("kind_in_words"), 8).rstrip(".")
+            if fresh else "a blind test case the tool makes" if is_system_trial(plan) else "the data the plan holds out")
+    reviewed = came.get("review_of_the_lead") or ""
+    return common.layered_summary(
+        title=f"Lock request: {plan['study']}",
+        deciding=f"Whether to lock the plan and code of {plan['study']}, which asks: {words_of(plan['question'], 22)} Once locked, its fresh "
+                 f"data ({what}) is opened once and judged by rules that cannot change.",
+        recommend=recommend, why=why,
+        leads_to={"merge": "The plan is locked. The fresh data is opened once, when it has arrived, and you are told what came out.",
+                  "change": "Nothing is locked. The agent changes the plan as you ask and writes this again.",
+                  "close": "Nothing is locked, and the fresh data stays unopened."},
+        wrong="Locking a weak plan spends the fresh data: it opens once, and its answer stands for that data. Holding back a sound "
+              "plan costs only time.",
+        asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
+        verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
+                 "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),
+        tried=(f"{len(runs)} runs of the plan's tests and rehearsals, {sum(1 for e in runs if e['data']['exit'] != 0)} of them failed. "
+               + (f"Before it, the exploration: {came['how_it_was_found']}" if came.get("how_it_was_found") else "")),
+        depends_on=(f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the fresh data, {what}; the factory's definition, version "
+                    f"{d['definition']['version']}, and its tools, which must not change before the opening."),
+        record=[("The analysis plan", "../analysis-plan.yaml"), ("What the lock binds, by checksum", "manifest.json"),
+                ("The study log", "../study-log.jsonl")] + ([("The request", f"../{d['request']['file']}")] if d.get("request") else []))
+
+
 def cmd_request_lock(study: Study, a) -> None:
     """Write the lock request into the study: the evidence summary a person reads and the manifest of what the
     lock would bind. An agent may do this; it records nothing as locked."""
     factory = Path(getattr(a, "factory", None) or FACTORY)
     study.check_actor(a.by)
+    recommend, why, asked = recommendation_of(a)
     got = lock_evidence(study, a)
     manifest = manifest_now(study, got["plan"], got["ev"], factory, "lock")
     head = got["ev"][-1]
@@ -921,7 +984,8 @@ def cmd_request_lock(study: Study, a) -> None:
                     protected_branch=(acts_declared(factory).get("lock") or {}).get("protected_branch"),
                     repository=(acts_declared(factory).get("lock") or {}).get("repository"),
                     after_opening=got["data"]["after_opening"])
-    msha, ssha = write_request(study, "lock-request", lock_summary(study, got, factory), manifest)
+    manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
+    msha, ssha = write_request(study, "lock-request", lock_top(study, got, recommend, why, asked) + lock_summary(study, got, factory)[2:], manifest)
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "

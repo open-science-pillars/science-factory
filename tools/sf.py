@@ -568,13 +568,17 @@ def cmd_signature(study: Study, a) -> None:
         study.check_actor(a.by)
         if a.decision == "signed" and (rep["status"] != READY or not att):
             raise Refused(f"a request to sign is prepared only for a study whose log check says it is ready (this one is: {rep['status']})")
+        recommend, why, asked = recommendation_of(a)
         plan = checked_plan(study)
         manifest = manifest_now(study, plan, ev, factory, "signature")
         manifest.update(decision=a.decision, log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "at": now()},
                         status_at_request=rep["status"], anchors=list(a.anchor or []),
                         protected_branch=(acts_declared(factory).get("signature") or {}).get("protected_branch"),
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
-        msha, ssha = write_request(study, "signature-request", signature_summary(study, plan, ev, rep, att, a.decision), manifest)
+        manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
+        body = signature_summary(study, plan, ev, rep, att, a.decision)
+        top = signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked)
+        msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
               "Nothing is signed. The steward's approval and merge of the pull request that carries it, on the protected branch, is "
@@ -606,6 +610,51 @@ def cmd_request_signature(study: Study, a) -> None:
     cmd_signature(study, a)
 
 
+def opening_figures(study: Study, ev: list) -> list:
+    """The figures the last finished opening drew, each {file, sha256, caption, by}; one changed since it was drawn is refused."""
+    opened = [e for e in ev if e["kind"] == "opening.finished"]
+    figs = [{"file": f["file"], "sha256": f["sha256"], "caption": f["shows"], "by": f"the opening of {e['data']['test']} (opening {e['data']['n']})"}
+            for e in opened[-1:] for f in e["data"].get("figures") or []]
+    for f in figs:
+        if sha_file(study.d / f["file"]) != f["sha256"]:
+            raise Refused(f"the figure {f['file']} is not the picture the opening drew (its checksum differs); nothing is requested")
+    return figs
+
+
+def outcomes_in_words(rep: dict) -> str:
+    said = [f"{rule} {o}" for t, o_ in sorted(rep["outcomes"].items()) for rule, o in sorted(o_.items())]
+    return ", ".join(said) or "no result"
+
+
+def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list) -> list:
+    """The layered top of a signature request (common.layered_summary)."""
+    lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
+    standing = standing_of(ev, lock, ask_now(study, ev, lock, "lock"))
+    reviews = "; ".join(f"{who}: {verdict}" for who, verdict in sorted(rep["reviews"].items()))
+    runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
+    signs = decision == "signed"
+    return common.layered_summary(
+        title=f"Signature request: {plan['study']}",
+        deciding=(f"Whether to {'sign' if signs else 'record that you decline to sign'}, as the steward, the finding of {plan['study']}, "
+                  f"which asked: {words_of(plan['question'], 22)} The opening gave, under the locked rules: {words_of(outcomes_in_words(rep), 12)}"),
+        recommend=recommend, why=why,
+        leads_to={"merge": ("The finding is signed once GitHub confirms who approved, and the study can close as signed." if signs else
+                            "Your decision not to sign is recorded, and the study closes unsigned."),
+                  "change": "Nothing is recorded. The agent revises the finding as you ask and writes this again.",
+                  "close": "Nothing is recorded, and the study waits for your decision."},
+        wrong=("Signing a wrong finding puts your name on a claim others build on; only a new study undoes it. Declining a sound one "
+               "leaves it unsigned until another study." if signs else
+               "Declining a sound finding keeps it out of the knowledge base until another study. Signing later needs a new request."),
+        asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in opening_figures(study, ev)], up="../",
+        verdict=(f"{reviews}. The reviewer did none of the study." if reviews else "No review agent that did none of the study has recorded a verdict."),
+        tried=(f"Before the lock, {len(runs)} runs of the plan's tests and rehearsals; then {len(standing_openings(ev))} opening(s) of the "
+               "fresh data, which the plan allows once."),
+        depends_on=(f"The lock, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
+                    + (f", `{att['data']['file']}`" if att else ", which is missing") + "."),
+        record=([("The finding", f"../{att['data']['file']}")] if att else []) + [("The analysis plan", "../analysis-plan.yaml"),
+                ("What merging signs, by checksum", "manifest.json"), ("The study log", "../study-log.jsonl")])
+
+
 def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decision: str) -> list:
     """The evidence summary of a signature request, in plain words: the finding, the verdict of the review, the
     outcome the locked rules gave, and what merging the pull request would sign."""
@@ -618,12 +667,7 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
            "## The question", "", str(plan["question"]).strip(), "",
            "## What the opening showed", "", f"The log check says: {rep['status']}.", ""]
     out += [f"- {t}: " + ", ".join(f"{rule} {o}" for rule, o in sorted(o_.items())) for t, o_ in sorted(rep["outcomes"].items())] or ["- no opening has a result"]
-    opened = [e for e in ev if e["kind"] == "opening.finished"]
-    figs = [{"file": f["file"], "sha256": f["sha256"], "caption": f["shows"], "by": f"the opening of {e['data']['test']} (opening {e['data']['n']})"}
-            for e in opened[-1:] for f in e["data"].get("figures") or []]
-    for f in figs:
-        if sha_file(study.d / f["file"]) != f["sha256"]:
-            raise Refused(f"the figure {f['file']} is not the picture the opening drew (its checksum differs); nothing is requested")
+    figs = opening_figures(study, ev)
     out += ["", "## The figures the opening drew: look at each one yourself", ""] + figures_in_words(figs)
     out += ["", "## The finding that would be signed", ""]
     if att:
@@ -1447,8 +1491,15 @@ def build_parser() -> argparse.ArgumentParser:
                                                     "The names in it are recorded as handed to the tool and verify nothing"})
     registry = (["--registry"], {"default": None, "help": "an override: by default the registry the definition names (`home.registry`), if any. A clone of the shared registry of openings (tools/openings.py): asked whether "
                                                           "another study opened this fresh data; its answer is in the request in words"})
-    add("request-lock", cmd_request_lock, by, proc, registry)
-    add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}))
+    recommend = (["--recommend"], {"required": True, "choices": list(common.RECOMMENDATIONS),
+                                   "help": "the agent's recommendation to the person: " + "; ".join(f"{k}, {v}" for k, v in common.RECOMMENDATIONS.items())
+                                           + ". Shown at the top as the agent's view, never as the decision"})
+    why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, for a phone"})
+    asked = (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
+                           "help": "a question the agent asked the person and their answer in their words, shown under \"What you told the agent\"; repeatable"})
+    add("request-lock", cmd_request_lock, by, proc, registry, recommend, why, asked)
+    add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
+        recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, record_merge, platform_rec)
     add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry,
