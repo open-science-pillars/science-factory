@@ -49,6 +49,8 @@ Every request begins the same way, readable in about thirty seconds:
 3. **What each answer leads to.**
 4. **What being wrong would cost.**
 
+![The thirty seconds of a lock request, as the tool writes them.](screenshots/lock-request-summary.png)
+
 Then what you told the agent, a five-minute version (the figures that carry the claim, with their captions; what the reviewer said; what was tried; what it depends on), and the full record. Look at each figure yourself, not only its caption.
 
 | The request | What it asks you | Who decides |
@@ -60,7 +62,10 @@ Then what you told the agent, a five-minute version (the figures that carry the 
 
 **On your machine,** Claude tells you a request is ready and names the one command. If the decision is yours, run it in a terminal of your own, not in Claude's session, for example `uv run tools/sf.py lock --study studies/<study> --by human:<you> --local` (the signature adds `--decision signed` or `declined`). Inside the sandbox the command refuses, so an act in the record was made outside it. Then let the agent commit it: the fresh data opens only on a lock that is in a commit. To ask for changes, say so; to say no, leave it undone.
 
-**On GitHub,** use GitHub's own **Approve** in the review. That is the decision: GitHub merges once the required checks pass (auto-merge). Until you approve, the check `request-check` says "Waiting on your approval: nothing is wrong". To ask for changes, comment on the pull request; to say no, close it. If the check fails, it says why in plain words: do not approve, and ask Claude what it means.
+**On GitHub,** use GitHub's own **Approve** in the review. That is the decision: GitHub merges once the required checks pass (auto-merge). Until you approve, the check `request-check` says "Waiting on your approval: nothing is wrong". To ask for changes, comment on the pull request; to say no, close it.
+
+![The required check before you approve: Waiting on your approval, nothing is wrong.](screenshots/waiting-on-your-approval.png)
+ If the check fails, it says why in plain words: do not approve, and ask Claude what it means.
 
 After the lock you do nothing until something comes back. The fresh data is opened once, when it has arrived, and you are told what came out, in the same shape. The finding is then written, reviewed by an agent that did none of the work, and comes to the steward as a signature request.
 
@@ -80,6 +85,9 @@ You need `git` and [`uv`](https://docs.astral.sh/uv/). Ask Claude to set the fac
 
 1. **Start Claude through the launcher**, every time: `uv run factory/harnesses/local/sandboxed.py -- claude`. It puts the agent's whole session in the sandbox. A session started any other way is not kept out of your record of acts.
 2. **Run the settings check**: `uv run tools/doctor.py --repo .`. It says whether the kernel sandbox is here, whether the record's folder is yours alone, and whether Claude Code's settings deny it. (At 0.43.0 it reports those settings missing even after they are rendered, because it compares them with the harness's list only; `.claude/settings.json` should deny `Edit(/acts/**)` and keep Claude Code's sandbox on.)
+
+![doctor.py on a repository in local mode: the kernel sandbox is here, the looks are fenced, the ledger's folder is not made yet, and the one line at 0.43.0 that reports the rendered settings as missing.](screenshots/terminal-doctor-local.png)
+
 
 On a Mac the sandbox is Seatbelt, macOS's own, which the launcher starts with `sandbox-exec`; on Linux it is Landlock. The same kernel fence keeps each of the agent's looks at the data to its scratch folder. Elsewhere (Windows) local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
 

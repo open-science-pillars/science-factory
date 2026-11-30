@@ -94,7 +94,9 @@ git push -u origin agent/lock-TRIAL-1
 
 Read the evidence summary the check posts (also `$W/lock-request/EVIDENCE.md`): the question, each rule with its criteria and measured rates, the fresh data (here a blind case made at the opening), what is held out and every change to it, every figure with its caption, the code by checksum, the definition and its models, the open notes. Look at each figure yourself: a table can agree with a claim a picture shows is wrong. Approve; auto-merge merges once the checks pass, and nothing is typed.
 
-![The first part of a lock request's evidence summary, from the stand-alone example's study: the question, the fit note, each rule with its criteria and measured rates, the fresh data (a blind case sealed at the opening), what is held out, the receipts by checksum, and the rehearsal's figure with its caption.](screenshots/lock-request-evidence.png)
+![The thirty seconds of TRIAL-1's lock request, as the tool writes them: what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, and what you told the agent.](screenshots/lock-request-summary.png)
+
+![The required check before anyone approves: Waiting on your approval, nothing is wrong; four checks passed and the approval waiting, by people other than the App's bot.](screenshots/waiting-on-your-approval.png)
 
 The workflow's `record` job writes the lock into the log on `main`, asks GitHub, and prints a fingerprint `SEQ:HASH`: post it on the tracking issue. `GH_TOKEN=YOUR-READ-TOKEN sf status --study $W` asks GitHub for the lock's standing (without the token it can say no more than `merge found, people not verified`); it must be `verified` before the opening.
 
