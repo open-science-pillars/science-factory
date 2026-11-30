@@ -1,0 +1,27 @@
+# A harness for a science factory on one machine, with no platform. It starts no agent. It keeps the acts by people (the
+# lock, the signature, the void) in a ledger the agent's sandbox may read and never write, and the act commands refuse
+# unless they can write it, so a recorded act was made by a process outside that sandbox. factory.yaml selects it with
+# `harness: local` in its `procedure.platform` block, which then names no repository, branch, approvals or merge methods.
+description: "Local mode: the acts by people are written by the person's own process into a ledger (acts/ledger.jsonl) the agent's sandbox cannot write, standing `confirmed on this machine`."
+starts: "no agent: sandboxed.py starts the agent's whole session (Claude Code, or any command) with the ledger's folder denied to it by the kernel where a backend exists; the person runs `sf.py lock --local` and the like in a terminal of their own"
+models: any                         # no model runs here
+status: "built, not exercised"      # tested as programs on this machine's Landlock; no study has run in local mode yet
+ledger:
+  path: acts/ledger.jsonl           # from the top of the repository (or of the workspace): its folder is what the sandbox denies
+  claude_code_settings:             # rendered by factory/harnesses/claude-code/render.py into .claude/settings.json in local mode
+    permissions:
+      deny: ["Edit(/acts/**)"]
+    sandbox:
+      enabled: true
+      allowUnsandboxedCommands: false
+      filesystem:
+        denyWrite: ["./acts"]
+holds:
+  - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py lock, signature and void-unread with --local)"
+  - "that an act stands `confirmed on this machine` only while the ledger holds its entry, chained by hash, naming the act's event in the study log by sequence and hash"
+  - "that, where the kernel has a backend (Landlock on Linux), a session started by sandboxed.py cannot write the ledger's folder (tools/fence.py, deny_ledger)"
+by_instruction_only:
+  - "that the agent's session was started by sandboxed.py, or under the rendered Claude Code settings: a session started some other way can write the ledger, and an act it typed would read as the person's"
+  - "that whoever types the command in a terminal outside the sandbox is the person named: on one machine the person with that shell is taken as the person"
+  - "that the history was not rewritten: a local repository can be rewritten unless the lock's checksum was posted elsewhere (a remote, OSF)"
+  - "on macOS, Windows or a Linux without Landlock: no kernel backend; the claude-code settings are the only guard (macOS's sandbox is the next backend)"

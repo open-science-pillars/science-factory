@@ -167,16 +167,15 @@ Answer each hole by looking again and revising, or by writing it in as a limit; 
 
 ## 8. The so what: is it worth confirming?
 
-A reviewed lead is often right and unremarkable, so a person who knows the field says so what. On GitHub that is two steps for the person: tell the agent, then approve its pull request. The coordinator drafts the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and says their answer in plain words, and the coordinator writes it up as they said it:
+A reviewed lead is often right and unremarkable, so a person who knows the field says so what. It steers the work and spends nothing, so it is one step for the person: they tell the agent. The coordinator drafts the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and says their answer in plain words, and the coordinator records it as they said it, with the name they gave:
 
 ```
 uv run tools/explore.py ask-so-what --exploration $X --by $COORDINATOR --model "$M" --file question.yaml --read-lead $SHA
-uv run tools/explore.py request-so-what --exploration $X --by $COORDINATOR --model "$M" --answer worth-confirming \
-  --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA \
-  --recommend merge --why "These are the person's words, and the review found no hole the answer depends on."
+uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --told-by "Dana Lee" --answer worth-confirming \
+  --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-`request-so-what` writes `$X/so-what-request/` (the person's answer and words first, then the lead, its figures and the review) and prints the commands that push it to a branch `agent/so-what-...`, where the repository's GitHub App opens the pull request. The person approves and merges it; the merge is their so what, recorded after it as `merge found, people not verified` and `verified` on GitHub's answer, as the lock is. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. A comment on the tracking issue is the fallback the question describes. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Where the definition says `route: pull-request`, the coordinator writes it up instead (`explore.py request-so-what ... --recommend merge --why "..."`), the person approves the pull request, and it is recorded and verified as the lock is. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice
@@ -189,7 +188,7 @@ uv run tools/explore.py end --exploration $X --by $ME --model "$M" --outcome lea
 uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M" --study-id STUDY-1 --local-practice
 ```
 
-Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (on GitHub the hand-over refuses a so what GitHub does not confirm). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
+Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (one told to the agent needs no such word; a merged so-what request GitHub does not confirm is refused). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
 
 `explore.py status` says where it stands, in the tool's words:
 

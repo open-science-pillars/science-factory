@@ -173,6 +173,10 @@ class Ctx:
         self.pin = pin_of(ws)
         self.so_what_route = (explore.so_what_declared(factory) or {}).get("route")
         try:
+            self.acceptance_route = (sf.act_rules(Path(factory or sf.FACTORY), "acceptance") or {}).get("route")
+        except (Refused, OSError, ValueError, KeyError, TypeError):
+            self.acceptance_route = None
+        try:
             acts = sf.acts_declared(factory)
         except Refused:
             acts = {}
@@ -298,6 +302,14 @@ def study_items(c: Ctx, d: Path) -> tuple:
                                         + (" --decision signed" if act == "signature" else ""), stale=stale[:4]))
                 continue
             who = "the scientist and the steward" if act == "lock" else "the steward"
+            if c.routes.get(act) == sf.LOCAL:
+                out.append(item(f"{act}-request-not-merged", f"the {act}: {who} read the request and, if it is theirs, make the {act} on this "
+                                "machine, in a terminal of their own", asked["at"], "people",
+                                f"read {rel}/{act}-request/EVIDENCE.md and look at each figure yourself; then run the command in your own "
+                                "terminal, outside the agent's session (it refuses inside the agent's sandbox, which cannot write the ledger)",
+                                command=f"{c.tool('sf.py')} {act} {S} --by human:YOUR-ID --local" + (" --decision signed" if act == "signature" else ""),
+                                summary=request_summary(study.d / f"{act}-request")))
+                continue
             out.append(item(f"{act}-request-not-merged", f"the {act}: {who} read the request, approve and merge its pull request into "
                             f"`{c.branch}`", asked["at"], "people",
                             f"read {rel}/{act}-request/EVIDENCE.md (the pull request shows it) and look at each figure yourself; approve and "
@@ -429,7 +441,6 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
         asked = [e for e in ev if e["kind"] == "so-what.asked" and on and e["seq"] > on["seq"]]
         question = asked[-1]["data"]["file"] if asked else None
         expert = said is not None and said["data"].get("answer") == "needs-an-expert"
-        lines = ["so-what: worth-confirming", f"exploration: {rel}", f"lead: {sha[:16]}"]
         pending = explore.so_what_request_waiting(ev) if c.so_what_route == explore.SO_WHAT_PR else None
         stale = []
         if pending:
@@ -459,11 +470,12 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
             step = dict(command=f"{c.tool('explore.py')} so-what --exploration {rel} --by human:YOUR-ID --answer ANSWER --read-lead {sha} --local-practice")
             do = "a person who knows the field reads the lead and answers; this factory's so what is typed (practice)"
         else:
-            iss = c.issue(rel)
-            step = dict(open_=(iss or {}).get("url"))
-            do = ("a person who knows the field reads the lead and its figures, then comments on the tracking issue with these lines "
-                  "(one of worth-confirming, try-instead with `direction:`, not-interesting with `reason:`, needs-an-expert with "
-                  "`expertise:`): " + " / ".join(lines))
+            step = dict(command=f"{c.tool('explore.py')} told-the-agent --exploration {rel} --by agent:coordinating --model MODEL "
+                                f"--told-by \"THE PERSON'S NAME\" --answer ANSWER --in-words \"WHAT THE PERSON SAID\" --read-lead {sha}",
+                        open_=(c.issue(rel) or {}).get("url"))
+            do = ("a person who knows the field reads the lead and its figures and tells the coordinating agent their answer in their own "
+                  "words (worth-confirming, try-instead with a direction, not-interesting with a reason, needs-an-expert with the expertise); "
+                  "the agent records their words with this command, standing `told the agent`. Nothing else is asked of the person")
         if not pending:
             out.append(item("expert-wanted" if expert else "so-what-wanted",
                             (f"a so what from a person with this expertise: {said['data'].get('expertise')}" if expert else
@@ -524,10 +536,16 @@ def draft_items(c: Ctx, q: Path) -> list:
         group = (f"explorations/{frm['exploration']}" if frm.get("exploration") else f"studies/{frm['study']}" if frm.get("study") else c.rel(q))
         gen = fm.get("generated") if isinstance(fm.get("generated"), dict) else {}
         since = str(gen.get("at")) if gen.get("at") else None
+        pr = c.acceptance_route == sf.PULL_REQUEST
+        cmd = (f"{c.tool('knowledge.py')} " + (f"request-acceptance --queue {c.rel(q)} --wiki WIKI --page {p.relative_to(q).as_posix()} "
+                                              "--by agent:coordinating --model MODEL --recommend merge --why \"WHY\"" if pr else
+                                              f"told-the-agent --queue {c.rel(q)} --wiki WIKI --page {p.relative_to(q).as_posix()} --by agent:coordinating "
+                                              "--model MODEL --told-by \"THE STEWARD'S NAME\" --in-words \"WHAT THEY SAID\""))
         out.append((group, item("draft-awaiting-the-steward", f"a drafted page for the wiki: {fm.get('title') or p.stem}", since, "people",
-                                "a steward reads it and its sources; to accept, moves it into the wiki by a pull request and adds their own "
-                                "`verified` line; to decline, removes it from the queue by a pull request, with the reason",
-                                open_=None, page=c.rel(p), drafted_by=frm.get("by"))))
+                                "a steward reads it and its sources and tells the coordinating agent whether to accept it; "
+                                + ("the agent writes the acceptance request with this command, and the steward approves its pull request"
+                                   if pr else "the agent records their word with this command, and the page enters the wiki accepted, not signed")
+                                + ". A page declined stays out, with the reason", command=cmd, open_=None, page=c.rel(p), drafted_by=frm.get("by"))))
     return out
 
 

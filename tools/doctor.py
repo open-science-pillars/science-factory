@@ -13,12 +13,18 @@ about the settings a clone cannot show:
                    merging, as many approvals as the definition asks, review from code owners, stale approvals
                    dismissed, the required check `request-check`, no force pushes, administrators not exempt
   merge methods    merge commits allowed; squash only where the definition lists it; rebase merging off
+  auto-merge       "Allow auto-merge" on, so that approving is the one gesture (agent-requests.workflow.yml turns it on
+                   for each request it opens, and GitHub merges once the approval and the required checks are in)
   Pages            on, with the source GitHub Actions (for the report)
   the App          whether the repository's GitHub App opens requests: by the last run of the agent-requests
                    workflow; with no run it says it cannot tell
   CODEOWNERS       present, covering each request's folder, two accounts where the App does not open requests,
                    every login an account GitHub knows, and no error GitHub reports in the file
   secrets          SF_AGENT_APP_ID and SF_AGENT_APP_KEY present, where the token may list secret names (never values)
+
+In local mode (`harness: local`) it asks no platform, and checks instead: the kernel backend that keeps the agent's sandbox from
+writing the acts ledger (Landlock; with none it says "the agent's sandbox is not enforced by the kernel here"), that the
+ledger's folder is the person's and nobody else may write it, and that the Claude Code settings denying it are rendered.
 
 Each finding is one line: `ok:`, `MISSING:` with what to do in a browser, or `NOT CHECKED:` with why. Offline, or with a
 token that may not see a setting, it says what it could not check; it never says all is well when something went
@@ -99,6 +105,48 @@ def covers(lines: list, path: str) -> list:
     return found
 
 
+def local_mode(repo: Path, spec: dict, say, out: list) -> list:
+    """Local mode (factory/harnesses/local/): no platform is asked. The ledger's folder is the person's alone, the kernel backend that
+    keeps the agent's sandbox from writing it is here or not, and the Claude Code settings that deny it are rendered."""
+    fence = neighbour("fence")
+    try:
+        harness = yaml.safe_load((repo / "factory" / "harnesses" / "local" / "harness.yaml").read_text()) or {}
+        rel = harness["ledger"]["path"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        say("missing", "factory.yaml says `harness: local`, and factory/harnesses/local/harness.yaml names no ledger", "copy the local harness from the science factory")
+        return out
+    say("ok", "local mode: the acts are made on this machine and kept in " + rel + "; no platform is asked")
+    guard = fence.ledger_guard()
+    if guard["kernel"]:
+        say("ok", guard["words"])
+    else:
+        say("missing", guard["words"], "start the agent's session on a machine with a kernel backend (Landlock on Linux; macOS's sandbox is the next "
+            "backend); until then every local standing says so")
+    folder = (repo / rel).parent
+    if not folder.exists():
+        say("ok", f"the ledger's folder {folder.name}/ is not there yet: the first act makes it")
+    else:
+        st = folder.stat()
+        if hasattr(os, "getuid") and st.st_uid != os.getuid():
+            say("missing", f"the ledger's folder {folder.name}/ belongs to another account", f"make it yours: chown -R \"$USER\" {folder.name}")
+        elif st.st_mode & 0o022:
+            say("missing", f"the ledger's folder {folder.name}/ may be written by others than you", f"chmod go-w {folder.name} {rel}")
+        else:
+            say("ok", f"the ledger's folder {folder.name}/ is yours, and nobody else may write it")
+    render = repo / "factory" / "harnesses" / "claude-code" / "render.py"
+    want = (harness["ledger"].get("claude_code_settings") or {})
+    try:
+        have = json.loads((repo / ".claude" / "settings.json").read_text())
+    except (OSError, ValueError):
+        have = None
+    if have == want:
+        say("ok", "the Claude Code settings deny the agent writes to the ledger's folder (.claude/settings.json, rendered)")
+    else:
+        say("missing", "the Claude Code settings that deny the agent writes to the ledger are not rendered (.claude/settings.json)",
+            f"uv run {render.relative_to(repo).as_posix()}")
+    return out
+
+
 def doctor(repo: Path, call=None) -> list:
     """The findings, each {"state": ok|missing|not checked, "what", "fix"?}. `call(path)` asks GitHub; None means offline."""
     out = []
@@ -109,6 +157,8 @@ def doctor(repo: Path, call=None) -> list:
         say("missing", "factory/factory.yaml: there is no factory here to check", "copy factory/ and tools/ into this repository by a pull request (docs/CREATE-A-FACTORY.md)")
         return out
     plat = ((spec.get("procedure") or {}).get("platform") or {})
+    if plat.get("harness") == "local":
+        return local_mode(repo, spec, say, out)
     name, branch = str(plat.get("repository") or ""), str(plat.get("protected_branch") or "main")
     approvals, methods = int(plat.get("approvals") or 1), [str(m) for m in plat.get("merge_methods") or ["merge"]]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", name) or name in PLACEHOLDER_REPOSITORIES:
@@ -134,7 +184,10 @@ def doctor(repo: Path, call=None) -> list:
         app_runs = runs[0] if runs else ([] if runs == [] else None)
     app_ok = isinstance(app_runs, dict) and app_runs.get("conclusion") == "success"
     logins = set()
+    told = common.so_what_declared(spec).get("route") != "pull-request"  # a so what told to the agent has no request folder to own
     for what, path in REQUEST_PATHS.items():
+        if what == "the so what" and told:
+            continue
         owners = covers(lines, path.replace("*", "X"))
         if co and not owners:
             say("missing", f"CODEOWNERS names nobody for {what} ({path})", f"add a line `{path} @LOGIN @LOGIN` to .github/CODEOWNERS, by a pull request")
@@ -150,7 +203,7 @@ def doctor(repo: Path, call=None) -> list:
     if any("THE-" in o for _p, owners in lines for o in owners):
         say("missing", "CODEOWNERS still holds the template's placeholders (@THE-...)", "put the real logins or teams in their place, by a pull request")
     if call is None:
-        for what in ("the protected branch's rules (branch protection or rulesets)", "the merge methods", "GitHub Pages", "whether the App opens requests",
+        for what in ("the protected branch's rules (branch protection or rulesets)", "the merge methods", "auto-merge", "GitHub Pages", "whether the App opens requests",
                      "that each CODEOWNERS login is an account", "GitHub's errors in CODEOWNERS", "the secrets SF_AGENT_APP_ID and SF_AGENT_APP_KEY"):
             say("not checked", f"{what}: no token in the environment ({', '.join(TOKENS)}), so GitHub was not asked")
         return out
@@ -173,6 +226,14 @@ def doctor(repo: Path, call=None) -> list:
             say("missing", "rebase merging is allowed", "Settings > General > Pull Requests: untick Allow rebase merging")
         if seen["allow_merge_commit"] and not seen["allow_rebase_merge"] and (not seen["allow_squash_merge"] or "squash" in methods):
             say("ok", "the merge methods are the ones the definition allows")
+    # auto-merge: the person's approval is the one gesture only where GitHub may merge after it
+    if r.get("allow_auto_merge") is None:
+        say("not checked", "auto-merge: this token is not shown whether the repository allows it (that needs write access to the repository)")
+    elif r.get("allow_auto_merge"):
+        say("ok", "auto-merge is allowed: GitHub merges each request once the person approves and the required checks pass")
+    else:
+        say("missing", "auto-merge is not allowed: approving is not the one gesture, and a person has to merge each request after approving it",
+            "Settings > General > Pull Requests: tick Allow auto-merge")
     # the branch: classic protection, then rulesets (readable with read access)
     rules = {}
     st, prot = call(f"/repos/{name}/branches/{branch}/protection")

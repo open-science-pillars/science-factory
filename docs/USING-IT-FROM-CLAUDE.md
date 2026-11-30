@@ -32,7 +32,7 @@ If `uv` is not found, give its full path as `command`. A workspace is named by i
 
 **"What is waiting on me?"** The agent calls `waiting`: each item, since when, and the exact step or the GitHub page to open.
 
-**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `lead`: the summary block, each review's verdict and whether it read the lead as it stands, and, when the lead waits for your so what, the lines to write on the tracking issue and its address.
+**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `lead`: the summary block, each review's verdict and whether it read the lead as it stands, and, when the lead waits for your so what, that you tell the agent your answer.
 
 **"Show me the figures behind that lead."** It calls `figure` for the list, then each by look and checksum, with its caption, and asks you to look yourself.
 
@@ -46,4 +46,4 @@ Standings come in the tools' words: with a read token in the server's environmen
 
 ## Why your acts are not tools
 
-The so what, the lock, the signature, a void and an acceptance into the wiki each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly, and you approve and merge it on GitHub), opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.
+The lock, the signature and a void each say that a person decided, and they are worth something because GitHub, not a typed name, says who; the so what and an acceptance into the wiki are your word to the agent, recorded as told. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly, and you approve and merge it on GitHub), opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.

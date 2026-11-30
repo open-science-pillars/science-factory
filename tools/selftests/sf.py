@@ -183,6 +183,124 @@ def _refusal(fn, *args) -> str:
     return ""
 
 
+def local_factory(tmp: Path) -> Path:
+    """A copy of the definition in local mode (`harness: local`, the acts `route: local`), its change recorded, as a scientist who
+    works alone would set it (factory/harnesses/local/README.md)."""
+    lf = tmp / "local-package" / "factory"
+    shutil.copytree(FACTORY, lf, ignore=shutil.ignore_patterns("__pycache__"))
+    (tmp / "local-package" / "tools").symlink_to(TOOL.parent)  # the copy's harness scripts start from the tools beside it
+    text = (lf / "factory.yaml").read_text()
+    plat = text.index("\n  platform:\n")
+    end = text.index("\n  acts_by_people:\n")
+    text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
+    text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
+    text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("      opening_without_verification:"))
+    text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
+    (lf / "factory.yaml").write_text(text)
+    spec = yaml.safe_load(text)
+    with (lf / "change-log.jsonl").open("a") as f:
+        f.write(json.dumps({"change": "local mode, for a self-test", "predicted": "the acts are made on this machine",
+                            "context": {"acts_sha256": definition_tool().acts_sha256(spec), "definition_version": spec["version"]}}) + "\n")
+    return lf
+
+
+def _selftest_local(tmp: Path, check) -> None:
+    """Local mode: the acts made on this machine, by a process that can write the ledger, which the agent's sandbox cannot."""
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    saved = Study.default_route
+    Study.default_route = None  # the real routes: nothing here is practice unless it says so
+    try:
+        study = _fresh(ws / "studies", "LOCAL-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        person = "human:throwaway-placeholder"
+        ledger = ws / "acts" / "ledger.jsonl"
+        check("local mode: the lock is refused under an agent's name and without `--local` (typed, it is practice), and nothing is written",
+              "a person's act" in _refusal(cmd_lock, study, A(by="agent:coordinating", local=True, factory=str(lf)))
+              and "--local" in _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(lf)))
+              and not study.last("lock.recorded") and not ledger.exists())
+        guard = fence.ledger_guard()
+        r, w = os.pipe()
+        pid = os.fork()
+        if pid == 0:  # a child that puts the agent's sandbox on itself, then tries the act
+            os.close(r)
+            why = fence.deny_ledger(ws / "acts")
+            said = _refusal(cmd_lock, study, A(by=person, local=True, factory=str(lf)))
+            os.write(w, json.dumps({"why": why, "said": said}).encode())
+            os._exit(0)
+        os.close(w)
+        with os.fdopen(r) as fh:
+            inside = json.loads(fh.read() or "{}")
+        os.waitpid(pid, 0)
+        if guard["kernel"]:
+            check("local mode: from inside a Landlock sandbox that denies the ledger's folder, the act is refused and nothing is recorded",
+                  inside.get("why") is None and "running inside the agent's sandbox" in inside.get("said", "")
+                  and not study.last("lock.recorded") and not ledger.exists())
+        else:
+            check("local mode: with no kernel backend the sandbox cannot be put on, and it says so", fence.NO_KERNEL_GUARD in str(inside.get("why")))
+            study = Study(study.d)  # the child's lock, made with no sandbox, stands; the checks below go on from it
+        if not study.last("lock.recorded"):
+            cmd_lock(study, A(by=person, local=True, factory=str(lf)))
+        lock_e = study.last("lock.recorded")
+        status = stage_of(study, lf)
+        want = CONFIRMED_HERE if guard["kernel"] else CONFIRMED_NO_KERNEL
+        check("local mode: made outside the sandbox, the lock is recorded with a ledger entry naming its event, and status shows it as "
+              "local, `confirmed on this machine`",
+              lock_e["data"]["route"] == LOCAL and ledger.is_file() and json.loads(ledger.read_text().splitlines()[-1])["event"]["hash"] == lock_e["hash"]
+              and status["acts"]["lock"]["standing"] == want and "LOCAL" in status["acts"]["lock"]["note"]
+              and "on this machine" in status["in_plain_words"][0])
+        if not guard["kernel"]:
+            check("local mode: with no kernel backend the standing says the agent's sandbox is not enforced by the kernel here",
+                  "not enforced by the kernel" in status["acts"]["lock"]["standing"])
+        # a practice lock in local mode does not open; a forged local lock does not either
+        prac = _fresh(ws / "studies", "LOCAL-PRACTICE")
+        cmd_test(prac, A(what="known-answers", by="agent:analysis"))
+        cmd_test(prac, A(what="working-data", by="agent:analysis"))
+        cmd_lock(prac, A(by=person, evidence=URL, local_practice=True, factory=str(lf)))
+        check("local mode: the opening is refused on a practice lock unless it says practice",
+              "practice lock" in _refusal(cmd_open_held_out, prac, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not prac.last("opening.started"))
+        forged = _fresh(ws / "studies", "LOCAL-FORGED")
+        cmd_test(forged, A(what="known-answers", by="agent:analysis"))
+        cmd_test(forged, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(forged, A(by="agent:coordinating", factory=str(lf)))
+        forged.append(person, "lock.recorded", {**lock_evidence(forged, A(by=person, factory=str(lf)))["data"], "evidence": None, "route": LOCAL})
+        check("local mode: a local lock written into the study log by hand, which the ledger does not hold, stands `not in this machine's "
+              "ledger` and opens nothing", stage_of(forged, lf)["acts"]["lock"]["standing"] == NOT_IN_LEDGER
+              and "ledger" in _refusal(cmd_open_held_out, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not forged.last("opening.started"))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        check("local mode: the fresh data opens on the local lock, with no word of practice", bool(study.last("opening.finished"))
+              and study.last("opening.started")["data"]["lock_standing"] == want)
+        (tmp / "local-bare.md").write_text("SUPPORTED, from the receipts\n")
+        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\nSUPPORTED, from the receipts\n")
+        check("local mode: the finding is refused until its first line says it is local",
+              "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        (tmp / "local-ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
+        posted = _posted(study)
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        cmd_signature(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
+        rep = check_log(study, posted, factory=lf)
+        check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
+              "line, status's plain words, and it closes as a signed finding marked local",
+              rep["status"] == LOCAL_SIGNED and rep["finding_first_line"].startswith("SIGNED ON THIS MACHINE, LOCAL")
+              and "Nobody else has verified it" in rep["finding_first_line"]
+              and "on this machine" in stage_of(study, lf)["in_plain_words"][1]
+              and _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted, factory=str(lf))) == ""
+              and study.last("study.closed")["data"].get("local") is True)
+        text = ledger.read_text().splitlines()
+        ledger.write_text("\n".join(text[:-1] + [text[-1].replace(person, "human:someone-else")]) + "\n")
+        check("local mode: a ledger edited by hand breaks its chain, and the act it names no longer stands",
+              stage_of(study, lf)["acts"]["signature"]["standing"] == NOT_IN_LEDGER)
+    finally:
+        Study.default_route = saved
+
+
 def _selftest_figures(tmp: Path, check) -> None:
     """Figures at the lock and at the signature: the exploration's, brought by its hand-over and bound at the start, and the
     ones the plan's steps declare, each shown as a picture with its caption and bound by checksum in the request."""
@@ -223,13 +341,13 @@ def _selftest_figures(tmp: Path, check) -> None:
     cmd_test(study, A(what="working-data", by="agent:analysis"))
     check("a test that draws its declared figure records it by checksum", study.last("test.run", test="known-answers")["data"]["figures"][0]["sha256"]
           == sha_file(study.d / "figures" / "known-answers.svg"))
-    check("a lock request without the agent's recommendation, with a reason too long for a phone, or with an answer not given as "
+    check("a lock request without the agent's recommendation, with a reason too long for the thirty seconds, or with an answer not given as "
           "QUESTION=ANSWER is refused, and nothing is written",
           "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend=None))
           and "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend="approve"))
           and "say it in 30" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", why="because " * 40))
           and "QUESTION=ANSWER" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", asked=["what difference matters"]))
-          and "would not read in thirty seconds on a phone" in _refusal(readable_top, common.layered_summary(
+          and "would not read in thirty seconds" in _refusal(readable_top, common.layered_summary(
               title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
               wrong="w"))
           and not (study.d / "lock-request").exists())
@@ -238,10 +356,10 @@ def _selftest_figures(tmp: Path, check) -> None:
     text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
     manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
     top = common.thirty_seconds(text)
-    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable on a phone, the "
+    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable at a glance, the "
           "agent's recommendation labelled as its view, then what the person told the agent, the five-minute version with the figures inline, "
           "the full record as links, and the details below",
-          text.startswith("# Lock request: STUDY-TEST\n") and not common.phone_problems(text) and len(top.split()) <= 150
+          text.startswith("# Lock request: STUDY-TEST\n") and not common.top_problems(text) and len(top.split()) <= 150
           and "**Ask for changes** (the agent's view, not the decision). The figure of the residual shows a bend" in top
           and [text.index(h) for h in ("## What you are deciding", "## What the agent recommends, and why", "## What each answer leads to",
                                         "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
@@ -253,12 +371,37 @@ def _selftest_figures(tmp: Path, check) -> None:
           and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in common.five_minutes(text)
           and manifest["recommendation"] == {"recommend": "change", "why": "The figure of the residual shows a bend the rule does not test."}
           and manifest["asked"] == [{"question": "What difference would matter to you?", "answer": "Five percent, from our release rule."}])
-    check("the phone check finds what a phone shows badly: too many words, a table, code, a checksum, a long paragraph",
-          len(common.phone_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
-          and any("table" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
-          and any("checksum" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
-          and any("code" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "`x`\n\n## What being wrong would cost")))
-          and common.phone_problems("no layers here") != [])
+    check("the check of the thirty seconds finds what does not read at a glance: too many words, a table, code, a checksum, a long paragraph",
+          len(common.top_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
+          and any("table" in p for p in common.top_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
+          and any("checksum" in p for p in common.top_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
+          and any("code" in p for p in common.top_problems(text.replace("## What being wrong would cost", "`x`\n\n## What being wrong would cost")))
+          and common.top_problems("no layers here") != [])
+    aud = Path(tempfile.mkdtemp(prefix="sf-audience-"))
+    try:
+        (aud / ".github").mkdir()
+        owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud, {}))[1]  # noqa: E731
+        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"stewards": people[:1], "members": [{"people": people}]})),  # noqa: E731
+                                     common.audience(aud, {}))[1]
+        one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-steward\n"),
+                    owners("* @example-org/scientists\n"), common.audience(aud, {"home": {"audience": "group"}})]
+        (aud / ".github" / "CODEOWNERS").unlink()
+        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-steward"]), common.audience(aud, {"home": {"audience": "one-scientist"}})]
+    finally:
+        shutil.rmtree(aud, ignore_errors=True)
+    check("quiet standings: a repository is one scientist's when factory.yaml says so, or its CODEOWNERS names one person and no team, or "
+          "its hub.yaml names one person; otherwise a group's",
+          one_said == ["one-scientist", "group", "group", "group", "one-scientist", "group", "one-scientist"])
+    check("quiet standings: for one scientist a verified act is \"approved by you\" and a steer \"you told the agent\", naming no standing; "
+          "what does not check out, and every standing for a group, is said in full",
+          common.plain_standing("the lock", VERIFIED, True) == "the lock: approved by you"
+          and common.plain_standing("the so what", "told the agent", True) == "the so what: you told the agent"
+          and "standing" not in common.plain_standing("the lock", VERIFIED, True) + common.plain_standing("the so what", "told the agent", True)
+          and MERGE_FOUND in common.plain_standing("the lock", MERGE_FOUND, True) and "does not check out" in common.plain_standing("the lock", MERGE_FOUND, True)
+          and "practice" in common.plain_standing("the lock", PRACTICE, True)
+          and common.plain_standing("the lock", VERIFIED, False, ["octo-steward"]) == "the lock: verified, approved by octo-steward"
+          and "told the agent" in common.plain_standing("the so what", "told the agent", False)
+          and common.approved_phrase(True) == "approved by you" and "GitHub confirms" in common.approved_phrase(False))
     check("the lock request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
           "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
           and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)
@@ -3161,6 +3304,8 @@ def selftest() -> int:
         _selftest_fence_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_step_reach(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_local(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fresh_data(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

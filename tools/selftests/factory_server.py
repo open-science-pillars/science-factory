@@ -141,6 +141,8 @@ def selftest() -> int:
         (crafted / "explorations" / "X8" / "figures" / "dot.png").unlink()
         (crafted / "explorations" / "X8" / "figures" / "dot.png").symlink_to(tmp / "secret.md")
         (crafted / "requests").symlink_to(tmp)
+        (alpha / ".github").mkdir(exist_ok=True)
+        (alpha / ".github" / "CODEOWNERS").write_text("* @a-scientist\n")  # alpha is one scientist's; beta names nobody, a group's words
 
         def snapshot() -> dict:
             return {p.as_posix(): (p.read_bytes() if p.is_file() and not p.is_symlink() else str(os.readlink(p)) if p.is_symlink() else "")
@@ -151,7 +153,7 @@ def selftest() -> int:
 
         reads = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
                  {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-                 call(10, "waiting"), call(11, "waiting", format="json", workspace="alpha"), call(49, "briefing", workspace="alpha"),
+                 call(10, "waiting"), call(11, "waiting", format="json", workspace="alpha"), call(49, "briefing", workspace="alpha"), call(50, "briefing", workspace="beta"),
                  call(12, "status", workspace="alpha", path="explorations/X1"), call(13, "status", workspace="alpha", path="S1"),
                  call(14, "lead", workspace="alpha", path="X1"), call(15, "figure", workspace="alpha", path="X1"),
                  call(16, "figure", workspace="alpha", path="X1", look="LOOK-002", sha256=figure_sha[:16]),
@@ -308,6 +310,12 @@ def selftest() -> int:
                   and str(i["open"]).startswith("https://github.com/") for i in bf)
               and any(i["what"] == "so-what-wanted" for i in bf) and "Never approve, merge or decide for them" in doc(49).get("how_to_use", "")
               and "call `briefing`" in got.get(1, {}).get("result", {}).get("instructions", ""))
+        check("quiet standings: for one scientist's repository (CODEOWNERS names one person) the briefing tells Claude to say \"approved by "
+              "you\" and name no standing unless something does not check out, and its items carry none; for a group, each standing in the tool's words",
+              doc(49).get("audience") == {"alpha": "one-scientist"} and "approved by you" in doc(49).get("how_to_use", "")
+              and not [i for i in bf if "standing" in i and not i["what"].endswith("-not-verified")]
+              and doc(50).get("audience") == {"beta": "group"} and "Say each standing in the tool's words" in doc(50).get("how_to_use", "")
+              and "approved by you" not in doc(50).get("how_to_use", ""))
         bad_words = ("lock", "sign", "so_what", "verify", "open", "promote", "change", "approve", "merge", "run", "shell", "exec", "look")
         check("no tool's name is a person's act, an opening, a promotion, a change to the definition or a command",
               not [n for n in names if any(w in n for w in bad_words)])
@@ -386,8 +394,8 @@ def selftest() -> int:
         wj = doc(11).get("answer") or {}
         sw = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "so-what-wanted"]
         lk = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "lock-request-not-merged"]
-        check("waiting as JSON gives the so what wanted with the agent's command that writes up the person's words, and the lock request "
-              "with the GitHub page to open", len(sw) == 1 and "request-so-what --exploration explorations/X1 " in sw[0]["next_step"]["command"]
+        check("waiting as JSON gives the so what wanted with the agent's command that records the person's words, and the lock request "
+              "with the GitHub page to open", len(sw) == 1 and "told-the-agent --exploration explorations/X1 " in sw[0]["next_step"]["command"]
               and len(lk) == 1 and lk[0]["next_step"]["open"].startswith("https://github.com/") and "standings" in wj)
         check("status of an exploration is explore.py status's answer, with the so what wanted and the standings in the tools' words",
               same(json.dumps(doc(12).get("answer")), json.dumps(json.loads(said["x1"])))

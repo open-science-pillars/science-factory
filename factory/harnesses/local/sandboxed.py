@@ -1,0 +1,88 @@
+#!/usr/bin/env -S uv run --no-config --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml"]
+# ///
+"""sandboxed: start the agent's whole session with the acts ledger denied to it (local mode).
+
+  sandboxed.py [--repo DIR] -- COMMAND [ARGS...]    for example: sandboxed.py -- claude
+  sandboxed.py --selftest
+
+It puts the ledger's guard on for this process (tools/fence.py, `deny_ledger`: read and run anything, write anything but the
+ledger's folder, acts/ at the repository's top) and then becomes COMMAND, so the session and everything it starts can read
+the ledger and never write it. The act commands (`sf.py lock --local` and the like) refuse unless they can write the ledger,
+so none of them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts
+the command all the same: then the rendered Claude Code settings are the only guard, and every local standing says so.
+"""
+import sys
+
+sys.dont_write_bytecode = True
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
+_start = __file__.replace("\\", "/").rpartition("/")[0] + "/../../../tools/_start.py"
+exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
+
+import os  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import yaml  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+
+
+def ledger_dir(repo: Path) -> Path:
+    """The folder of the ledger, as this harness names it, from the repository's top."""
+    spec = yaml.safe_load((HERE / "harness.yaml").read_text())
+    return (Path(repo).resolve() / spec["ledger"]["path"]).parent
+
+
+def main(argv: list) -> int:
+    if argv == ["--selftest"]:
+        return selftest()
+    repo = Path(".")
+    if argv[:1] == ["--repo"] and len(argv) > 1:
+        repo, argv = Path(argv[1]), argv[2:]
+    if argv[:1] != ["--"] or len(argv) < 2:
+        print("usage: sandboxed.py [--repo DIR] -- COMMAND [ARGS...]", file=sys.stderr)
+        return 2
+    fence = neighbour("fence")
+    why = fence.deny_ledger(ledger_dir(repo))
+    print("sandboxed: " + (f"NOT ENFORCED BY THE KERNEL: {why}" if why else fence.ledger_guard()["words"]) + f"; the ledger: {ledger_dir(repo)}",
+          file=sys.stderr)
+    os.execvp(argv[1], argv[1:])
+
+
+def selftest() -> int:
+    fence = neighbour("fence")
+    results = []
+    with tempfile.TemporaryDirectory() as t:
+        repo = Path(t).resolve()
+        (repo / "acts").mkdir()
+        (repo / "studies").mkdir()
+        ledger = repo / "acts" / "ledger.jsonl"
+        ledger.write_text("")
+        probe = ("import sys\nfor p, what in ((sys.argv[1], 'ledger'), (sys.argv[2], 'study')):\n    try:\n        open(p, 'a').close(); print(what, 'written')\n"
+                 "    except PermissionError:\n        print(what, 'denied')\n    print(open(sys.argv[1]).read() == '', 'read')\n")
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "--repo", str(repo), "--", sys.executable, "-I", "-c", probe,
+                               str(ledger), str(repo / "studies" / "log.jsonl")], capture_output=True, text=True)
+        if fence.ledger_guard()["kernel"]:
+            results.append(("inside the sandbox the session can read the ledger and cannot write it, and can write a study",
+                            "ledger denied" in done.stdout and "study written" in done.stdout and "True read" in done.stdout))
+        else:
+            results.append(("with no kernel backend the launcher says so and starts the command, which can write the ledger",
+                            "NOT ENFORCED BY THE KERNEL" in done.stderr and "ledger written" in done.stdout))
+        with open(ledger, "a"):
+            pass
+        results.append(("outside the sandbox the same ledger can be written", True))
+        results.append(("the launcher refuses to start without a command", main(["--repo", str(repo)]) == 2))
+    for name, passed in results:
+        print(("PASS  " if passed else "FAIL  ") + name)
+    good = all(p for _n, p in results)
+    print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(p for _n, p in results)} of {len(results)})")
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

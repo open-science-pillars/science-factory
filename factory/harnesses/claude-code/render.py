@@ -194,9 +194,25 @@ def skill_folders(root: Path) -> list:
     return [folder for _name, folder in sorted(found)]
 
 
+def local_settings(root: Path) -> dict | None:
+    """In local mode (`harness: local` in factory.yaml's platform block), the Claude Code settings the local harness gives
+    (factory/harnesses/local/harness.yaml, `ledger.claude_code_settings`): the agent's file tools and its shell, through Claude
+    Code's own sandbox, are denied writes to the acts ledger's folder. None in any other mode."""
+    try:
+        spec = yaml.safe_load((root / "factory" / "factory.yaml").read_text(encoding="utf-8")) or {}
+        if ((spec.get("procedure") or {}).get("platform") or {}).get("harness") != "local":
+            return None
+        return (yaml.safe_load((root / "factory" / "harnesses" / "local" / "harness.yaml").read_text(encoding="utf-8")) or {})["ledger"]["claude_code_settings"]
+    except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError):
+        return None
+
+
 def rendered(root: Path) -> dict:
     """Every file the harness owns under .claude/, by path from the repository, with its bytes."""
     out = {}
+    settings = local_settings(root)
+    if settings is not None:
+        out[".claude/settings.json"] = (json.dumps(settings, indent=1) + "\n").encode()
     for path in sorted((root / "factory" / "agents").glob("*/agent.md")):
         fm, body = load(path)
         out[f".claude/agents/{path.parent.name}.md"] = render_agent(path.parent.name, fm, body, defaults(root), servers(root)).encode()
@@ -211,6 +227,8 @@ def on_disk(root: Path) -> dict:
     out = {}
     if (root / ".mcp.json").is_file():
         out[".mcp.json"] = (root / ".mcp.json").read_bytes()
+    if local_settings(root) is not None and (root / ".claude" / "settings.json").is_file():
+        out[".claude/settings.json"] = (root / ".claude" / "settings.json").read_bytes()
     for sub in ("agents", "skills"):
         base = root / ".claude" / sub
         if base.is_dir():
@@ -260,6 +278,17 @@ def selftest() -> int:
                         and "model" not in render_agent("x", {"description": "d"}, "body")
                         and "\nmodel: m-1\n" in render_agent("x", {"description": "d"}, "body", {"model": "m-1"})))
         results.append(("a rendered role names its source and says not to edit it", "Rendered from factory/agents/review/agent.md" in agent))
+        results.append(("in any mode but local, no .claude/settings.json is rendered", ".claude/settings.json" not in rendered(tmp)))
+        shutil.copytree(ROOT / "factory" / "harnesses" / "local", tmp / "factory" / "harnesses" / "local")
+        text = (tmp / "factory" / "factory.yaml").read_text()
+        (tmp / "factory" / "factory.yaml").write_text(text.replace("    harness: github     ", "    harness: local      ", 1))
+        drift_local = drift(tmp)
+        write(tmp)
+        settings = json.loads((tmp / ".claude" / "settings.json").read_text())
+        results.append(("local mode: the settings deny the agent's file tools and its sandboxed shell any write to the ledger's folder, and the "
+                        "check fails until they are rendered", any("settings.json is missing" in q for q in drift_local) and drift(tmp) == []
+                        and "Edit(/acts/**)" in settings["permissions"]["deny"] and settings["sandbox"]["enabled"] is True
+                        and settings["sandbox"]["filesystem"]["denyWrite"] == ["./acts"] and settings["sandbox"]["allowUnsandboxedCommands"] is False))
         mcp = json.loads((tmp / ".mcp.json").read_text())["mcpServers"]
         results.append(("the factory server is named for a person's own session, and no rendered agent is given its tools",
                         mcp["factory"]["args"][:4] == ["run", "--no-config", "--script", "tools/factory_server.py"] and "openwiki" in mcp

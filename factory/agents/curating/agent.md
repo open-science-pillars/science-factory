@@ -34,7 +34,7 @@ writes:
   - "record/curating/*.md"
 hands_on:
   - {what: "the queue of drafts that passes check-drafts, and for each note what became of it", to: coordinating}
-  - {what: "the queue, to read, merge by pull request and sign or decline", to: "the steward"}
+  - {what: "the queue, to read and accept or decline", to: "the steward"}
 ---
 
 # The curating agent

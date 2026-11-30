@@ -6,6 +6,7 @@ Not a command. A tool loads it from its source text by its path, as it loads any
 tools/_start.py), and the lock binds it with every other file of tools/. It imports only the standard library at its top;
 YAML is imported where it is read, so a tool that declares no YAML package can load this file.
 """
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -134,8 +135,8 @@ def code_differing(mine, theirs) -> list:
 
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
-# is a pull request reads all five, the so what as a pull request included; the so what, when it is a comment, reads the
-# harness and the repository.
+# is a pull request reads all five, the so what and the knowledge acceptance as pull requests included. A copy made before
+# definition 0.41.0 could carry the so what as a comment, which read the harness and the repository (factory_update.py reads it).
 PLATFORM_FOR_ACTS = ("harness", "repository", "protected_branch", "merge_methods", "approvals")
 PLATFORM_FOR_SO_WHAT = ("harness", "repository")
 
@@ -162,16 +163,25 @@ def acts_declared(spec) -> dict:
     return {name: ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a) for name, a in acts.items()}
 
 
+def _steer(block) -> dict:
+    return block if isinstance(block, dict) else {}
+
+
 def so_what_declared(spec) -> dict:
     """The so what (`procedure.so_what`) as every tool reads it: as a pull request, with all five fields of the platform in
-    it, as the lock reads them; as a comment (its route, or its `fallback`), with the platform's harness and repository;
-    {} where the definition has none."""
-    so = _procedure(spec).get("so_what")
-    if not isinstance(so, dict):
-        return {}
-    if so.get("route") == "pull-request":
-        return {**so, **_platform(spec, PLATFORM_FOR_ACTS)}
-    return {**so, **_platform(spec, PLATFORM_FOR_SO_WHAT)} if so.get("route") == "comment" else so
+    it, as the lock reads them; told to the agent or typed, as it is written; {} where the definition has none."""
+    so = _steer(_procedure(spec).get("so_what"))
+    return {**so, **_platform(spec, PLATFORM_FOR_ACTS)} if so.get("route") == "pull-request" else so
+
+
+def acceptance_declared(spec) -> dict:
+    """The steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
+    so what is. A definition before 0.41.0 has no such block, and its acceptance is a pull request carried as the signature is."""
+    block = _procedure(spec).get("knowledge_acceptance")
+    if not isinstance(block, dict):
+        sig = acts_declared(spec).get("signature")
+        return dict(sig) if isinstance(sig, dict) else {}
+    return {**block, **_platform(spec, PLATFORM_FOR_ACTS)} if block.get("route") == "pull-request" else dict(block)
 
 
 def agent_route(folder: str, title: str, branch: str, evidence: str, protected_branch: str | None = None) -> list:
@@ -307,15 +317,16 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
 
 # ---------------------------------------------------------------- the layered summary at the top of every request
 # Every pull request a person approves (a lock, a signature, a so what, a void, a knowledge acceptance, the factory update)
-# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds on a
-# phone, what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
+# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds, first
+# thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
+LOCAL_RECOMMENDATIONS = {"merge": "make the act in your own terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
 WHY_WORDS = 30              # the most words the agent's reason may take there
-PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: a phone shows about that on one screen
+PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: about what is read at a glance
 FEW_LINES_WORDS = 80        # each part of the five-minute version, before it points to the details
 
 
@@ -323,13 +334,13 @@ def recommendation_problem(recommend, why, words: int = WHY_WORDS) -> str | None
     """Why the agent's recommendation cannot stand at the top of a request, or None."""
     if recommend not in RECOMMENDATIONS:
         return ("a request carries the agent's recommendation: `--recommend` " + ", ".join(RECOMMENDATIONS) + " (" +
-                "; ".join(f"{k}: {v}" for k, v in RECOMMENDATIONS.items()) + "), and `--why`, in a sentence or two the person can read on a "
-                "phone. It is shown as the agent's view, never as the decision")
+                "; ".join(f"{k}: {v}" for k, v in RECOMMENDATIONS.items()) + "), and `--why`, in a sentence or two the person reads at a "
+                "glance. It is shown as the agent's view, never as the decision")
     said = " ".join(str(why or "").split())
     if len(said.split()) < 3:
         return "`--why` says why the agent recommends that, in a sentence or two (three words or more)"
     if len(said.split()) > words:
-        return (f"`--why` takes {len(said.split())} words, and the top of a request is read on a phone in thirty seconds: say it in {words} "
+        return (f"`--why` takes {len(said.split())} words, and the top of a request is read in thirty seconds: say it in {words} "
                 "or fewer; the full reasoning belongs in the record below it")
     return None
 
@@ -353,17 +364,18 @@ def _clip(text: str, words: int) -> str:
 
 
 def layered_summary(*, title: str, deciding: str, recommend: str, why: str, leads_to: dict, wrong: str, asked=(), figures=(),
-                    verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "") -> list:
+                    verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "", local: bool = False) -> list:
     """The top of a request's EVIDENCE.md and of its pull request's body, as Markdown lines. `leads_to` maps each of
     RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
     them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
     wrote the request), and it is said to be that one's view and not the decision."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
+    words = LOCAL_RECOMMENDATIONS if local else RECOMMENDATIONS  # local mode: the act is one command the person runs outside the agent's sandbox
     out = [f"# {title}", "", f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
            f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
-           f"**{RECOMMENDATIONS[recommend][0].upper() + RECOMMENDATIONS[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
+           f"**{words[recommend][0].upper() + words[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
            f"## {LAYERS[2]}", ""]
-    out += [f"- **{RECOMMENDATIONS[k][0].upper() + RECOMMENDATIONS[k][1:]}:** {' '.join(str(leads_to[k]).split())}" for k in RECOMMENDATIONS]
+    out += [f"- **{words[k][0].upper() + words[k][1:]}:** {' '.join(str(leads_to[k]).split())}" for k in RECOMMENDATIONS]
     out += ["", f"## {LAYERS[3]}", "", " ".join(str(wrong).split()), ""]
     out += [f"## {TOLD}", ""]
     out += [f"- *{q}* {a}" for q, a in asked] or ["The agent recorded no question asked of you for this request."]
@@ -395,8 +407,9 @@ def five_minutes(text: str) -> str:
     return text[start:end].strip() if start >= 0 and end > start else ""
 
 
-def phone_problems(text: str) -> list:
-    """Why the thirty-second part of `text` is not readable in thirty seconds on a phone; empty when it is."""
+def top_problems(text: str) -> list:
+    """Why the thirty-second part of `text` would not read in thirty seconds, first thing, wherever it is read (a page, a pull
+    request, a chat); empty when it does."""
     part = thirty_seconds(text)
     if not part:
         return ["it has no thirty-second part (" + ", ".join(LAYERS) + ")"]
@@ -404,17 +417,69 @@ def phone_problems(text: str) -> list:
     words = len(_re.sub(r"[#*`|\-]", " ", part).split())
     out = [f"it takes {words} words, more than {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
     if any(ln.lstrip().startswith("|") for ln in part.splitlines()):
-        out.append("it holds a table, which a phone shows cut off")
+        out.append("it holds a table, which belongs in the five-minute version")
     if "```" in part or "`" in part:
-        out.append("it holds code, which a phone shows in a box to scroll")
+        out.append("it holds code, which belongs in the record")
     if _re.search(r"\b[0-9a-f]{12,}\b", part):
         out.append("it holds a checksum, which belongs in the record")
     if _re.search(r"(^|\s)/[A-Za-z]", part):
         out.append("it holds a path of a machine")
     long = [p for p in _re.split(r"\n\s*\n|\n(?=- )", part) if len(p.split()) > PARAGRAPH_WORDS]
     if long:
-        out.append(f"a paragraph takes {len(long[0].split())} words, more than a phone shows on a screen ({PARAGRAPH_WORDS})")
+        out.append(f"a paragraph takes {len(long[0].split())} words, more than is read at a glance ({PARAGRAPH_WORDS})")
     return out
+
+
+# ---------------------------------------------------------------- who reads it: one scientist, or a group
+AUDIENCES = ("one-scientist", "group")
+
+
+def audience(root, spec) -> str:
+    """`one-scientist` or `group`: what factory.yaml says (`home.audience`), or else one-scientist when the repository's CODEOWNERS
+    names one person and no team, or, with no CODEOWNERS, when a hub.yaml beside it names one person in all. The scientist-facing
+    words follow it (`plain_standing`); the record, a group's views and public findings keep every standing in full."""
+    said = ((spec or {}).get("home") or {}).get("audience") if isinstance(spec, dict) else None
+    if said in AUDIENCES:
+        return said
+    root, people = Path(root or "."), set()
+    for rel in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
+        f = root / rel
+        if f.is_file():
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                for ln in f.read_text(encoding="utf-8").splitlines():
+                    people |= {w[1:].casefold() for w in ln.split("#", 1)[0].split()[1:] if w.startswith("@")}
+            return "one-scientist" if len(people) == 1 and not any("/" in p for p in people) else "group"
+    hub = root / "hub.yaml"
+    if hub.is_file():
+        import yaml  # where it is read, as the file's head says
+        with contextlib.suppress(OSError, ValueError, yaml.YAMLError, AttributeError, TypeError):
+            h = yaml.safe_load(hub.read_text(encoding="utf-8")) or {}
+            people = {str(p).casefold() for p in h.get("stewards") or []}
+            people |= {str(p).casefold() for m in h.get("members") or [] if isinstance(m, dict) for p in m.get("people") or []}
+    return "one-scientist" if len(people) == 1 else "group"
+
+
+def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -> str:
+    """An act's standing in the scientist's words. For one scientist a verified act is "approved by you" and a steer "you told the
+    agent", with no standing named; what does not check out (a merge GitHub has not confirmed, a practice act) is said in full for
+    everyone. For a group, every standing is said in the tool's words."""
+    if standing is None:
+        return f"{what}: not made yet"
+    if standing == "verified":
+        return f"{what}: approved by you" if one else f"{what}: verified, approved by " + (", ".join(approved_by) or "the accounts GitHub names")
+    if str(standing).startswith("confirmed on this machine"):
+        rest = str(standing)[len("confirmed on this machine"):].lstrip("; ")
+        return (f"{what}: approved by you, on this machine (local)" if one else f"{what}: confirmed on this machine (local)") + (f"; {rest}" if rest else "")
+    if standing == "told the agent":
+        return f"{what}: you told the agent" if one else f"{what}: told the agent (the person's word, recorded by the agent; checked by nothing)"
+    if standing == "practice":
+        return f"{what}: typed for practice, approved by nobody (standing: practice)"
+    return f"{what}: does not check out yet, standing `{standing}`: GitHub has not confirmed who approved it"
+
+
+def approved_phrase(one: bool) -> str:
+    """How the thirty seconds say what makes an approval count: nothing about standings for one scientist."""
+    return "approved by you" if one else "once GitHub confirms who approved"
 
 
 if __name__ == "__main__":

@@ -90,7 +90,8 @@ def platform_record(repo: Path, pull: dict, reviews, study: str, act: str) -> di
         approved.append({**w, "manifest_sha_at_review": hashlib.sha256(shown.stdout).hexdigest() if shown.returncode == 0 else "not in this repository"})
     return {"platform": "github", "pull_request": pull.get("number"), "url": pull.get("html_url"), "author": author,
             "merged": bool(pull.get("merged")), "merge_commit": pull.get("merge_commit_sha"), "merged_at": pull.get("merged_at"),
-            "merged_by": (pull.get("merged_by") or {}).get("login"), "base": (pull.get("base") or {}).get("ref"), "approved": approved}
+            "merged_by": (pull.get("merged_by") or {}).get("login"), "merged_by_type": (pull.get("merged_by") or {}).get("type"),
+            "base": (pull.get("base") or {}).get("ref"), "approved": approved}
 
 
 def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: Path, verify: bool = False) -> int:
@@ -110,7 +111,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             argv = (uv + [str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
                     uv + [str(tools / "knowledge.py"), "accept", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
                     if act == "acceptance" else
-                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study), "--factory", str(factory)])
+                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study)]) + ["--factory", str(factory)]
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
@@ -120,7 +121,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             argv = (uv + [str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study), "--by", "platform:github"] if act == "so-what" else
                     uv + [str(tools / "knowledge.py"), "verify-acceptance", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
                     if act == "acceptance" else
-                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory), "--by", "platform:github"])
+                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--by", "platform:github"]) + ["--factory", str(factory)]
             asked = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             good = asked.returncode == 0 and (act != "so-what" or "; standing verified" in said)  # verify-so-what says the standing, and exits 0 either way
@@ -172,6 +173,14 @@ def selftest(only: str | None = None) -> int:
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         tmp = Path(t).resolve()
+        # the shipped definition takes the so what and the acceptance as the person's word to the agent; a group that wants them as
+        # pull requests says `route: pull-request`, and this copy does, so that every request here is a pull request
+        pr_factory = tmp / "package" / "factory"
+        shutil.copytree(ROOT / "factory", pr_factory)
+        (tmp / "package" / "tools").symlink_to(ROOT / "tools")  # the copy's harness scripts start from the tools beside it
+        spec_text = (pr_factory / "factory.yaml").read_text()
+        (pr_factory / "factory.yaml").write_text(spec_text.replace("    route: told-the-agent ", "    route: pull-request   "))
+        saved_factory = sf.FACTORY
         repo = tmp / "repo"
         (repo / "studies").mkdir(parents=True)
         g = lambda *w: check.git(repo, "-c", "user.name=selftest", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", *w)  # noqa: E731
@@ -199,11 +208,18 @@ def selftest(only: str | None = None) -> int:
             ok("a study whose lock is only requested is not locked: no lock is in its log, and its status says the request waits",
                not study.last("lock.recorded") and "requested" in str(sf.acts_report(study)["lock"]), V)
             none = run(event(), fixture("reviews.none.json"))
-            ok("a request nobody has approved fails the check, and the evidence summary is shown all the same",
-               none[0] == 1 and "nobody but the author" in said(none) and "# Lock request: STUDY-TEST" in said(none), V)
+            ok("a request nobody has approved, and nothing else wrong, waits: the check says so in words, not as a failure, with the "
+               "evidence summary shown all the same, and its check run is `action_required` (GitHub counts only success, skipped and "
+               "neutral as passing, so the merge stays blocked) titled \"Waiting on your approval: nothing is wrong\"",
+               none[0] == 3 and said(none).startswith("# Waiting on your approval: nothing is wrong") and "- waiting: 1 or more people" in said(none)
+               and "FAILED" not in said(none) and "nobody but the author" in said(none) and "# Lock request: STUDY-TEST" in said(none)
+               and check.check_run(none[0], said(none))["conclusion"] == "action_required"
+               and check.check_run(none[0], said(none))["output"]["title"] == "Waiting on your approval: nothing is wrong"
+               and check.check_run(none[0], said(none))["output"]["summary"].startswith("Waiting on your approval: nothing is wrong")
+               and check.check_run(1, "")["conclusion"] == "failure" and check.check_run(0, "")["conclusion"] == "success", V)
             own = run(event(), fixture("reviews.author-only.json", HEAD_SHA=head))
             ok("the author's own approval does not count, and a bystander's comment is not an approval",
-               own[0] == 1 and "0 do" in said(own), V)
+               own[0] == 3 and "0 do" in said(own), V)
             good = run(event(), fixture("reviews.approved.json", APPROVED_SHA=head))
             ok("approved at its head by somebody other than the author, with a manifest that matches the files, the request passes",
                good[0] == 0 and "every check passed" in said(good) and "octo-steward" in said(good), V)
@@ -216,15 +232,15 @@ def selftest(only: str | None = None) -> int:
                and "](../../../../x.svg)" in shown, V)
             bots = run(event(), fixture("reviews.bot-only.json", APPROVED_SHA=head))
             ok("an approval by a bot or an app is not an approval by a person, whatever its login looks like",
-               bots[0] == 1 and "nobody but the author" in said(bots), V)
+               bots[0] == 3 and "nobody but the author" in said(bots), V)
             odd = run(event(), fixture("reviews.odd-entries.json", APPROVED_SHA=head))
             broken = run(event(), fixture("reviews.malformed.json"))
             ok("reviews that are not in the platform's shape approve nothing: entries with no account are passed over, and an answer that "
                "is not a list at all is `not checked`, never a pass",
-               odd[0] == 1 and "nobody but the author" in said(odd) and broken[0] == 2 and "could not read who approved" in said(broken), V)
+               odd[0] == 3 and "nobody but the author" in said(odd) and broken[0] == 2 and "could not read who approved" in said(broken), V)
             gone = run(event(), fixture("reviews.approval-withdrawn.pages.json", APPROVED_SHA=head))
             ok("an approval its giver later replaced by a request for changes does not count, read from an answer that came in pages",
-               gone[0] == 1 and "nobody but the author" in said(gone), V)
+               gone[0] == 3 and "nobody but the author" in said(gone), V)
             ok("a pull request against another branch than the protected one fails",
                run(event(BASE_REF="develop"), fixture("reviews.approved.json", APPROVED_SHA=head))[0] == 1, V)
             # a bound file changed after the approval, with the request left as it was
@@ -232,8 +248,8 @@ def selftest(only: str | None = None) -> int:
             g("add", "-A"), g("commit", "-q", "-m", "a change after the approval")
             later = sha()
             late = check.verify(repo, event(HEAD_SHA=later), fixture("reviews.approved.json", APPROVED_SHA=head), tools, factory)
-            ok("a commit after the approval that changes a bound file fails the check: the manifest no longer matches the files",
-               late[0] == 1 and "FAILED: the request's manifest matches the files" in said(late) and "toy.py" in said(late), V)
+            ok("a commit after the approval that changes a bound file fails the check, as a failure and not a wait: the manifest no longer "
+               "matches the files", check.check_run(late[0], said(late))["conclusion"] == "failure" and late[0] == 1 and "FAILED: the request's manifest matches the files" in said(late) and "toy.py" in said(late), V)
             # the request prepared again: the files match, and the old approval no longer covers it
             sf.cmd_test(study, A(what="known-answers", by="agent:analysis"))
             sf.cmd_test(study, A(what="working-data", by="agent:analysis"))
@@ -241,8 +257,8 @@ def selftest(only: str | None = None) -> int:
             g("add", "-A"), g("commit", "-q", "-m", "the request, prepared again")
             again = sha()
             stale = check.verify(repo, event(HEAD_SHA=again), fixture("reviews.approved.json", APPROVED_SHA=head), tools, factory)
-            ok("a request prepared again after an approval passes the manifest check and fails for the stale approval, by name",
-               stale[0] == 1 and "passed: the request's manifest matches" in said(stale) and "changed after the approval of octo-steward" in said(stale), V)
+            ok("a request prepared again after an approval passes the manifest check and waits on a fresh approval, naming the stale one",
+               stale[0] == 3 and "passed: the request's manifest matches" in said(stale) and "changed after the approval of octo-steward" in said(stale), V)
             fresh = check.verify(repo, event(HEAD_SHA=again), fixture("reviews.approved.json", APPROVED_SHA=again), tools, factory)
             ok("approved again as it now stands, it passes", fresh[0] == 0, V)
             # a pull request that carries a request and also changes the tools
@@ -295,7 +311,7 @@ def selftest(only: str | None = None) -> int:
                "who approved by the platform's record, with nothing typed",
                done == 0 and lock is not None and lock["actor"] == "platform:github" and lock["data"]["route"] == "pull-request"
                and lock["data"]["merge"]["commit"] == merge and lock["data"]["merge"]["pull_request"] == 7
-               and lock["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-steward"], "merged_by": "octo-steward"}
+               and lock["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-steward"], "merged_by": "octo-steward", "merged_by_type": "User"}
                and not any(e["actor"].startswith("human:") for e in study.events()), R)
             ok("what the job recorded stands as `merge found, people not verified`: the names it copied are shown as handed to the tool",
                sf.acts_report(study)["lock"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["lock"], R)
@@ -308,6 +324,15 @@ def selftest(only: str | None = None) -> int:
             ok("the step after the recording asks the platform and records its answer under the platform's name: the lock is then verified",
                study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["lock"]["standing"] == sf.VERIFIED
                and sf.acts_report(study)["lock"]["approved_by"] == ["example-scientist"], R)
+            group_words = sf.stage_of(study, factory)["in_plain_words"]
+            (repo / ".github").mkdir(exist_ok=True)
+            (repo / ".github" / "CODEOWNERS").write_text("* @example-scientist\n")  # one person: the work tree only, never committed here
+            alone = sf.stage_of(study, factory)
+            (repo / ".github" / "CODEOWNERS").unlink()
+            ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified lock was \"approved by you\", "
+               "naming no standing, while the record keeps it in full; for a group it names the standing and who approved",
+               alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the lock: approved by you"
+               and alone["acts"]["lock"]["standing"] == sf.VERIFIED and group_words[0] == "the lock: verified, approved by example-scientist", R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of " + merge)
             sf.cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
             ok("with the lock recorded from the merge, committed, and confirmed by the platform when the opening asks, the held-out data is "
@@ -356,6 +381,7 @@ def selftest(only: str | None = None) -> int:
             XA, sf.PLATFORM_CALL = ex.A, sf._dead_platform
             g("checkout", "-q", "-b", "agent/so-what-X1", "main")
             x_base = sha()
+            factory = sf.FACTORY = pr_factory  # the so what as a pull request: a group's definition, read in this process and handed to each tool
             x = ex.Exploration(repo / "explorations" / "X1")
             data = tmp / "data" / "record.json"
             data.parent.mkdir(parents=True)
@@ -400,7 +426,7 @@ def selftest(only: str | None = None) -> int:
                "each answer leads to, below the layered top, which shows the answer and the words too",
                (lambda d: d.index("`worth-confirming`") < d.index(words) < d.index("## The lead") < d.index("## The review")
                 < d.index("## What each answer leads to"))(evidence[evidence.index("\n# The details"):])
-               and words in sf.common.five_minutes(evidence) and not sf.common.phone_problems(evidence)
+               and words in sf.common.five_minutes(evidence) and not sf.common.top_problems(evidence)
                and "1 looks were run and logged" in evidence and "No holes found in what it claims" in evidence, X)
             ok("it prints the agent's route with paths from the top of the repository, never a path of this machine",
                "git switch -c agent/so-what-X1" in printed.getvalue() and "git add -- explorations/X1" in printed.getvalue()
@@ -414,7 +440,10 @@ def selftest(only: str | None = None) -> int:
             x_ok = check.verify(repo, x_event, fixture("reviews.approved.json", APPROVED_SHA=x_head), tools, factory)
             ok("a so-what request the App's bot authored and a person approved passes the required check, and the comment shows its evidence",
                x_ok[0] == 0 and "## The so-what of `explorations/X1`: every check passed" in said(x_ok) and words in said(x_ok), V)
-            ok("unapproved, it fails like any request", check.verify(repo, x_event, fixture("reviews.none.json"), tools, factory)[0] == 1, V)
+            ok("unapproved, it waits like any request", check.verify(repo, x_event, fixture("reviews.none.json"), tools, factory)[0] == 3, V)
+            told_here = check.verify(repo, x_event, fixture("reviews.approved.json", APPROVED_SHA=x_head), tools, ROOT / "factory")
+            ok("where the definition takes the so what as the person's word to the agent (the shipped one), a so-what request fails the "
+               "check, approved or not: nothing merges as a so what there", told_here[0] == 1 and "its route is told-the-agent" in said(told_here), V)
             (x.d / "so-what-request" / "EVIDENCE.md").write_text(evidence.replace(words, "Yes, confirm it."))
             g("add", "-A"), g("commit", "-q", "-m", "the words changed after the request was written")
             edited = check.verify(repo, {**x_event, "pull_request": {**x_event["pull_request"], "head": {"ref": "agent/so-what-X1", "sha": sha()}}},
@@ -425,14 +454,21 @@ def selftest(only: str | None = None) -> int:
             g("checkout", "-q", "main")
             g("merge", "-q", "--no-ff", "-m", "Merge the so-what request", "agent/so-what-X1")
             x_merge = sha()
-            x_pull = fixture("pull.merged.json", HEAD_SHA=x_head, BASE_SHA=x_base, HEAD_REF="agent/so-what-X1", BASE_REF="main", MERGE_SHA=x_merge)
-            x_pull["user"] = {"login": "example-agent[bot]", "type": "Bot"}
+            x_pull = fixture("pull.auto-merged.json", HEAD_SHA=x_head, BASE_SHA=x_base, HEAD_REF="agent/so-what-X1", BASE_REF="main", MERGE_SHA=x_merge)
             x_done = record(repo, x_pull, fixture("reviews.approved.json", APPROVED_SHA=x_head), x_merge, tools, factory)
             got = ex.so_what_now(x.events())
             ok("after the merge the job records the person's so what in the exploration's log under the platform's name, with their words, "
                "standing `merge found, people not verified`", x_done == 0 and got is not None and got["actor"] == "platform:github"
                and got["data"]["route"] == "pull-request" and got["data"]["in_words"] == words and got["data"]["merge"]["commit"] == x_merge
                and got["data"]["merge"]["people"]["approved"] == ["octo-steward"] and ex.so_what_standing(x.events(), got) == sf.MERGE_FOUND, R)
+            ok("auto-merge: a pull request GitHub merged after the person's approval, which names the App as who merged, is recorded on "
+               "that approval, with who merged as the platform says", got["data"]["merge"]["people"]["merged_by"] == "octo-agent[bot]"
+               and got["data"]["merge"]["people"]["merged_by_type"] == "Bot" and got["data"]["merge"]["people"]["author"] == "octo-agent[bot]", R)
+            x.add("platform:github", "so-what.verification", {"of": {"seq": got["seq"], "hash": got["hash"]}, "result": sf.VERIFIED, "problems": [],
+                                                             "told": {}, "asked": [], "stand_in_for_the_platform": False, "note": "written by hand"})
+            ok("A4-04: a verification appended to the log by hand moves nothing: the so what stays `merge found, people not verified`",
+               ex.so_what_standing(x.events(), got, ex.so_what_ask_now(x, got)) == sf.MERGE_FOUND and "not re-checked now" in ex.so_what_in_words(
+                   x.events(), got, ex.so_what_ask_now(x, got)), R)
             ok("a so what recorded from a merge and not confirmed by the platform holds the exploration's hand-over back",
                (sf._refusal(ex.cmd_end, x, XA(by="agent:analysis-x", outcome="lead", summary="worth a test, the person said")) == "")
                and "did not confirm when asked now" in sf._refusal(ex.cmd_hand_over, x, XA(by="agent:coordinating-x", study_id="STUDY-X1")), R)
@@ -445,6 +481,7 @@ def selftest(only: str | None = None) -> int:
                and ex.last(x.events(), "so-what.verification")["data"]["result"] == sf.VERIFIED
                and any(q["endpoint"].endswith("/pulls/9") for q in ex.last(x.events(), "so-what.verification")["data"]["asked"]), R)
 
+            factory = sf.FACTORY = saved_factory
             # ---- a void, the same way: a fetch that failed and left nothing, written up by an agent, approved and merged by a person
             VD = "the void request"
             sf.PLATFORM_CALL = sf._dead_platform
@@ -476,8 +513,8 @@ def selftest(only: str | None = None) -> int:
             sf.cmd_request_void(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
                                       asked=["Did the provider say it was down?=Yes, their status page did."]))
             v_text = (s2.d / "void-request" / "EVIDENCE.md").read_text()
-            ok("request-void writes a void request with the layered top, readable on a phone, and the person's answer under what they told the agent; "
-               "nothing is voided", not s2.last("opening.voided") and not sf.common.phone_problems(v_text)
+            ok("request-void writes a void request with the layered top, readable in thirty seconds, and the person's answer under what they told the agent; "
+               "nothing is voided", not s2.last("opening.voided") and not sf.common.top_problems(v_text)
                and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to void opening 1 of held-out" in v_text, VD)
             g("add", "-A"), g("commit", "-q", "-m", "Void request S2")
             v_head = sha()
@@ -507,11 +544,12 @@ def selftest(only: str | None = None) -> int:
                sf.acts_report(s2).get("lock", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 2
                and s2.last("opening.finished")["actor"] == "platform:github" and s2.last("opening.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.opening_report(s2, "held-out"))
-            ok("the opening report tells the person what came out, in the layered shape, readable on a phone",
-               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.phone_problems(rep) and "What the opening workflow recommends" in rep, VD)
+            ok("the opening report tells the person what came out, in the layered shape, readable in thirty seconds",
+               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.top_problems(rep) and "What the opening workflow recommends" in rep, VD)
 
             # ---- a knowledge acceptance, the same way: drafts in the queue, the agent's request, the steward's merge
             KA = "the knowledge acceptance"
+            factory = sf.FACTORY = pr_factory  # the acceptance as a pull request, as for the so what above
             kn = _load("knowledge", ROOT / "tools" / "knowledge.py")
             g("checkout", "-q", "-b", "agent/acceptance-queue", "main")
             queue, wiki = repo / "knowledge-queue", repo / "openwiki"
@@ -530,8 +568,8 @@ def selftest(only: str | None = None) -> int:
                and not (queue / "acceptance-request").exists(), KA)
             kn.cmd_request_acceptance(ka())
             k_text = (queue / "acceptance-request" / "EVIDENCE.md").read_text()
-            ok("request-acceptance writes the layered top, readable on a phone, and nothing enters the wiki",
-               not (wiki / "gotchas").exists() and not sf.common.phone_problems(k_text) and "Passes flagged degraded sit at low stage" in sf.common.thirty_seconds(k_text), KA)
+            ok("request-acceptance writes the layered top, readable in thirty seconds, and nothing enters the wiki",
+               not (wiki / "gotchas").exists() and not sf.common.top_problems(k_text) and "Passes flagged degraded sit at low stage" in sf.common.thirty_seconds(k_text), KA)
             g("add", "-A"), g("commit", "-q", "-m", "Knowledge acceptance")
             k_head = sha()
             k_event = fixture("pull_request.opened.json", HEAD_SHA=k_head, BASE_SHA=sha("main"), HEAD_REF="agent/acceptance-queue", BASE_REF="main")
@@ -555,6 +593,7 @@ def selftest(only: str | None = None) -> int:
         finally:
             sf.Study.default_model = sf.Study.default_route = None
             sf.PLATFORM_CALL = None
+            sf.FACTORY = saved_factory
     if only is None:
         results += workflow_checks()
     for name, passed in results:
@@ -616,19 +655,51 @@ def workflow_checks() -> list:
         text, env = workflow_steps("acts.workflow.yml")["Check the request"]
         env = {k: "" for k in env}
         uv = 'uv() { echo "uv $*"; }\n'  # stands in for the tool, which this check does not run
-        code, said, summary, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": setup, "IMAGE_BASE": "https://x.invalid"}, uv)
+        code, said, summary, outs = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": setup, "IMAGE_BASE": "https://x.invalid"}, uv)
         W("G1: on the pull request that sets the factory up, whose base has no factory, the request check passes with a plain note "
-          "and runs nothing", code == 0 and "the protected branch has no factory yet, and this pull request carries no request" in summary
+          "and runs nothing", code == 0 and "rc=0" in outs and "the protected branch has no factory yet, and this pull request carries no request" in summary
           and "uv run" not in said)
-        code, said, summary, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
-        W("G1: one that also carries a request fails, saying the protected branch has no factory yet",
-          code == 1 and "the protected branch has no factory yet: a request is checked with the factory of the protected branch" in summary
+        code, said, summary, outs = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
+        W("G1: one that also carries a request fails, saying the protected branch has no factory yet (the step hands the result on, and the "
+          "last step of the job fails on it)", code == 0 and "rc=1" in outs
+          and "the protected branch has no factory yet: a request is checked with the factory of the protected branch" in summary
           and "studies/S1/lock-request/manifest.json" in summary)
         (work / "base" / "factory" / "harnesses" / "github").mkdir(parents=True)
         (work / "base" / "factory" / "harnesses" / "github" / "verify_request.py").write_text("# the protected branch's check\n")
         code, said, _s, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
         W("G1: with a factory on the protected branch, the step runs its verify_request.py on the pull request's head",
-          code == 0 and "uv run --no-config base/factory/harnesses/github/verify_request.py --repo head --tools base/tools" in said)
+          code == 0 and "uv run --no-config base/factory/harnesses/github/verify_request.py --repo head --tools base/tools" in said
+          and "--check-run-out" in said)
+        steps = workflow_steps("acts.workflow.yml")
+        post, _e = steps["Post the required check, request-check, in words"]
+        gh = 'gh() { { echo "gh $*"; cat "$RUNNER_TEMP/post.json"; echo; } >&2; }\n'
+        waiting = json.dumps(check.check_run(3, "the summary"))
+        got = {rc: run_step(post, work, {"GH_TOKEN": "x", "RC": rc, "HEAD_SHA": "abc123", "DETAILS": "https://x.invalid/pull/7"},
+                            gh + (f"printf '%s' '{waiting}' > \"$RUNNER_TEMP/check-run.json\"\n" if rc == "3" else "")) for rc in ("3", "1", "0")}
+        posted = {rc: json.loads(next(ln for ln in g_[1].splitlines() if ln.startswith("{"))) for rc, g_ in got.items() if g_[0] == 0 and "{" in g_[1]}
+        W("waiting, not failing: the job posts the check run request-check on the pull request's head, `action_required` and titled "
+          "\"Waiting on your approval: nothing is wrong\" before the approval; `failure` when the factory is missing under a request; "
+          "`success` when there is nothing to check",
+          "gh api --method POST repos/example-org/example-studies/check-runs --input" in got["3"][1]
+          and posted.get("3", {}).get("conclusion") == "action_required" and posted["3"]["head_sha"] == "abc123" and posted["3"]["name"] == "request-check"
+          and posted["3"]["output"]["title"] == "Waiting on your approval: nothing is wrong" and posted["3"]["details_url"] == "https://x.invalid/pull/7"
+          and posted.get("1", {}).get("conclusion") == "failure" and posted.get("0", {}).get("conclusion") == "success"
+          and "action_required: Waiting on your approval: nothing is wrong" in got["3"][2])
+        last_step, _e = steps["The job fails only when the request does not check out (waiting on an approval is no failure)"]
+        W("the job itself passes while it waits on an approval and when the check passes, and fails when the request does not check out",
+          [run_step(last_step, work, {"RC": rc})[0] for rc in ("3", "0", "1", "2")] == [0, 0, 1, 1])
+        steps = workflow_steps("agent-requests.workflow.yml")
+        auto, _e = steps["Turn auto-merge on, with a merge commit, so the person's approval is the one gesture"]
+        on_ = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/lock-S1"},
+                       'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "gh $*" >&2;; esac; }')
+        off = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/lock-S1"},
+                       'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "auto-merge is not allowed" >&2; return 1;; esac; }')
+        W("auto-merge: after opening the pull request the agent's route turns GitHub's auto-merge on for it with a merge commit "
+          "(enablePullRequestAutoMerge, mergeMethod MERGE), never merging it itself; where the repository does not allow it, the step "
+          "says so and the pull request stays open for a person",
+          on_[0] == 0 and "enablePullRequestAutoMerge" in on_[1] and "mergeMethod: MERGE" in on_[1] and "-f id=PR_NODE_ID" in on_[1]
+          and "auto-merge is on" in on_[2] and not _re.search(r"^\s*gh pr merge", auto, _re.M)
+          and off[0] == 0 and "a person merges it after approving" in off[2])
     for template in ("report.workflow.yml", "hub/hub.workflow.yml"):
         spec = yaml.safe_load((HERE / template).read_text())
         steps = workflow_steps(template)

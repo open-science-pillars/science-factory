@@ -7,11 +7,20 @@
 # to a branch agent/...; each of those commands prints the exact commands. This workflow then opens the pull request with
 # an installation token of the repository's own GitHub App, so the platform names the App's bot as the author. GitHub
 # never counts an author's approval; a person who approves a pull request the bot opened is not its author, so their
-# approval counts, and their merge is the act. The App's id and private key are the secrets SF_AGENT_APP_ID and
+# approval counts, and the merge that follows it is the act. The App's id and private key are the secrets SF_AGENT_APP_ID and
 # SF_AGENT_APP_KEY, set by a person in the repository's settings and written nowhere else.
 #
 # The limit: the commits themselves are pushed through whatever account the agent's session uses. The bot is the author
 # of the pull request, not of its commits, and nothing here tells which program typed them.
+#
+# Auto-merge, so that approving is the one gesture: after opening the pull request this workflow turns GitHub's auto-merge
+# on for it, with a merge commit (GitHub's enablePullRequestAutoMerge, the mutation `gh pr merge --auto --merge` makes), with
+# the App's token. The person approves, and GitHub merges once the required checks pass; the platform then names the App as
+# who merged. The approval is the decision: the act rests on the approvals of the exact commit by people other than the
+# author, as before, and who merged is recorded as the platform says. It is turned on with the App's
+# token and not the job's own, because a merge made with the job's own token starts no workflow, and the job that records
+# the act runs on the push the merge makes. The repository must allow auto-merge (Settings, General, Pull Requests, "Allow
+# auto-merge"; `tools/doctor.py` checks it). Where it is not allowed the pull request still opens, and a person merges it.
 #
 # The pull request's description is the request's evidence summary, named by a line `Request-Body: <path>` in the commit
 # message (the commands the tools print write it), cut at what GitHub takes; the required check puts the whole summary,
@@ -24,6 +33,10 @@ on:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
 
 jobs:
   open:
@@ -54,3 +67,16 @@ jobs:
             git log -1 --format=%b > "$RUNNER_TEMP/body.md"
           fi
           gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+      - name: Turn auto-merge on, with a merge commit, so the person's approval is the one gesture
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # GitHub's own mutation, not `gh pr merge --auto`: it only ever turns auto-merge on, and it refuses, merging nothing,
+          # where the branch requires nothing (an unprotected branch), so an unapproved request is never merged by this step
+          id=$(gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" --json id --jq .id)
+          if gh api graphql -f query='mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE}) { clientMutationId } }' -f id="$id" > /dev/null; then
+            echo "auto-merge is on: GitHub merges the pull request once the person approves and the required checks pass" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "auto-merge could not be turned on (is \"Allow auto-merge\" on, and is the branch protected? tools/doctor.py says): the pull request is open, and a person merges it after approving" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

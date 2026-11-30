@@ -5,11 +5,11 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 ## People and agents
 
 - **scientist**: the person who asks, approves the plan and the fresh data at the lock, and receives the result first.
-- **steward**: the person who approves the lock with the scientist, signs or declines the finding, and signs knowledge pages.
+- **steward**: the person who approves the lock with the scientist, signs or declines the finding, and accepts knowledge pages (a page is signed only by a verified approval).
 - **maintainer**: a person who reviews and merges changes to the methods and the definition.
 - **agent**: an AI agent. Four are defined, in `factory/agents/`: coordinating, analysis, review, curating.
 - **role**: the job an agent's file defines; "the analysis role" is what the analysis agent may and may not do.
-- **harness**: what starts an agent and holds it to its file (Claude Code, by hand), or carries the two acts (GitHub).
+- **harness**: what starts an agent and holds it to its file (Claude Code, by hand), or carries the acts that are pull requests (GitHub).
 - **platform**: what runs an agent, such as Claude Code. GitHub is called GitHub.
 - **code owners**: the GitHub accounts a repository's `CODEOWNERS` file says must approve a change to a path.
 
@@ -18,7 +18,7 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **exploring**: looking at data to find out what is there; it ends in a lead, a note, a method or a stop.
 - **confirming**: testing one claim, stated in advance, once, on fresh data.
 - **lead**: what an exploration found that looks true and is worth testing; never a finding.
-- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, the agent writes it up, and the person approves and merges its pull request; no agent records it.
+- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, which records it in their words (`told-the-agent`), or, where the definition says `route: pull-request`, writes it up for them to approve. No agent chooses it.
 - **so-what request**: what `explore.py request-so-what` writes from the person's words: their answer and words first, the lead, its figures and the review, and a manifest of checksums.
 - **lead noted**: how an exploration ends when a person says its lead is not interesting; not a failure.
 - **finding**: the signed result of a confirming study, and nothing else.
@@ -65,15 +65,23 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **rehearsal**: a run of what the opening depends on, on working data, before the lock.
 - **the lock**: people approve the plan, the code and the fresh data together, by merging a pull request.
 - **lock request**: what `sf.py request-lock` writes: an evidence summary in plain words and a manifest of checksums.
-- **layered summary**: the top of every request's evidence summary and pull request (`tools/common.py`): what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to and what being wrong would cost, readable in thirty seconds on a phone; then what you told the agent, the five-minute version and the full record.
+- **layered summary**: the top of every request's evidence summary and pull request (`tools/common.py`): what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to and what being wrong would cost, readable in thirty seconds wherever it is read first; then what you told the agent, the five-minute version and the full record.
 - **void request**, **acceptance request**: what `sf.py request-void` and `knowledge.py request-acceptance` write, for a person to approve and merge: the void of an opening whose fetch failed and read nothing, and drafted pages entering the wiki signed by the steward.
 - **settings check**: `tools/doctor.py`, which says what of the repository's GitHub set-up is missing and where to fix it.
 - **opening**: the one run of the locked analysis on the fresh data.
 - **access gate**: the step of the study tool that fetches the fresh data at the opening, and nothing else does.
 - **signature**: the steward's decision on the finding, by merging a second pull request.
-- **act by a person**: the lock, the signature or a so what: one gesture, approving and merging a pull request an agent opened.
+- **act by a person**: what only a person does, tiered by consequence: the lock, the void and the signature are approvals of pull requests an agent opened, verified with GitHub; the so what and the knowledge acceptance are the person's word to the agent.
 - **the agent's route**: a request pushed to a branch `agent/...`, where the repository's GitHub App opens the pull request, so the App's bot is its author and a person's approval counts.
-- **standing**: how an act stands: `practice`, `merge found, people not verified`, or `verified` (for a so what given as a comment, `comment recorded, person not verified` in the middle).
+- **standing**: how an act stands: `practice`, `told the agent` (a steer or acceptance the agent recorded as told; it claims nothing about verification), `merge found, people not verified`, or `verified`.
+- **local mode**: a factory on one machine with no platform (`harness: local`): the person makes the lock, the signature and the void in a terminal of their own, and the acts ledger the agent's sandbox cannot write keeps them.
+- **acts ledger**: `acts/ledger.jsonl`, chained by hash, which a local act's command must be able to write.
+- **confirmed on this machine**: the standing of a local act the ledger holds; it claims nothing about anyone else verifying it.
+- **told the agent**: the standing of what the person told the agent and the agent recorded in their words, with the name it was given: exactly that, and nothing more.
+- **tiers**: what opens or spends fresh data or signs a finding needs a verified approval; what steers the work is the person's word to the agent.
+- **auto-merge**: GitHub merging a request once the person approves and the required checks pass, so the approval is the one gesture and the decision.
+- **waiting on your approval**: the required check before the approval: `action_required`, titled "Waiting on your approval: nothing is wrong".
+- **one scientist**: a repository with one person (`home.audience`, or CODEOWNERS or hub.yaml naming one): its scientist-facing words say "approved by you" and name no standing unless one does not check out.
 - **verification**: GitHub asked, wherever a standing is used or by `sf.py verify-acts`, whether an act is a merge people approved; a verification kept in the log is a note.
 - **awaiting verification**: a study whose signature is recorded and whose acts are not both verified; not signed.
 - **practice**: an act typed at a command line, for trying the tools; a practice study never closes as a signed finding.

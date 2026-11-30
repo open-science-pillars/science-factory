@@ -201,10 +201,11 @@ def selftest() -> int:
         x = _exploration_to_review(tmp, xw)
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"]]
         sw = [i for i in got if i["what"] == "so-what-wanted"]
-        check("a reviewed lead with no so what appears once, for a person, who tells the agent; the step is the agent's command that writes "
-              "their words up, with the path from the workspace and the lead's checksum",
+        check("a reviewed lead with no so what appears once, for a person, who tells the agent; the step is the agent's command that records "
+              "their words, standing told the agent, with the path from the workspace and the lead's checksum",
               len(sw) == 1 and sw[0]["who"] == "people" and "tells the coordinating agent" in sw[0]["next_step"]["do"]
-              and f"request-so-what --exploration explorations/X1 " in sw[0]["next_step"]["command"]
+              and "standing `told the agent`" in sw[0]["next_step"]["do"]
+              and f"told-the-agent --exploration explorations/X1 " in sw[0]["next_step"]["command"] and "--told-by" in sw[0]["next_step"]["command"]
               and f"--read-lead {sf.sha_file(x.d / 'lead.json')}" in sw[0]["next_step"]["command"] and len(got) == 1)
         (xw / TRACKING).write_text("explorations/X1: 14\n")
         w = waiting([xw], sf.FACTORY)
@@ -239,11 +240,15 @@ def selftest() -> int:
                                   read_lead=sf.sha_file(y.d / "lead.json"), local_practice=True))
         check("and leaves once the expert answers", not [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"] if gr["path"] == "explorations/X2"])
 
-        # the so what as a pull request: written up and not merged; merged and not verified
+        # the so what as a pull request, for a group whose definition says `route: pull-request`: written up and not merged; merged and not verified
+        prf = tmp / "factory-pr"
+        shutil.copytree(sf.FACTORY, prf)
+        (prf / "factory.yaml").write_text((prf / "factory.yaml").read_text().replace("    route: told-the-agent ", "    route: pull-request   "))
         z = _exploration_to_review(tmp, xw, "X4")
         zl = sf.sha_file(z.d / "lead.json")
-        explore.cmd_request_so_what(z, XA(by="agent:coordinating-x", answer="worth-confirming", in_words="Yes, test it on next year.", read_lead=zl))
-        mine = lambda: [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"] if gr["path"] == "explorations/X4"]  # noqa: E731
+        explore.cmd_request_so_what(z, XA(by="agent:coordinating-x", answer="worth-confirming", in_words="Yes, test it on next year.", read_lead=zl,
+                                          factory=str(prf)))
+        mine = lambda: [i for gr in waiting([xw], prf)["groups"] for i in gr["items"] if gr["path"] == "explorations/X4"]  # noqa: E731
         got = mine()
         check("a so what written up from a person's words and not merged appears once, for the person, in place of the so what wanted, "
               "pointing at the request's evidence", [i["what"] for i in got] == ["so-what-request-not-merged"] and got[0]["who"] == "people"
@@ -275,6 +280,11 @@ def selftest() -> int:
         check("a drafted page appears once, under the exploration it was drafted from, for a steward, since the time it was drafted",
               len(got) == 1 and got[0][0] == "explorations/X1" and got[0][1]["since"] == "2026-11-20T00:00:00Z"
               and got[0][1]["details"]["page"] == "knowledge-queue/pages/a-pitfall.md")
+        pr_got = [i for gr in waiting([xw], prf)["groups"] for i in gr["items"] if i["what"] == "draft-awaiting-the-steward"]
+        check("the steward tells the agent whether to accept it: the step is the agent's command that records their word (told-the-agent), "
+              "or, where the definition takes the acceptance as a pull request, the one that writes the request",
+              "knowledge.py told-the-agent --queue knowledge-queue --wiki WIKI --page pages/a-pitfall.md" in got[0][1]["next_step"]["command"]
+              and "accepted, not signed" in got[0][1]["next_step"]["do"] and "request-acceptance" in pr_got[0]["next_step"]["command"])
         w = waiting([xw], sf.FACTORY)
         check("the oldest group comes first", [gr["path"] for gr in w["groups"]][0] == "explorations/X1")
         page.unlink()

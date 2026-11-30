@@ -103,9 +103,9 @@ def selftest() -> int:
               "## What this change does to the definition" in body and "The definition's version goes from" in body
               and "agents/review/agent.md" in body and "**0.90.0**" in body and "Definition 0.90.0: a change upstream." in body
               and "`procedure.platform.repository` stays \"owner/my-science\"" in body and "**valid**" in body)
-        check("the description begins with the layered top every request has, readable on a phone, the recommendation labelled as the "
+        check("the description begins with the layered top every request has, readable in thirty seconds, the recommendation labelled as the "
               "update tool's reading of its own check, since the workflow, not an agent, ran it",
-              body.startswith("# Update the factory from ") and not sf.common.phone_problems(body)
+              body.startswith("# Update the factory from ") and not sf.common.top_problems(body)
               and "**Approve and merge** (the update tool's reading, not a person's decision)" in sf.common.thirty_seconds(body)
               and "## What the update tool recommends, and why" in body)
         check("the work tree is clean after the update: everything is in one commit on the branch", not g(plain_repo, "status", "--porcelain").stdout.strip())
@@ -128,7 +128,7 @@ def selftest() -> int:
         old_text = old_text.replace("      route: pull-request\n      shows: [the question, what the opening showed",
                                     "      route: pull-request\n" + as_act + "      shows: [the question, what the opening showed", 1)
         # a copy of that time had a so what that was a comment, with no fallback (the so what as a pull request came in 0.39.0)
-        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: pull-request ")) + "\n"
+        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: told-the-agent ")) + "\n"
         old_text = old_text.replace(so_route, "    route: comment\n" + "".join(ln + "\n" for ln in plat_lines if ln.lstrip().startswith(("harness:", "repository:"))), 1)
         old_text = "".join(ln for ln in old_text.splitlines(keepends=True) if not ln.startswith("    fallback: "))
         old_text = set_version(old_text, "0.80.0")

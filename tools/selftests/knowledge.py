@@ -296,6 +296,35 @@ def selftest(checker: Path | None) -> int:
         ok("A7-03: a Signed-by line in plain text after a closed <pre> block and code spans still signs a stable page",
            sig4["signed-after-pre.md"] == (True, ["human:throwaway-placeholder"]))
 
+        # the steward's acceptance told to the agent: the pages enter the wiki accepted, and are not signed
+        tq, tw = tmp / "queue-told", tmp / "wiki-told"
+        (tq / "gotchas").mkdir(parents=True), tw.mkdir()
+        (tw / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the wiki\n')
+        (tq / "gotchas" / "degraded.md").write_text("---\n" + yaml.safe_dump(base, sort_keys=False) + "---\n\n# " + base["title"] + "\n\nSeen while "
+                                                    "exploring.[^look]\n\n" + who + "\n\n[^look]: the look\n")
+        ta = lambda **kw: argparse.Namespace(**{"queue": str(tq), "wiki": str(tw), "by": "agent:coordinating", "model": "test", "page": ["gotchas/degraded.md"],  # noqa: E731
+                                                "told_by": "Sam Steward", "in_words": "Yes, put that one in the wiki.", "factory": None,
+                                                "recommend": "merge", "why": "It passes the queue's rules.", "asked": None, **kw})
+        ok("an acceptance told to the agent is recorded only by an agent, with the name it was given in words and the steward's words; "
+           "otherwise nothing enters the wiki", _refuses(cmd_told_the_agent, ta(by="human:throwaway-placeholder"))
+           and _refuses(cmd_told_the_agent, ta(told_by="human:steward")) and _refuses(cmd_told_the_agent, ta(in_words="yes"))
+           and _refuses(cmd_told_the_agent, ta(model=None)) and not (tw / "gotchas").exists())
+        ok("where the acceptance is the steward's word to the agent (the shipped definition), a request for a pull request is refused",
+           _refuses(cmd_request_acceptance, ta()) and not (tq / "acceptance-request").exists())
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_told_the_agent(ta())
+        tp = tw / "gotchas" / "degraded.md"
+        tfm = front_matter(tp)[0] if tp.is_file() else {}
+        ok("told to the agent, the page moves into the wiki at status accepted, with an event standing `told the agent` naming who the agent "
+           "was told by and their words; it is not signed, and the queue's log records the acceptance by that route",
+           tp.is_file() and not (tq / "gotchas" / "degraded.md").exists() and tfm.get("status") == "accepted"
+           and tfm["verified"][-1]["standing"] == "told the agent" and tfm["verified"][-1]["told_by"] == "Sam Steward"
+           and signed_by(*front_matter(tp)) == (False, [])
+           and Queue(tq).events()[-1]["data"]["route"] == "told-the-agent")
+        tf = next(c for c in about("Where do passes flagged degraded sit, by stage?", [tw]) if c["path"].endswith("degraded.md"))
+        ok("about shows such a page as accepted and not signed, told the agent by the name given: never as established",
+           not tf["signed"] and "ACCEPTED, NOT SIGNED" in trust(tf) and "Sam Steward" in trust(tf) and "told the agent" in trust(tf))
+
         def parses(words: list) -> bool:
             try:
                 with contextlib.redirect_stderr(io.StringIO()):

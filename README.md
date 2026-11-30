@@ -24,7 +24,7 @@ You say what you want to know and what you have already looked at. An agent expl
 
 ## Where to go next
 
-**A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: you ask Claude, answer its questions, and approve and merge the pull requests its agents open; what each pull request asks you; the three standings; what you set up once; where to look when something waits.
+**A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: you ask Claude, answer its questions, tell it what you think of what it found, and approve the few pull requests that cannot be undone; what each asks you; how your decisions stand; working on one machine; what you set up once; where to look when something waits.
 
 For agents and maintainers, the reference, in this order:
 
