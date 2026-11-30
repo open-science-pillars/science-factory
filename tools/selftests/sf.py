@@ -317,12 +317,25 @@ def _selftest_local(tmp: Path, check) -> None:
               and study.last("study.closed")["data"].get("local") is True)
         # a system trial in local mode: both acts confirmed on this machine, the sealed answer right, it closes as accepted, marked local
         trial_plan = json.loads(json.dumps(PLAN))
-        trial_plan.update(study_kind="system_trial")
+        trial_plan.update(study_kind="system_trial", question="In the blind test case, is the gain that was put in within five percent of one?")
         trial_plan["data"]["held_out"]["pair"] = "a blind test case"
         trial = _fresh(ws / "studies", "LOCAL-TRIAL", plan=trial_plan)
         cmd_test(trial, A(what="known-answers", by="agent:analysis"))
         cmd_test(trial, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(trial, A(by="agent:coordinating", factory=str(lf)))
+        guide = dict(asked=["What difference would matter to you?=The sealed answer, exactly: this is a system trial."], factory=str(lf))
+        long_why = ("The known-answer tests, the working data and the rehearsal of the opening path all passed on exactly this plan "
+                    "and this code, with nothing left open.")
+        too_long = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why=long_why, **guide))
+        counted = re.search(r"it takes (\d+) words, and may take 150; `--why` takes (\d+) of them: say it in (\d+) or fewer", too_long)
+        check("local mode: a lock request over the thirty seconds' limit is refused with the words it takes, the words it may take, and "
+              "how many words `--why` may have; nothing is written",
+              bool(counted) and int(counted.group(2)) == len(long_why.split())
+              and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "lock-request").exists())
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            fits = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
+        check("local mode: FIRST-STUDY's lock request, its `--why` and its answer word for word, fits the thirty seconds",
+              fits == "" and "lock request written" in said.getvalue())
         cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
         cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
@@ -338,6 +351,48 @@ def _selftest_local(tmp: Path, check) -> None:
               "as `system-trial-accepted`, marked local (and not before its verdict)",
               "verdict" in no_verdict and accepted == "" and trial.last("study.closed")["data"].get("outcome") == "system-trial-accepted"
               and trial.last("study.closed")["data"].get("local") is True)
+        # a random set aside in local mode: drawn from a value the local lock made outside the agent's sandbox, kept in the ledger
+        fd = fresh_tool()
+        meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
+            {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
+            for i in range(1, 11) for y in (2030, 2031)]})
+        rp = ws / "studies" / "LOCAL-RANDOM-fresh-data.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the lock", why="many similar sites", unfair="neighbouring sites share weather",
+                            studies=str(ws / "studies"), out=str(rp), kind="random", fraction=0.3))
+        rplan = json.loads(json.dumps(PLAN))
+        rplan["data"]["held_out"]["fresh_data"] = "../LOCAL-RANDOM-fresh-data.yaml"
+        rs = _fresh(ws / "studies", "LOCAL-RANDOM", plan=rplan)
+        cmd_test(rs, A(what="known-answers", by="agent:analysis"))
+        cmd_test(rs, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
+        asked_words = (rs.d / "lock-request" / "EVIDENCE.md").read_text()
+        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+        rlocks = lambda: [json.loads(ln) for ln in ledger.read_text().splitlines()  # noqa: E731
+                          if json.loads(ln)["study"] == "LOCAL-RANDOM" and json.loads(ln)["act"] == "lock.recorded"]
+        first_entry = rlocks()[0]
+        value = str((first_entry.get("random_set_aside") or {}).get("value"))
+        check("local mode: a lock of a plan with a random set aside makes a random value outside the agent's sandbox and keeps it in the "
+              "ledger entry of the lock, and the lock request says the members are drawn from it",
+              bool(re.fullmatch(r"[0-9a-f]{64}", value)) and value not in json.dumps(rs.events())
+              and "a random value the local lock makes on this machine" in asked_words and "merge commit GitHub creates" not in asked_words)
+        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
+        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+        second_entry = rlocks()[-1]
+        check("local mode: a second local lock of the same study is recorded in the ledger, and makes no new value: the draw stays the "
+              "first local lock's, so locking again does not draw again",
+              len(rlocks()) == 2 and (second_entry.get("random_set_aside") or {}).get("value") is None
+              and (second_entry.get("random_set_aside") or {}).get("drawn_from_entry") == first_entry["hash"])
+        cmd_open_held_out(rs, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        drawn = (rs.last("opening.started") or {"data": {}})["data"].get("random_draw") or {}
+        again = fd.draw_at_the_local_lock(fd.load(rp), value, sha_file(rp)) if hasattr(fd, "draw_at_the_local_lock") else {}
+        remarks = " ".join(check_log(rs)["remarks"])
+        check("local mode: the opening draws the random set aside once, from the first local lock's value in the ledger, labelled with the "
+              "lock's standing (`confirmed on this machine`), never practice and not one that could be chosen; it names both locks, and "
+              "anybody can draw the members again from the value it records",
+              drawn.get("members") == again.get("members") and len(drawn.get("members") or []) == 3 and drawn.get("could_be_chosen") is False
+              and "practice" not in drawn and drawn.get("standing") == want and drawn.get("local_value") == value
+              and drawn.get("ledger_entry") == first_entry["hash"] and drawn.get("local_locks_of_this_study") == 2
+              and "confirmed on this machine" in remarks and "could be chosen" not in remarks and "2 local locks" in remarks)
         text = ledger.read_text().splitlines()
         signed_at = study.last("signature.recorded")["hash"]
         ledger.write_text("\n".join(ln.replace(person, "human:someone-else") if json.loads(ln)["event"]["hash"] == signed_at else ln
