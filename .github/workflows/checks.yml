@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 # setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
-# every step runs with it unset, so uv uses its own folder.
+# every step runs with it unset, so uv uses its own folder. On the macOS runner `env` is BSD's, which takes -u as well.
 defaults:
   run:
     shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
@@ -56,8 +56,9 @@ jobs:
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The exploring tool, the fresh-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
+      - name: The fence, the exploring tool, the fresh-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
         run: |
+          uv run --no-config tools/fence.py --selftest
           uv run --no-config tools/explore.py selftest
           uv run --no-config tools/knowledge.py selftest
           uv run --no-config tools/wiki_server.py --selftest
@@ -116,3 +117,35 @@ jobs:
         run: |
           uv venv "$RUNNER_TEMP/py" && uv pip install --python "$RUNNER_TEMP/py/bin/python" pyyaml
           UV_NATIVE_TLS= "$RUNNER_TEMP/py/bin/python" examples/stand-alone/run.py --remove
+
+  macos:
+    # The Seatbelt backend of tools/fence.py runs for real only here (docs/WHAT-IS-ENFORCED.md, rows 2.11 to 2.13): the fence's
+    # self-test (the profiles' text; a write outside the scratch folder, by the script and by a process it starts; the tools'
+    # folder; the network; the ledger read and not written from the agent's profile, and written outside it), the local
+    # launcher's, the study tool's (`sf.py lock --local` refused inside the agent's sandbox, and every plan's command run
+    # under Seatbelt) and the stand-alone example, whose looks and tests run under it. uv installs Python 3.13 here too.
+    name: on macOS, with Seatbelt
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
+      - name: This runner's macOS, its sandbox-exec, and `env -u` (the shell of every step)
+        run: |
+          sw_vers
+          test -x /usr/bin/sandbox-exec
+          env -u UV_PYTHON_INSTALL_DIR -u NO_SUCH_VARIABLE true
+      - name: The fence tests itself, with Seatbelt
+        run: uv run --no-config tools/fence.py --selftest
+      - name: The local harness's launcher tests itself
+        run: uv run --no-config factory/harnesses/local/sandboxed.py --selftest
+      - name: The study tool tests itself
+        run: uv run --no-config tools/sf.py selftest
+      - name: The stand-alone example, end to end, in a scratch folder
+        run: uv run --no-config examples/stand-alone/run.py
+      - name: Nothing was left in the repository, and nothing wrote bytecode beside the tools or the definition
+        run: |
+          test -z "$(git status --porcelain)"
+          test -z "$(find . -name __pycache__ -not -path './.git/*')"

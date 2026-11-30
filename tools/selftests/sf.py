@@ -222,19 +222,29 @@ def _selftest_local(tmp: Path, check) -> None:
               and "--local" in _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(lf)))
               and not study.last("lock.recorded") and not ledger.exists())
         guard = fence.ledger_guard()
+        if guard["kernel"]:  # the command a person types, started the way the local harness starts the agent's session
+            cmd, why = fence.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "lock", "--study", str(study.d), "--by", person,
+                                                          "--local", "--factory", str(lf)])
+            done = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=str(ws))
+            check(f"local mode: `sf.py lock --local` started inside the agent's sandbox ({guard['backend']}) is refused, and nothing is "
+                  "recorded", why is None and done.returncode != 0 and "running inside the agent's sandbox" in done.stdout + done.stderr
+                  and not Study(study.d).last("lock.recorded") and not ledger.exists())
         r, w = os.pipe()
         pid = os.fork()
-        if pid == 0:  # a child that puts the agent's sandbox on itself, then tries the act
+        if pid == 0:  # a child that puts the agent's sandbox on itself, then tries the act (Landlock; Seatbelt starts a command under it)
             os.close(r)
             why = fence.deny_ledger(ws / "acts")
-            said = _refusal(cmd_lock, study, A(by=person, local=True, factory=str(lf)))
+            said = _refusal(cmd_lock, study, A(by=person, local=True, factory=str(lf))) if why is None else ""
             os.write(w, json.dumps({"why": why, "said": said}).encode())
             os._exit(0)
         os.close(w)
         with os.fdopen(r) as fh:
             inside = json.loads(fh.read() or "{}")
         os.waitpid(pid, 0)
-        if guard["kernel"]:
+        if guard["backend"] == fence.SEATBELT:
+            check("local mode: Seatbelt is not put on inside a running process, and says so (the launcher starts the session under it)",
+                  "sandbox-exec" in str(inside.get("why")) and not study.last("lock.recorded") and not ledger.exists())
+        elif guard["kernel"]:
             check("local mode: from inside a Landlock sandbox that denies the ledger's folder, the act is refused and nothing is recorded",
                   inside.get("why") is None and "running inside the agent's sandbox" in inside.get("said", "")
                   and not study.last("lock.recorded") and not ledger.exists())
@@ -251,6 +261,9 @@ def _selftest_local(tmp: Path, check) -> None:
               lock_e["data"]["route"] == LOCAL and ledger.is_file() and json.loads(ledger.read_text().splitlines()[-1])["event"]["hash"] == lock_e["hash"]
               and status["acts"]["lock"]["standing"] == want and "LOCAL" in status["acts"]["lock"]["note"]
               and "on this machine" in status["in_plain_words"][0])
+        check("local mode: status names the kernel backend that kept the agent's sandbox when the act was made, or none",
+              status["acts"]["lock"]["sandbox"] == (SANDBOX_NAMES[guard["backend"]] if guard["kernel"] else None)
+              and (SANDBOX_NAMES[guard["backend"]] in status["acts"]["lock"]["note"] if guard["kernel"] else True))
         if not guard["kernel"]:
             check("local mode: with no kernel backend the standing says the agent's sandbox is not enforced by the kernel here",
                   "not enforced by the kernel" in status["acts"]["lock"]["standing"])
@@ -980,7 +993,7 @@ def _selftest_bytecode(tmp: Path, check) -> None:
 def _selftest_step_reach(tmp: Path, check) -> None:
     """A7-02: a plan's test on working data read a file of its own held-out window, and the tools, because every file the plan
     names was given to it, and a bound script's whole folder. Made here as the attack made it, in a throwaway folder."""
-    kernel = bool(fence.landlock())
+    kernel = bool(fence.backend())
     shared = tmp / "shared"
     shared.mkdir()
     (shared / "helper.py").write_text("WORD = 'helped'\n")
@@ -1036,7 +1049,7 @@ def _selftest_fence_and_acts(tmp: Path, check) -> None:
     import time
     global PLATFORM_CALL, FACTORY, STAND_INS_COUNT
     person = "human:throwaway-placeholder"
-    kernel = bool(fence.landlock())
+    kernel = bool(fence.backend())
     have_git = bool(shutil.which("git"))
 
     def plan_with(change) -> dict:
@@ -2440,13 +2453,13 @@ def selftest() -> int:
         with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
         got = json.loads((study.d / "receipts" / "working-data.json").read_text())
         recorded = study.last("test.run")["data"]["env_names"]
-        allowed = lambda n: n in given_names()  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
+        allowed = lambda n: n in given_names() or n in fence.OS_ADDED_NAMES  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
         check("a command the tool runs is given a short list of variables and nothing else: a token, a secret key and a library path "
               "in the caller's environment do not arrive",
               all(allowed(n) for n in got["names"]) and got["token_sha"] is None and "PATH" in got["names"]
               and not {"EARTHDATA_TOKEN", "AWS_SECRET_ACCESS_KEY", "LD_LIBRARY_PATH", "BASH_ENV", "UV_NO_PROGRESS"} & set(got["names"]))
         check("the event of a test records the names its command was given, and they are the names the command saw",
-              set(recorded) - {"LC_CTYPE"} == set(got["names"]) - {"LC_CTYPE"} and "EARTHDATA_TOKEN" not in recorded)
+              set(recorded) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} == set(got["names"]) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} and "EARTHDATA_TOKEN" not in recorded)
         passing = with_plan(lambda p: p["tests"]["working-data"].update(
             command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"], passes_environment=["EARTHDATA_TOKEN"]))
         study = _fresh(tmp, "e-passes", plan=passing)

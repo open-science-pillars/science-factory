@@ -19,9 +19,9 @@ ledger:
 holds:
   - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py lock, signature and void-unread with --local)"
   - "that an act stands `confirmed on this machine` only while the ledger holds its entry, chained by hash, naming the act's event in the study log by sequence and hash"
-  - "that, where the kernel has a backend (Landlock on Linux), a session started by sandboxed.py cannot write the ledger's folder (tools/fence.py, deny_ledger)"
+  - "that, where the kernel has a backend (Landlock on Linux, Seatbelt on macOS), a session started by sandboxed.py cannot write the ledger's folder (tools/fence.py, ledger_command)"
 by_instruction_only:
   - "that the agent's session was started by sandboxed.py, or under the rendered Claude Code settings: a session started some other way can write the ledger, and an act it typed would read as the person's"
   - "that whoever types the command in a terminal outside the sandbox is the person named: on one machine the person with that shell is taken as the person"
   - "that the history was not rewritten: a local repository can be rewritten unless the lock's checksum was posted elsewhere (a remote, OSF)"
-  - "on macOS, Windows or a Linux without Landlock: no kernel backend; the claude-code settings are the only guard (macOS's sandbox is the next backend)"
+  - "on Windows or a Linux without Landlock: no kernel backend; the claude-code settings are the only guard"

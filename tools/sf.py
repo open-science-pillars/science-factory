@@ -961,7 +961,9 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
             now_ = live_for(live, e) or local_answer(study, e)
             out[name] = {"route": LOCAL, "standing": now_["standing"], "made_by": e["actor"], "ledger": now_["ledger"],
                          "approved_by": [e["actor"].partition(":")[2]], "problems": now_["problems"],
-                         "note": ("LOCAL: made on this machine by a process that could write the acts ledger, outside the agent's sandbox; "
+                         "sandbox": now_.get("sandbox"),
+                         "note": ("LOCAL: made on this machine by a process that could write the acts ledger, outside the agent's sandbox"
+                                  + (f" (kept by the kernel: {now_['sandbox']})" if now_.get("sandbox") else "") + "; "
                                   "it opens fresh data and signs a local finding here, and claims nothing about anyone else verifying it"
                                   if now_["standing"] in LOCAL_CONFIRMED else
                                   "LOCAL, NOT IN THE LEDGER: the study log says this act was made here, and this machine's ledger does not hold "

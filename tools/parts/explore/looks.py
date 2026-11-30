@@ -98,9 +98,9 @@ def place(x: Exploration, src: Path, taken: dict, prefix: str = "") -> str:
 fence = sf.fence  # how a script the tools do not trust is run (tools/fence.py); the study tool runs a plan's commands the same way
 
 
-def landlock() -> int:
-    """The version of the kernel's Landlock this machine has, or 0."""
-    return fence.landlock()
+def landlock() -> str | None:
+    """The kernel fence this machine has (`fence.backend`: landlock on Linux, seatbelt on macOS), or None. Named for the first."""
+    return fence.backend()
 
 
 def children() -> list:

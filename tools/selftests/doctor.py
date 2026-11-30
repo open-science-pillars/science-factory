@@ -127,7 +127,10 @@ def selftest() -> int:
            "kernel backend is here (\"not enforced by the kernel\" where not), and with all set has nothing missing but that",
            "local mode: the acts are made on this machine" in lfound and "may be written by others than you" in lfound
            and "Claude Code settings that deny the agent writes to the ledger are not rendered" in lfound and "workflow" not in lfound
-           and [f["what"] for f in lgood if f["state"] != "ok"] == ([] if kernel else [neighbour("fence").NO_KERNEL_GUARD]))
+           and [f["what"] for f in lgood if f["state"] != "ok"] == ([] if kernel else [neighbour("fence").NO_KERNEL_GUARD, NO_LOOK_FENCE]))
+        ok("local mode: it names the kernel fence of looks and a plan's commands here (Landlock, Seatbelt) or says there is none",
+           (f"ok: a look and a plan's command run inside the kernel fence here: {LOOK_FENCES[neighbour('fence').backend()]}" in lfound) if kernel
+           else f"MISSING: {NO_LOOK_FENCE}" in lfound)
         ok("the token is used for the answers and nothing asks a host other than api.github.com", API == "https://api.github.com"
            and all(p.startswith("/") for p in answers().asked))
     for name, passed in results:

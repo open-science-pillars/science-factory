@@ -113,8 +113,14 @@ if __name__ == "__main__":
             _pp = os.getppid()
             _words = open(f"/proc/{_pp}/cmdline", "rb").read().decode(errors="replace").split("\0")
             _by_uv = os.path.basename(os.readlink(f"/proc/{_pp}/exe")) == "uv" or os.path.basename(_words[0]) == "uv"
-        except OSError:
-            _words, _by_uv = [], bool(os.environ.get("UV"))
+        except OSError:  # no /proc (macOS): ask ps for the parent's command line; UV in the environment only when ps cannot say
+            try:
+                import subprocess as _sp
+                _line = _sp.run(["/bin/ps", "-o", "command=", "-p", str(_pp)], capture_output=True, text=True, timeout=10).stdout.strip()
+            except Exception:  # noqa: BLE001  ps missing or slow: fall back below
+                _line = ""
+            _words = _line.split()
+            _by_uv = (os.path.basename(_words[0]) == "uv") if _words else bool(os.environ.get("UV"))
         if not _by_uv or "--no-config" in _words or os.environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
             return None
         found = []

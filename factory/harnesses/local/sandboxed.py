@@ -8,11 +8,12 @@
   sandboxed.py [--repo DIR] -- COMMAND [ARGS...]    for example: sandboxed.py -- claude
   sandboxed.py --selftest
 
-It puts the ledger's guard on for this process (tools/fence.py, `deny_ledger`: read and run anything, write anything but the
-ledger's folder, acts/ at the repository's top) and then becomes COMMAND, so the session and everything it starts can read
-the ledger and never write it. The act commands (`sf.py lock --local` and the like) refuse unless they can write the ledger,
-so none of them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts
-the command all the same: then the rendered Claude Code settings are the only guard, and every local standing says so.
+It becomes COMMAND with the ledger's guard on (tools/fence.py, `ledger_command`: read and run anything, write anything but the
+ledger's folder, acts/ at the repository's top), so the session and everything it starts can read the ledger and never write
+it. The guard is the kernel's: Landlock on Linux, Seatbelt on macOS (sandbox-exec with a profile that denies writing the
+ledger's folder). The act commands (`sf.py lock --local` and the like) refuse unless they can write the ledger, so none of
+them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts the command
+all the same: then the rendered Claude Code settings are the only guard, and every local standing says so.
 """
 import sys
 
@@ -48,10 +49,11 @@ def main(argv: list) -> int:
         print("usage: sandboxed.py [--repo DIR] -- COMMAND [ARGS...]", file=sys.stderr)
         return 2
     fence = neighbour("fence")
-    why = fence.deny_ledger(ledger_dir(repo))
+    command, why = fence.ledger_command(ledger_dir(repo), argv[1:])
     print("sandboxed: " + (f"NOT ENFORCED BY THE KERNEL: {why}" if why else fence.ledger_guard()["words"]) + f"; the ledger: {ledger_dir(repo)}",
           file=sys.stderr)
-    os.execvp(argv[1], argv[1:])
+    sys.stderr.flush()
+    os.execvp(command[0], command)
 
 
 def selftest() -> int:
@@ -67,9 +69,11 @@ def selftest() -> int:
                  "    except PermissionError:\n        print(what, 'denied')\n    print(open(sys.argv[1]).read() == '', 'read')\n")
         done = subprocess.run([sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "--repo", str(repo), "--", sys.executable, "-I", "-c", probe,
                                str(ledger), str(repo / "studies" / "log.jsonl")], capture_output=True, text=True)
-        if fence.ledger_guard()["kernel"]:
-            results.append(("inside the sandbox the session can read the ledger and cannot write it, and can write a study",
-                            "ledger denied" in done.stdout and "study written" in done.stdout and "True read" in done.stdout))
+        guard = fence.ledger_guard()
+        if guard["kernel"]:
+            results.append((f"inside the sandbox ({guard['backend']}) the session can read the ledger and cannot write it, and can write a study",
+                            "ledger denied" in done.stdout and "study written" in done.stdout and "True read" in done.stdout
+                            and guard["words"] in done.stderr))
         else:
             results.append(("with no kernel backend the launcher says so and starts the command, which can write the ledger",
                             "NOT ENFORCED BY THE KERNEL" in done.stderr and "ledger written" in done.stdout))

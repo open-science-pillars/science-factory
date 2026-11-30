@@ -103,6 +103,12 @@ def covers(lines: list, path: str) -> list:
     return found
 
 
+LOOK_FENCES = {"landlock": "Landlock (Linux), which keeps them to their scratch folder and what they are given to read",
+               "seatbelt": "Seatbelt (macOS, through sandbox-exec), which keeps them to their scratch folder and what they are given to "
+                           "read, and from the network"}
+NO_LOOK_FENCE = "a look and a plan's command run `scratch-only` here: no kernel fence keeps them from what they should not open"
+
+
 def local_mode(repo: Path, spec: dict, say, out: list) -> list:
     """Local mode (factory/harnesses/local/): no platform is asked. The ledger's folder is the person's alone, the kernel backend that
     keeps the agent's sandbox from writing it is here or not, and the Claude Code settings that deny it are rendered."""
@@ -118,8 +124,13 @@ def local_mode(repo: Path, spec: dict, say, out: list) -> list:
     if guard["kernel"]:
         say("ok", guard["words"])
     else:
-        say("missing", guard["words"], "start the agent's session on a machine with a kernel backend (Landlock on Linux; macOS's sandbox is the next "
-            "backend); until then every local standing says so")
+        say("missing", guard["words"], "start the agent's session on a machine with a kernel backend (Landlock on Linux, Seatbelt on macOS); "
+            "until then every local standing says so")
+    chosen = fence.backend()
+    if chosen:
+        say("ok", f"a look and a plan's command run inside the kernel fence here: {LOOK_FENCES[chosen]}")
+    else:
+        say("missing", NO_LOOK_FENCE, "run looks and studies on Linux with Landlock or on macOS; here every receipt says `scratch-only`")
     folder = (repo / rel).parent
     if not folder.exists():
         say("ok", f"the ledger's folder {folder.name}/ is not there yet: the first act makes it")
