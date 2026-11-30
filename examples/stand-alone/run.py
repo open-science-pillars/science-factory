@@ -270,7 +270,7 @@ def main() -> int:
 
         asked = waiting_for("so-what-wanted", "explorations/EXPLORATION-A")
         step("what waits on a person (tools/waiting.py) lists the reviewed lead once, for a person's so what, with the command the agent runs "
-             "to write up their words", len(asked) == 1 and asked[0]["who"] == "people" and f"--read-lead {lead_read()}" in asked[0]["next_step"]["command"])
+             "to record their words", len(asked) == 1 and asked[0]["who"] == "people" and f"--read-lead {lead_read()}" in asked[0]["next_step"]["command"])
         # the person's so what: is the reviewed lead worth confirming? An agent drafts the question; only a person answers
         step("the exploration cannot end as a lead before a person has said the reviewed lead is worth confirming",
              "worth confirming" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2))
@@ -284,21 +284,20 @@ def main() -> int:
              "What would make it unremarkable" in (x / "so-what" / "QUESTION-001.md").read_text()
              and "a person's answer" in tool("explore.py", "so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--read-lead", lead_read(),
                                               "--local-practice", expect=2))
-        said_req = tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "try-instead", "--direction",
-                        "look at the low end of the record, where the degraded readings sit", "--in-words",
-                        "Before anything else, look at the low end of the record, where the degraded readings sit.", "--read-lead", lead_read(),
-                        "--recommend", "merge", "--why", "These are the person's words, and the reviewer's holes are about the low end they want looked at.",
-                        "--asked", "Which part of the record do you trust least?=The low end, where the degraded readings sit.")
-        step("on GitHub the person tells the agent and the agent writes it up: request-so-what writes a request a person approves and merges, "
-             "records nothing as decided, and prints the agent's route with paths from the workspace",
-             (x / "so-what-request" / "EVIDENCE.md").is_file() and "git switch -c agent/so-what-EXPLORATION-A" in said_req
-             and len(waiting_for("so-what-request-not-merged", "explorations/EXPLORATION-A")) == 1
-             and "matches the files" in tool("explore.py", "check-request", *E))
+        step("this factory takes the so what as the person's word to the agent, so no pull request is written for it",
+             "told-the-agent" in tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--in-words",
+                                      "Yes, test it.", "--read-lead", lead_read(), "--recommend", "merge", "--why", "They said so.", expect=2)
+             and not (x / "so-what-request").exists())
         person = "human:throwaway-placeholder"  # nobody: a name for a scratch folder, typed here and nowhere that is kept
-        step("typed at a command line, a person's so what is refused unless it says it is practice: on GitHub it is the merge of their pull request",
+        step("typed at a command line, a person's so what is refused unless it says it is practice: it is their word to the agent",
              "--local-practice" in tool("explore.py", "so-what", *E, "--by", person, "--answer", "worth-confirming", "--read-lead", lead_read(), expect=2))
-        tool("explore.py", "so-what", *E, "--by", person, "--answer", "try-instead", "--direction", "look at the low end of the record, where the degraded readings sit",
-             "--read-lead", lead_read(), "--local-practice")
+        said_told = tool("explore.py", "told-the-agent", *E, "--by", coordinator, "--told-by", "a scientist", "--answer", "try-instead", "--direction",
+                         "look at the low end of the record, where the degraded readings sit", "--in-words",
+                         "Before anything else, look at the low end of the record, where the degraded readings sit.", "--read-lead", lead_read())
+        step("the person tells the agent and the agent records their words, with the name it was given, standing `told the agent`: nothing for "
+             "them to approve, and status says it plainly",
+             "standing `told the agent`" in said_told and (lambda st: st["so_whats"][-1]["standing"] == "told the agent"
+                                                            and "by a scientist" in st["so_what"])(json.loads(tool("explore.py", "status", *E, answer=True))))
         step("try-instead sends the exploration back to exploring, with the person's direction as its next question",
              json.loads(tool("explore.py", "status", *E, answer=True))["next_question"].startswith("look at the low end"))
         step("the so what leaves the waiting list, and the direction waits there for an agent to pick it up",
@@ -377,7 +376,8 @@ def main() -> int:
                 "sources": [{"id": "look", "resource": "explorations/EXPLORATION-A/receipts/LOOK-002.json", "title": "the look with the screen"}]}
         said = tool("explore.py", "contribution", *E)
         step("the contribution statement of the lead says who did each kind of work, the agents with the model they declared, and what the log cannot show",
-             "| the so what | human:throwaway-placeholder (a person, by the name typed) | 2 |" in said and "| exploring | agent:analysis-a (an AI agent, the analysis role" in said
+             "| the so what | human:throwaway-placeholder (a person, by the name typed) | 1 |" in said and "| exploring | agent:analysis-a (an AI agent, the analysis role" in said
+             and "| the so what | a scientist (a person, by the name given to the agent, which recorded their words; standing: told the agent" in said
              and "What the logs cannot show" in said)
         who = json.loads((x / "contribution.json").read_text())["paragraph"]
         body = (f"\n# One degraded reading steers the gain\n\nSeen while exploring one year. With every reading the gain is {gain_all}; with degraded readings out it is {gain}.[^look]\n\n"
