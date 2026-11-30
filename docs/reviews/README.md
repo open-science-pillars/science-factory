@@ -6,6 +6,8 @@ The reviews and attacks made of this factory: each round in one line, and one li
 
 **Labels.** A label is the round's prefix and the label the round gave: `P1-S1` is the statistician's first finding in the first red team pass. The independent attacks are `R1-01` to `R1-12`, `R2-01` to `R2-14`, `R3-01` to `R3-05`, `R4-01` to `R4-15`, `R5-01` to `R5-11`, `R6-01` to `R6-22` and `R7-01` to `R7-10`, with the attacker's own label beside each; `DR-1` to `DR-4` were found while drawing the diagrams. A test named as a tool is its self-test (`uv run tools/<tool> selftest`, or `--selftest` for the scripts that take it), with the checks' names in quotes where they carry the attack's words; "none named" means the round named no test, and "none" that none applies.
 
+Several parts these rounds attacked were removed in definition 0.42.0 (the registry, extensions, judges, the comment and pull-request routes for the steers, the TLS stand-in, opening without verification): [WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why", says which and why.
+
 ## The rounds
 
 | Prefix | Round | When | Independent? | Found | Detail | Fixes tested by |
@@ -35,8 +37,10 @@ A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and a
 
 - **An independent look at what definition 0.42.0 removed** ([WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why"): that each removal is one the owner decided (items 19 to 24 of the owner's decisions), and that nothing the measure needs went with it: a plan locked before the fresh data, the data opened once, everything recorded and checkable, a person deciding what cannot be undone, and the agent kept from that decision by the sandbox and the deny rules `render.py` writes.
 - **The deny rules on a real Claude Code run**: `render.py` writes `disallowedTools` for each agent and `.claude/settings.json`; nothing has yet watched Claude Code refuse the reviewer a read of the analysis agent's account.
-- **A first act on GitHub**: a lock or a void approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 9 of `factory/harnesses/github/README.md`'s checklist is that run.
+- **A first act on GitHub**: a lock or a void approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 10 of `factory/harnesses/github/README.md`'s checklist is that run.
 - **A real model run** of the agents under the Claude Code harness (`factory/harnesses/claude-code/`).
+- **A first study in local mode on a Mac**, under Claude Code started by `sandboxed.py`, from the request to a signed local finding.
+- **Faults the documents pass at 0.43.0 found and left for the code**: `doctor.py` reports the rendered settings missing in local mode; a system trial in local mode cannot close as accepted; `sf.py status` still describes three standings; the local signature request's first line speaks of a pull request; `ask-so-what` says no agent records the answer; a random set aside in local mode is drawn from the lock's own record. Each is said where it matters in the pages.
 
 Each is an issue on GitHub, labelled `owed`, once the repository's labels are made (`factory/harnesses/github/README.md`).
 
@@ -52,8 +56,8 @@ What the first runs showed, in the first study repository's set-up (definition 0
 | G4 | `ask-so-what` wrote the exploration's absolute path, of the machine it ran on, into the question | Fixed: every path written for a person is from the top of the repository | `explore.py`: "G4" |
 | G5 | The report's deploy failed with a bare Not Found while Pages was off | Fixed: the job says to turn on GitHub Pages with the source GitHub Actions and skips the publishing without failing; the hub's page the same | `record_act.py`: "G5" |
 | G6 | Every pull request made from a session was the person's own, so the person could not approve it | The agent's route: the repository's GitHub App opens each request from a branch `agent/...` (`agent-requests.workflow.yml`), and the checklist says how a person makes the App. The commits are still pushed through the session's account | `record_act.py`: a request the App's bot authored passes the check |
-| G7 | The so-what job refused the owner's own comment: GitHub showed the job's token less membership than the session saw | Fixed: membership is GitHub's collaborator permission (write, maintain, admin), never `author_association` (row 1.48) | `explore.py`, `verify_acts.py`: "G7" |
-| G8 | Typing `so-what:` lines with a path and a checksum is plumbing a scientist should never see | This change: every act by a person is approving and merging a pull request an agent opened, the so what included (`explore.py request-so-what`); the comment stays as a fallback (row 1.24) | `record_act.py`, `explore.py`, `waiting.py`: the so-what request |
+| G7 | The so-what job refused the owner's own comment: GitHub showed the job's token less membership than the session saw | Fixed in 0.39.0; the comment route itself was removed in 0.41.0 | none now |
+| G8 | Typing `so-what:` lines with a path and a checksum is plumbing a scientist should never see | Then: the so what as a pull request. Since 0.42.0 the person tells the agent, which records their words (row 1.24); neither the comment nor the pull request remains | `explore.py`, `waiting.py`: the so what checks |
 
 ## WR: the first real run
 
