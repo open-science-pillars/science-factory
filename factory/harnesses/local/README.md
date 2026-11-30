@@ -1,6 +1,6 @@
 # The local harness: a science factory on one machine
 
-For a scientist who works alone, on one machine, with no platform. The steers (the so what, the acceptance of drafts) are told to the agent, as everywhere. The acts that open or spend fresh data or sign a finding (the lock, the void, the signature) are made by you, in a terminal of your own, and kept in a ledger the agent's sandbox can read and never write. The guarantee is the sandbox, not a ceremony: the act command refuses unless it can write the ledger, so an act that is there was made outside the agent's sandbox.
+For a scientist who works alone, on one machine (Linux or a Mac), with no platform. The steers (the so what, the acceptance of drafts) are told to the agent, as everywhere. The acts that open or spend fresh data or sign a finding (the lock, the void, the signature) are made by you, in a terminal of your own, and kept in a ledger the agent's sandbox can read and never write. The guarantee is the sandbox, not a ceremony: the act command refuses unless it can write the ledger, so an act that is there was made outside the agent's sandbox.
 
 ## Set up once
 
@@ -27,4 +27,4 @@ Each prints the act's checksum. Its standing is `confirmed on this machine`: it 
 
 ## Backends
 
-The ledger's guard is one small interface in `tools/fence.py` (`ledger_guard`, `deny_ledger`). Landlock, on Linux, is the one backend built. On macOS (whose sandbox is the next backend), Windows or an older Linux there is none yet: local acts still work, and the standing and the settings check say "the agent's sandbox is not enforced by the kernel here".
+The ledger's guard is one small interface in `tools/fence.py` (`ledger_guard`, `ledger_command`), and the kernel enforces it. On Linux it is Landlock. On a Mac it is Seatbelt, macOS's own sandbox: the launcher starts the session with `/usr/bin/sandbox-exec` and a profile that allows everything but writing the ledger's folder (and Apple events and `open`, by which a program outside the sandbox could be made to act); every process the session starts inherits it. The same backend fences each look and each command of a plan, and on a Mac also keeps them off the network, but for the opening's fetch. Apple calls `sandbox-exec` deprecated and still ships it. On Windows or an older Linux there is none: local acts still work, and the standing and the settings check say "the agent's sandbox is not enforced by the kernel here".

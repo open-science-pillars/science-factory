@@ -186,15 +186,15 @@ What keeps set-aside data out of a look, in four layers, and what does not.
   an environment the tool builds: a fixed short list, and nothing of the
   caller's (no UV_ variable, no certificate setting, no cache folder), so
   no variable can hand it a path or widen what it may open. On Linux with
-  Landlock (kernel 5.13 or later) the kernel keeps the script, and every
-  process it starts, from opening anything but that folder, the system's
-  own folders and its interpreter, and from writing anywhere but that
-  folder. The fence is tried before the script starts: a file put outside
+  Landlock (kernel 5.13 or later), and on macOS with Seatbelt, the kernel
+  keeps the script, and every process it starts, from opening anything but
+  that folder, the system's own folders and its interpreter, and from
+  writing anywhere but that folder; Seatbelt also keeps it off the network. The fence is tried before the script starts: a file put outside
   for the purpose, the exploration, its log, this tool and every set-aside
   path must be unreadable, and the tool's own environment and folder
   unwritable. The receipt records that trial and what the script could
-  read and write: `kernel`, or `scratch-only` with the reason. On a
-  machine that has Landlock, a fence that cannot be put up or does not
+  read and write: `kernel` (landlock or seatbelt), or `scratch-only` with
+  the reason. On a machine that has either, a fence that cannot be put up or does not
   hold is a refusal, never a look that runs without it. The exploration
   log is held for as long as the script runs; the study tool, this tool
   and the knowledge tool refuse a command with a running look or a plan's
@@ -345,7 +345,7 @@ PLACES_OF_THE_LAUNCHER = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR"
                           "UV_CONFIG_FILE", "UV_PYTHON", "UV_INSTALL_DIR")  # variables whose whole purpose is to name a path
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/proc", "/sys",
                   "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/run/systemd/resolve")
-CONFINED_BY_THE_KERNEL = "kernel"   # Landlock was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
+CONFINED_BY_THE_KERNEL = "kernel"   # the kernel fence (Landlock or Seatbelt) was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
 SCRATCH_ONLY = "scratch-only"       # no kernel fence here: the script ran in a scratch folder and could still open a path it built itself
 AFTER_END = ("note.resolved", "handed.over", "review.verdict", "method.promoted")
 LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
