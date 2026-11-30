@@ -379,8 +379,8 @@ def selftest() -> int:
         wj = doc(11).get("answer") or {}
         sw = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "so-what-wanted"]
         lk = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "lock-request-not-merged"]
-        check("waiting as JSON gives the so what wanted with the comment's lines, and the lock request with the GitHub page to open",
-              len(sw) == 1 and "exploration: explorations/X1" in sw[0]["next_step"]["do"]
+        check("waiting as JSON gives the so what wanted with the agent's command that writes up the person's words, and the lock request "
+              "with the GitHub page to open", len(sw) == 1 and "request-so-what --exploration explorations/X1 " in sw[0]["next_step"]["command"]
               and len(lk) == 1 and lk[0]["next_step"]["open"].startswith("https://github.com/") and "standings" in wj)
         check("status of an exploration is explore.py status's answer, with the so what wanted and the standings in the tools' words",
               same(json.dumps(doc(12).get("answer")), json.dumps(json.loads(said["x1"])))
