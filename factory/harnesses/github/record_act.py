@@ -324,6 +324,15 @@ def selftest(only: str | None = None) -> int:
             ok("the step after the recording asks the platform and records its answer under the platform's name: the lock is then verified",
                study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["lock"]["standing"] == sf.VERIFIED
                and sf.acts_report(study)["lock"]["approved_by"] == ["example-scientist"], R)
+            group_words = sf.stage_of(study, factory)["in_plain_words"]
+            (repo / ".github").mkdir(exist_ok=True)
+            (repo / ".github" / "CODEOWNERS").write_text("* @example-scientist\n")  # one person: the work tree only, never committed here
+            alone = sf.stage_of(study, factory)
+            (repo / ".github" / "CODEOWNERS").unlink()
+            ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified lock was \"approved by you\", "
+               "naming no standing, while the record keeps it in full; for a group it names the standing and who approved",
+               alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the lock: approved by you"
+               and alone["acts"]["lock"]["standing"] == sf.VERIFIED and group_words[0] == "the lock: verified, approved by example-scientist", R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of " + merge)
             sf.cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
             ok("with the lock recorded from the merge, committed, and confirmed by the platform when the opening asks, the held-out data is "
@@ -417,7 +426,7 @@ def selftest(only: str | None = None) -> int:
                "each answer leads to, below the layered top, which shows the answer and the words too",
                (lambda d: d.index("`worth-confirming`") < d.index(words) < d.index("## The lead") < d.index("## The review")
                 < d.index("## What each answer leads to"))(evidence[evidence.index("\n# The details"):])
-               and words in sf.common.five_minutes(evidence) and not sf.common.phone_problems(evidence)
+               and words in sf.common.five_minutes(evidence) and not sf.common.top_problems(evidence)
                and "1 looks were run and logged" in evidence and "No holes found in what it claims" in evidence, X)
             ok("it prints the agent's route with paths from the top of the repository, never a path of this machine",
                "git switch -c agent/so-what-X1" in printed.getvalue() and "git add -- explorations/X1" in printed.getvalue()
@@ -504,8 +513,8 @@ def selftest(only: str | None = None) -> int:
             sf.cmd_request_void(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
                                       asked=["Did the provider say it was down?=Yes, their status page did."]))
             v_text = (s2.d / "void-request" / "EVIDENCE.md").read_text()
-            ok("request-void writes a void request with the layered top, readable on a phone, and the person's answer under what they told the agent; "
-               "nothing is voided", not s2.last("opening.voided") and not sf.common.phone_problems(v_text)
+            ok("request-void writes a void request with the layered top, readable in thirty seconds, and the person's answer under what they told the agent; "
+               "nothing is voided", not s2.last("opening.voided") and not sf.common.top_problems(v_text)
                and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to void opening 1 of held-out" in v_text, VD)
             g("add", "-A"), g("commit", "-q", "-m", "Void request S2")
             v_head = sha()
@@ -535,8 +544,8 @@ def selftest(only: str | None = None) -> int:
                sf.acts_report(s2).get("lock", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 2
                and s2.last("opening.finished")["actor"] == "platform:github" and s2.last("opening.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.opening_report(s2, "held-out"))
-            ok("the opening report tells the person what came out, in the layered shape, readable on a phone",
-               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.phone_problems(rep) and "What the opening workflow recommends" in rep, VD)
+            ok("the opening report tells the person what came out, in the layered shape, readable in thirty seconds",
+               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.top_problems(rep) and "What the opening workflow recommends" in rep, VD)
 
             # ---- a knowledge acceptance, the same way: drafts in the queue, the agent's request, the steward's merge
             KA = "the knowledge acceptance"
@@ -559,8 +568,8 @@ def selftest(only: str | None = None) -> int:
                and not (queue / "acceptance-request").exists(), KA)
             kn.cmd_request_acceptance(ka())
             k_text = (queue / "acceptance-request" / "EVIDENCE.md").read_text()
-            ok("request-acceptance writes the layered top, readable on a phone, and nothing enters the wiki",
-               not (wiki / "gotchas").exists() and not sf.common.phone_problems(k_text) and "Passes flagged degraded sit at low stage" in sf.common.thirty_seconds(k_text), KA)
+            ok("request-acceptance writes the layered top, readable in thirty seconds, and nothing enters the wiki",
+               not (wiki / "gotchas").exists() and not sf.common.top_problems(k_text) and "Passes flagged degraded sit at low stage" in sf.common.thirty_seconds(k_text), KA)
             g("add", "-A"), g("commit", "-q", "-m", "Knowledge acceptance")
             k_head = sha()
             k_event = fixture("pull_request.opened.json", HEAD_SHA=k_head, BASE_SHA=sha("main"), HEAD_REF="agent/acceptance-queue", BASE_REF="main")

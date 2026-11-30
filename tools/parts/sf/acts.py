@@ -249,6 +249,17 @@ def repo_of(study: Study) -> Path | None:
     return Path(top.stdout.strip()).resolve() if top and top.returncode == 0 and top.stdout.strip() else None
 
 
+def one_scientist(where, factory=None) -> bool:
+    """Is the repository that holds `where` (a study, an exploration or a queue) one scientist's (common.audience)? Then the
+    scientist-facing words say "approved by you" and name no standing unless something does not check out."""
+    root = (repo_of(where) or where.d) if hasattr(where, "d") else Path(where)
+    try:
+        spec = definition_of(Path(factory or FACTORY))
+    except Refused:
+        spec = {}
+    return common.audience(root, spec) == "one-scientist"
+
+
 def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) -> dict:
     """What a request binds, worked out from the files as they stand: every checksum the act would bind. Two
     manifests are the same exactly when nothing bound has changed."""
@@ -938,11 +949,11 @@ def recommendation_of(a) -> tuple:
 
 
 def readable_top(lines: list) -> list:
-    """The request's lines, refused when its thirty-second part would not read on a phone (common.phone_problems): the agent's
+    """The request's lines, refused when its thirty-second part would not read in thirty seconds (common.top_problems): the agent's
     `--why` is the part it controls, so the refusal says to shorten it."""
-    problems = common.phone_problems("\n".join(lines))
+    problems = common.top_problems("\n".join(lines))
     if problems:
-        raise Refused("the top of the request would not read in thirty seconds on a phone: " + "; ".join(problems)
+        raise Refused("the top of the request would not read in thirty seconds: " + "; ".join(problems)
                       + ". Say `--why` in fewer words; the full reasoning belongs in the record. Nothing was written")
     return lines
 
@@ -964,7 +975,7 @@ def rule_in_words(plan: dict) -> str:
 
 
 def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list) -> list:
-    """The layered top of a lock request (common.layered_summary): what a person reads first, on a phone."""
+    """The layered top of a lock request (common.layered_summary): what a person reads first, wherever they read it."""
     plan, d, ev = got["plan"], got["data"], got["ev"]
     runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
     came = from_the_request(study, ev)
@@ -1804,7 +1815,7 @@ def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend
         deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
                   "wrote nothing, so no fresh data was read. Voided, it may be tried once more."),
         recommend=recommend, why=why,
-        leads_to={"merge": "Voided once GitHub confirms who approved; then the opening is tried once more.",
+        leads_to={"merge": f"Voided, {common.approved_phrase(one_scientist(study))}; then the opening is tried once more.",
                   "change": "Nothing is voided; the agent looks into the failure and asks again.",
                   "close": "Nothing is voided; the opening stays used up."},
         wrong="If the fetch read data the tool cannot see, the same fresh data opens twice. Not voiding a clean failure loses it.",

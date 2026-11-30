@@ -223,13 +223,13 @@ def _selftest_figures(tmp: Path, check) -> None:
     cmd_test(study, A(what="working-data", by="agent:analysis"))
     check("a test that draws its declared figure records it by checksum", study.last("test.run", test="known-answers")["data"]["figures"][0]["sha256"]
           == sha_file(study.d / "figures" / "known-answers.svg"))
-    check("a lock request without the agent's recommendation, with a reason too long for a phone, or with an answer not given as "
+    check("a lock request without the agent's recommendation, with a reason too long for the thirty seconds, or with an answer not given as "
           "QUESTION=ANSWER is refused, and nothing is written",
           "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend=None))
           and "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend="approve"))
           and "say it in 30" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", why="because " * 40))
           and "QUESTION=ANSWER" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", asked=["what difference matters"]))
-          and "would not read in thirty seconds on a phone" in _refusal(readable_top, common.layered_summary(
+          and "would not read in thirty seconds" in _refusal(readable_top, common.layered_summary(
               title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
               wrong="w"))
           and not (study.d / "lock-request").exists())
@@ -238,10 +238,10 @@ def _selftest_figures(tmp: Path, check) -> None:
     text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
     manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
     top = common.thirty_seconds(text)
-    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable on a phone, the "
+    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable at a glance, the "
           "agent's recommendation labelled as its view, then what the person told the agent, the five-minute version with the figures inline, "
           "the full record as links, and the details below",
-          text.startswith("# Lock request: STUDY-TEST\n") and not common.phone_problems(text) and len(top.split()) <= 150
+          text.startswith("# Lock request: STUDY-TEST\n") and not common.top_problems(text) and len(top.split()) <= 150
           and "**Ask for changes** (the agent's view, not the decision). The figure of the residual shows a bend" in top
           and [text.index(h) for h in ("## What you are deciding", "## What the agent recommends, and why", "## What each answer leads to",
                                         "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
@@ -253,12 +253,37 @@ def _selftest_figures(tmp: Path, check) -> None:
           and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in common.five_minutes(text)
           and manifest["recommendation"] == {"recommend": "change", "why": "The figure of the residual shows a bend the rule does not test."}
           and manifest["asked"] == [{"question": "What difference would matter to you?", "answer": "Five percent, from our release rule."}])
-    check("the phone check finds what a phone shows badly: too many words, a table, code, a checksum, a long paragraph",
-          len(common.phone_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
-          and any("table" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
-          and any("checksum" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
-          and any("code" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "`x`\n\n## What being wrong would cost")))
-          and common.phone_problems("no layers here") != [])
+    check("the check of the thirty seconds finds what does not read at a glance: too many words, a table, code, a checksum, a long paragraph",
+          len(common.top_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
+          and any("table" in p for p in common.top_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
+          and any("checksum" in p for p in common.top_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
+          and any("code" in p for p in common.top_problems(text.replace("## What being wrong would cost", "`x`\n\n## What being wrong would cost")))
+          and common.top_problems("no layers here") != [])
+    aud = Path(tempfile.mkdtemp(prefix="sf-audience-"))
+    try:
+        (aud / ".github").mkdir()
+        owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud, {}))[1]  # noqa: E731
+        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"stewards": people[:1], "members": [{"people": people}]})),  # noqa: E731
+                                     common.audience(aud, {}))[1]
+        one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-steward\n"),
+                    owners("* @example-org/scientists\n"), common.audience(aud, {"home": {"audience": "group"}})]
+        (aud / ".github" / "CODEOWNERS").unlink()
+        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-steward"]), common.audience(aud, {"home": {"audience": "one-scientist"}})]
+    finally:
+        shutil.rmtree(aud, ignore_errors=True)
+    check("quiet standings: a repository is one scientist's when factory.yaml says so, or its CODEOWNERS names one person and no team, or "
+          "its hub.yaml names one person; otherwise a group's",
+          one_said == ["one-scientist", "group", "group", "group", "one-scientist", "group", "one-scientist"])
+    check("quiet standings: for one scientist a verified act is \"approved by you\" and a steer \"you told the agent\", naming no standing; "
+          "what does not check out, and every standing for a group, is said in full",
+          common.plain_standing("the lock", VERIFIED, True) == "the lock: approved by you"
+          and common.plain_standing("the so what", "told the agent", True) == "the so what: you told the agent"
+          and "standing" not in common.plain_standing("the lock", VERIFIED, True) + common.plain_standing("the so what", "told the agent", True)
+          and MERGE_FOUND in common.plain_standing("the lock", MERGE_FOUND, True) and "does not check out" in common.plain_standing("the lock", MERGE_FOUND, True)
+          and "practice" in common.plain_standing("the lock", PRACTICE, True)
+          and common.plain_standing("the lock", VERIFIED, False, ["octo-steward"]) == "the lock: verified, approved by octo-steward"
+          and "told the agent" in common.plain_standing("the so what", "told the agent", False)
+          and common.approved_phrase(True) == "approved by you" and "GitHub confirms" in common.approved_phrase(False))
     check("the lock request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
           "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
           and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)

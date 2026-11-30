@@ -6,6 +6,7 @@ Not a command. A tool loads it from its source text by its path, as it loads any
 tools/_start.py), and the lock binds it with every other file of tools/. It imports only the standard library at its top;
 YAML is imported where it is read, so a tool that declares no YAML package can load this file.
 """
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -316,15 +317,15 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
 
 # ---------------------------------------------------------------- the layered summary at the top of every request
 # Every pull request a person approves (a lock, a signature, a so what, a void, a knowledge acceptance, the factory update)
-# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds on a
-# phone, what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
+# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds, first
+# thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
 WHY_WORDS = 30              # the most words the agent's reason may take there
-PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: a phone shows about that on one screen
+PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: about what is read at a glance
 FEW_LINES_WORDS = 80        # each part of the five-minute version, before it points to the details
 
 
@@ -332,13 +333,13 @@ def recommendation_problem(recommend, why, words: int = WHY_WORDS) -> str | None
     """Why the agent's recommendation cannot stand at the top of a request, or None."""
     if recommend not in RECOMMENDATIONS:
         return ("a request carries the agent's recommendation: `--recommend` " + ", ".join(RECOMMENDATIONS) + " (" +
-                "; ".join(f"{k}: {v}" for k, v in RECOMMENDATIONS.items()) + "), and `--why`, in a sentence or two the person can read on a "
-                "phone. It is shown as the agent's view, never as the decision")
+                "; ".join(f"{k}: {v}" for k, v in RECOMMENDATIONS.items()) + "), and `--why`, in a sentence or two the person reads at a "
+                "glance. It is shown as the agent's view, never as the decision")
     said = " ".join(str(why or "").split())
     if len(said.split()) < 3:
         return "`--why` says why the agent recommends that, in a sentence or two (three words or more)"
     if len(said.split()) > words:
-        return (f"`--why` takes {len(said.split())} words, and the top of a request is read on a phone in thirty seconds: say it in {words} "
+        return (f"`--why` takes {len(said.split())} words, and the top of a request is read in thirty seconds: say it in {words} "
                 "or fewer; the full reasoning belongs in the record below it")
     return None
 
@@ -404,8 +405,9 @@ def five_minutes(text: str) -> str:
     return text[start:end].strip() if start >= 0 and end > start else ""
 
 
-def phone_problems(text: str) -> list:
-    """Why the thirty-second part of `text` is not readable in thirty seconds on a phone; empty when it is."""
+def top_problems(text: str) -> list:
+    """Why the thirty-second part of `text` would not read in thirty seconds, first thing, wherever it is read (a page, a pull
+    request, a chat); empty when it does."""
     part = thirty_seconds(text)
     if not part:
         return ["it has no thirty-second part (" + ", ".join(LAYERS) + ")"]
@@ -413,17 +415,66 @@ def phone_problems(text: str) -> list:
     words = len(_re.sub(r"[#*`|\-]", " ", part).split())
     out = [f"it takes {words} words, more than {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
     if any(ln.lstrip().startswith("|") for ln in part.splitlines()):
-        out.append("it holds a table, which a phone shows cut off")
+        out.append("it holds a table, which belongs in the five-minute version")
     if "```" in part or "`" in part:
-        out.append("it holds code, which a phone shows in a box to scroll")
+        out.append("it holds code, which belongs in the record")
     if _re.search(r"\b[0-9a-f]{12,}\b", part):
         out.append("it holds a checksum, which belongs in the record")
     if _re.search(r"(^|\s)/[A-Za-z]", part):
         out.append("it holds a path of a machine")
     long = [p for p in _re.split(r"\n\s*\n|\n(?=- )", part) if len(p.split()) > PARAGRAPH_WORDS]
     if long:
-        out.append(f"a paragraph takes {len(long[0].split())} words, more than a phone shows on a screen ({PARAGRAPH_WORDS})")
+        out.append(f"a paragraph takes {len(long[0].split())} words, more than is read at a glance ({PARAGRAPH_WORDS})")
     return out
+
+
+# ---------------------------------------------------------------- who reads it: one scientist, or a group
+AUDIENCES = ("one-scientist", "group")
+
+
+def audience(root, spec) -> str:
+    """`one-scientist` or `group`: what factory.yaml says (`home.audience`), or else one-scientist when the repository's CODEOWNERS
+    names one person and no team, or, with no CODEOWNERS, when a hub.yaml beside it names one person in all. The scientist-facing
+    words follow it (`plain_standing`); the record, a group's views and public findings keep every standing in full."""
+    said = ((spec or {}).get("home") or {}).get("audience") if isinstance(spec, dict) else None
+    if said in AUDIENCES:
+        return said
+    root, people = Path(root or "."), set()
+    for rel in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
+        f = root / rel
+        if f.is_file():
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                for ln in f.read_text(encoding="utf-8").splitlines():
+                    people |= {w[1:].casefold() for w in ln.split("#", 1)[0].split()[1:] if w.startswith("@")}
+            return "one-scientist" if len(people) == 1 and not any("/" in p for p in people) else "group"
+    hub = root / "hub.yaml"
+    if hub.is_file():
+        import yaml  # where it is read, as the file's head says
+        with contextlib.suppress(OSError, ValueError, yaml.YAMLError, AttributeError, TypeError):
+            h = yaml.safe_load(hub.read_text(encoding="utf-8")) or {}
+            people = {str(p).casefold() for p in h.get("stewards") or []}
+            people |= {str(p).casefold() for m in h.get("members") or [] if isinstance(m, dict) for p in m.get("people") or []}
+    return "one-scientist" if len(people) == 1 else "group"
+
+
+def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -> str:
+    """An act's standing in the scientist's words. For one scientist a verified act is "approved by you" and a steer "you told the
+    agent", with no standing named; what does not check out (a merge GitHub has not confirmed, a practice act) is said in full for
+    everyone. For a group, every standing is said in the tool's words."""
+    if standing is None:
+        return f"{what}: not made yet"
+    if standing == "verified":
+        return f"{what}: approved by you" if one else f"{what}: verified, approved by " + (", ".join(approved_by) or "the accounts GitHub names")
+    if standing == "told the agent":
+        return f"{what}: you told the agent" if one else f"{what}: told the agent (the person's word, recorded by the agent; checked by nothing)"
+    if standing == "practice":
+        return f"{what}: typed for practice, approved by nobody (standing: practice)"
+    return f"{what}: does not check out yet, standing `{standing}`: GitHub has not confirmed who approved it"
+
+
+def approved_phrase(one: bool) -> str:
+    """How the thirty seconds say what makes an approval count: nothing about standings for one scientist."""
+    return "approved by you" if one else "once GitHub confirms who approved"
 
 
 if __name__ == "__main__":

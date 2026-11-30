@@ -644,7 +644,7 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
         deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
                   f"{words_of(plan['question'], 12)} The opening gave: {words_of(outcomes_in_words(rep), 8)}"),
         recommend=recommend, why=why,
-        leads_to={"merge": ("Signed once GitHub confirms who approved; the study can close as signed." if signs else
+        leads_to={"merge": (f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed." if signs else
                             "Your decision not to sign is recorded; the study closes unsigned."),
                   "change": "Nothing is recorded; the agent revises the finding and asks again.",
                   "close": "Nothing is recorded; the study waits for you."},
@@ -877,7 +877,11 @@ def stage_of(study: Study, factory: Path) -> dict:
     if closed:
         here = {"stage": "closed", "outcome": closed["data"]["outcome"], "cite": closed["data"].get("cite")}
     live = live_acts(study, None, factory)
-    return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts_report(study, live),
+    acts, one = acts_report(study, live), one_scientist(study, factory)
+    plain = [common.plain_standing(f"the {n}", acts[n].get("standing"), one, acts[n].get("approved_by") or ()) if isinstance(acts[n], dict)
+             else f"the {n}: {acts[n]}" for n in ("lock", "signature")]
+    return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
+            "audience": "one-scientist" if one else "group", "in_plain_words": plain,
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
             "done": done, **(here or {"stage": "complete"}), "fit": " ".join(fit_in_words(study.last("fit.noted"))[:2]),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
@@ -1503,7 +1507,7 @@ def build_parser() -> argparse.ArgumentParser:
     recommend = (["--recommend"], {"required": True,
                                    "help": "the agent's recommendation to the person: " + "; ".join(f"{k}, {v}" for k, v in common.RECOMMENDATIONS.items())
                                            + ". Shown at the top as the agent's view, never as the decision"})
-    why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, for a phone"})
+    why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, read at a glance"})
     asked = (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
                            "help": "a question the agent asked the person and their answer in their words, shown under \"What you told the agent\"; repeatable"})
     add("request-lock", cmd_request_lock, by, proc, registry, recommend, why, asked)

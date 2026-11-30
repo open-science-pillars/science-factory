@@ -1828,7 +1828,10 @@ def stage_of(x: Exploration) -> dict:
                             + " (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
                     "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         if said:
-            here["so_what"] = so_what_in_words(ev, said, so_what_ask_now(x, said))
+            asked_now = so_what_ask_now(x, said)
+            here["so_what"] = so_what_in_words(ev, said, asked_now)
+            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said, asked_now),
+                                                              sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
     if lead:
@@ -2318,7 +2321,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}),
         (["--recommend"], {"required": True,
                            "help": "the agent's recommendation on merging: " + "; ".join(f"{k}, {v}" for k, v in sf.common.RECOMMENDATIONS.items())}),
-        (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, for a phone"}),
+        (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, read at a glance"}),
         (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
                        "help": "a question the agent asked the person and their answer; repeatable"}), factory)
     add("check-request", cmd_check_request)

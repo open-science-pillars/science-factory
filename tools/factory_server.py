@@ -133,7 +133,7 @@ ALLOW = {
 }
 # What no entry may ever name: the acts by people, their verification, an opening, a promotion, a change to the
 # definition, anything that runs a script, and every option that types a person's act or records the platform's.
-FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "verify-acts", "verify-so-what", "open-held-out", "void-unread", "promote", "log-change",
+FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-acts", "verify-so-what", "open-held-out", "void-unread", "promote", "log-change",
                       "look", "recheck", "test", "rehearse", "review", "lead", "end", "hand-over", "resolve", "close", "attach", "reveal",
                       "request-lock", "request-signature", "request-so-what", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}
@@ -210,6 +210,17 @@ def run_tool(argv: list, cwd: Path) -> dict:
                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=900)
     stderr = "\n".join(ln for ln in done.stderr.splitlines() if not ln.startswith("warning: "))  # uv's own warnings are not an answer
     return {"command": as_typed(argv), "exit": done.returncode, "stdout": done.stdout, "stderr": stderr.strip()}
+
+
+def audience_of(w) -> str:
+    """One scientist or a group, for the words the briefing uses (common.audience): the definition's `home.audience`, or the
+    workspace's CODEOWNERS or hub.yaml."""
+    import yaml
+    try:
+        spec = yaml.safe_load((Path(w.factory) / "factory.yaml").read_text())
+    except (OSError, ValueError, yaml.YAMLError):
+        spec = {}
+    return common.audience(w.root, spec)
 
 
 class Workspace:
@@ -515,23 +526,31 @@ class Server:
         """What waits on a person, each item with the thirty-second part of its request: the waiting list, read, trimmed to what a
         person acts on or is about to be asked (so what wanted, requests to approve, acts to verify), and nothing that is an act."""
         chosen = [self.ws(a)] if a.get("workspace") else self.workspaces
-        runs, items = [], []
+        runs, items, audiences = [], [], {}
         for w in chosen:
             r, got, groups = self.waiting_for(w)
             runs.append(r)
+            one = audiences.setdefault(w.root.name, audience_of(w)) == "one-scientist"
             for g in groups:
                 for i in g["items"]:
                     if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-verified")):
+                        quiet = one and not i["what"].endswith("-not-verified")  # one scientist: no standing unless something does not check out
                         items.append({"workspace": w.root.name, "path": g["path"], "what": i["what"], "wanted": i["wanted"], "since": i["since"],
                                       "who": i["who"], "thirty_seconds": (i.get("details") or {}).get("summary"),
-                                      "open": i["next_step"].get("open"), "next_step": i["next_step"]["do"], "standing": i.get("standing")})
+                                      "open": i["next_step"].get("open"), "next_step": i["next_step"]["do"],
+                                      **({} if quiet else {"standing": i.get("standing")})})
         items.sort(key=lambda i: (i["since"] is None, str(i["since"])))
+        lone = bool(audiences) and set(audiences.values()) == {"one-scientist"}
         return runs, {"composed": True, "answer": {
             "how_to_use": "Start the conversation here. For each item, read its thirty-second summary to the person in plain words, offer the "
-                          "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to the pull request to "
-                          "approve and merge. Never approve, merge or decide for them, and say each standing in the tool's words.",
-            "waiting_on_a_person": items, "count": len(items),
-            "says": "nothing here is a decision: every act by a person is approving and merging a pull request an agent opened"}}
+                          "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to where they act: the pull "
+                          "request to approve, or, for a so what or a draft, telling you their answer, which you record in their words. Never "
+                          "approve, merge or decide for them. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
+                          "act and say nothing about standings, unless an item says something does not check out; then say its standing in "
+                          "the tool's words." if lone else "Say each standing in the tool's words."),
+            "audience": audiences, "waiting_on_a_person": items, "count": len(items),
+            "says": "nothing here is a decision: what opens or spends fresh data or signs a finding is a person's approval of a pull request "
+                    "an agent opened; a steer is the person's word to the agent, recorded as told"}}
 
     def t_status(self, a):
         ws = self.ws(a)

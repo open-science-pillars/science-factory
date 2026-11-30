@@ -50,7 +50,7 @@ MODEL = "stand-alone-run/no-model"       # what this script's events carry where
 
 
 def _common():
-    """tools/common.py, read from its source: the one reading of a request's layered top (its thirty-second part, the phone check)."""
+    """tools/common.py, read from its source: the one reading of a request's layered top (its thirty-second part, the check that it reads in thirty seconds)."""
     import importlib.util
     sys.dont_write_bytecode = True  # nothing is left beside the tools
     spec = importlib.util.spec_from_file_location("sf_common_for_the_example", ROOT / "tools" / "common.py")
@@ -476,8 +476,8 @@ def main() -> int:
         asked = (trial / "lock-request" / "EVIDENCE.md").read_text()
         top = sf_common.thirty_seconds(asked)
         step("the lock request begins with the thirty-second part (what you are deciding, the agent's recommendation labelled as its view, what "
-             "each answer leads to, what being wrong would cost), readable on a phone, then what the person told the agent and the five-minute version",
-             top and not sf_common.phone_problems(asked) and "(the agent's view, not the decision)" in top
+             "each answer leads to, what being wrong would cost), readable in thirty seconds, then what the person told the agent and the five-minute version",
+             top and not sf_common.top_problems(asked) and "(the agent's view, not the decision)" in top
              and asked.index("## What you are deciding") < asked.index("## What you told the agent") < asked.index("## The five-minute version")
              < asked.index("## The full record") < asked.index("# The details")
              and "*What difference in the gain would matter to you?* Ten percent either side of one." in asked)
