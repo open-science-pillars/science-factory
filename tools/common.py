@@ -133,7 +133,8 @@ def code_differing(mine, theirs) -> list:
 
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
-# is a pull request reads all five; the so what, when it is a comment, reads the harness and the repository.
+# is a pull request reads all five, the so what as a pull request included; the so what, when it is a comment, reads the
+# harness and the repository.
 PLATFORM_FOR_ACTS = ("harness", "repository", "protected_branch", "merge_methods", "approvals")
 PLATFORM_FOR_SO_WHAT = ("harness", "repository")
 
@@ -161,12 +162,30 @@ def acts_declared(spec) -> dict:
 
 
 def so_what_declared(spec) -> dict:
-    """The so what (`procedure.so_what`) as every tool reads it: when it is a comment, with the platform's harness and
-    repository in it; {} where the definition has none."""
+    """The so what (`procedure.so_what`) as every tool reads it: as a pull request, with all five fields of the platform in
+    it, as the lock reads them; as a comment (its route, or its `fallback`), with the platform's harness and repository;
+    {} where the definition has none."""
     so = _procedure(spec).get("so_what")
     if not isinstance(so, dict):
         return {}
+    if so.get("route") == "pull-request":
+        return {**so, **_platform(spec, PLATFORM_FOR_ACTS)}
     return {**so, **_platform(spec, PLATFORM_FOR_SO_WHAT)} if so.get("route") == "comment" else so
+
+
+def agent_route(folder: str, title: str, branch: str, evidence: str, protected_branch: str | None = None) -> list:
+    """The exact commands that carry a request an agent wrote by the agent's route (factory/harnesses/github/
+    agent-requests.workflow.yml): the request committed on a branch agent/..., pushed, and the pull request opened by the
+    repository's GitHub App, so that its bot is the author and a person's approval counts. `folder` and `evidence` are paths
+    from the top of the repository; the commit's `Request-Body:` line names the evidence summary the pull request shows."""
+    return ["The agent's route: push the request to a branch agent/...; the repository's GitHub App opens the pull request as its "
+            "author (agent-requests.workflow.yml), and a person approves and merges it" + (f" into `{protected_branch}`" if protected_branch else "") + ":",
+            f"  git switch -c {branch}",
+            f"  git add -- {folder}",
+            f"  git commit -m \"{title}\" -m \"Request-Body: {evidence}\"",
+            f"  git push -u origin {branch}",
+            "The commits are pushed through whatever account this session uses; the pull request is the App's. Without the App, open "
+            "the pull request by hand, and have somebody other than its author approve it."]
 
 
 # ---------------------------------------------------------------- inside a look

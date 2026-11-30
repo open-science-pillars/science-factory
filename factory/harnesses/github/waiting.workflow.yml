@@ -32,10 +32,10 @@ jobs:
       pull-requests: read       # the standings of the locks and signatures, asked of GitHub
       issues: write             # the label on the tracking issues, and reading their assignees
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: What waits on a person, in plain words, to the job summary

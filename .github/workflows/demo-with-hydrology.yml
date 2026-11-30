@@ -21,20 +21,20 @@ jobs:
     steps:
       # The demo's plan finds the hydrology checkout beside this repository by relative path, so the three
       # repositories sit side by side.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: science-factory
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: open-science-pillars/hydrology
           ref: f9850d08c526139407eedf13ee3f12effbe83594
           path: hydrology
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           repository: open-science-pillars/nasa-daac-knowledge
           ref: c04ae2e156ca8672c7724254a2c738bd252e9de6
           path: nasa-daac-knowledge
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: The demo's system trial plan, which pairs with the hydrology script, is complete

@@ -579,6 +579,8 @@ def cmd_signature(study: Study, a) -> None:
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
               "Nothing is signed. The steward's approval and merge of the pull request that carries it, on the protected branch, is "
               "the signature")
+        for line in request_commands(study, "signature", manifest.get("protected_branch")):
+            print(line)
         return
     need_person(a, "the steward's signature")
     refuse_typed_act(a, "signature", factory)

@@ -37,11 +37,11 @@ jobs:
       contents: read
       pull-requests: read       # the standings of each lock and signature, asked of GitHub
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: The hub, cloned beside the studies

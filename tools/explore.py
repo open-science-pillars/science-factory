@@ -92,13 +92,21 @@ Commands.
   ask-so-what    an agent drafts the question a person is asked about a
                  reviewed lead: what it shows, why it might matter, what would
                  make it unremarkable
+  request-so-what an agent writes up the person's so what, in their words,
+                 as a request (so-what-request/) for a pull request the
+                 person approves and merges; it records nothing as decided
+  check-request  does the so-what request still match the files? (the
+                 required check of its pull request)
   so-what        a person's answer to the reviewed lead: worth-confirming,
                  try-instead (a direction), not-interesting (a reason; the
                  exploration ends as a lead noted) or needs-an-expert (which
-                 kind). Typed it is practice; on the platform it is a person's
-                 comment on the tracking issue, recorded by the job that
-                 follows it (--record-comment, under platform:github)
-  verify-so-what ask the platform about each so what that was a comment
+                 kind). Typed it is practice; on the platform it is the merge
+                 of the person's approved pull request, recorded by the job
+                 that follows it (--record-merge, under platform:github), or,
+                 as a fallback, a comment on the tracking issue
+                 (--record-comment)
+  verify-so-what ask the platform about each so what that was a merge or a
+                 comment
   end            ended as a lead, a note, a method or a stop; as a lead only
                  after a person said the reviewed lead is worth confirming
   hand-over      what `sf.py start` needs, for a confirming study
@@ -319,9 +327,14 @@ HYPHENS = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe
 OUTCOMES = ("lead", "note", "method", "stop", "lead-noted")  # lead-noted: a person said the reviewed lead is not interesting; not a failure
 SO_WHAT = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # a person's answer to a reviewed lead
 SO_WHAT_NEEDS = {"try-instead": "direction", "not-interesting": "reason", "needs-an-expert": "expertise"}  # what each answer says in words
-COMMENT = "comment"  # the route of a so what on the platform: a person's comment on the tracking issue, recorded by the workflow
+COMMENT = "comment"  # the fallback route of a so what on the platform: a person's comment on the tracking issue, recorded by the workflow
 COMMENT_FOUND = "comment recorded, person not verified"  # what the job that recorded it was handed: all a clone can show
-SO_WHAT_STANDINGS = (sf.PRACTICE, COMMENT_FOUND, sf.VERIFIED)
+# The route of a so what on the platform: the person tells the agent, the agent writes it up (`request-so-what`), and the person
+# approves and merges the pull request; recorded after the merge like the lock, `merge found, people not verified` until GitHub answers.
+SO_WHAT_PR = sf.PULL_REQUEST
+SO_WHAT_REQUEST = "so-what-request"
+SO_WHAT_STANDINGS = (sf.PRACTICE, COMMENT_FOUND, sf.MERGE_FOUND, sf.VERIFIED)
+PERMITTED = ("admin", "maintain", "write")  # a collaborator's permission on the repository that makes the account one of its people
 QUESTION_KEYS = ("what_the_lead_shows", "why_it_might_matter", "what_would_make_it_unremarkable")
 QUESTION_OPTIONAL = ("options",)  # the ways on the lead sets out for the person, none chosen
 VERDICTS = ("holes-found", "no-holes-found")
@@ -343,13 +356,13 @@ NEW_NOTEBOOK = (f'# /// script\n# requires-python = ">=3.11"\n# dependencies = [
 ID_PREFIX = re.compile(r"^[A-Za-z]{2,10}[-_:]")      # the agency in front of a site number (USGS-, usgs:)
 COMPARISONS = re.compile(r"^comparisons:\s*(\d+)\s*$", re.I | re.M)
 DEPTHS = ("whole", "skimmed")
-NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.recorded", "so-what.verification",
-                "fit.noted")  # kinds that do not make their actor part of the exploring
+NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.requested", "so-what.recorded",
+                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring
 # A look runs in a scratch folder of its own, which holds its script and the files its command names and nothing else.
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
 KEPT_FILES = ("exploration-log.jsonl", "set-aside.json", "request.md", "lead.json", "lead.md", "curation-list.json", "contribution.md", "contribution.json")
-KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "sessions")  # where a look leaves nothing
+KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request", "sessions")  # where a look leaves nothing
 PLACES_OF_THE_LAUNCHER = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_BIN_DIR",
                           "UV_CONFIG_FILE", "UV_PYTHON", "UV_INSTALL_DIR")  # variables whose whole purpose is to name a path
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/proc", "/sys",
@@ -403,9 +416,10 @@ class Exploration(sf.Study):
         self.check_actor(actor)
         if sf.PLATFORM_ACTOR.fullmatch(actor or "") and kind not in ("so-what.recorded", "so-what.verification") and not (
                 kind == "exploration.ended" and data.get("outcome") == "lead-noted"):
-            raise Refused("an actor `platform:<host>` writes one thing into an exploration: a person's so what that was a comment on the "
-                          "platform, recorded by the job that follows the comment (`so-what --record-comment`), and the platform's answer "
-                          "about it (`verify-so-what`). Everything else is written by human:<id> or agent:<id>")
+            raise Refused("an actor `platform:<host>` writes one thing into an exploration: a person's so what that was a merged pull "
+                          "request or a comment on the platform, recorded by the job that follows it (`so-what --record-merge` or "
+                          "`--record-comment`), and the platform's answer about it (`verify-so-what`). Everything else is written by "
+                          "human:<id> or agent:<id>")
         with self.held() as f:
             ev = self.read_held(f)
             if any(e["kind"] == "exploration.ended" for e in ev) and kind not in AFTER_END:
@@ -1526,11 +1540,12 @@ def cmd_hand_over(x: Exploration, a) -> None:
         raise Refused("the person's so what on this lead was typed at a command line (practice), and on this factory a so what is a "
                       "person's comment on the tracking issue. A hand-over from a practice so what says so: add `--local-practice`, and the "
                       "lock request will show it")
-    if standing == COMMENT_FOUND and not practice_so_what(a):
-        raise Refused("the person's so what on this lead is a comment the platform did not confirm when asked now ("
-                      + "; ".join((asked or {}).get("problems") or ["no answer"])[:300] + "): a comment recorded from a file is a file anybody "
-                      "with the account can write. Hand over when the platform can be asked (a token and a network), or, to try the tools "
-                      "out, with `--local-practice`, which the hand-over and the lock request show")
+    if standing in (COMMENT_FOUND, sf.MERGE_FOUND) and not practice_so_what(a):
+        raise Refused("the person's so what on this lead is " + ("a comment" if standing == COMMENT_FOUND else "a merged pull request")
+                      + " the platform did not confirm when asked now (" + "; ".join((asked or {}).get("problems") or ["no answer"])[:300]
+                      + "): what the job recorded from a file is a file anybody with the account can write. Hand over when the platform can "
+                      "be asked (a token and a network), or, to try the tools out, with `--local-practice`, which the hand-over and the lock "
+                      "request show")
     lead = json.loads((x.d / "lead.json").read_text())
     sa, stub = start["data"]["set_aside"], lead["proposed_plan"]
     verdict = [e for e in ev if e["kind"] == "review.verdict"][-1]
@@ -1799,10 +1814,17 @@ def stage_of(x: Exploration) -> dict:
         elif answer == "needs-an-expert":
             here = {"stage": "so-what", "who": "people", "waiting_for": said["data"]["expertise"],
                     "does": "the lead waits for a person with this expertise; their so what on the same lead decides"}
+        elif so_what_request_waiting(ev):
+            here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
+                    "so_what_request": f"{SO_WHAT_REQUEST}/EVIDENCE.md",
+                    "does": "a person reads the so-what request an agent wrote up from their words, and approves and merges the pull request "
+                            "that carries it: the merge is their so what",
+                    "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         else:
             here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
-                    "does": "a person says whether the reviewed lead is worth confirming (explore.py so-what; on the platform, a comment on "
-                            "the tracking issue). The coordinating agent asks them, and may have the question drafted (explore.py ask-so-what)",
+                    "does": "a person says whether the reviewed lead is worth confirming: they tell the coordinating agent in their own words, "
+                            "the agent writes it up (explore.py request-so-what), and they approve and merge its pull request (typed, with "
+                            "explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
                     "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         if said:
             here["so_what"] = so_what_in_words(ev, said, so_what_ask_now(x, said))
@@ -2170,7 +2192,9 @@ def build_parser() -> argparse.ArgumentParser:
             "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
             "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
             "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
-            "so-what": "a person's answer to a reviewed lead", "verify-so-what": "ask GitHub whether the so what is a person's comment",
+            "request-so-what": "the person's so what, in their words, written up as a request for them to approve and merge",
+            "check-request": "does the so-what request still match the files? (the required check of its pull request)",
+            "so-what": "a person's answer to a reviewed lead", "verify-so-what": "ask GitHub whether the so what is a person's merge or comment",
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
@@ -2179,10 +2203,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
         ("For agents:", ["start", "fit", "known", "read", "look", "session", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status", "check-log",
-                         "fingerprint", "contribution"]),
+                         "ask-so-what", "request-so-what", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+                         "check-log", "fingerprint", "contribution"]),
         ("For people (an agent may not):", ["so-what --local-practice", "verify-so-what"]),
-        ("For workflows (the job that follows a person's comment):", ["so-what --record-comment"]),
+        ("For workflows (the jobs that follow a person's merge or comment):", ["check-request", "so-what --record-merge", "so-what --record-comment"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
@@ -2271,8 +2295,22 @@ def build_parser() -> argparse.ArgumentParser:
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "the sha256 of the lead.json you read; `status` prints it"}),
         (["--local-practice"], {"action": "store_true", "dest": "local_practice",
                                 "help": "typed at a command line, for trying the tools: the so what says it is practice"}),
+        (["--record-merge"], {"default": None, "dest": "record_merge",
+                              "help": "for the job that follows the merge of a so-what request (--by platform:github): the merge commit"}),
+        (["--platform-record"], {"default": None, "dest": "platform_record",
+                                 "help": "with --record-merge: the platform's record of the merged pull request, as record_act.py writes it"}),
         (["--record-comment"], {"default": None, "dest": "record_comment",
-                                "help": "for the job that follows a comment on the platform (--by platform:github): the comment's JSON"}))
+                                "help": "the fallback, for the job that follows a comment on the platform (--by platform:github): the comment's JSON"}),
+        (["--author-permission"], {"default": None, "dest": "author_permission",
+                                   "help": "with --record-comment: the platform's answer about the comment author's permission on the repository "
+                                           "(repos/OWNER/REPO/collaborators/LOGIN/permission)"}))
+    add("request-so-what", cmd_request_so_what, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
+        (["--direction"], {"default": None, "help": "for try-instead: the direction, in the person's words"}),
+        (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
+        (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
+        (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
+        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}))
+    add("check-request", cmd_check_request)
     add("verify-so-what", cmd_verify_so_what, by, (["--report-only"], {"action": "store_true", "dest": "report_only"}))
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
         (["--file"], {"default": None}))

@@ -12,6 +12,7 @@ class A:
                         bundle=[], drafts=[], tag=[], takes=None, boundary_from=None, depth=None, old=None, new=None,
                         also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
                         reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
+                        record_merge=None, platform_record=None, author_permission=None, in_words=None,
                         notebook=None, data=None, port=None, idle_minutes=60)
         self.__dict__.update(defaults)
         self.__dict__.update(kw)
@@ -1437,20 +1438,30 @@ def selftest() -> int:
         body = f"so-what: worth-confirming\nexploration: explorations/{pc.d.name}\nlead: {sf.sha_file(pc.d / 'lead.json')[:16]}\n"
         cm = {"id": 77, "html_url": f"https://github.com/{repo}/issues/3#issuecomment-77", "user": {"login": "a-scientist", "type": "User"},
               "author_association": "MEMBER", "created_at": "2026-11-26T10:00:00Z", "body": body}
-        cf = tmp / "comment.json"
+        cf, pf = tmp / "comment.json", tmp / "permission.json"
+        perm = {"permission": "write", "role_name": "write", "user": {"login": "a-scientist", "type": "User"}}
 
-        def comment(**change) -> str:
+        def comment(permission: dict | None = perm, **change) -> str:
             cf.write_text(json.dumps({**cm, **change}))
-            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf)))
+            pf.write_text(json.dumps(permission))
+            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf), author_permission=str(pf) if permission else None))
         ok("a comment by a bot, by an account outside the repository, for another lead or for another exploration is not recorded",
            "not call the comment's author a user" in comment(user={"login": "helper[bot]", "type": "Bot"})
-           and "does not belong to the repository" in comment(author_association="NONE")
+           and "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "read"}, author_association="NONE")
            and "the lead on file" in comment(body=body.replace(sf.sha_file(pc.d / "lead.json")[:16], "0" * 16))
            and "not this one" in comment(body=body.replace(pc.d.name, "EXPLORATION-ELSE"))
            and not count(pc.events(), "so-what.recorded"))
+        ok("G7: membership is the platform's answer about the author's permission, never `author_association`: an owner the job is shown as "
+           "MEMBER but whose permission is read is refused, an answer about another account is refused, and a comment with no such answer "
+           "is refused", "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "triage"})
+           and "not the comment's author" in comment(permission={**perm, "user": {"login": "someone-else"}})
+           and "--author-permission" in comment(permission=None) and not count(pc.events(), "so-what.recorded"))
         ok("the platform writes nothing else into an exploration", "writes one thing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
-        comment()
+        comment(author_association="CONTRIBUTOR")
         got_sw = last(pc.events(), "so-what.recorded")
+        ok("G7: a member of the repository the job's token is shown only as CONTRIBUTOR (private membership of the organization) is taken on "
+           "the platform's answer that the account may write", got_sw is not None and got_sw["data"]["comment"]["permission"] == "write"
+           and got_sw["data"]["comment"]["association_shown"] == "CONTRIBUTOR")
         ok("a person's comment is recorded under the platform's name, with its author as handed, standing `comment recorded, person not verified`",
            got_sw["actor"] == "platform:github" and got_sw["data"]["comment"]["author"] == "a-scientist" and so_what_standing(pc.events(), got_sw) == COMMENT_FOUND)
         quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, a person said on the platform"))
@@ -1468,12 +1479,15 @@ def selftest() -> int:
            and forged["so_whats"][-1]["standing"] == COMMENT_FOUND and "not re-checked now" in forged["so_whats"][-1]["last_checked"]
            and "did not confirm when asked now" in said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")))
         vmod = so_what_harness(so_what_declared())[0]
-        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm} if path == f"/repos/{repo}/issues/comments/77" else {"status": 404, "body": None})
+        cm_now = {**cm, "author_association": "CONTRIBUTOR"}
+        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm_now} if path == f"/repos/{repo}/issues/comments/77" else
+                                                     {"status": 200, "body": perm} if path == f"/repos/{repo}/collaborators/a-scientist/permission" else
+                                                     {"status": 404, "body": None})
         try:
             quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
             ok("asked, the platform confirms the comment, and the so what stands as verified on that answer, marked as a stand-in's here",
                so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == sf.VERIFIED
-               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PEOPLE
+               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PERMITTED and last(pc.events(), "so-what.verification")["data"]["asked"][1]["endpoint"].endswith("/collaborators/a-scientist/permission")
                and last(pc.events(), "so-what.verification")["data"]["stand_in_for_the_platform"] is True)
             ok("a hand-over on a comment the platform confirms when asked now needs no word of practice, and says the standing it had then",
                said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")) == ""
