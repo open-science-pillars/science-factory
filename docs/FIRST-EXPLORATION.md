@@ -1,8 +1,8 @@
 # The first exploration: a reference for agents and maintainers
 
-*This page is the reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead: there, the agent runs these commands, does the set-up (the copy of the factory, the workflows, the definition, by a pull request), and the person approves and merges the pull requests it opens. Where a person appears below, it is to approve and merge a pull request, or to type an act in practice.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. Nothing here differs between local mode and GitHub: an exploration makes no act that opens or signs, and the person's one step, the so what, is told to the agent.*
 
-An exploration by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analysis/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three people take part, since whoever explores may not name the reviewer, hand over or review: colleagues, or the coordinating and review agents.
+An exploration by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analysis/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three actors take part, since whoever explores may not name the reviewer, hand over or review: you, and the coordinating and review agents (or colleagues).
 
 ## 1. A folder, the data, and your request
 
@@ -15,12 +15,12 @@ cp examples/stand-alone/record-2024.json $W/data/
 printf '# Request\n\nHow closely does the second sensor follow the reference, and where does it not? Only 2024 has been looked at.\n' > $W/request.md
 X=$W/explorations/EXPLORATION-1
 ME=human:YOUR-ID
-COORDINATOR=human:A-COLLEAGUE
-REVIEWER=human:ANOTHER-COLLEAGUE
-M=
+COORDINATOR=agent:coordinating
+REVIEWER=agent:review
+M=THE-MODEL
 ```
 
-Put your id in `ME` and your colleagues' in the other two. `M`, the model, stays empty for a person; agents give their names (`agent:coordinating`, `agent:review`) and a model.
+Put your id in `ME` and the agents' model in `M` (an agent's event without one is refused). Colleagues may stand in for the two agents under their own `human:` ids.
 
 ## 2. Read what is known
 
@@ -54,7 +54,7 @@ uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \
   --working-data $W/data
 ```
 
-From here on the tool refuses a look that names 2025. Before the start the coordinator wrote `fit.yaml` from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml`: a verdict (`good-fit`, `fit-with-a-person-steering`, `poor-fit`) and what the work needs from a person. It is advice, blocks nothing, and is recorded before the first look:
+From here on the tool refuses a look that names 2025. Before the start the coordinator wrote `fit.yaml` (at the top of the clone) from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml`: a verdict (`good-fit`, `fit-with-a-person-steering`, `poor-fit`) and what the work needs from a person. It is advice, blocks nothing, and is recorded before the first look:
 
 ```
 uv run tools/explore.py fit --exploration $X --by $COORDINATOR --model "$M" --file fit.yaml
@@ -93,14 +93,7 @@ print(con.execute(f"SELECT regr_slope(stage, epoch(day) / 86400) FROM read_parqu
 
 ## Working in a notebook
 
-A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link. marimo runs an export's cells in a child process, where DuckDB cannot start inside the fence; and the page draws itself with marimo's frontend from the web, so it shows nothing offline.
-
-```
-uv run tools/explore.py look --exploration $X --by $ME --why "the gain, in a notebook" --export html \
-  -- uv run looks/gain_nb.py $W/data/record-2024.json
-```
-
-A Jupyter notebook is not a look: convert it with `marimo convert` to a `.py` file, add the packages its cells import to the new file's header, and run that as a look.
+A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other: `explore.py look ... -- uv run looks/NOTEBOOK.py FILE`. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link; marimo runs an export's cells in a child process, where DuckDB cannot start inside the fence, and the page draws itself with marimo's frontend from the web, so it shows nothing offline. The stand-alone example runs one, `examples/stand-alone/looks/gauge_nb.py`, on Parquet. A Jupyter notebook becomes a look after `marimo convert`, with its imports added to the header.
 
 ## 6. Record the choice you made
 
@@ -152,7 +145,8 @@ uv run tools/explore.py lead --exploration $X --by $ME --model "$M" --file $X/le
 A lead quoting a number no look printed is refused. The tool writes `lead.md`: its first line says it is a lead, not a finding, and the summary sits on top for whoever says so what. The reviewer reads the lead, the log and the looks, writes the holes, and records a verdict on the lead as it stands:
 
 ```
-SHA=$(uv run tools/explore.py status --exploration $X | python3 -c "import json,sys; print(json.load(sys.stdin)['lead_json_sha256'])")
+SHA=$(uv run tools/explore.py status --exploration $X | uv run python -c "import json,sys; print(json.load(sys.stdin)['lead_json_sha256'])")
+mkdir -p $X/review
 printf '# Review\n\nChecked every number against LOOK-001 and LOOK-002.\nHoles: the choice was written down after the looks; one year only.\n' > $X/review/review.md
 uv run tools/explore.py review --exploration $X --by $REVIEWER --model "$M" --verdict holes-found --file $X/review/review.md --read-lead $SHA
 ```
@@ -161,15 +155,15 @@ Answer each hole by looking again and revising, or by writing it in as a limit; 
 
 ## 8. The so what: is it worth confirming?
 
-A reviewed lead is often right and unremarkable, so a person who knows the field says so what. It steers the work and spends nothing, so it is one step for the person: they tell the agent. The coordinator drafts the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and says their answer in plain words, and the coordinator records it as they said it, with the name they gave:
+A reviewed lead is often right and unremarkable, so a person who knows the field says so what. It steers the work and spends nothing: the person tells the agent. The coordinator writes the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and answers in plain words, and the coordinator records it as they said it, with the name they gave:
 
 ```
 uv run tools/explore.py ask-so-what --exploration $X --by $COORDINATOR --model "$M" --file question.yaml --read-lead $SHA
-uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --told-by "Dana Lee" --answer worth-confirming \
+uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --told-by "YOUR NAME" --answer worth-confirming \
   --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's own act (an approval on GitHub, or a command in their own terminal in local mode). The tool's message after `ask-so-what` still names `explore.py so-what` and says no agent records the answer; with the default route the agent records it as above. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice
@@ -179,11 +173,11 @@ uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirm
 
 ```
 uv run tools/explore.py end --exploration $X --by $ME --model "$M" --outcome lead --summary "the gain looks close to one with degraded readings left out"
-uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M" --study-id STUDY-1 --local-practice
+uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M" --study-id STUDY-1
 ```
 
-Both are refused until a person said `worth-confirming` on the lead as it stands; `--local-practice` says the so what was typed (one told to the agent needs no such word; a merged so-what request GitHub does not confirm is refused). The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
+Both are refused until a person said `worth-confirming` on the lead as it stands; after a so what told to the agent, run them without `--local-practice`, which is only for one that was typed. The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
 
 `explore.py status` says where it stands, in the tool's words:
 
-![The status of EXPLORATION-1 after the hand-over, as explore.py prints it: ended as a lead handed over to STUDY-1, two looks, one choice, the reviewer named, the so what worth-confirming with the standing practice, both looks under the kernel fence, the models as declared, and 2025 set aside as a later period.](screenshots/terminal-explore-status.png)
+![The status of EXPLORATION-1 after the hand-over, as explore.py prints it: ended as a lead handed over to STUDY-1, two looks, one choice, the reviewer named, the so what worth-confirming with the standing told the agent, both looks under the kernel fence, the models as declared, and 2025 set aside as a later period.](screenshots/terminal-explore-status.png)
