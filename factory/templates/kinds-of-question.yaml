@@ -84,3 +84,13 @@ questions_back:   # the analysis agent asks these four and stops
   - "What have you already looked at?"
   - "What will you do with each answer: holds, does not hold, cannot tell?"
   - "By when, and who is on it?"
+early_questions:  # the coordinating agent asks these in conversation before it writes a request, and records each answer (`--asked "QUESTION=ANSWER"`)
+  study:
+    - "What difference would matter to you, and where does that number come from?"
+    - "Which data could you supply that nobody working on this has looked at?"
+  lead:
+    - "Which part of the record do you trust least?"
+  lock:
+    - "Is the fresh data the agent proposed fair to the question, as you see it?"
+  signature:
+    - "Is there anything in the finding you would not put your name to?"
