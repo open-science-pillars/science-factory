@@ -243,32 +243,6 @@ def selftest() -> int:
             shutil.rmtree(reg / "merged-by-hand")
             ok("A5-04: an opening merged in another layout of the registry's tree is read too; the catalog and collections are not openings",
                "moved-by-hand" in moved_ids and len(moved_ids) == len(held_now) + 1 and all(o.get("type") == "Feature" for o in held_now))
-            # A5-10: the opening asks the catalog again for the Items the lock bound, and compares their files by checksum
-            cat_c, c_ws = tmp / "dataset-c", workspace("factory-c")
-            st.write_description(cat_c, col, items)
-            pc = c_ws / "proposals" / "later-c.yaml"
-            fd.cmd_propose(fd.A(metadata=str(cat_c / "collection.json"), what="w", why="y", unfair="u", studies=str(c_ws / "studies"), out=str(pc),
-                                kind="later-period", from_="2025-01-01", until="2025-12-31"))
-            sc = study(c_ws, "STUDY-C", pc)
-            lock(sc)
-            it_file = next(q for q in (cat_c / "items").glob("*.json") if json.loads(q.read_text())["id"] == "gauge-2025")
-            kept_item = it_file.read_text()
-            swapped = json.loads(kept_item)
-            for a_ in swapped["assets"].values():
-                a_["file:checksum"] = st.multihash("0" * 64)
-            it_file.write_text(json.dumps(swapped))
-            said_c = refusal(opening, sc)
-            ok("A5-10: an Item the lock bound, republished in the catalog with another file after the lock, refuses the opening, unused",
-               "republished after the lock" in said_c and "gauge-2025" in said_c and not sc.last("opening.started"))
-            gone = json.loads(kept_item)
-            gone["id"] = "gauge-2025-renamed"
-            it_file.write_text(json.dumps(gone))
-            said_gone = refusal(opening, sc)
-            it_file.write_text(kept_item)
-            ok("A5-10: an Item the lock bound that the catalog no longer lists refuses the opening too; listed again as bound, it opens",
-               "is not listed by the catalog now" in said_gone and not sc.last("opening.started")
-               and refusal(opening, sc) == "" and sc.last("opening.finished"))
-
             # the next release, not yet published: two studies, one in each factory, locked before it; then a third locked after an opening
             sf.TODAY = "2026-06-01"
             pc, pd_ = proposal(a_ws, "next-c", kind="next-release", release="2026"), proposal(b_ws, "next-d", kind="next-release", release="2026")
@@ -326,12 +300,6 @@ def selftest() -> int:
             ok("and a lock request that asks the registry after the opening was merged is refused as not fresh, and writes nothing",
                "NOT FRESH" in refusal(sf.cmd_request_lock, sf_, sf.A(by="agent:coordinating", registry=str(reg)))
                and not (sf_.d / "lock-request").exists())
-            side = write_index(reg, tmp / "openings.parquet")
-            back = st.read_description(tmp / "openings.parquet")
-            ok("the stac-geoparquet index of the registry is generated from the merged JSON, checksummed beside it, and never the record",
-               side["items"] == 2 and sorted(i["id"] for i in back["items"]) == sorted(o["id"] for o in openings_in(reg))
-               and json.loads((tmp / "openings.parquet.json").read_text())["index_sha256"] == st.sha_file(tmp / "openings.parquet")
-               and "never the record" in json.loads((tmp / "openings.parquet.json").read_text())["says"])
     finally:
         sf.TODAY, sf.Study.default_model = kept_today, kept_model
         shutil.rmtree(tmp, ignore_errors=True)

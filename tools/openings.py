@@ -15,9 +15,7 @@ study and the factory, the lock (its merge commit, or practice), what was
 opened (a set aside, a release, the query), links with the relation
 `derived_from` to each data Item opened, with the checksum of each of its
 files (File Info on the link), and whether it was practice. The record is
-that STAC JSON in git, read in a pull request's diff. A stac-geoparquet
-index of it (`index`) is generated, checksummed beside it, rebuilt at will
-and never the record.
+that STAC JSON in git, read in a pull request's diff.
 
 Who writes an opening into it. Never an agent. After a verified opening,
 the workflow (factory/harnesses/github/openings.workflow.yml, a template
@@ -46,7 +44,6 @@ Commands.
             repository that exists, such as a hub's (tools/hub.py)
   record    write a study's opening as an Item, into a branch of the registry
   check     what the registry says about a proposal's Items or query
-  index     write the stac-geoparquet index of the registry (never the record)
   timeline  for one dataset described as STAC, each period: working, fresh, set
             aside, held out or spent, and by which study or exploration and
             factory, from the description, the local records, the study logs
@@ -463,22 +460,6 @@ def record(registry, study_dir, by: str, practice: bool, branch: str | None = No
     return {"branch": name, "commit": commit, "item": item["id"], "collection": cid, "words": words, "practice": practice}
 
 
-def write_index(registry, out) -> dict:
-    """The stac-geoparquet index of every opening in the registry: generated, checksummed beside it, never the record."""
-    items = openings_in(Path(registry))
-    tmp = Path(tempfile.mkdtemp(prefix="sf-openings-index-"))
-    try:
-        nd = tmp / "openings.ndjson"
-        nd.write_text("".join(json.dumps({**it, "links": [ln for ln in it.get("links") or [] if ln.get("rel") == "derived_from"]}) + "\n" for it in items))
-        side = st.write_index(nd, out)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    side["generated_from"] = {"registry": str(Path(registry).resolve()), "commit": git(Path(registry), "rev-parse", "HEAD").stdout.strip(),
-                              "openings": len(items)}
-    Path(str(out) + ".json").write_text(json.dumps(side, indent=1) + "\n")
-    return side
-
-
 # ---- commands ---------------------------------------------------------------------------------------------------
 def cmd_init(a) -> None:
     print(f"registry of openings made: {init(Path(a.registry))} (a git repository holding catalog.json; add to it by pull request)")
@@ -504,11 +485,6 @@ def cmd_check(a) -> None:
             raise Refused(f"the study's plan cannot be read, so its own openings cannot be told from others ({e})")
     got = check(a.registry, prop, lock_at, study_id)
     print(json.dumps(got, indent=1) if a.json else got["words"])
-
-
-def cmd_index(a) -> None:
-    side = write_index(a.registry, a.out)
-    print(f"index written: {a.out}, {side['items']} opening(s), sha256 {side['index_sha256'][:16]}; it is generated and never the record")
 
 
 # ---- the timeline of one dataset: each period, and what touched it ------------------------------------------------
@@ -766,10 +742,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--study", default=None, help="the study, for when its lock was")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("index", allow_abbrev=False, help="the stac-geoparquet index of the registry, generated")
-    p.add_argument("--registry", required=True)
-    p.add_argument("--out", required=True)
-    p.set_defaults(fn=cmd_index)
     p = sub.add_parser("timeline", allow_abbrev=False, help="each period of one dataset: working, fresh, set aside or spent, and by whom")
     p.add_argument("--catalog", required=True, help="the dataset's STAC description (a Collection's JSON, a Catalog, NDJSON of Items)")
     p.add_argument("--studies", action="append", default=None, help="a folder of studies whose records are read; repeatable")

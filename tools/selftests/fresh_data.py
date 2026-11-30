@@ -6,7 +6,7 @@ class A:
     def __init__(self, **k):  # the arguments of a command, as the parser gives them
         self.__dict__.update({"from_": None, "until": None, "sites": None, "regions": None, "release": None, "fraction": None, "periods": None,
                               "stac": None, "files": None, "lat_column": None, "lon_column": None, "place": None, "collection": None,
-                              "license": None, "ndjson": False, "drop_properties": None, "bbox": None, "catalog": None, "registry": None, "csv": None, "out": None,
+                              "license": None, "ndjson": False, "drop_properties": None, "bbox": None, "registry": None, "csv": None, "out": None,
                               "series_column": None, "release": None, "cadence": None,
                               "draw_over": None, "model": "selftest-model", "by": "agent:analysis", "studies": None, **k})
 

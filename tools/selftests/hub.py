@@ -538,9 +538,6 @@ def selftest() -> int:
             item_file.write_text(kept_item)
             ok("A6-19: an Item that does not say a stand-in did not answer, or whose fresh data was STAC and that links to no opening's record, "
                "fails the catalog's check", relinked["A6-19 no stand_in"] and relinked["A6-19 no opening link"] and catalog_problems(hub)[0] == [])
-            side = write_findings_index(hub, tmp / "findings.parquet")
-            ok("the stac-geoparquet index of the catalog is generated, checksummed beside it, and never the record",
-               side["items"] == 1 and json.loads((tmp / "findings.parquet.json").read_text())["index_sha256"] == st.sha_file(tmp / "findings.parquet"))
             # a practice finding, and a practice Item put in by hand
             sf.PLATFORM_CALL = sf._dead_platform
             pr_ = _practice_signed(a, tmp)

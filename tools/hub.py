@@ -36,8 +36,7 @@ Commands.
   add-finding   in a member's workflow: write a signed finding whose acts GitHub
                 confirms now into the hub's catalog, on a branch, for a pull request
   findings      list and search the catalog (by data, period, verdict, member),
-                check it (STAC, checksums, nothing practice or unverified), or write
-                its stac-geoparquet index (generated, never the record)
+                or check it (STAC, checksums, nothing practice or unverified)
   selftest      the tool tests itself, with members as local git repositories and a
                 stand-in for GitHub on the loopback address
 
@@ -1242,22 +1241,6 @@ def search(hub, data: str | None = None, period: str | None = None, verdict: str
     return out
 
 
-def write_findings_index(hub, out) -> dict:
-    hub = Path(hub).resolve()
-    cat = place_of(hub, load(hub), "findings")["path"]
-    items = [it for _p, it in findings_in(cat)]
-    tmp = Path(tempfile.mkdtemp(prefix="sf-findings-index-"))
-    try:
-        nd = tmp / "findings.ndjson"
-        nd.write_text("".join(json.dumps({**it, "links": [ln for ln in it.get("links") or [] if ln.get("rel") == "derived_from"]}) + "\n" for it in items))
-        side = st.write_index(nd, out)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    side["generated_from"] = {"catalog": str(cat), "findings": len(items)}
-    Path(str(out) + ".json").write_text(json.dumps(side, indent=1) + "\n")
-    return side
-
-
 # ---------------------------------------------------------------- commands
 def reader_of(a) -> Reader:
     clones = {}
@@ -1344,12 +1327,6 @@ def cmd_findings(a) -> int:
             print(f"PROBLEM  {p}")
         print(f"findings check: {'PASS' if not problems else 'FAIL'} ({n} finding(s) in the catalog)")
         return 0 if not problems else 1
-    if a.step == "index":
-        if not a.out:
-            raise Refused("findings index needs --out FILE")
-        side = write_findings_index(a.hub, a.out)
-        print(f"index written: {a.out}, {side['items']} finding(s), sha256 {side['index_sha256'][:16]}; it is generated and never the record")
-        return 0
     got = search(a.hub, a.data, a.period, a.verdict, a.member)
     if a.json:
         print(json.dumps(got, indent=1))
@@ -1417,14 +1394,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--by", required=True, help="platform:github (the member's workflow); never an agent, never a person")
     p.add_argument("--branch", default=None)
     p.set_defaults(fn=cmd_add_finding)
-    p = sub.add_parser("findings", allow_abbrev=False, help="list, search, check or index the catalog of findings")
-    p.add_argument("step", choices=("list", "check", "index"))
+    p = sub.add_parser("findings", allow_abbrev=False, help="list, search or check the catalog of findings")
+    p.add_argument("step", choices=("list", "check"))
     p.add_argument("--hub", required=True)
     p.add_argument("--data", default=None, help="list: the findings whose opening opened this data Item")
     p.add_argument("--period", default=None, help="list: START:END, met by the window held out or the signature's date")
     p.add_argument("--verdict", default=None, help="list: supported, refuted, inconclusive, ...")
     p.add_argument("--member", default=None, help="list: owner/name")
-    p.add_argument("--out", default=None, help="index: the stac-geoparquet file to write")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_findings)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")

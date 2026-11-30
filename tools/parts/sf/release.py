@@ -185,48 +185,9 @@ def release_at_start(study: Study, a, src: Path | None) -> dict | None:
 
 def stac_of_release(prop: dict, proposal_file: Path) -> dict:
     """What a release proposed from a STAC description carries into the study: the query that is the fresh data, and the
-    catalog to ask whether its Items are published (a path from the proposal's folder, or a STAC API's address)."""
+    description it was proposed from (a path from the proposal's folder), for the record."""
     return {"collection": prop["stac"].get("collection"), "query": prop["stac"].get("query"),
             "catalog": fresh_tool().catalog_of(prop, proposal_file)}
-
-
-def ask_the_catalog(rel: dict) -> dict:
-    """The Items the release's catalog lists for its query, asked now: {"items", "first", "last", "asked", "how"}, or
-    {"problem"} when it cannot be asked. A static catalog is a path; a STAC API is an address (tools/stac.py)."""
-    stx = rel.get("stac") or {}
-    st = explore_tool().stac_tool()
-    try:
-        got = st.search(str(stx.get("catalog")), stx.get("query") or {})
-    except Exception as e:  # noqa: BLE001  tools/stac.py's refusal, or a catalog that cannot be read
-        return {"problem": str(e)}
-    return {**st.coverage(got["items"]), "asked": got["asked"], "how": got["how"]}
-
-
-def bound_items_problems(study: Study, plan: dict) -> list:
-    """At the opening, the fresh data's catalog asked again for the Items the lock bound: each must still be listed, with the
-    same files by checksum (A5-10). An Item ID republished with another file after the lock, or gone, refuses the opening,
-    unused; so does a catalog that cannot be asked. Empty when the lock bound no Items (a query alone, or no STAC)."""
-    fresh = fresh_data_of(study, plan)
-    prop = (fresh or {}).get("proposal") or {}
-    stx = prop.get("stac") or {}
-    if not stx.get("items"):
-        return []
-    st = explore_tool().stac_tool()
-    where = fresh_tool().catalog_of(prop, study.path(((plan.get("data") or {}).get("held_out") or {})["fresh_data"]))
-    try:
-        got = st.search(str(where), stx.get("query") or {})
-    except Exception as e:  # noqa: BLE001  tools/stac.py's refusal, or a catalog that cannot be read
-        return [f"the catalog of the fresh data ({where}) could not be asked whether the Items the lock bound are still the same ({e})"]
-    listed = {str(it.get("id")): {k: v.get("sha256") for k, v in st.assets_of(it).items()} for it in got["items"]}
-    out = []
-    for i in stx["items"]:
-        bound = {k: v.get("sha256") for k, v in (i.get("assets") or {}).items() if v.get("sha256")}
-        if i["id"] not in listed:
-            out.append(f"the Item {i['id']}, which the lock bound, is not listed by the catalog now ({got['how']})")
-        elif any(listed[i["id"]].get(k) != s for k, s in bound.items()):
-            out.append(f"the Item {i['id']} is listed now with other files than the lock bound by checksum ({got['how']}): it was "
-                       "republished after the lock")
-    return out
 
 
 def release_fences(study: Study, plan: dict | None, ev: list) -> list:
@@ -338,23 +299,13 @@ def periods_needed(rel: dict, window: dict) -> tuple:
 
 def release_waiting(rel: dict, window: dict) -> str | None:
     """The study says it is waiting when the release cannot be out yet: the last period the plan needs has not ended, or
-    the metadata expects the release later. Decided from dates alone, before anything is fetched."""
+    the metadata expects the release later. Decided from dates alone, before anything is fetched; no catalog is asked (a live
+    STAC API was removed at definition 0.42.0), so a person says when the release is out by opening once the dates allow."""
     n, first, last = periods_needed(rel, window)
     today = _today()
     due = dt.date.fromisoformat(rel["expected_on"]) if rel.get("expected_on") else None
     if today > last and not (due and today < due):
-        if not rel.get("stac"):
-            return None
-        said = ask_the_catalog(rel)  # the dates say it can be out: the catalog says whether it is
-        if said.get("problem"):
-            return (f"waiting: the fresh data is the release after {rel['cut_off']}, and its catalog ({rel['stac'].get('catalog')}) could "
-                    f"not be asked ({said['problem']}): nothing is known to be published. Nothing was opened and the opening is not used up")
-        if said["items"] and said["last"] and said["last"] >= window["end"]:
-            return None
-        return (f"waiting: the fresh data is the release after {rel['cut_off']}, and its catalog ({rel['stac'].get('catalog')}, {said['how']}) "
-                + (f"lists {said['items']} Item(s) of the collection `{rel['stac'].get('collection')}` after it, reaching to {said['last']}"
-                   if said["items"] else f"lists no Item of the collection `{rel['stac'].get('collection')}` after it")
-                + f"; the plan needs data to {window['end']}. Nothing was opened and the opening is not used up; open it once the release is out")
+        return None
     need = (f"the plan needs {n} {rel['cadence']} period(s), {first} to {last}" if n else
             f"the plan needs data from {first} to {last} (the release declares no cadence, so its periods are not counted)")
     return (f"waiting: the fresh data is the release after {rel['cut_off']}, and it is not published yet. {need[0].upper() + need[1:]}"

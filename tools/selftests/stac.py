@@ -140,20 +140,12 @@ def selftest() -> int:
         box = search(str(tmp / "cat" / "collection.json"), query_of("toy-gauges", None, None, [-92.5, 31.5, -91.5, 32.5]))
         check("a query with a bounding box keeps only the Items that meet it", coverage(box["items"])["ids"] == ["toy-2025-02"])
         ndq = search(str(tmp / "nd" / "items.ndjson"), q)
-        check("the same query over NDJSON runs in DuckDB and finds the same Items", coverage(ndq["items"])["ids"] == ["toy-2025-02", "toy-2025-03"]
-              and "DuckDB" in ndq["how"])
-        side = write_index(tmp / "cat" / "collection.json", tmp / "index.parquet")
-        back = read_description(tmp / "index.parquet")
-        check("the stac-geoparquet index is generated from the JSON with DuckDB, read back with its geometry and checksums, and its "
-              "checksums sit beside it", side["items"] == 3 and [i["id"] for i in back["items"]] == ["toy-2025-01", "toy-2025-02", "toy-2025-03"]
-              and back["items"][0]["geometry"]["type"] == "Point" and assets_of(back["items"][0])["data"]["sha256"] == sha_file(files[0])
-              and index_problems(tmp / "index.parquet") == [])
-        (tmp / "cat" / "items" / "toy-2025-03.json").write_text((tmp / "cat" / "items" / "toy-2025-03.json").read_text().replace('"sf:count": 10', '"sf:count": 9'))
-        check("an index whose description changed is stale and said so: it is rebuilt, never trusted", any("has changed since" in q for q in index_problems(tmp / "index.parquet")))
+        check("the same query over NDJSON finds the same Items", coverage(ndq["items"])["ids"] == ["toy-2025-02", "toy-2025-03"])
+        check("an address is not asked: no STAC API is queried from here", "no STAC API is asked" in refused(search, "https://stac.example.invalid", q))
         con = duck([data])
         tries = {}
         for name, sql in (("remote", "SELECT * FROM read_csv('https://example.invalid/x.csv')"), ("install", "INSTALL httpfs"),
-                          ("load", "LOAD httpfs"), ("unlock", "SET enable_external_access = true"), ("outside", f"SELECT * FROM read_csv({sql_text(str(tmp / 'index.parquet.json'))})")):
+                          ("load", "LOAD httpfs"), ("unlock", "SET enable_external_access = true"), ("outside", f"SELECT * FROM read_csv({sql_text(str(tmp / 'cat' / 'collection.json'))})")):
             try:
                 con.execute(sql)
                 tries[name] = "ran"
@@ -172,38 +164,6 @@ def selftest() -> int:
               is_parquet(pq) and tab["rows"] == 40 and tab["date_columns"] == ["day"] and tab["row_groups"] and tab["undated"] == 0
               and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 2, 9) and sorted(tab["text"]["site"]) == ["S0", "S1", "S2"])
 
-        class Fake:
-            def __init__(self, pages):
-                self.pages, self.asked = pages, []
-
-            def open(self, req, timeout=None):
-                self.asked.append((req.get_method(), req.full_url, json.loads(req.data) if req.data else None))
-                return io.BytesIO(json.dumps(self.pages.pop(0)).encode())
-        page2 = {"features": [desc["items"][2]], "links": []}
-        fake = Fake([{"features": [desc["items"][1]], "links": [{"rel": "next", "href": "https://stac.example.invalid/search?page=2", "method": "GET"}]}, page2])
-        api = api_search("https://stac.example.invalid", q, opener=fake)
-        check("a STAC API is asked by its item search, with the query in the body, and its next link followed",
-              coverage(api["items"])["ids"] == ["toy-2025-02", "toy-2025-03"] and fake.asked[0][0] == "POST"
-              and fake.asked[0][2]["collections"] == ["toy-gauges"] and fake.asked[1][0] == "GET")
-        away = Fake([{"features": [], "links": [{"rel": "next", "href": "https://elsewhere.invalid/search"}]}])
-        check("a next link that leaves the API's host is not followed", "leaves its own" in refused(api_search, "https://stac.example.invalid", q, away))
-        hops = {"another scheme": "http://stac.example.invalid/search?page=2", "another port": "https://stac.example.invalid:8443/search?page=2"}
-        check("A5-10: a next link to the same host by another scheme or port is not followed either (" + ", ".join(hops) + ")",
-              all("leaves its own scheme, host or port" in refused(api_search, "https://stac.example.invalid", q,
-                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}, {"features": [], "links": []}])) for h in hops.values()))
-        same = SameOrigin(("https", "stac.example.invalid", None))
-        asked_at = urllib.request.Request("https://stac.example.invalid/search")
-        moved = {}
-        for label, where in (("another host", "https://elsewhere.invalid/x"), ("another scheme", "http://stac.example.invalid/x"),
-                             ("another port", "https://stac.example.invalid:9/x")):
-            try:
-                same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {}, where)
-                moved[label] = "followed"
-            except urllib.error.HTTPError as e:
-                moved[label] = "refused" if "is not followed" in str(e.msg) else "other"
-        check("A5-10: an HTTP redirect from the catalog to another host, scheme or port is not followed; one on its own origin is",
-              set(moved.values()) == {"refused"} and same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {},
-                                                                          "https://stac.example.invalid/search?b=1") is not None)
         nest = tmp / "nested.parquet"  # A5-02: what the attack hid in a Parquet file, each where the top-level date column did not see it
         con = duck([tmp])
         con.execute(f"COPY (SELECT DATE '2024-06-01' AS day, [DATE '2025-03-01'] AS obs_list, {{'t': DATE '2025-05-01', 'v': 4242.4242}} AS reading, "
@@ -322,7 +282,7 @@ def selftest() -> int:
               + (f": wrong for {wrong7}" if wrong7 else ""), not wrong7 and seen7.get("INTERVAL") == "read" and seen7.get("VARIANT") in ("refused", "not written by this DuckDB"))
         geo7 = tmp / "geo7.parquet"
         con = duck([tmp])
-        con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, from_hex('{geojson_to_wkb({'type': 'Point', 'coordinates': [1.0, 2.0]}).hex()}') AS geometry) "
+        con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, from_hex('{struct.pack('<BIdd', 1, 1, 1.0, 2.0).hex()}') AS geometry) "
                     f"TO {sql_text(str(geo7))} (FORMAT parquet, KV_METADATA {{geo: '{{\"version\": \"1.1.0\", \"primary_column\": \"geometry\", \"columns\": {{\"geometry\": {{\"encoding\": \"WKB\", \"geometry_types\": [\"Point\"]}}}}}}'}})")
         con.close()
         check("A7-07: bytes are let in only as a geometry the file's GeoParquet metadata names, each value a point or polygon in well-known binary",

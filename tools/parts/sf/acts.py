@@ -1506,10 +1506,6 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
         waiting = release_waiting(release, window_for(plan, spec))
         if waiting:
             raise Refused(waiting)
-    republished = bound_items_problems(study, plan)
-    if republished:
-        raise Refused("the fresh data is not what the lock bound: " + "; ".join(republished[:4]) + ". Nothing was opened and the opening "
-                      "is not used up")
     if by.casefold() in ran_tests(ev):
         raise Refused(f"{by} ran this study's tests or rehearsals; the access gate is not the agent that built the "
                       "method. Open the held-out data as another actor")

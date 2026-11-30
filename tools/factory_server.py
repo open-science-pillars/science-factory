@@ -121,7 +121,7 @@ ALLOW = {
                                                 "--license"}, "flags": {"--ndjson"}},
     ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
-                                               "--drop-properties", "--bbox", "--catalog", "--registry"}},
+                                               "--drop-properties", "--bbox", "--registry"}},
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
     ("openings.py", "timeline"): {"options": {"--catalog", "--studies", "--registry"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
@@ -392,7 +392,6 @@ TOOLS = [
            "collection": _s("describe, stac: the Collection's id"), "license": _s("describe, stac"),
            "ndjson": {"type": "boolean", "description": "describe, stac: the Items as one NDJSON file"},
            "drop_properties": _s("propose, STAC: fields left unread, by name"), "bbox": _s("propose, STAC: west,south,east,north"),
-           "catalog": _s("propose, STAC: where the catalog is asked (below the workspace, or a STAC API's https address)"),
            "registry": {"type": "boolean", "description": "propose, STAC: ask the registry the server was given (--registry) first"}},
           ["step", "what"]),
     _tool("start_exploration", "Start an exploration (tools/explore.py start): the data set aside first, exactly as its proposal of the fresh "
@@ -827,8 +826,6 @@ class Server:
                     f"--out={inside(ws.root, out, 'out')}", f"--studies={ws.root / 'studies'}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("from", "until", "sites", "regions", "records", "release", "periods", "fraction", "draw_over",
                                                                   "drop_properties", "bbox") if a.get(k) not in (None, "")]
-            if a.get("catalog"):
-                argv += [f"--catalog={a['catalog'] if re.match(r'^https://', str(a['catalog'])) else inside(ws.root, a['catalog'], 'catalog')}"]
             if a.get("registry") is True:
                 if self.registry is None:
                     raise Refusal("this server was started without a registry of openings (--registry)")

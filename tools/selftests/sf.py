@@ -868,12 +868,9 @@ def _selftest_release(tmp: Path, check) -> None:
 
 
 def _selftest_stac_release(tmp: Path, check) -> None:
-    """A release proposed from a STAC description: the query is bound at the start and the lock, and the opening and `waiting`
-    ask the catalog whether its Items are out: a static catalog by its files, a STAC API by a stand-in on this machine's
-    loopback address (no real STAC API has been asked). Every number is made up."""
+    """A release proposed from a STAC description: the query is bound at the start and the lock, and `waiting` decides from
+    the dates alone, no catalog being asked. Every number is made up."""
     global TODAY
-    import http.server
-    import threading
     fd, person = fresh_tool(), "human:throwaway-placeholder"
     st = explore_tool().stac_tool()
     studies, source, cat = tmp / "studies", tmp / "source", tmp / "catalog"
@@ -909,50 +906,11 @@ def _selftest_stac_release(tmp: Path, check) -> None:
     window = {"start": "2026-08-01", "end": "2026-10-31"}
     TODAY = "2026-11-27"
     try:
-        said = release_waiting(rel, window)
-        check("once the dates say the release can be out, the static catalog is asked, and a catalog with no Item after the cut-off is waiting",
-              said is not None and "lists no Item of the collection `toy-monthly` after it" in said and "not used up" in said)
-        later = source / "update.csv"
-        later.write_text("time,Mean\n2026-08,0.8\n2026-09,0.9\n2026-10,1.0\n")
-        new = st.make_item("toy-2026-q3", "toy-monthly", dt.date(2026, 8, 1), dt.date(2026, 10, 31), later, cat / "items", None, "global", {"sf:count": 3})
-        (cat / "items" / "toy-2026-q3.json").write_text(json.dumps(new))
-        c = json.loads((cat / "collection.json").read_text())
-        c["links"].append({"rel": "item", "href": "./items/toy-2026-q3.json", "type": "application/geo+json"})
-        (cat / "collection.json").write_text(json.dumps(c))
-        check("when the catalog lists Items that reach the end of the window, the study is no longer waiting", release_waiting(rel, window) is None)
+        check("once the dates say the release can be out, the study is no longer waiting: no catalog is asked, and the opening checks "
+              "what it fetches", release_waiting(rel, window) is None)
         TODAY = "2026-10-15"
-        check("before the last period has ended the study waits on the dates alone, whatever the catalog says",
+        check("before the last period has ended the study waits on the dates alone",
               "has not ended" in str(release_waiting(rel, window)))
-        TODAY = "2026-11-27"
-        served = {"features": [], "asked": []}
-
-        class Stand(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):  # noqa: N802
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-                served["asked"].append((self.path, body))
-                out = json.dumps({"type": "FeatureCollection", "features": served["features"], "links": []}).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/geo+json")
-                self.end_headers()
-                self.wfile.write(out)
-
-            def log_message(self, *a):
-                pass
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            api = {**rel, "stac": {**rel["stac"], "catalog": f"http://127.0.0.1:{srv.server_address[1]}"}}
-            empty = release_waiting(api, window)
-            served["features"] = [new]
-            full = release_waiting(api, window)
-            check("a STAC API, here a stand-in on the loopback address, is asked by its item search with the bound query: waiting while it "
-                  "lists nothing, not waiting once it lists the release (no real STAC API has been asked)",
-                  "lists no Item" in str(empty) and full is None and served["asked"][0][0] == "/search"
-                  and served["asked"][0][1]["collections"] == ["toy-monthly"] and served["asked"][0][1]["datetime"] == rel["stac"]["query"]["datetime"])
-        finally:
-            srv.shutdown()
-        gone = {**rel, "stac": {**rel["stac"], "catalog": "http://127.0.0.1:9/"}}
-        check("a catalog that cannot be asked is waiting, never an opening", "could not be asked" in str(release_waiting(gone, window)))
     finally:
         TODAY = None
 
