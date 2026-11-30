@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.41.0                           # the content of this definition; every change to it is in the change log
+version: 0.42.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -180,7 +180,6 @@ procedure:
       command: "tools/sf.py lock"
       route: pull-request                      # how a real study makes this act, on the platform above; `--local-practice` is the named exception
       opening_needs: verified                  # the held-out data is opened only on a lock the platform has confirmed
-      opening_without_verification: refused    # or allowed-with-a-reason: then, with no network, a person may type `open-held-out --people-not-verified REASON`, which is logged
       shows: [the question, the plan's rules and each criterion with its measured rate, "the proposal of the fresh data in words, the held-out block in words, and every change to it",
               "every figure the exploration's looks and the plan's tests and rehearsals drew, as a picture with its caption, bound by checksum",
               the known-answer tests and the receipts, the bound code by checksum, the definition by checksum and the models it declares,

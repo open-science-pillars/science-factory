@@ -78,11 +78,7 @@ Commands, by stage. Each has one name.
                           checked out, whose manifest matches the files;
                           a definition that has not changed since the
                           lock; and the platform's word, asked at the
-                          opening, that people approved that merge. In a
-                          place with no network a person may open on the
-                          merge alone (--people-not-verified REASON):
-                          that is logged, and the study is not signed
-                          until somebody verifies it. For a release it
+                          opening, that people approved that merge. For a release it
                           refuses working data changed since the lock,
                           says it is waiting while the release cannot be
                           out, and runs nothing on fresh data with a date
@@ -1465,7 +1461,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'request-lock': 'write the lock request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is locked',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
     'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
-    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge. In a place with no network a person may open on the merge alone (--people-not-verified REASON): that is logged, and the study is not signed until somebody verifies it", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
+    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge.", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
     'request-void': 'write the void request into the study: the failed opening and what the tool checked. Nothing is voided',
     'attach': 'the written finding joins the record; its first line says so when the lock is not verified',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
@@ -1490,8 +1486,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
-        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice",
-                                            "open-held-out --people-not-verified"]),
+        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
@@ -1556,11 +1551,7 @@ def build_parser() -> argparse.ArgumentParser:
         recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, local, record_merge, platform_rec)
-    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry,
-        (["--people-not-verified"], {"default": None, "dest": "people_not_verified", "metavar": "REASON",
-                                     "help": "for a place with no network only: open on a lock that is a merge found with git, whose "
-                                             "people the platform could not be asked about. Logged with the reason; the study stays at "
-                                             "people not verified, and not signed, until `verify-acts` succeeds"}))
+    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry)
     add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))

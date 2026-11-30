@@ -36,19 +36,6 @@ ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` wr
           "In local mode (`harness: local`), the person runs `sf.py {act} --local --by human:<id>` in a terminal of their own")
 
 
-UNVERIFIED_ALLOWED = "allowed-with-a-reason"  # the definition's word for allowing `open-held-out --people-not-verified`
-
-
-def unverified_opening_allowed(factory: Path) -> bool:
-    """Does the definition let a person open held-out data on a lock nobody verified with the platform? Only when the
-    lock says `opening_without_verification: allowed-with-a-reason`; left out, it is refused. The definition is bound
-    by the lock's checksum and a changed definition blocks the opening, so this is a choice people approved."""
-    try:
-        return (acts_declared(factory).get("lock") or {}).get("opening_without_verification") == UNVERIFIED_ALLOWED
-    except Refused:
-        return False
-
-
 def acts_declared(factory: Path) -> dict:
     """The two acts as the definition declares them (factory.yaml, procedure.acts_by_people), each pull request with the
     platform it is carried and asked about by (procedure.platform) in it."""
@@ -376,8 +363,7 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
            "request": {"file": request["file"], "sha": sha_file(study.d / request["file"])} if request else None,
            # the referenced bases only: this repository's own base is read in place and accepts pages while a request waits, so the
            # lock records it (cmd_lock) and a request does not bind it
-           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools",
-                                                        "opening_without_verification")},
+           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools")},
                           "knowledge": [b for b in definition["knowledge"] if b.get("kind") != "own"]},
            "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
@@ -833,8 +819,6 @@ def lock_evidence(study: Study, a) -> dict:
         say("the request: none was given when the study started, so none is bound")
     say(f"the factory's definition: {definition['path']}, version {definition['version']}, {definition['files']} files, sha256 {definition['sha256']}")
     say(f"the tools it runs with: tools/, {definition['tools']['files']} files, sha256 {definition['tools']['sha256']}")
-    say("an opening on a lock the platform has not confirmed: " + ("ALLOWED by this definition, with a reason a person gives at the opening"
-                                                                   if definition.get("opening_without_verification") == UNVERIFIED_ALLOWED else "refused"))
     say("the models its agents declare (declared, not proven): "
           + "; ".join(f"{a} {m['model']} under {m['harness']}" for a, m in sorted(definition["models"].items())))
     say("the skills its agents use, each by sha256: " + "; ".join(f"{s} {h[:16]}" for s, h in sorted(definition["skills"].items())))
@@ -932,7 +916,7 @@ def lock_evidence(study: Study, a) -> dict:
     data = {"plan_sha": psha, "code": code, "receipts": bound, "after_opening": after_opening, "request": request,
             "uv_environments": environments,
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
-                                                      "opening_without_verification", "rechecked")},
+                                                      "rechecked")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
             "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
@@ -1002,12 +986,7 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
             f"Definition version {d['definition']['version']}, {d['definition']['files']} files, sha256 {d['definition']['sha256']}; "
             f"the tools, {d['definition']['tools']['files']} files, sha256 {d['definition']['tools']['sha256']}. "
             "If the definition or the tools change after the lock, the opening is refused until the study is locked again.", "",
-            ("**THIS DEFINITION ALLOWS AN OPENING WITHOUT VERIFICATION.** It says `opening_without_verification: allowed-with-a-reason` "
-             "under the lock: a person may open the held-out data on this lock while the platform cannot be asked who approved it, with a "
-             "reason that is logged, and the study then stays unsigned until the platform confirms the lock. If you did not mean to allow "
-             "that, do not approve this request." if d["definition"].get("opening_without_verification") == UNVERIFIED_ALLOWED else
-             "This definition refuses an opening on a lock the platform has not confirmed when asked at the opening "
-             "(`opening_without_verification: refused`)."), "",
+            "The held-out data opens only on a lock the platform confirms when asked at the opening.", "",
             "Models its agents declare (declared, not proven): " + "; ".join(f"{k} {m['model']} under {m['harness']}" for k, m in sorted(d["definition"]["models"].items())) + ".",
             "Models the log records so far: " + ("; ".join(f"{k} {', '.join(m)}" for k, m in sorted(d["models_recorded"].items())) or "no agent has written to it") + ".", "",
             "Taken by reference, each vendored under factory/vendor/ and bound by the checksum above: "
@@ -1479,7 +1458,7 @@ def judge(plan: dict, receipt_path: Path, data_path: Path, exit_code) -> tuple:
 MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read
 
 
-def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: dict | None, waived) -> dict | None:
+def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: dict | None) -> dict | None:
     """The members of a random set aside, drawn now, once, at the opening: from the merge commit GitHub created when the lock
     request was merged, as the platform says in its answer asked at this opening, and the proposal's checksum. Nobody
     working on the question knew that commit before the merge, so nobody could choose the members. A practice lock is typed:
@@ -1495,10 +1474,10 @@ def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: di
     if route_of(lock) == PULL_REQUEST:
         told = ((checked or {}).get("told") or {}).get("pull_request") or {}
         merge = str((lock["data"].get("merge") or {}).get("commit") or "")
-        if waived or not counts(checked) or told.get("merge_commit") != merge:
+        if not counts(checked) or told.get("merge_commit") != merge:
             raise Refused("a random set aside is drawn from the merge commit GitHub created for the lock request, as the platform says when "
-                          "asked at the opening, and the platform did not confirm the lock now: nothing is drawn on a lock it did not confirm, "
-                          "and `--people-not-verified` does not change that. Nothing was opened and the opening is not used up")
+                          "asked at the opening, and the platform did not confirm the lock now: nothing is drawn on a lock it did not confirm. "
+                          "Nothing was opened and the opening is not used up")
         got = fresh_tool().draw_at_the_lock(fresh["proposal"], merge, fresh["sha256"])
         return {**got, "from": "the merge commit of the lock request, as the platform said when asked at this opening", "could_be_chosen": False,
                 "how_asked": via_words(checked), "stand_in": bool((checked or {}).get("stand_in_for_the_platform"))}
@@ -1507,7 +1486,7 @@ def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: di
             "practice": "PRACTICE: whoever typed the lock could have typed it again until the members suited them; this draw could be chosen"}
 
 
-def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None, practice_ok: bool = False, unverified_reason=None) -> tuple:
+def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None, practice_ok: bool = False) -> tuple:
     """Everything that decides whether an opening may start, and the start itself, done while the study log is
     held: two openings asked for at the same moment cannot both pass the allowance."""
     spec = plan["tests"][test]
@@ -1516,7 +1495,6 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     if not locks:
         raise Refused("no lock yet: held-out data is opened only after people lock the plan and the code")
     lock = locks[-1]
-    waived = None
     if study.plan_sha() != lock["data"]["plan_sha"]:
         raise Refused("the analysis plan changed after the lock")
     locked_definition = lock["data"].get("definition") or {}
@@ -1651,37 +1629,16 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
                           "that asks it in a process of its own. Nothing was opened and the opening is not used up")
         if checked["result"] == REFUTED:
             raise Refused("the lock is not verified, and the held-out data is opened only on a verified lock: the platform's answer does "
-                          "not bear the lock out: " + " | ".join(checked["problems"][:4]) + ". This is not something "
-                          "`--people-not-verified` waives. Nothing was opened and the opening is not used up")
-        allowed = unverified_opening_allowed(Path(factory or FACTORY))
-        if not counts(checked) and str(unverified_reason or "").strip() and not allowed:
-            raise Refused(f"the lock stands as `{MERGE_FOUND}`, and this factory's definition does not allow an opening on a lock nobody "
-                          "verified: `--people-not-verified` is refused unless factory.yaml says `opening_without_verification: "
-                          f"{UNVERIFIED_ALLOWED}` under the lock, a change people approve like any other. The platform could not be asked: "
-                          + " | ".join(checked["problems"][:3]) + ". Nothing was opened and the opening is not used up")
-        if not counts(checked) and not str(unverified_reason or "").strip():
-            raise Refused(f"the lock stands as `{MERGE_FOUND}`, and the held-out data is opened only on a verified lock: opened data "
-                          "cannot be un-opened, and a merge found with git is something a clone can make by itself. The platform could "
-                          "not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the opening a token that may read the "
-                          "repository and a network. " + (
-                              "This definition allows one exception: in a place with no network, and only there, `open-held-out "
-                              "--people-not-verified \"REASON\"` opens on the merge alone; that is logged, and the study stays at people "
-                              "not verified, and so not signed, until somebody verifies it" if allowed else
-                              "This definition does not allow an opening without that (`--people-not-verified` is refused unless "
-                              f"factory.yaml says `opening_without_verification: {UNVERIFIED_ALLOWED}`)") + ". Nothing was opened and the "
-                          "opening is not used up")
+                          "not bear the lock out: " + " | ".join(checked["problems"][:4]) + ". Nothing was opened and the opening is not used up")
         if not counts(checked):
-            if not str(by).startswith("human:"):
-                raise Refused(f"`--people-not-verified` is a person's word, and {by} is not a person (human:<id>): an agent never opens "
-                              "held-out data on a lock nobody verified. Nothing was opened and the opening is not used up")
-            waived = {"reason": str(unverified_reason).strip(), "by": by, "why_not_verified": checked["problems"][:3]}
-            print("OPENING WITHOUT VERIFYING THE PEOPLE. The lock of this study is a merge found with git on this machine; nobody has "
-                  f"confirmed with the platform that people approved it. Reason given: {waived['reason']}. This is in the study log. "
-                  "The study stays at people not verified, and is not signed, until `sf.py verify-acts` succeeds", file=sys.stderr)
+            raise Refused(f"the lock stands as `{MERGE_FOUND}`, and the held-out data is opened only on a verified lock: opened data "
+                          "cannot be un-opened. The platform could not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the "
+                          "opening a token that may read the repository and a network, or use local mode, where the lock is confirmed on "
+                          "this machine. Nothing was opened and the opening is not used up")
     wanting, _so_whats = so_what_for_study(study, plan, ev, needs_confirmed=route_of(lock) in (PULL_REQUEST, LOCAL))
     if wanting:
         raise Refused("the held-out data is not opened: " + "; ".join(wanting) + ". Nothing was opened and the opening is not used up")
-    drawn = random_draw_at_the_opening(study, plan, lock, checked if route_of(lock) == PULL_REQUEST else None, waived)
+    drawn = random_draw_at_the_opening(study, plan, lock, checked if route_of(lock) == PULL_REQUEST else None)
     n = len(started) + 1
     prior = earlier_openings(study, plan, spec, ev)
     if drawn:
@@ -1692,7 +1649,7 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
         "lock_route": route_of(lock), "lock_standing": standing_of(ev, lock, checked if route_of(lock) == PULL_REQUEST else
                                                                  local_answer(study, lock, factory) if route_of(lock) == LOCAL else None),
         **({"lock_asked": {"how": via_words(checked), "stand_in": bool(checked.get("stand_in_for_the_platform"))}} if route_of(lock) == PULL_REQUEST else {}),
-        **({"opened_without_verification": waived} if waived else {}), **({"random_draw": drawn} if drawn else {}),
+        **({"random_draw": drawn} if drawn else {}),
         **({"so_whats_asked_now": _so_whats} if _so_whats else {}), "definition_sha": here["sha256"],
         "lock_committed": bool(in_git), "earlier_openings_of_this_window": prior, "listing": sorted(before),
         "uv_environments": study.uv_environments() if uses_uv(plan) else {}})
@@ -1771,7 +1728,7 @@ def cmd_open_held_out(study: Study, a) -> None:
             raise Refused("the opening is refused, and nothing is used up: " + registry_said["words"])
     with study.held() as f:
         n, prior, before, data_rel = start_opening(study, plan, a.test, a.by, f, getattr(a, "factory", None),
-                                                   bool(getattr(a, "local_practice", False)), getattr(a, "people_not_verified", None))
+                                                   bool(getattr(a, "local_practice", False)))
     data, rp = study.path(data_rel), study.path(spec["receipt"])
     passes = spec.get("passes_environment") or ()
     mark = len(RUNS)

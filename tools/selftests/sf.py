@@ -194,7 +194,6 @@ def local_factory(tmp: Path) -> Path:
     end = text.index("\n  acts_by_people:\n")
     text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
     text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
-    text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("      opening_without_verification:"))
     text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
     (lf / "factory.yaml").write_text(text)
     spec = yaml.safe_load(text)
@@ -1585,41 +1584,32 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             tried = study.last("act.verification")
             check("A3-1: the held-out data is not opened on a merge found with git. With no token the platform is not asked, the opening is "
                   "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
-                  "opened only on a verified lock" in no_token and "no token" in no_token and "--people-not-verified" in no_token
+                  "opened only on a verified lock" in no_token and "no token" in no_token
                   and not study.last("opening.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
                   and tried["data"]["asked_at"] == "the opening" and standing_of(study.events(), lock) == MERGE_FOUND)
-            refused_here = _refusal(cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder",
-                                                                people_not_verified="there is no network here"))
-            check("the exception for a place with no network is the definition's to allow, and the shipped definition does not: "
-                  "`--people-not-verified` with a reason is refused, the refusal names the setting, and nothing is opened or used up",
-                  not unverified_opening_allowed(FACTORY) and "does not allow an opening on a lock nobody verified" in refused_here
-                  and f"opening_without_verification: {UNVERIFIED_ALLOWED}" in refused_here and not study.last("opening.started"))
             loosened = tmp / "a-loosened-definition"
             shutil.copytree(FACTORY, loosened)
-            (loosened / "factory.yaml").write_text((loosened / "factory.yaml").read_text().replace(
-                "      opening_without_verification: refused", f"      opening_without_verification: {UNVERIFIED_ALLOWED}", 1))
+            (loosened / "factory.yaml").write_text(re.sub(r"(?m)^    approvals: 1 ", "    approvals: 2 ", (loosened / "factory.yaml").read_text(), count=1))
             unrecorded = definition_tool().acts_change_problems(loosened)
-            check("A4-11: the exception allowed by one word, with the version unchanged and nothing in the change log, is not a recorded "
+            check("A4-11: the acts by people changed by one word, with the version unchanged and nothing in the change log, is not a recorded "
                   "change: the validator calls the definition invalid and the lock is refused",
                   bool(unrecorded) and "not the block any record of the change log names" in unrecorded[0]
                   and "not a recorded change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", factory=str(loosened))))
             (loosened / "factory.yaml").write_text(re.sub(r"(?m)^version: (\S+)", "version: 99.0.0-selftest", (loosened / "factory.yaml").read_text(), count=1))
             scratch_log = _fresh(tmp, "a-loosening-recorded")
             cmd_log_change(scratch_log, A(by="agent:coordinating", model="selftest-model", log=str(loosened / "change-log.jsonl"), factory=str(loosened),
-                                          problem="a place with no network", change="allow the exception", rationale="a field station",
-                                          predicted="opened on the merge alone, loudly", observed=None))
-            check("A4-11: with a new version and a record of the change log that names the acts by people, the definition that allows the "
-                  "exception is a recorded change", not definition_tool().acts_change_problems(loosened))
-            check("a definition changed after the lock to allow the exception does not open the data: the lock binds the definition, "
-                  "so allowing it is a change people approve with a new lock, never something typed at the opening",
-                  unverified_opening_allowed(loosened) and "definition changed after the lock" in _refusal(
-                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened),
-                                                  people_not_verified="there is no network here"))
+                                          problem="a second reader", change="two approvals", rationale="a group of two scientists",
+                                          predicted="each act waits for two approvals", observed=None))
+            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed definition "
+                  "is a recorded change", not definition_tool().acts_change_problems(loosened))
+            check("a definition changed after the lock does not open the data: the lock binds the definition, so a change to the acts "
+                  "is a change people approve with a new lock, never something typed at the opening",
+                  "definition changed after the lock" in _refusal(
+                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
                   and not study.last("opening.started"))
             PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch, case="the only approval is the author's own")
-            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", people_not_verified="there is no network here"))
-            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused, "
-                  "and the option for a place with no network does not waive it",
+            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused",
                   "does not bear the lock out" in hostile and "an author's own approval does not count" in hostile and not study.last("opening.started")
                   and study.last("act.verification")["data"]["result"] == REFUTED)
             PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch)
@@ -1644,11 +1634,9 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             PLATFORM_CALL = _dead_platform
             g("add", "-A"), g("commit", "-q", "-m", "after the first opening")
 
-            # ---- a place with no network: opened on the merge alone, loudly, and then not signed until somebody verifies.
-            # This needs a definition that allows the exception, so the whole of R3 runs under a copy of this factory's own
-            # definition that says so, put where the tool looks for its own; it is put back after R3.
+            # ---- a lock confirmed at the opening and a signature found with git: with the platform gone afterwards, neither stands
+            # as more than merge found, and the study is not signed until somebody verifies both.
             shipped = FACTORY
-            FACTORY = loosened
             g("checkout", "-q", "-b", "lock/R3")
             r3 = _fresh(repo / "studies", "R3", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
             cmd_test(r3, A(what="known-answers", by="agent:analysis"))
@@ -1662,19 +1650,16 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_lock(r3, platform(merge3))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge3)
             dead = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating"))
-            check("with no network the opening is refused, says the platform could not be asked, and names the one way on",
-                  "The platform could not be asked" in dead and "--people-not-verified" in dead and not r3.last("opening.started"))
-            by_agent = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating", people_not_verified="a field station with no network"))
-            check("A4-11: an agent's `--people-not-verified` is refused by the tool itself, also where the definition allows the exception, "
-                  "and nothing is opened or used up", "an agent never opens held-out data on a lock nobody verified" in by_agent
-                  and not r3.last("opening.started"))
-            cmd_open_held_out(r3, A(test="held-out", by=person, people_not_verified="a field station with no network"))
+            check("with no network the opening is refused, says the platform could not be asked, and nothing is opened or used up",
+                  "The platform could not be asked" in dead and "local mode" in dead and not r3.last("opening.started"))
+            PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
+            cmd_open_held_out(r3, A(test="held-out", by="agent:coordinating"))
+            PLATFORM_CALL = _dead_platform
             began = r3.last("opening.started")["data"]
-            check("with `--people-not-verified` and a reason the opening goes ahead on the merge alone: the reason, who gave it and why the "
-                  "platform could not be asked are in the opening's own event, and the lock stays at people not verified",
-                  r3.last("opening.finished") is not None and began["lock_standing"] == MERGE_FOUND
-                  and began["opened_without_verification"]["reason"] == "a field station with no network"
-                  and began["opened_without_verification"]["by"] == person and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
+            check("a lock the platform confirms at the opening opens the data; with the platform gone afterwards the lock stands as merge "
+                  "found again, since nothing in the log moves it further",
+                  r3.last("opening.finished") is not None and began["lock_standing"] == VERIFIED
+                  and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
             (tmp / "r3-bare.md").write_text("SUPPORTED, from the receipts\n")
             (tmp / "r3-buried.md").write_text("SUPPORTED, from the receipts\n\n" + UNVERIFIED_WORDS + "\n")
             (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\nSUPPORTED, from the receipts\n")

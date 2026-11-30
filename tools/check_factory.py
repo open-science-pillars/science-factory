@@ -441,12 +441,8 @@ SO_WHAT_ANSWERS = ("worth-confirming", "try-instead", "not-interesting", "needs-
 # accepted: it rewrites the approved commits, and nothing in the history says where the pull request began.
 MERGE_METHODS = ("merge", "squash")
 # What the opening of held-out data needs of the lock's standing: `verified` (the default: the platform is asked at
-# the opening), and nothing weaker can be declared. A place with no network says so at the opening, by an option
-# that is logged; it is not a setting of the definition.
+# the opening), and nothing weaker can be declared.
 OPENING_NEEDS = ("verified", "confirmed-on-this-machine")  # the second for a local lock only
-# Whether a person may open held-out data on a lock nobody verified (`open-held-out --people-not-verified REASON`).
-# Left out, it is refused: the exception is something people approve in the definition, not something typed.
-UNVERIFIED_OPENING = ("refused", "allowed-with-a-reason")
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")  # owner/name on the platform
 ACT_REQUESTS = {"lock": "tools/sf.py request-lock", "signature": "tools/sf.py request-signature"}  # what an agent may call instead
 STRINGS = [TEXT]
@@ -464,7 +460,7 @@ FACTORY = {
         "stages!": [{"id!": TEXT, "done_by!": ANY, "done_when!": STRINGS, "does!": TEXT, "ends_early_when": STRINGS}],
         "platform": {"harness": TEXT, "repository": TEXT, "protected_branch": TEXT, "merge_methods": [("one", MERGE_METHODS)], "approvals": WHOLE},
         "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "opening_needs": ("one", OPENING_NEEDS),
-                                    "opening_without_verification": ("one", UNVERIFIED_OPENING), "shows": STRINGS, "evidence!": TEXT,
+                                    "shows": STRINGS, "evidence!": TEXT,
                                     "not_held_by_the_tool": TEXT}),
         "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", STEER_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
                     "not_held_by_the_tool": TEXT},
@@ -831,7 +827,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                 bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {act}: an act of people, and no agent may call it")
         if isinstance(a, dict) and a.get("route") == "pull-request" and not a.get("shows"):
             bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
-        if isinstance(a, dict) and a.get("route") == "practice" and any(k in a for k in ("opening_needs", "opening_without_verification")):
+        if isinstance(a, dict) and a.get("route") == "practice" and "opening_needs" in a:
             bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still says what the opening needs of "
                         "a lock on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
     # ---- the platform: where the acts are carried and asked about, written once (`procedure.platform`); every act that is a
@@ -880,8 +876,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             if isinstance(a, dict) and a.get("opening_needs") not in (None, "confirmed-on-this-machine"):
                 bad("acts", f"factory.yaml: the {act} is local, and a local lock opens fresh data on `confirmed-on-this-machine`, not "
                             f"`{a.get('opening_needs')}`")
-            if isinstance(a, dict) and "opening_without_verification" in a:
-                bad("acts", f"factory.yaml: the {act} is local and says `opening_without_verification`, which is about a platform nobody asks here")
     elif platform is not None:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
             bad("acts", "factory.yaml: the acts are declared as practice (typed at a command line) and the platform still names a branch, "
@@ -895,9 +889,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     for act, a in acts.items():
         if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("opening_needs") not in (None, "verified"):
             bad("acts", f"factory.yaml: the {act} is a pull request, and a lock on the platform opens fresh data only when `verified`")
-        if act != "lock" and isinstance(a, dict) and "opening_without_verification" in a:
-            bad("acts", f"factory.yaml: the {act} says `opening_without_verification`, which belongs to the lock: only the lock opens "
-                        "held-out data")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")
@@ -1547,15 +1538,12 @@ def summary(old: Path | None, new: Path) -> list:
                      + ("" if set(a["acts"]) != set(b["acts"]) else " (the same acts, with who, the command or the evidence reworded)") + ".")
         for act in sorted(set(a["acts"]) & set(b["acts"])):
             was, is_ = (a["acts"][act] if isinstance(a["acts"][act], dict) else {}), (b["acts"][act] if isinstance(b["acts"][act], dict) else {})
-            for key in ("route", "approvals", "protected_branch", "repository", "merge_methods", "opening_without_verification", "harness", "who", "shows"):
+            for key in ("route", "approvals", "protected_branch", "repository", "merge_methods", "harness", "who", "shows"):
                 if was.get(key) != is_.get(key):
                     first.append(f"TAKE NOTE: the {act}: `{key}` was {json.dumps(was.get(key))} and is {json.dumps(is_.get(key))}"
                                  + (". A practice act is typed at a command line and proves nothing about who acted" if key == "route" and is_.get(key) == "practice" else "")
                                  + (". The verification asks the platform about another repository from now on" if key == "repository" else "")
                                  + (". A squash merge is one commit with one parent: git alone cannot tell it from an ordinary commit" if key == "merge_methods" and "squash" in (is_.get(key) or []) and "squash" not in (was.get(key) or []) else "")
-                                 + (". From now on a person may open the held-out data on a lock nobody verified with the platform, "
-                                    "giving a reason (`open-held-out --people-not-verified`); it is logged, and the study is not signed until "
-                                    "the lock is verified" if key == "opening_without_verification" and is_.get(key) == "allowed-with-a-reason" else "")
                                  + (". Fewer people now have to approve" if key == "approvals" and isinstance(was.get(key), int) and isinstance(is_.get(key), int) and is_.get(key) < was.get(key) else "") + ".")
     added_removed("The stage", a["stages"], b["stages"], first)
     if a["stage_order"] != b["stage_order"] and set(a["stage_order"]) == set(b["stage_order"]):

@@ -137,7 +137,7 @@ FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-
                       "look", "recheck", "test", "rehearse", "review", "lead", "end", "hand-over", "resolve", "close", "attach", "reveal",
                       "request-lock", "request-signature", "request-so-what", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}
-FORBIDDEN_OPTIONS = {"--local-practice", "--record-merge", "--platform-record", "--record-comment", "--author-permission", "--people-not-verified", "--evidence",
+FORBIDDEN_OPTIONS = {"--local-practice", "--record-merge", "--platform-record", "--record-comment", "--author-permission", "--evidence",
                      "--nothing-set-aside", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html", "--use-workspace-code"}
 
 

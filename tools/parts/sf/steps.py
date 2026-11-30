@@ -603,8 +603,6 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
            "version": str(spec.get("version")), "models": whole["models"], "skills": whole["skills"],
            "extensions": whole["extensions"], "knowledge": bases,
            "tools": definition_tool().tools_checksum(TOOL.parent),
-           "opening_without_verification": ((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock", {}).get("opening_without_verification", "refused")
-           if isinstance(((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock"), dict) else "refused",
            "this_factorys_own": beside, "remarks": []}
     if not beside:
         out["remarks"].append("this is not this factory's own definition (factory/): what it calls done is its own claim")

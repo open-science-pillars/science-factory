@@ -1512,7 +1512,7 @@ def selftest() -> int:
         ok("tiers: but it never makes the lock: typed, a lock is refused unless it says practice, so the lock stays the person's approval of "
            "a pull request, and nothing is opened without one", "pull request" in said(sf.cmd_lock, st_t, A(by=PERSON, evidence="https://example.org/pull/1"))
            and not st_t.last("lock.recorded")
-           and said(sf.cmd_open_held_out, st_t, A(test="held-out", by="agent:tester-coordinating", people_not_verified=None)) != ""
+           and said(sf.cmd_open_held_out, st_t, A(test="held-out", by="agent:tester-coordinating")) != ""
            and not st_t.last("opening.started"))
 
         # M1: a number is a number however it is written, and a page the explorer wrote backs nothing

@@ -538,7 +538,7 @@ def selftest(only: str | None = None) -> int:
             sf.PLATFORM_CALL = sf._either(lock_said, sf._stand_in_platform(s2, "void", v_merge, v_head, number=12))
             sf.cmd_verify_acts(s2, A(by="platform:github", factory=str(factory)))
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of the void")
-            sf.cmd_open_held_out(s2, A(test="held-out", by="agent:coordinating", local_practice=False, people_not_verified=None))
+            sf.cmd_open_held_out(s2, A(test="held-out", by="agent:coordinating", local_practice=False))
             ok("confirmed, the void lets the opening be tried once more",
                sf.acts_report(s2).get("lock", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 2
                and s2.last("opening.finished")["data"]["exit"] == 0, VD)

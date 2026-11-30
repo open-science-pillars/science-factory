@@ -186,7 +186,7 @@ def selftest() -> int:
                  "      route: practice\n      shows: [the question, what the opening showed")
             text = (d / "factory.yaml").read_text()
             (d / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
-                                                    if not ln.startswith(("      opening_needs: ", "      opening_without_verification: "))))
+                                                    if not ln.startswith("      opening_needs: ")))
         case("an act declared as practice that still names a branch and approvals",
              lambda d: practice_acts(d), "declared as practice (typed at a command line) and the platform still names a branch")
         clean = tmp / "clean" / "factory"
@@ -281,21 +281,14 @@ def selftest() -> int:
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: []"), "`merge_methods` is empty")
         case("an opening that is declared to need less than a verified lock",
              lambda d: edit(d, "factory.yaml", "      opening_needs: verified", "      opening_needs: a merge found with git"), "opening_needs")
-        case("an opening without verification that is neither refused nor allowed with a reason",
-             lambda d: edit(d, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed"),
-             "opening_without_verification")
-        case("the signature claims to say whether held-out data may be opened without verification",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                            "      route: pull-request\n      opening_without_verification: refused\n      shows: [the question, what the opening showed"),
-             "which belongs to the lock")
-        allows = copy("allows-an-unverified-opening")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
+        allows = copy("two-approvals")
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         one_word = result(allows)
         recorded_change(allows, "99.0.0-the-acts-as-shipped")
-        edit(allows, "factory.yaml", "      opening_without_verification: allowed-with-a-reason", "      opening_without_verification: refused")
+        edit(allows, "factory.yaml", "    approvals: 2 ", "    approvals: 1 ")
         recorded_change(allows, "99.0.0-the-acts-as-shipped")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
-        results.append(("A4-11: the exception allowed by a one-word edit, with the version unchanged and no record in the change log, is invalid, "
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
+        results.append(("A4-11: the acts by people changed by a one-word edit, with the version unchanged and no record in the change log, is invalid, "
                         "and says that a change to the acts by people is recorded under a new version",
                         one_word[0] == "invalid" and any("not the block any record of the change log names" in q and "new version" in q for q in one_word[2])))
         with (allows / "change-log.jsonl").open("a") as f:
@@ -306,12 +299,12 @@ def selftest() -> int:
         results.append(("A4-11: a record of the change made under the version the earlier acts were recorded under is not enough: a change to "
                         "the acts by people changes the version",
                         same_version[0] == "invalid" and any("a change to the acts by people changes the version" in q for q in same_version[2])))
-        allows = copy("allows-an-unverified-opening-recorded")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
+        allows = copy("two-approvals-recorded")
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         recorded_change(allows)
-        results.append(("a definition that allows an opening on an unverified lock, under a new version with a record of the change, is valid, "
+        results.append(("a definition whose acts ask for two approvals, under a new version with a record of the change, is valid, "
                         "and the summary of that change says so in words",
-                        result(allows)[0] == "valid" and "From now on a person may open the held-out data on a lock nobody verified"
+                        result(allows)[0] == "valid" and "`approvals` was 1 and is 2"
                         in "\n".join(summary(clean, allows))))
         # A4-02: bytecode is part of what the checksum binds, the validator refuses it, and the lock refuses what nothing binds
         planted = copy("bytecode-planted")
