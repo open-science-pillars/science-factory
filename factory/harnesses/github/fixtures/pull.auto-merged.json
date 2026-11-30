@@ -1,0 +1,13 @@
+{
+  "number": 7,
+  "html_url": "https://github.example/octo-org/octo-study/pull/7",
+  "state": "closed",
+  "user": {"login": "octo-agent[bot]", "type": "Bot"},
+  "head": {"ref": "HEAD_REF", "sha": "HEAD_SHA"},
+  "base": {"ref": "BASE_REF", "sha": "BASE_SHA"},
+  "merged": true,
+  "merged_at": "2026-01-02T13:00:00Z",
+  "merged_by": {"login": "octo-agent[bot]", "type": "Bot"},
+  "auto_merge": {"enabled_by": {"login": "octo-agent[bot]", "type": "Bot"}, "merge_method": "merge", "commit_title": null, "commit_message": null},
+  "merge_commit_sha": "MERGE_SHA"
+}

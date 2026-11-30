@@ -35,8 +35,11 @@ What it checks, each said in plain words when it fails:
      summary at the approved commit are the ones at the head (the manifest binds every other file by checksum).
 
 It prints the evidence summary of each request with the result of each check, and writes the same to
---summary-out for the workflow to put on the pull request. Exit 0: every check passed, or the pull request touches
-no request. Exit 1: a check failed. Exit 2: it could not check.
+--summary-out for the workflow to put on the pull request, and with --check-run-out the check run the workflow posts as the
+required check `request-check`. Exit 0: every check passed, or the pull request touches no request. Exit 3: waiting on the
+approval, and nothing else is wrong (the check run's conclusion is `action_required`, which GitHub does not count as passing, so
+the merge stays blocked; its title says "Waiting on your approval: nothing is wrong"). Exit 1: a check failed. Exit 2: it could
+not check.
 
 What it cannot check: that the branch is protected and this check required, and who the approvers are beyond their
 login. Those are the repository's settings (README.md beside this file). It has never been run by GitHub. It is a
@@ -119,7 +122,7 @@ def declared(factory: Path) -> dict:
     common = neighbour("common")
     acts = common.acts_declared(spec)
     # a void is carried as the lock is, and a knowledge acceptance as the signature is (the steward's act)
-    return {**acts, "so-what": common.so_what_declared(spec), "void": acts.get("lock") or {}, "acceptance": acts.get("signature") or {}}
+    return {**acts, "so-what": common.so_what_declared(spec), "void": acts.get("lock") or {}, "acceptance": common.acceptance_declared(spec)}
 
 
 def own_wiki(repo: Path, factory: Path) -> Path:
@@ -170,14 +173,15 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         return 0, []
     if not isinstance(reviews, list):
         return 2, ["The reviews are not a list, as the platform gives them: the check could not read who approved, and nothing is passed on an answer it cannot read."]
-    acts, failed, out = declared(factory), False, []
+    acts, failed, waiting, out = declared(factory), False, False, []
     for study, act in found:
         rules = acts.get(act) or {}
         need, branch = int(rules.get("approvals") or 1), rules.get("protected_branch")
         checks = []
-        if act == "so-what":
-            checks.append(("the definition carries the so what as a pull request", rules.get("route") == "pull-request",
-                           f"its so what's route is {rules.get('route')}: a so-what request is merged only where the so what is a pull request"))
+        if act in ("so-what", "acceptance"):
+            checks.append((f"the definition carries the {act} as a pull request", rules.get("route") == "pull-request",
+                           f"its route is {rules.get('route')}: such a request is merged only where the definition takes the {act} as a pull "
+                           "request (`route: pull-request`); otherwise the person tells the agent"))
         checks.append((f"the pull request targets `{branch}`, the protected branch the definition names for the {act}",
                        base_ref == branch, f"it targets `{base_ref}`"))
         beside = [p for p in paths if p.startswith(NOT_WITH_A_REQUEST)]
@@ -205,19 +209,38 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         checks.append(("no commit after an approval changed what the approval covered", not stale,
                        "the request changed after the approval of " + ", ".join(sorted(set(stale))) + ": they approve it again as it now stands"))
         ok = all(passed for _what, passed, _why in checks)
-        failed = failed or not ok
-        out += [f"## The {act} of `{study}`: " + ("every check passed" if ok else "NOT READY TO MERGE"), ""]
-        out += [("- passed: " if passed else "- FAILED: ") + what + ("" if passed else f" ({why})") for what, passed, why in checks]
+        # only the approvals missing: nothing is wrong, the request waits on a person (the last two checks are the approvals)
+        only_waits = not ok and all(passed for _what, passed, _why in checks[:-2])
+        waiting = waiting or only_waits
+        failed = failed or (not ok and not only_waits)
+        out += [f"## The {act} of `{study}`: " + ("every check passed" if ok else WAITING if only_waits else "NOT READY TO MERGE"), ""]
+        out += [("- passed: " if passed else "- waiting: " if only_waits else "- FAILED: ") + what + ("" if passed else f" ({why})")
+                for what, passed, why in checks]
         out += ["", "Approving now, by the platform's record: " + (", ".join(w["login"] for w in who) or "nobody but the author") + ".", ""]
         summary = repo / study / f"{act}-request" / "EVIDENCE.md"
         text = with_images(summary.read_text(), image_base, f"{study}/{act}-request") if summary.is_file() else ""
         top = neighbour("common").five_minutes(text)
         out += ([top, ""] if top else []) + ["<details><summary>The details a person reads before approving</summary>", "",
                 text or "(the request has no EVIDENCE.md)", "", "</details>", ""]
-    head_line = ["# Acts by people: " + ("ready to merge" if not failed else "not ready to merge"), "",
-                 "Merging this pull request is the act itself. It is made by the people who approve and merge it here, on the "
-                 "protected branch; this check only says whether what they are shown still matches the files.", ""]
-    return (1 if failed else 0), head_line + out
+    head_line = ["# " + ("Acts by people: not ready to merge" if failed else WAITING if waiting else "Acts by people: ready to merge"), "",
+                 "Your approval of this pull request is the decision. With auto-merge on, GitHub merges it once you approve and the "
+                 "required checks pass, and the merge records the act; this check only says whether what you are shown still matches "
+                 "the files, and whether enough people other than its author have approved.", ""]
+    return (1 if failed else 3 if waiting else 0), head_line + out
+
+
+WAITING = "Waiting on your approval: nothing is wrong"
+CONCLUSIONS = {0: ("success", "Ready: approved, and the request matches the files"), 3: ("action_required", WAITING),
+               1: ("failure", "Not ready: the request does not check out"), 2: ("failure", "Not checked: the check could not read the pull request")}
+
+
+def check_run(code: int, text: str) -> dict:
+    """The check run the workflow posts as the required check `request-check` (checks API, POST /repos/{owner}/{repo}/check-runs):
+    its conclusion, title and summary. GitHub counts only success, skipped and neutral as a passing required check, so
+    `action_required` keeps the merge blocked until the approval, while saying in its title and first line that nothing is wrong."""
+    conclusion, title = CONCLUSIONS.get(code, CONCLUSIONS[2])
+    return {"name": "request-check", "status": "completed", "conclusion": conclusion,
+            "output": {"title": title, "summary": (title + ".\n\n" + text)[:60000]}}
 
 
 def selftest() -> int:
@@ -240,6 +263,7 @@ def main() -> int:
     ap.add_argument("--factory", default=None)
     ap.add_argument("--summary-out", dest="summary_out", default=None)
     ap.add_argument("--image-base", dest="image_base", default=None)
+    ap.add_argument("--check-run-out", dest="check_run_out", default=None)
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -258,8 +282,10 @@ def main() -> int:
     text = "\n".join(lines) + ("\n" if lines else "")
     if a.summary_out:
         Path(a.summary_out).write_text(text)
-    print(text or "verify_request: this pull request touches no lock, signature or so-what request; nothing to check")
-    print("verify_request: " + {0: "PASS", 1: "FAIL", 2: "NOT CHECKED"}[code])
+    if a.check_run_out:
+        Path(a.check_run_out).write_text(json.dumps(check_run(code, text)))
+    print(text or "verify_request: this pull request touches no request; nothing to check")
+    print("verify_request: " + {0: "PASS", 1: "FAIL", 2: "NOT CHECKED", 3: WAITING.upper()}[code])
     return code
 
 

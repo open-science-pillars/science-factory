@@ -11,8 +11,8 @@ class A:
                         why_look=None, look=None, alternative=None, evidence=None, file=None, summary=None, comment=None, ref=None,
                         bundle=[], drafts=[], tag=[], takes=None, boundary_from=None, depth=None, old=None, new=None,
                         also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
-                        reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
-                        record_merge=None, platform_record=None, author_permission=None, in_words=None,
+                        reason=None, expertise=None, local_practice=None, told_by=None, report_only=None, export=None,
+                        record_merge=None, platform_record=None, in_words=None,
                         notebook=None, data=None, port=None, idle_minutes=60,
                         recommend="merge", asked=None)  # `why` above also serves as the reason of a recommendation
         self.__dict__.update(defaults)
@@ -1295,14 +1295,25 @@ def selftest() -> int:
         qtext = (sw.d / "so-what" / "QUESTION-001.md").read_text()
         ok("G4: the question writes the exploration's path from the top of the repository, never a path of the machine it ran on",
            f"--exploration explorations/{sw.d.name} " in qtext and str(tmp) not in qtext and str(sw.d) not in qtext)
-        ok("the question tells the person to tell the agent in their own words, and the agent to write it up with request-so-what for the "
-           "person to approve and merge; the comment is named only as the fallback",
-           "Tell the agent your answer, in your own words" in qtext and "explore.py request-so-what" in qtext
-           and qtext.index("request-so-what") < qtext.index("so-what: worth-confirming") and "Only where that route cannot be used" in qtext)
-        printed = io.StringIO()
-        with contextlib.redirect_stdout(printed):
-            cmd_request_so_what(sw, A(by="agent:tester-coordinating", answer="try-instead", direction="look at the low-stage readings first",
-                                      in_words="Interesting, but look at the low-stage readings first, then come back.", read_lead=sf.sha_file(sw.d / "lead.json")))
+        ok("the question tells the person to tell the agent in their own words, and the agent to record them with told-the-agent, the "
+           "factory's route; it carries no comment lines, a route the factory no longer takes",
+           "Tell the agent your answer, in your own words" in qtext and "explore.py told-the-agent" in qtext and "--told-by" in qtext
+           and "standing `told the agent`" in qtext and "so-what: worth-confirming" not in qtext and "request-so-what" not in qtext)
+        pr_ask = A(by="agent:tester-coordinating", answer="try-instead", direction="look at the low-stage readings first",
+                   in_words="Interesting, but look at the low-stage readings first, then come back.", read_lead=sf.sha_file(sw.d / "lead.json"))
+        ok("request-so-what is refused where the factory takes the so what as the person's word to the agent, and writes nothing",
+           "told-the-agent" in said(cmd_request_so_what, sw, pr_ask) and not (sw.d / "so-what-request").exists())
+        told_declared = so_what_declared
+        globals()["so_what_declared"] = lambda factory=None: {**told_declared(factory), "route": SO_WHAT_PR}  # a group that wants the pull request
+        try:
+            ok("with `route: pull-request` the question tells the agent to write the so what up as a pull request for the person to approve",
+               "explore.py request-so-what" in render_question(json.loads((sw.d / "lead.json").read_text()), yaml.safe_load(qf.read_text()), sw,
+                                                              last(sw.events(), "review.verdict")))
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                cmd_request_so_what(sw, pr_ask)
+        finally:
+            globals()["so_what_declared"] = told_declared
         ok("request-so-what records nothing as decided: the lead still waits on the person, and the request names the question it answers",
            so_what_now(sw.events()) is None and last(sw.events(), "so-what.requested")["data"]["answer"] == "try-instead"
            and json.loads((sw.d / "so-what-request" / "manifest.json").read_text())["question"]["file"] == "so-what/QUESTION-001.md"
@@ -1313,13 +1324,12 @@ def selftest() -> int:
            and said(cmd_check_request, sw, A()) == "")
         ok("a merge is recorded only under the platform's name, never by an agent", "platform's name" in said(
             cmd_so_what, sw, A(by="agent:tester-coordinating", record_merge="a" * 40, platform_record=str(tmp / "none.json"))))
-        ok("an agent cannot record the answer, by any route: not under its own name, not as practice, not as the platform without a comment",
+        ok("an agent cannot type the answer as its own, under its own name or as practice",
            "a person's answer" in so_what(sw, by="agent:tester-coordinating") and "a person's answer" in so_what(sw, by="agent:tester-review")
-           and "platform's name" in said(cmd_so_what, sw, A(by="agent:tester-coordinating", record_comment=str(tmp / "none.json")))
            and not count(sw.events(), "so-what.recorded"))
-        ok("typed without saying practice, a so what is refused on a factory whose so what is a pull request on the platform, with a comment as its fallback",
-           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == SO_WHAT_PR
-           and so_what_declared().get("fallback") == COMMENT)
+        ok("typed without saying practice, a so what is refused on a factory whose so what is told to the agent, and the refusal names that route",
+           "--local-practice" in so_what(sw, local_practice=False) and "told-the-agent" in so_what(sw, local_practice=False)
+           and so_what_declared().get("route") == TOLD_ROUTE)
         ok("a so what for a lead the person did not read is refused", "--read-lead" in so_what(sw, read_lead="0" * 64))
         ok("each answer that needs words is refused without them, and words that belong to another answer are refused",
            "direction" in so_what(sw, "try-instead") and "reason" in so_what(sw, "not-interesting") and "expertise" in so_what(sw, "needs-an-expert")
@@ -1445,8 +1455,8 @@ def selftest() -> int:
         quiet(sf.cmd_test, s405, A(what="known-answers", by="agent:tester-analysis"))
         quiet(sf.cmd_test, s405, A(what="working-data", by="agent:tester-analysis"))
         ok("A4-05: the same proposal named by another spelling of its path is the same link", "not-interesting" in said(sf.cmd_request_lock, s405, A(by="agent:tester-coordinating")))
-        # the platform route: a comment on the tracking issue, recorded by the job that follows it, verified by asking the platform
-        pc = fresh("E-SO-WHAT-PR", subject="reach_id=R42,gauge=G42")
+        # the factory's route: the person's word to the agent, recorded in their words; it starts a plan and claims nothing more
+        pc = fresh("E-SO-WHAT-TOLD", subject="reach_id=R42,gauge=G42")
         known(pc)
         look(pc, ["{python}", script(pc, "rows.py", "import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n"), str(data)])
         (pc.d / "lead.yaml").write_text(yaml.safe_dump({**rl, "what_looks_true": "A clearly follows B over the year, which confirms the idea, across 12 rows."}))
@@ -1457,79 +1467,40 @@ def selftest() -> int:
            count(pc.events(), "lead.recorded") == 1 and any("`clearly`" in f and f.startswith("lead.md, line ") for f in over)
            and any("`confirms`" in f for f in over))
         quiet(cmd_review, pc, RA(pc, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
-        repo = so_what_declared()["repository"]
-        body = f"so-what: worth-confirming\nexploration: explorations/{pc.d.name}\nlead: {sf.sha_file(pc.d / 'lead.json')[:16]}\n"
-        cm = {"id": 77, "html_url": f"https://github.com/{repo}/issues/3#issuecomment-77", "user": {"login": "a-scientist", "type": "User"},
-              "author_association": "MEMBER", "created_at": "2026-11-26T10:00:00Z", "body": body}
-        cf, pf = tmp / "comment.json", tmp / "permission.json"
-        perm = {"permission": "write", "role_name": "write", "user": {"login": "a-scientist", "type": "User"}}
+        words_pc = "Yes, that is worth a proper test on next year's data."
 
-        def comment(permission: dict | None = perm, **change) -> str:
-            cf.write_text(json.dumps({**cm, **change}))
-            pf.write_text(json.dumps(permission))
-            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf), author_permission=str(pf) if permission else None))
-        ok("a comment by a bot, by an account outside the repository, for another lead or for another exploration is not recorded",
-           "not call the comment's author a user" in comment(user={"login": "helper[bot]", "type": "Bot"})
-           and "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "read"}, author_association="NONE")
-           and "the lead on file" in comment(body=body.replace(sf.sha_file(pc.d / "lead.json")[:16], "0" * 16))
-           and "not this one" in comment(body=body.replace(pc.d.name, "EXPLORATION-ELSE"))
+        def told(**kw) -> str:
+            return said(cmd_told_the_agent, pc, A(**{"by": "agent:tester-coordinating", "answer": "worth-confirming", "told_by": "Dana Lee",
+                                                    "in_words": words_pc, "read_lead": sf.sha_file(pc.d / "lead.json"), **kw}))
+        ok("a so what told to the agent is recorded only by an agent, never typed under a person's name or the platform's, and the name it "
+           "was given is words, never an actor's id; without the person's words, or for a lead they did not read, nothing is recorded",
+           "recorded by that agent" in told(by=PERSON) and "recorded by that agent" in told(by="platform:github")
+           and "no actor's id" in told(told_by="human:dlee") and "no actor's id" in told(told_by="  ")
+           and "--in-words" in told(in_words="yes") and "--read-lead" in told(read_lead="0" * 64) and "direction" in told(answer="try-instead")
            and not count(pc.events(), "so-what.recorded"))
-        ok("G7: membership is the platform's answer about the author's permission, never `author_association`: an owner the job is shown as "
-           "MEMBER but whose permission is read is refused, an answer about another account is refused, and a comment with no such answer "
-           "is refused", "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "triage"})
-           and "not the comment's author" in comment(permission={**perm, "user": {"login": "someone-else"}})
-           and "--author-permission" in comment(permission=None) and not count(pc.events(), "so-what.recorded"))
         ok("the platform writes nothing else into an exploration", "writes one thing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
-        comment(author_association="CONTRIBUTOR")
+        ok("told to the agent, it is recorded under the agent's name, with the name it was given and the person's words, standing "
+           "`told the agent`, and nothing asks a platform about it", told() == "")
         got_sw = last(pc.events(), "so-what.recorded")
-        ok("G7: a member of the repository the job's token is shown only as CONTRIBUTOR (private membership of the organization) is taken on "
-           "the platform's answer that the account may write", got_sw is not None and got_sw["data"]["comment"]["permission"] == "write"
-           and got_sw["data"]["comment"]["association_shown"] == "CONTRIBUTOR")
-        ok("a person's comment is recorded under the platform's name, with its author as handed, standing `comment recorded, person not verified`",
-           got_sw["actor"] == "platform:github" and got_sw["data"]["comment"]["author"] == "a-scientist" and so_what_standing(pc.events(), got_sw) == COMMENT_FOUND)
-        quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, a person said on the platform"))
-        unconfirmed = said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR"))
-        ok("A4-04: a so what recorded from a comment the platform does not confirm when asked now is not handed over without a word of "
-           "practice: a comment recorded from a file is a file anybody can write", "did not confirm when asked now" in unconfirmed
-           and "--local-practice" in unconfirmed and not last(pc.events(), "handed.over"))
-        pc.add("platform:github", "so-what.verification", {"of": {"seq": got_sw["seq"], "hash": got_sw["hash"], "comment": 77}, "result": sf.VERIFIED,
+        st_pc = stage_of(pc)
+        ok("status shows it plainly: the answer, told to the agent by the name given, in their words, standing `told the agent`",
+           got_sw["actor"] == "agent:tester-coordinating" and got_sw["data"]["route"] == TOLD_ROUTE and got_sw["data"]["told_by"] == "Dana Lee"
+           and got_sw["data"]["in_words"] == words_pc and so_what_standing(pc.events(), got_sw) == TOLD and so_what_ask_now(pc, got_sw) is None
+           and st_pc["so_whats"][-1]["standing"] == TOLD
+           and "told to agent:tester-coordinating by Dana Lee" in st_pc["so_what"] and "standing: told the agent" in st_pc["so_what"])
+        ok("a second so what told on the same lead is refused: one stands", "already stands" in told(answer="not-interesting", reason="nothing new in it"))
+        pc.add("platform:github", "so-what.verification", {"of": {"seq": got_sw["seq"], "hash": got_sw["hash"]}, "result": sf.VERIFIED,
                                                           "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": False,
                                                           "note": "written by hand, as the fourth attack did; no platform was asked"})
-        forged = stage_of(pc)
-        ok("A4-04: a verification appended to the log by hand moves nothing: the so what stays `comment recorded, person not verified` "
-           "in status (which says it was verified when last checked, and not re-checked now), and the hand-over is still refused",
-           so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND
-           and forged["so_whats"][-1]["standing"] == COMMENT_FOUND and "not re-checked now" in forged["so_whats"][-1]["last_checked"]
-           and "did not confirm when asked now" in said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")))
-        vmod = so_what_harness(so_what_declared())[0]
-        cm_now = {**cm, "author_association": "CONTRIBUTOR"}
-        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm_now} if path == f"/repos/{repo}/issues/comments/77" else
-                                                     {"status": 200, "body": perm} if path == f"/repos/{repo}/collaborators/a-scientist/permission" else
-                                                     {"status": 404, "body": None})
-        try:
-            quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
-            ok("asked, the platform confirms the comment, and the so what stands as verified on that answer, marked as a stand-in's here",
-               so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == sf.VERIFIED
-               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PERMITTED and last(pc.events(), "so-what.verification")["data"]["asked"][1]["endpoint"].endswith("/collaborators/a-scientist/permission")
-               and last(pc.events(), "so-what.verification")["data"]["stand_in_for_the_platform"] is True)
-            ok("a hand-over on a comment the platform confirms when asked now needs no word of practice, and says the standing it had then",
-               said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")) == ""
-               and json.loads((pc.d / "hand-over" / "hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == sf.VERIFIED)
-            sf.STAND_INS_COUNT = False
-            ok("outside a self-test a stand-in's answer is no verification: the so what stays `comment recorded, person not verified`",
-               so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND)
-        finally:
-            sf.STAND_INS_COUNT = True
-            sf.PLATFORM_CALL = None
-        saved_tokens = {k: os.environ.pop(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
-        try:
-            quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
-        finally:
-            os.environ.update(saved_tokens)
-        ok("with no token nothing is asked, the result is `not checked`, and the standing falls back to what the job was handed",
-           last(pc.events(), "so-what.verification")["data"]["result"] == sf.NOT_CHECKED
-           and so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == COMMENT_FOUND)
-        sf.PLATFORM_CALL = sf._dead_platform
+        ok("A4-04: a verification appended to the log by hand moves nothing: the so what stays `told the agent`, which claims nothing about "
+           "verification", so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == TOLD and stage_of(pc)["so_whats"][-1]["standing"] == TOLD)
+        quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, the person told the agent"))
+        ok("a so what told to the agent starts a confirming study's plan: the hand-over needs no word of practice, and says the standing and "
+           "that the lock is still the person's approval, verified",
+           said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-TOLD")) == ""
+           and json.loads((pc.d / "hand-over" / "hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == TOLD
+           and "the lock is still the person's approval, verified with the platform" in (pc.d / "hand-over" / "request.md").read_text()
+           and "standing: told the agent" in (pc.d / "hand-over" / "request.md").read_text())
 
         # M1: a number is a number however it is written, and a page the explorer wrote backs nothing
         m1 = fresh("E-13", subject="reach_id=R17,gauge=G17")

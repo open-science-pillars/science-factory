@@ -1,15 +1,18 @@
-# The acts by people, as a GitHub workflow: the lock, the signature and a person's so what on a lead, each a pull request
-# an agent opened and a person approves and merges. A template: copy it to .github/workflows/acts.yml in the repository
-# where the studies live, with tools/ and factory/ of the science factory in that repository. README.md beside this
+# The acts by people, as a GitHub workflow: the lock, the signature and the void, and the so what and the knowledge
+# acceptance where the definition takes them as pull requests, each a pull request an agent opened and a person approves.
+# A template: copy it to .github/workflows/acts.yml in the repository where the studies live, with tools/ and factory/ of the science factory in that repository. README.md beside this
 # file is the checklist that goes with it. It has run on GitHub in one study repository (docs/reviews/README.md, G); the
 # two scripts it calls are tested as ordinary programs (their own --selftest).
 #
-# request-check: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, an exploration's
+# request: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, an exploration's
 #   so-what-request/, or a queue's acceptance-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
 #   that enough people other than its author have approved, and that nothing an approval covered changed afterwards;
-#   and shows the evidence summary on the pull request. Make it a required status check on the protected branch. On
-#   the pull request that sets the factory up, whose base has no factory yet, it passes with a note, and fails if that
-#   pull request also carries a request.
+#   shows the evidence summary on the pull request; and posts the result as the check run `request-check`, which is the
+#   required status check on the protected branch. Before anyone has approved, and with nothing else wrong, its conclusion
+#   is `action_required` and its title "Waiting on your approval: nothing is wrong": GitHub counts only success, skipped and
+#   neutral as passing, so the merge stays blocked until the approval, when the check runs again and passes, and auto-merge
+#   (agent-requests.workflow.yml) merges. On the pull request that sets the factory up, whose base has no factory yet, it
+#   passes with a note, and fails if that pull request also carries a request.
 # record: after the merge, writes the lock or the signature into the study log, or the so what into the exploration's
 #   log, citing the merge commit; then asks the platform itself who approved (`sf.py verify-acts`, `explore.py
 #   verify-so-what`) and records its answer; then commits the log under the repository's name. Until the platform has
@@ -18,11 +21,9 @@
 #   of the code owners CODEOWNERS names for the request's folder, whom GitHub asks to review when the pull request opens.
 #   In a group with a hub, the group's rule says who answers (CODEOWNERS.template beside this file, docs/FIRST-STUDY.md):
 #   for a lock, a person who did not write the request and did not do the exploration; for a signature, a steward who is
-#   not the scientist who asked. A repository that names one person can lock nothing for real.
-# so-what: the fallback for a so what, where the pull request cannot be used: on a new comment on an issue that begins
-#   with `so-what:`, records it into the exploration's log under the platform's name, after asking the platform whether
-#   its author may write to the repository (the collaborator permission, never `author_association`), then asks the
-#   platform about the comment (`explore.py verify-so-what`) and records its answer, then commits the log.
+#   not the scientist who asked. With the App as the author (agent-requests.workflow.yml) one scientist alone can approve;
+#   without it, a repository that names one person can lock nothing for real.
+# A so what or a knowledge acceptance told to the agent (the default) is no pull request and needs nothing here.
 name: acts by people
 
 on:
@@ -32,8 +33,6 @@ on:
     types: [submitted, edited, dismissed]
   push:
     branches: [main]            # the protected branch that factory.yaml names
-  issue_comment:
-    types: [created]            # a person's so what on a lead; an edited comment is not taken, and the verification sees an edit
 
 permissions:
   contents: read
@@ -45,12 +44,14 @@ defaults:
     shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
 
 jobs:
-  request-check:
+  request:
+    name: the request, read and checked (posts request-check)
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
+      checks: write            # the check run request-check, posted with the result in words
     steps:
       # The scripts, the tools and the definition come from the protected branch, never from the pull request, so a
       # pull request cannot bring its own check with it. The study comes from the pull request.
@@ -71,26 +72,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api --paginate --slurp "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews" > "$RUNNER_TEMP/reviews.json"
       - name: Check the request
+        id: check
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           IMAGE_BASE: https://github.com/${{ github.repository }}/raw/${{ github.event.pull_request.head.sha }}
         run: |
+          rc=0
           if [ ! -f base/factory/harnesses/github/verify_request.py ]; then
             # The pull request that sets the factory up: its base has no factory to check with, and the check never takes
             # the pull request's own.
             touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|so-what|void|acceptance)-request/(manifest\.json|EVIDENCE\.md)$' || true)
             if [ -n "$touched" ]; then
               echo "the protected branch has no factory yet: a request is checked with the factory of the protected branch, so merge the factory first, in a pull request of its own. This one carries: $touched" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 1
+              rc=1
+            else
+              echo "the protected branch has no factory yet, and this pull request carries no request: nothing to check" | tee -a "$GITHUB_STEP_SUMMARY"
             fi
-            echo "the protected branch has no factory yet, and this pull request carries no request: nothing to check" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
+          else
+            uv run --no-config base/factory/harnesses/github/verify_request.py \
+              --repo head --tools base/tools --factory base/factory \
+              --event "$GITHUB_EVENT_PATH" --reviews "$RUNNER_TEMP/reviews.json" \
+              --summary-out "$RUNNER_TEMP/summary.md" --image-base "$IMAGE_BASE" --check-run-out "$RUNNER_TEMP/check-run.json" || rc=$?
           fi
-          uv run --no-config base/factory/harnesses/github/verify_request.py \
-            --repo head --tools base/tools --factory base/factory \
-            --event "$GITHUB_EVENT_PATH" --reviews "$RUNNER_TEMP/reviews.json" \
-            --summary-out "$RUNNER_TEMP/summary.md" --image-base "$IMAGE_BASE"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
       - name: Show the evidence summary on the pull request
         if: always()
         env:
@@ -100,6 +105,29 @@ jobs:
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --edit-last --body-file "$RUNNER_TEMP/summary.md" \
             || gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$RUNNER_TEMP/summary.md"
+      - name: Post the required check, request-check, in words
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RC: ${{ steps.check.outputs.rc }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DETAILS: ${{ github.event.pull_request.html_url }}
+        run: |
+          f="$RUNNER_TEMP/check-run.json"
+          if [ ! -s "$f" ]; then
+            case "$RC" in
+              0) c=success; t="Nothing to check: no request, and no factory on the protected branch yet";;
+              *) c=failure; t="Not ready: merge the factory first, in a pull request of its own";;
+            esac
+            python3 -I -c 'import json, sys; print(json.dumps({"name": "request-check", "status": "completed", "conclusion": sys.argv[1], "output": {"title": sys.argv[2], "summary": sys.argv[2]}}))' "$c" "$t" > "$f"
+          fi
+          python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); d.update(head_sha=sys.argv[2], details_url=sys.argv[3]); print(json.dumps(d))' "$f" "$HEAD_SHA" "$DETAILS" > "$RUNNER_TEMP/post.json"
+          gh api --method POST "repos/${{ github.repository }}/check-runs" --input "$RUNNER_TEMP/post.json" > /dev/null
+          python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["conclusion"] + ": " + d["output"]["title"])' "$f" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The job fails only when the request does not check out (waiting on an approval is no failure)
+        env:
+          RC: ${{ steps.check.outputs.rc }}
+        run: test "$RC" = 0 || test "$RC" = 3
 
   record:
     if: github.event_name == 'push'
@@ -138,50 +166,4 @@ jobs:
           git add -A -- '*study-log.jsonl' '*exploration-log.jsonl' '*acceptances.jsonl' "$wiki" '*knowledge-queue*'
           git diff --cached --quiet && exit 0
           git commit -m "Record the act merged in ${{ github.sha }}"
-          git push
-
-  so-what:
-    if: github.event_name == 'issue_comment' && !github.event.issue.pull_request && startsWith(github.event.comment.body, 'so-what:')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write          # this job commits the exploration log; the checklist says how the branch lets it
-      issues: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@v7
-      - name: The Python that factory.yaml pins (the tools use only that one)
-        run: uv python install 3.13
-      - name: The comment, and its author's permission on the repository, as the platform records them
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}" > "$RUNNER_TEMP/comment.json"
-          login=$(python3 -I -c 'import json, re, sys
-          login = str((json.load(open(sys.argv[1])).get("user") or {}).get("login") or "")
-          print(login if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", login) else "")' "$RUNNER_TEMP/comment.json")
-          echo '{}' > "$RUNNER_TEMP/permission.json"   # the tool refuses a comment whose author's permission it was not given
-          if [ -n "$login" ]; then
-            gh api "repos/${{ github.repository }}/collaborators/$login/permission" > "$RUNNER_TEMP/permission.json" || echo '{}' > "$RUNNER_TEMP/permission.json"
-          fi
-      - name: Record the so what in the exploration's log, then ask the platform about the comment and record its answer
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          where=$(python3 -I -c 'import json, re, sys
-          body = json.load(open(sys.argv[1]))["body"]
-          m = re.search(r"^exploration:[ \t]*(explorations/[A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*$", body, re.M)
-          print(m.group(1) if m and ".." not in m.group(1) else "")' "$RUNNER_TEMP/comment.json")
-          test -n "$where" || { echo "the comment names no exploration as explorations/<name>: nothing to record"; exit 0; }
-          uv run --no-config tools/explore.py so-what --exploration "$where" --by platform:github --record-comment "$RUNNER_TEMP/comment.json" \
-            --author-permission "$RUNNER_TEMP/permission.json"
-          uv run --no-config tools/explore.py verify-so-what --exploration "$where" --by platform:github
-      - name: Commit the exploration log under the repository's name
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*exploration-log.jsonl'
-          git diff --cached --quiet && exit 0
-          git commit -m "Record the so what in comment ${{ github.event.comment.id }}"
           git push

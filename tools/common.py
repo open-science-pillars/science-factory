@@ -134,8 +134,8 @@ def code_differing(mine, theirs) -> list:
 
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
-# is a pull request reads all five, the so what as a pull request included; the so what, when it is a comment, reads the
-# harness and the repository.
+# is a pull request reads all five, the so what and the knowledge acceptance as pull requests included. A copy made before
+# definition 0.41.0 could carry the so what as a comment, which read the harness and the repository (factory_update.py reads it).
 PLATFORM_FOR_ACTS = ("harness", "repository", "protected_branch", "merge_methods", "approvals")
 PLATFORM_FOR_SO_WHAT = ("harness", "repository")
 
@@ -162,16 +162,25 @@ def acts_declared(spec) -> dict:
     return {name: ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a) for name, a in acts.items()}
 
 
+def _steer(block) -> dict:
+    return block if isinstance(block, dict) else {}
+
+
 def so_what_declared(spec) -> dict:
     """The so what (`procedure.so_what`) as every tool reads it: as a pull request, with all five fields of the platform in
-    it, as the lock reads them; as a comment (its route, or its `fallback`), with the platform's harness and repository;
-    {} where the definition has none."""
-    so = _procedure(spec).get("so_what")
-    if not isinstance(so, dict):
-        return {}
-    if so.get("route") == "pull-request":
-        return {**so, **_platform(spec, PLATFORM_FOR_ACTS)}
-    return {**so, **_platform(spec, PLATFORM_FOR_SO_WHAT)} if so.get("route") == "comment" else so
+    it, as the lock reads them; told to the agent or typed, as it is written; {} where the definition has none."""
+    so = _steer(_procedure(spec).get("so_what"))
+    return {**so, **_platform(spec, PLATFORM_FOR_ACTS)} if so.get("route") == "pull-request" else so
+
+
+def acceptance_declared(spec) -> dict:
+    """The steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
+    so what is. A definition before 0.41.0 has no such block, and its acceptance is a pull request carried as the signature is."""
+    block = _procedure(spec).get("knowledge_acceptance")
+    if not isinstance(block, dict):
+        sig = acts_declared(spec).get("signature")
+        return dict(sig) if isinstance(sig, dict) else {}
+    return {**block, **_platform(spec, PLATFORM_FOR_ACTS)} if block.get("route") == "pull-request" else dict(block)
 
 
 def agent_route(folder: str, title: str, branch: str, evidence: str, protected_branch: str | None = None) -> list:

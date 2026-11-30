@@ -210,15 +210,17 @@ def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
                 f"{actor} (a person, by the name typed)" if actor.startswith("human:") else f"{actor} (the name the job runs under)")
         return base + ", asking the platform: a note of what was asked and when, which proves nothing by itself"
     if actor.startswith("platform:"):
-        if d.get("comment"):
-            return (f"{d['comment']['author']} (an account on {actor[9:]}, by a comment, " + ("confirmed by the platform asked now)" if counts(answer) else
-                    "as the job that recorded it was handed it, not confirmed by the platform; standing: comment recorded, person not verified)"))
+        if d.get("comment"):  # a so what a definition before 0.41.0 took as a comment; nothing asks about it now
+            return f"{d['comment']['author']} (an account on {actor[9:]}, by a comment as the job was handed it; standing: comment recorded, person not verified)"
         if counts(answer):
             people = [p.get("login") for p in (answer.get("told") or {}).get("approved_by") or []]
             return (", ".join(people) or "nobody named") + f" (accounts on {actor[9:]}, by approving a pull request, confirmed by the platform asked now)"
         people = ((d.get("merge") or {}).get("people") or {}).get("approved") or []
         return ("names handed to the tool with the merge: " + (", ".join(people) or "none") + f" (said to be accounts on {actor[9:]} that approved "
                 f"a pull request; not confirmed by the platform; standing: {MERGE_FOUND})")
+    if d.get("route") == TOLD_ROUTE and d.get("told_by"):
+        return (f"{d['told_by']} (a person, by the name given to the agent, which recorded their words; standing: {TOLD}, checked by "
+                f"nothing), told to {actor}")
     if actor.startswith("agent:"):
         name = actor[6:]
         role = next((r for r in roles if name == r or name.startswith((r + "-", r + "_"))), None)
@@ -292,7 +294,7 @@ def study_contribution(study: Study, factory: Path) -> dict:
         xdir = Path(os.path.normpath(study.d / start["data"]["from_exploration"]["path_from_study"]))
         ex = explore_tool()
         for e in x[1]:
-            if e["kind"] == "so-what.recorded" and e["data"].get("route") == "comment":
+            if e["kind"] == "so-what.recorded":
                 v = ex.so_what_ask_now(ex.Exploration(xdir), e)
                 if v:
                     live[e["hash"]] = v

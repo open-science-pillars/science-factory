@@ -90,7 +90,8 @@ def platform_record(repo: Path, pull: dict, reviews, study: str, act: str) -> di
         approved.append({**w, "manifest_sha_at_review": hashlib.sha256(shown.stdout).hexdigest() if shown.returncode == 0 else "not in this repository"})
     return {"platform": "github", "pull_request": pull.get("number"), "url": pull.get("html_url"), "author": author,
             "merged": bool(pull.get("merged")), "merge_commit": pull.get("merge_commit_sha"), "merged_at": pull.get("merged_at"),
-            "merged_by": (pull.get("merged_by") or {}).get("login"), "base": (pull.get("base") or {}).get("ref"), "approved": approved}
+            "merged_by": (pull.get("merged_by") or {}).get("login"), "merged_by_type": (pull.get("merged_by") or {}).get("type"),
+            "base": (pull.get("base") or {}).get("ref"), "approved": approved}
 
 
 def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: Path, verify: bool = False) -> int:
@@ -110,7 +111,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             argv = (uv + [str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
                     uv + [str(tools / "knowledge.py"), "accept", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
                     if act == "acceptance" else
-                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study), "--factory", str(factory)])
+                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study)]) + ["--factory", str(factory)]
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
@@ -120,7 +121,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             argv = (uv + [str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study), "--by", "platform:github"] if act == "so-what" else
                     uv + [str(tools / "knowledge.py"), "verify-acceptance", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
                     if act == "acceptance" else
-                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory), "--by", "platform:github"])
+                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--by", "platform:github"]) + ["--factory", str(factory)]
             asked = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             good = asked.returncode == 0 and (act != "so-what" or "; standing verified" in said)  # verify-so-what says the standing, and exits 0 either way
@@ -295,7 +296,7 @@ def selftest(only: str | None = None) -> int:
                "who approved by the platform's record, with nothing typed",
                done == 0 and lock is not None and lock["actor"] == "platform:github" and lock["data"]["route"] == "pull-request"
                and lock["data"]["merge"]["commit"] == merge and lock["data"]["merge"]["pull_request"] == 7
-               and lock["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-steward"], "merged_by": "octo-steward"}
+               and lock["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-steward"], "merged_by": "octo-steward", "merged_by_type": "User"}
                and not any(e["actor"].startswith("human:") for e in study.events()), R)
             ok("what the job recorded stands as `merge found, people not verified`: the names it copied are shown as handed to the tool",
                sf.acts_report(study)["lock"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["lock"], R)

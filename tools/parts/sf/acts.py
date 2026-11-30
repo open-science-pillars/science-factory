@@ -6,7 +6,9 @@ PRACTICE = "practice"            # the act was typed at a command line: for tryi
 PULL_REQUEST = "pull-request"    # the act was a pull request approved and merged on a protected branch
 MERGE_FOUND = "merge found, people not verified"  # git here shows a merge of the request on the named branch: all git can show
 VERIFIED = "verified"            # the platform was asked and confirmed the pull request, the approvals and the branch
-STANDINGS = (PRACTICE, MERGE_FOUND, VERIFIED)  # the three standings of an act, shown wherever an act is shown
+STANDINGS = (PRACTICE, MERGE_FOUND, VERIFIED)  # the standings of a lock, a signature or a void, shown wherever one is shown
+TOLD_ROUTE = "told-the-agent"   # a steer (the so what) or a knowledge acceptance the person told the agent in plain words, which it recorded
+TOLD = "told the agent"         # its standing: it says exactly that, and claims nothing about who spoke; nothing irreversible rests on it
 REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
 PLATFORM_CALL = None  # a stand-in for the harness's own call to the platform. Only a self-test sets it, inside its own process:
 #                       no option, file or environment variable does, because any of those would be local evidence again.
@@ -50,14 +52,15 @@ SO_WHAT_ACT = "so-what"  # a person's so what on a reviewed lead, when it is a p
 
 
 def act_rules(factory: Path, act: str) -> dict:
-    """How the definition declares one act by people: the lock or the signature (`acts_by_people`), or the so what
-    (`procedure.so_what`), each a pull request with the platform's fields in it."""
+    """How the definition declares one act by people: the lock or the signature (`acts_by_people`), the so what
+    (`procedure.so_what`) or the knowledge acceptance (`procedure.knowledge_acceptance`), each a pull request with the platform's
+    fields in it, or told to the agent, or practice."""
     if act == SO_WHAT_ACT:
         return common.so_what_declared(definition_of(Path(factory)))
     if act == VOID_ACT:  # a person's void of an opening whose fetch failed: carried, recorded and verified as the lock is
         act = "lock"
-    if act == "acceptance":  # the steward's acceptance of drafts into the wiki: carried, recorded and verified as the signature is
-        act = "signature"
+    if act == "acceptance":  # the steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`), read as the so what is
+        return common.acceptance_declared(definition_of(Path(factory)))
     return acts_declared(factory).get(act) or {}
 
 
@@ -467,7 +470,8 @@ def platform_record(path, act: str, declared: dict) -> dict:
         raise Refused("the platform's record does not name the platform (such as github)")
     return {"platform": rec["platform"], "pull_request": rec.get("pull_request"), "url": rec.get("url"), "merge_commit": rec["merge_commit"],
             "branch": rec.get("base"), "merged_at": rec.get("merged_at"),
-            "people": {"author": author, "approved": others, "merged_by": rec.get("merged_by")},
+            "people": {"author": author, "approved": others, "merged_by": rec.get("merged_by"),
+                       **({"merged_by_type": rec["merged_by_type"]} if rec.get("merged_by_type") else {})},
             "reviews": [x for x in rec.get("approved") or [] if isinstance(x, dict)]}
 
 
@@ -560,8 +564,10 @@ def explorations_of(study: Study, plan: dict | None, ev: list) -> list:
 
 def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed: bool) -> tuple:
     """(why not, what to show at the lock): a study that comes from an exploration, however it was started, needs the person's
-    `worth-confirming` on that exploration's latest reviewed lead. A comment is that only on the platform's answer asked now; a
-    so what typed at a command line (practice) is taken only where `needs_confirmed` is false (a practice lock), and is marked."""
+    `worth-confirming` on that exploration's latest reviewed lead. Told to the agent, it is taken and shown as that: it starts the
+    plan, and the lock that follows is the person's own approval, verified with the platform; it never stands in for that lock. A
+    merged so-what request is taken on the platform's answer asked now; a so what typed at a command line (practice) is taken only
+    where `needs_confirmed` is false (a practice lock), and is marked."""
     problems, lines = [], []
     links = explorations_of(study, plan, ev)
     if not links:
@@ -1172,7 +1178,7 @@ def run_verifier(argv: list, **kw) -> subprocess.CompletedProcess:
 
 
 def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
-    """The platform's answer to one question (`act`: a lock or a signature; `comment`: a person's so what), from the one
+    """The platform's answer to one question (`act`: a lock, a signature, a void, or a so what or an acceptance as a pull request), from the one
     function that asks it, `platform_call` in the harness's verify_acts.py, run in a process of its own: a Python that
     reads no bytecode, no user site and no start-up file, with an environment the tool builds to hold the token and
     nothing else, so no proxy or certificate setting of the caller's reaches it. Only the proxy the definition names
@@ -1181,7 +1187,7 @@ def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
     ignored = mod.through(os.environ)
     names = [n for n in mod.TOKEN_NAMES if str(os.environ.get(n) or "").strip()]
     if PLATFORM_CALL is not None:
-        got = (mod.verify if what == "act" else mod.verify_comment)(PLATFORM_CALL, mod.API, "a-self-test", expect)
+        got = mod.verify(PLATFORM_CALL, mod.API, "a-self-test", expect)
         got.update(stand_in_for_the_platform=True, token_from=names[0] if names else None,
                    via={"host": "a stand-in for the platform, in this process", "proxy": None, "certificates": None, "environment_ignored": ignored})
         return got
