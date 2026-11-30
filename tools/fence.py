@@ -51,30 +51,39 @@ What a script started here is given.
   descendant is a failed run. Every tool of this package refuses to run
   when a keeper, a look or a plan's step is anywhere above it.
 
-The kernel fence. On Linux 5.13 or later with Landlock the process the
+The kernel fence, chosen in one place (`backend`): Landlock on Linux 5.13 or
+later, Seatbelt on macOS, none elsewhere. With Landlock the process the
 keeper makes for the script confines itself, before any of the script runs,
-to exactly the lists above and its own entry in /proc; nothing it or the
-script does afterwards can widen that. Then it tries: it must fail to
-read a file the tool put outside for the purpose and every path the caller
-names as never to be read, and must fail to write beside the scratch folder,
-into the tool's own environment and into the tools' folder. Only then is the
-script started, and the report of that trial is what the receipt records:
-`kernel`, with what was tried. On a machine that has Landlock, a fence that
+to exactly the lists above and its own entry in /proc. With Seatbelt that
+process starts, through /usr/bin/sandbox-exec, a second stage of this file
+under a profile the tool wrote from the same lists (`seatbelt_profile`),
+which denies everything it does not allow, the network included. Either way
+nothing the script does afterwards can widen the fence, and the processes it
+starts inherit it. Then it tries: it must fail to read a file the tool put
+outside for the purpose and every path the caller names as never to be
+read, and must fail to write beside the scratch folder, into the tool's own
+environment and into the tools' folder (with Seatbelt, also to reach the
+network, unless the caller allowed it). Only then is the script started, and
+the report of that trial is what the receipt records: `kernel` (landlock or
+seatbelt), with what was tried. On a machine that has a kernel fence, one that
 cannot be applied or does not hold is a refusal, never a quiet fall-back.
 
-Where there is no Landlock (`scratch-only`: macOS, Windows, an old kernel)
-none of the above is enforced except the scratch folder, the built
-environment and the process group. A script there can open and write any
-path its user can, the tools and their environments included. The tool
-compares its own environment and the tools' folder before and after such a
-run and says so when they changed; that is a tripwire a script can step
-over, not a wall. docs/WHAT-IS-ENFORCED.md lists which is which.
+Where there is none (`scratch-only`: Windows, an old Linux kernel) nothing
+above is enforced except the scratch folder, the built environment and the
+process group. A script there can open and write any path its user can, the
+tools and their environments included. The tool compares its own
+environment and the tools' folder before and after such a run and says so
+when they changed; that is a tripwire a script can step over, not a wall.
+docs/WHAT-IS-ENFORCED.md lists which is which.
 
-What the kernel fence does not do, anywhere: stop the network; stop a script
-reading what is kept in the system's folders (/etc, /usr); stop it asking a
-service that listens on a socket file to act for it. Where the kernel offers
-it (Landlock 6), abstract sockets and signals to processes outside the fence
-are closed as well.
+What the kernel fence does not do, anywhere: stop a script reading what is
+kept in the system's folders (/etc, /usr, /System); stop it learning whether
+a path exists and its size and times. Landlock does not stop the network, nor
+a script asking a service that listens on a socket file to act for it; where
+the kernel offers it (Landlock 6), abstract sockets and signals to processes
+outside the fence are closed. Seatbelt denies the network and every socket
+file, and every system service but one (the directory service that names
+users and groups); `seatbelt_profile` says what it allows and why.
 """
 import sys
 
@@ -96,8 +105,10 @@ THIS = Path(__file__).resolve()
 NO_BYTECODE = "/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(tempfile.gettempdir(), "sf-no-bytecode")  # a cache prefix that cannot exist: no bytecode is read
 TOOLS = THIS.parent
 
-KERNEL = "kernel"             # Landlock was applied and tried: the script could open what the receipt lists, nothing else
+KERNEL = "kernel"             # a kernel fence was applied and tried: the script could open what the receipt lists, nothing else
 SCRATCH_ONLY = "scratch-only"  # no kernel fence on this machine: a scratch folder and a built environment, and no more
+LANDLOCK, SEATBELT = "landlock", "seatbelt"  # the kernel fences this file can put up; `backend()` chooses
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"       # macOS's own launcher of a Seatbelt profile
 MARKS = ("SF_INSIDE_A_LOOK", "SF_INSIDE_A_STEP")  # what the tools put in the environment of a script they run
 # a process above this one that is one of these is a script's keeper or the tool that runs one
 STARTERS = {"explore.py": ("look", "recheck"), "sf.py": ("test", "rehearse", "open-held-out"), "fence.py": ("--inside",)}
@@ -124,6 +135,10 @@ DUCKDB_LOCK = ("DuckDB's settings are locked by a start-up hook in the script's 
                "code in the script, and nothing keeps the network from it")
 NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
                  "file included (Landlock does not mediate stat, access or readlink); the network; the system's folders; shared memory")
+NOT_KEPT_FROM_SEATBELT = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
+                          "file included (the profile allows file-read-metadata everywhere, as Python needs to start); the system's folders "
+                          "(/System, /usr, /private/etc and the time zones); the values of sysctl; the names of users and groups (the one "
+                          "system service the profile lets it ask); POSIX semaphores")
 LOCALE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
 ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,3}$")
 BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$")  # PEP 723, as the PEP gives it
@@ -653,6 +668,94 @@ def landlock() -> int:
     return v if v > 0 else 0
 
 
+def seatbelt() -> bool:
+    """Has this machine macOS's Seatbelt, as /usr/bin/sandbox-exec? Apple marks sandbox-exec deprecated in its manual page,
+    and ships it, and its own tools and others' (Claude Code's sandbox-runtime, OpenAI's Codex CLI, Bazel) use it."""
+    return sys.platform == "darwin" and os.access(SANDBOX_EXEC, os.X_OK)
+
+
+def backend() -> str | None:
+    """The kernel fence of this machine, chosen here and nowhere else: `landlock` on Linux with Landlock, `seatbelt` on
+    macOS, None elsewhere (then a script runs `scratch-only`, and every tool says so)."""
+    if landlock():
+        return LANDLOCK
+    if seatbelt():
+        return SEATBELT
+    return None
+
+
+# ---- Seatbelt (macOS) ----------------------------------------------------------------------
+# A profile in SBPL, the Scheme-like language of macOS's sandbox, made from the same lists Landlock is given; sandbox-exec
+# applies it and then starts the command, and every process the command starts inherits it. What this relied on, read on
+# 2026-11-30: the README of Claude Code's sandbox-runtime (github.com/anthropic-experimental/sandbox-runtime: sandbox-exec with
+# a profile generated per run, the network denied unless allowed, socket files blocked by default, Apple events and `open` as a
+# way out of the sandbox); the generators of ai-jail (src/sandbox/seatbelt.rs: `sandbox-exec -p PROFILE`, `(deny default)`, a
+# locked-down read list of /System, /usr, /Library, /dev and /private/var/db, paths made canonical first), landstrip
+# (src/macos.rs: `(deny default)` then allows, the last matching rule wins, strings escaped), agent-code-lib
+# (src/sandbox/seatbelt.rs: a subpath rule matches the real path, so /tmp is /private/tmp) and birdcage (src/macos.rs:
+# `(allow file-read-metadata)`); and an article on the Codex CLI's sandbox (codex.danielvaughan.com, 2026-05-03: the profile is
+# passed with -p, symbolic links resolved before the policy is written). Every path is written here as its real path.
+MAC_SYSTEM_FOLDERS = ("/System", "/usr", "/bin", "/sbin", "/private/etc", "/private/var/db/timezone", "/private/var/db/dyld",
+                      "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/fd")
+DIRECTORY_SERVICE = "com.apple.system.opendirectoryd.libinfo"  # names of users and groups (getpwuid), which Python and DuckDB may ask
+NAME_SERVICE = "com.apple.dnssd.service"  # host names (getaddrinfo), for a run the network is allowed to
+
+
+def _sbpl(path: str) -> str:
+    """A path as an SBPL string; a path with a control character is refused, never written into a profile."""
+    if any(ord(c) < 32 or ord(c) == 127 for c in str(path)):
+        raise Cannot(f"the path {str(path)!r} has a control character, and is not written into a sandbox profile")
+    return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def seatbelt_profile(read: list, write: list, listed: list = (), network: bool = False) -> str:
+    """The Seatbelt profile of a fenced script: everything denied but what is listed here. `read`: read, run and map as code (a
+    folder with all below it); `write`: that and write; `listed`: folders it may list and not read a file of; `network`: whether
+    it may reach the network (the opening's fetch only). The paths are taken as given (the caller gives real paths)."""
+    def block(ops: str, filt: str, paths) -> list:
+        paths = list(dict.fromkeys(str(q) for q in paths))
+        return [f"(allow {ops}", *[f"  ({filt} {_sbpl(q)})" for q in paths], ")"] if paths else []
+    lines = ["(version 1)",
+             "(deny default)",
+             "; the science factory's fence around one script (tools/fence.py): what is not allowed here is denied",
+             "(allow process-fork)",
+             "(allow signal (target same-sandbox))",
+             "(allow process-info* (target same-sandbox))",
+             "(allow sysctl-read)",
+             "(allow file-read-metadata)",
+             "(allow ipc-posix-sem)",
+             f'(allow mach-lookup (global-name "{DIRECTORY_SERVICE}"))',
+             "; read, run and map as code",
+             *block("file-read* process-exec file-map-executable", "subpath", read),
+             "; write as well",
+             *block("file-read* file-write* process-exec file-map-executable", "subpath", write),
+             "; list, and read no file of",
+             *block("file-read-data", "literal", listed)]
+    if network:
+        lines += ["; the network, for this run only", "(allow network-outbound)", "(allow system-socket)",
+                  f'(allow mach-lookup (global-name "{NAME_SERVICE}"))']
+    else:
+        lines += ["; no network: nothing above allows it"]
+    return "\n".join(lines) + "\n"
+
+
+def ledger_profile(ledger_dir: Path) -> str:
+    """The Seatbelt profile of the agent's session in local mode: everything allowed but writing the ledger's folder, moving or
+    removing a folder on the way to it, linking a file of it elsewhere, and the two ways a session could have a program
+    outside the sandbox act for it (Apple events, and `open`, which asks launchd to start an application)."""
+    real = Path(os.path.realpath(ledger_dir))
+    ancestors = [q for q in real.parents if str(q) != q.anchor]
+    return "\n".join(["(version 1)",
+                      "(allow default)",
+                      "; the science factory's local harness (tools/fence.py): the acts ledger is read, never written",
+                      "(deny file-write* file-link",
+                      f"  (subpath {_sbpl(real)})",
+                      *[f"  (literal {_sbpl(q)})" for q in ancestors],
+                      ")",
+                      "(deny appleevent-send)",
+                      "(deny lsopen)"]) + "\n"
+
+
 def _confine(read: list, write: list, listed: list = ()) -> str | None:
     """From here on this process and everything it starts may open only what is listed: `read` to read (a folder with all
     below it), `write` to write, and `listed`, folders it may list and not read a file of (A7-02: a plan's step finds the
@@ -698,20 +801,42 @@ def _confine(read: list, write: list, listed: list = ()) -> str | None:
 
 # ---- the guard of the acts ledger (local mode) -----------------------------------------
 # In local mode the acts by people are written to a ledger the agent's sandbox may read and never write
-# (factory/harnesses/local/). Its protection is held behind this one interface, so that a backend for another system can
-# stand beside the Landlock one: `ledger_guard()` says which backend this machine has and what it holds, and
-# `deny_ledger(ledger_dir)` puts it on for this process and everything it starts. Landlock is the one backend built;
-# macOS's sandbox is the next. With no backend, local acts still work, and every standing and the settings check say so.
+# (factory/harnesses/local/). Its protection is held behind this one interface, with a backend for each system:
+# `ledger_guard()` says which backend this machine has and what it holds, and `ledger_command(ledger_dir, argv)` gives the
+# command that starts `argv` with the guard on, for it and everything it starts: Landlock on Linux (this file, as
+# `--deny-ledger`, confines itself and becomes the command; `deny_ledger` does it in the calling process), Seatbelt on macOS
+# (sandbox-exec with `ledger_profile`). With no backend, local acts still work, and every standing and the settings check
+# say so.
 NO_KERNEL_GUARD = "the agent's sandbox is not enforced by the kernel here: the claude-code harness's write-deny settings are the only guard of the ledger"
 
 
 def ledger_guard() -> dict:
-    """{"backend": "landlock" or None, "kernel": whether the kernel can deny the agent's sandbox writes to the ledger, "words"}."""
-    v = landlock()
-    if v:
-        return {"backend": "landlock", "version": v, "kernel": True,
+    """{"backend": "landlock", "seatbelt" or None, "version", "kernel": whether the kernel can deny the agent's sandbox writes to
+    the ledger, "words"}."""
+    chosen = backend()
+    if chosen == LANDLOCK:
+        v = landlock()
+        return {"backend": LANDLOCK, "version": v, "kernel": True,
                 "words": f"the kernel (Landlock {v}) keeps a session started by the local harness from writing the ledger"}
+    if chosen == SEATBELT:
+        import platform
+        v = platform.mac_ver()[0] or "unknown"
+        return {"backend": SEATBELT, "version": v, "kernel": True,
+                "words": f"the kernel (Seatbelt, macOS {v}, through sandbox-exec) keeps a session started by the local harness from "
+                         "writing the ledger"}
     return {"backend": None, "version": 0, "kernel": False, "words": NO_KERNEL_GUARD}
+
+
+def ledger_command(ledger_dir: Path, argv: list) -> tuple:
+    """(the command that runs `argv` with the ledger's guard on, why there is no guard or None). With no backend the command is
+    `argv` itself, and the reason says so."""
+    chosen = backend()
+    if chosen == LANDLOCK:
+        return [sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}", str(THIS), "--deny-ledger",
+                str(Path(ledger_dir).resolve()), "--", *map(str, argv)], None
+    if chosen == SEATBELT:
+        return [SANDBOX_EXEC, "-p", ledger_profile(Path(ledger_dir)), *map(str, argv)], None
+    return list(map(str, argv)), NO_KERNEL_GUARD
 
 
 def writable_all_but(denied: Path) -> list:
@@ -730,15 +855,19 @@ def writable_all_but(denied: Path) -> list:
 
 def deny_ledger(ledger_dir: Path) -> str | None:
     """Put the ledger's guard on for this process and everything it starts: read and run anything, write anything but the
-    ledger's folder. Returns why it could not (no backend here), or None when it is on."""
+    ledger's folder. Returns why it could not, or None when it is on. Landlock only: Seatbelt is put on by starting a command
+    under it (`ledger_command`)."""
     guard = ledger_guard()
-    if guard["backend"] != "landlock":
+    if guard["backend"] == SEATBELT:
+        return "Seatbelt is put on by starting a command under sandbox-exec (fence.ledger_command), not in a running process"
+    if guard["backend"] != LANDLOCK:
         return guard["words"]
     return _confine(read=["/"], write=writable_all_but(Path(ledger_dir)))
 
 
-def _try(must_not_read: list, must_not_write: list) -> tuple:
-    """After the fence is on: try each thing that must fail. (what was tried and kept out, what was NOT kept out)."""
+def _try(must_not_read: list, must_not_write: list, no_network: bool = False) -> tuple:
+    """After the fence is on: try each thing that must fail (with `no_network`, reaching the network too). (what was tried and
+    kept out, what was NOT kept out)."""
     kept_out, leaks = [], []
     for q in must_not_read:
         try:
@@ -768,7 +897,32 @@ def _try(must_not_read: list, must_not_write: list) -> tuple:
             kept_out.append(f"write {q}")
         except OSError:
             continue
+    if no_network:
+        reached = _reach_the_network()
+        if reached is True:
+            leaks.append("could reach the network (a connection to 127.0.0.1 was attempted, not refused by the sandbox)")
+        elif reached is False:
+            kept_out.append("the network (a connection to 127.0.0.1)")
     return kept_out, leaks
+
+
+def _reach_the_network() -> bool | None:
+    """Try to connect to a port of this machine's loopback address: False when the sandbox refused it (EPERM, EACCES), True when
+    it was let through (connected, or refused by the port itself), None when the answer says neither."""
+    import errno
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    except PermissionError:
+        return False
+    except OSError:
+        return None
+    with s:
+        s.settimeout(2)
+        code = s.connect_ex(("127.0.0.1", 9))
+    if code in (errno.EPERM, errno.EACCES):
+        return False
+    return True if code in (0, errno.ECONNREFUSED) else None
 
 
 def _own_children() -> list:
@@ -811,6 +965,17 @@ def inside(spec_path: str, fd: int) -> int:
     if pid == 0:  # the process that will be the script
         try:
             os.setsid()
+            if spec["kernel"] == SEATBELT:  # the second stage, under the profile, tries the fence, reports, and becomes the script
+                second = {"must_not_read": spec["must_not_read"], "must_not_write": spec["must_not_write"],
+                          "no_network": not spec.get("network"), "argv": spec["argv"], "cwd": spec["cwd"]}
+                os.set_inheritable(fd, True)
+                try:
+                    os.execve(SANDBOX_EXEC, [SANDBOX_EXEC, "-p", spec["profile"], spec["argv"][0], "-I", "-S", "-B", "-X",
+                                             f"pycache_prefix={NO_BYTECODE}", str(THIS), "--confined", str(fd), json.dumps(second)], spec["env"])
+                except OSError as e:
+                    report["why_not"] = f"{SANDBOX_EXEC} could not be started ({e})"
+                    say()
+                    os._exit(120)
             if spec["kernel"]:
                 why = _confine([*spec["read"], f"/proc/{os.getpid()}"], spec["write"], spec.get("list") or [])
                 if why:
@@ -865,6 +1030,29 @@ def inside(spec_path: str, fd: int) -> int:
     return code if code >= 0 else 128 - code
 
 
+def confined(fd: int, second: str) -> int:
+    """The second stage with Seatbelt: run as `fence.py --confined FD SPEC` by the keeper, through sandbox-exec, so under the
+    profile already. Tries the fence, reports on FD, and becomes the script (its environment is this process's own)."""
+    spec = json.loads(second)
+    report = {"applied": True, "tried": [], "why_not": None}
+    pipe = os.fdopen(fd, "w")
+    try:
+        report["tried"], leaks = _try(spec["must_not_read"], spec["must_not_write"], no_network=spec["no_network"])
+        if leaks or not report["tried"]:
+            report["why_not"] = "the fence was applied and did not hold: " + ("; ".join(leaks) or "nothing could be tried")
+        pipe.write(json.dumps(report) + "\n")
+        pipe.close()
+        if report["why_not"]:
+            return 123
+        os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+        os.chdir(spec["cwd"])
+        os.execv(spec["argv"][0], spec["argv"])
+    except BaseException as e:  # noqa: BLE001  nothing of the script ran
+        with contextlib.suppress(BaseException):
+            os.write(2, f"could not run: {e}\n".encode())
+        return 127
+
+
 def children() -> list:
     """The processes whose parent is this one, as (pid, still running). Read from /proc; empty where there is none."""
     out = []
@@ -885,15 +1073,18 @@ def children() -> list:
 
 def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, write: list, never_read: list = (),
                never_write: list = (), kernel: bool | None = None, merged: bool = False, inherit: bool = False,
-               on_start=None, listed: list = ()) -> dict:
+               on_start=None, listed: list = (), network: bool = False) -> dict:
     """Run one command and wait until nothing it started is left. `argv[0]` is an interpreter by its path.
     Returns {code, out, err, ended, left_alive, confined, fence, not_run}: `confined` is `kernel` only when the
     keeper reported that the fence was applied and that every trial against it failed; `fence` is that report, with
     what the script could read and write. `kernel=None` uses the kernel fence when the machine has one; then a fence
     that cannot be applied or does not hold is an exit code of 120 to 123, `not_run` is true and the script did not
     run. With `inherit` the script prints straight to the caller's own output and nothing is captured. `on_start`, when
-    given, is called with the keeper's process id as soon as it is started."""
-    use_kernel = bool(landlock()) if kernel is None else kernel
+    given, is called with the keeper's process id as soon as it is started. `network`: whether the script may reach the
+    network where the kernel fence can deny it (Seatbelt; Landlock does not mediate it); the opening's fetch alone asks for it.
+    The kernel fence is the machine's own (`backend`); `kernel=False` runs without one, `kernel=True` insists on one."""
+    chosen = backend() if kernel is None else ((backend() or LANDLOCK) if kernel else None)
+    use_kernel = bool(chosen)
     for q in write:  # a script never gets to write where the tools run from
         for mine in (own_environment(), TOOLS):
             if Path(os.path.realpath(mine)).is_relative_to(Path(os.path.realpath(q))):
@@ -902,19 +1093,24 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
         with contextlib.suppress(OSError, AttributeError):
             ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # orphans the keeper could not end come to us
     (scratch / "kept-out.txt").write_text("a script inside the fence cannot read this\n")
-    readable = [q for q in dict.fromkeys([*(q for q in SYSTEM_FOLDERS if os.path.exists(q)), *map(str, read), str(THIS)]) if os.path.exists(q)]
-    writable = [q for q in dict.fromkeys([*map(str, write), *WRITABLE_DEVICES, SHARED_MEMORY]) if os.path.exists(q)]
-    listable = [q for q in dict.fromkeys(map(str, listed)) if os.path.isdir(q)]  # folders it may list, not read a file of
+    real = os.path.realpath if chosen == SEATBELT else str  # Seatbelt matches a path as the kernel resolves it
+    system = MAC_SYSTEM_FOLDERS if chosen == SEATBELT else SYSTEM_FOLDERS
+    readable = [q for q in dict.fromkeys(real(q) for q in [*system, *map(str, read), str(THIS)]) if os.path.exists(q)]
+    writable = [q for q in dict.fromkeys(real(q) for q in [*map(str, write), *WRITABLE_DEVICES, SHARED_MEMORY]) if os.path.exists(q)]
+    listable = [q for q in dict.fromkeys(real(q) for q in map(str, listed)) if os.path.isdir(q)]  # folders it may list, not read a file of
+    profile = seatbelt_profile(readable, writable, listable, network=network) if chosen == SEATBELT else None
     try:
         shared_before = set(os.listdir(SHARED_MEMORY))
     except OSError:
         shared_before = None
     must_not_read = [str(scratch / "kept-out.txt"), *map(str, never_read)]
     must_not_write = [str(scratch), str(own_environment()), str(TOOLS), *map(str, never_write)]
-    spec = {"kernel": use_kernel, "argv": [str(w) for w in argv], "cwd": str(cwd), "env": env, "read": readable,
+    spec = {"kernel": chosen or False, "argv": [str(w) for w in argv], "cwd": str(cwd), "env": env, "read": readable,
             "write": writable, "list": listable, "must_not_read": must_not_read, "must_not_write": must_not_write,
-            "why_no_kernel": None if use_kernel else ("this machine has no Landlock (it is not Linux 5.13 or later with Landlock switched on)"
-                                                      if not landlock() else "the caller asked for no kernel fence")}
+            "profile": profile, "network": bool(network),
+            "why_no_kernel": None if use_kernel else ("this machine has no kernel fence (neither Landlock, on Linux 5.13 or later with "
+                                                      "Landlock switched on, nor Seatbelt, on macOS)"
+                                                      if not backend() else "the caller asked for no kernel fence")}
     spec_file = scratch / "fence-spec.json"
     spec_file.write_text(json.dumps(spec))
     out_file, err_file = scratch / "stdout.txt", scratch / "stderr.txt"
@@ -947,7 +1143,8 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     try:
         report = json.loads(lines[0])
     except (ValueError, IndexError):
-        report = {"applied": False, "tried": [], "why_not": "the keeper gave no report"}
+        said_err = "" if inherit else " ".join(err_file.read_text(errors="replace").split())[-300:]
+        report = {"applied": False, "tried": [], "why_not": "the keeper gave no report" + (f" (it said: {said_err})" if said_err else "")}
         code = code or 124
     ended = 0
     with contextlib.suppress(ValueError, IndexError, KeyError, TypeError):
@@ -969,7 +1166,11 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     fence = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
              "could_read": readable if held else "anything its user can", "could_write": writable if held else "anything its user can",
              **({"could_list_only": listable} if listable and held else {}),
-             "landlock": landlock(), "not_kept_from": NOT_KEPT_FROM, "duckdb": DUCKDB_LOCK}
+             "kernel": chosen, "landlock": landlock(),
+             "network": (("allowed for this run" if network else "kept out, and tried") if chosen == SEATBELT
+                         else "not kept from it (Landlock does not mediate it)" if chosen else "not kept from it"),
+             **({"profile_sha256": hashlib.sha256(profile.encode()).hexdigest()} if profile else {}),
+             "not_kept_from": NOT_KEPT_FROM_SEATBELT if chosen == SEATBELT else NOT_KEPT_FROM, "duckdb": DUCKDB_LOCK}
     if shared_before is not None:
         left = []
         with contextlib.suppress(OSError):
@@ -1006,7 +1207,7 @@ class Prepared:
         self.read = [*ready["read"], str(scratch / "private")]
 
     def run(self, words: list, cwd: Path, also_read: list = (), also_list: list = (), **how) -> dict:
-        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit and on_start.
+        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit, on_start and network.
         `also_read` are files and folders it may read besides its own; `also_list`, folders it may list and not read (A7-02)."""
         return run_fenced([self.python, *words], cwd, self.env, self.scratch, [*self.read, *also_read],
                           [str(self.scratch / sub) for sub in SCRATCH_WRITES], listed=list(also_list), **how)
@@ -1040,6 +1241,18 @@ def sha256(p: Path) -> str | None:
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--inside":
         sys.exit(inside(sys.argv[2], int(sys.argv[3])))
-    print("fence.py is used by the tools of this package (tools/sf.py, tools/explore.py); it has no commands of its own",
-          file=sys.stderr)
+    if sys.argv[1:] == ["--selftest"]:  # tools/selftests/fence.py, run from its source text in this file's own globals
+        _path = TOOLS / "selftests" / "fence.py"
+        exec(compile(_path.read_text(encoding="utf-8"), str(_path), "exec", dont_inherit=True), globals())
+        sys.exit(selftest())  # noqa: F821  defined by the file just run
+    if len(sys.argv) == 4 and sys.argv[1] == "--confined":
+        sys.exit(confined(int(sys.argv[2]), sys.argv[3]))
+    if len(sys.argv) > 4 and sys.argv[1] == "--deny-ledger" and sys.argv[3] == "--":
+        why = deny_ledger(Path(sys.argv[2]))
+        if why:
+            print(f"the ledger's guard could not be put on: {why}", file=sys.stderr)
+            sys.exit(120)
+        os.execvp(sys.argv[4], sys.argv[4:])
+    print("fence.py is used by the tools of this package (tools/sf.py, tools/explore.py, the local harness); its one command for "
+          "people is `fence.py --selftest`", file=sys.stderr)
     sys.exit(2)
