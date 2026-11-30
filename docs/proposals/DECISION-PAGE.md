@@ -2,7 +2,7 @@
 
 *Proposed; nothing here is built. Build it after one study has gone through a lock, an opening and a signature.*
 
-The scientist's interface is likely a web app, not a phone and not a terminal. Today a person learns what waits from Claude's briefing, GitHub's review requests and `tools/waiting.py`, and acts on GitHub (or, in local mode, by one command in a terminal of their own). This proposal puts what waits on one page, and keeps the act where the model cannot make it.
+The scientist's interface is likely a web app. Today a person learns what waits from Claude's briefing, GitHub's review requests and `tools/waiting.py`, and acts on GitHub (or, in local mode, by one command in a terminal of their own). This proposal puts what waits on one page, and keeps the act where the model cannot make it.
 
 ## What it would be
 

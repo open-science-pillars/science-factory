@@ -35,7 +35,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 7. Hands over (the proposal and the figures go with it), starts a study, and checks that the study keeps the fence.
 8. Promotes `looks/gain.py` to a method in a scratch copy of the definition: its tests reproduce both looks, and the validator refuses it until the change log records it.
 9. Writes who did what, and drafts a page into a queue for the wiki carrying it.
-10. Takes a system trial through its tests (with a figure) to a lock request that shows the fit note and the figure, lists the request and the draft as waiting on a person, shows the three standings an act can have, and records a practice lock.
+10. Takes a system trial through its tests (with a figure) to a lock request that shows the fit note and the figure, lists the request and the draft as waiting on a person, shows the standings an act can have, and records a practice lock.
 
 11. Updates a study repository's copy of the factory in a throwaway pair of git repositories: upstream changes an agent's file, the update keeps the repository's name, gives a local version, moves the pin and writes the pull request's description.
 
