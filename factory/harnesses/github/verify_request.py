@@ -3,12 +3,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""verify_request: the required check on a pull request that carries a lock request or a signature request.
+"""verify_request: the required check on a pull request that carries a lock request, a signature request or a so-what request.
 
 The lock and the steward's signature are acts by people. In a real study each is a pull request, approved and
 merged on a protected branch of the repository where the study lives, so that who acted is the platform's
-record and not a name typed on a machine that agents share. This program is the check that pull request must
-pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by hand:
+record and not a name typed on a machine that agents share. A person's so what on a lead goes the same way: an agent
+writes it up from the person's words (`explore.py request-so-what`, the folder so-what-request/ of an exploration), and
+the person approves and merges it. This program is the check that pull request must pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by hand:
 
   verify_request.py --repo CHECKOUT --event EVENT.json --reviews REVIEWS.json
                     [--tools DIR] [--factory DIR] [--summary-out FILE] [--image-base URL]
@@ -26,7 +27,8 @@ pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by 
 What it checks, each said in plain words when it fails:
   1. the pull request targets the protected branch the definition names for the act;
   2. a pull request that carries a request changes nothing in tools/, factory/ or .github/;
-  3. the request's manifest matches the files at the head of the pull request (`sf.py check-request`);
+  3. the request's manifest matches the files at the head of the pull request (`sf.py check-request`, or for a so what
+     `explore.py check-request`);
   4. enough people other than the pull request's author approve it now (the latest review of each counts), as many
      as the definition asks: the author's own approval never counts;
   5. no commit after a counted approval changed what the approval covered: the request's manifest and evidence
@@ -63,7 +65,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
-REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature)-request/(?:manifest\.json|EVIDENCE\.md)$")
+REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|so-what)-request/(?:manifest\.json|EVIDENCE\.md)$")
 NOT_WITH_A_REQUEST = ("tools/", "factory/", ".github/")
 
 
@@ -111,8 +113,19 @@ def requests_touched(repo: Path, base: str, head: str) -> tuple:
 
 
 def declared(factory: Path) -> dict:
-    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform)."""
-    return neighbour("common").acts_declared(yaml.safe_load((factory / "factory.yaml").read_text()))
+    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform), the
+    so what among them (procedure.so_what)."""
+    spec = yaml.safe_load((factory / "factory.yaml").read_text())
+    common = neighbour("common")
+    return {**common.acts_declared(spec), "so-what": common.so_what_declared(spec)}
+
+
+def check_argv(tools: Path, factory: Path, folder: Path, act: str) -> list:
+    """The study tool's check of a lock or signature request, or the exploring tool's of a so-what request, from the given tools."""
+    if act == "so-what":
+        return ["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "check-request", "--exploration", str(folder)]
+    return ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(folder), "--act", act,
+            "--factory", str(factory)]
 
 
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
@@ -150,14 +163,16 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         rules = acts.get(act) or {}
         need, branch = int(rules.get("approvals") or 1), rules.get("protected_branch")
         checks = []
+        if act == "so-what":
+            checks.append(("the definition carries the so what as a pull request", rules.get("route") == "pull-request",
+                           f"its so what's route is {rules.get('route')}: a so-what request is merged only where the so what is a pull request"))
         checks.append((f"the pull request targets `{branch}`, the protected branch the definition names for the {act}",
                        base_ref == branch, f"it targets `{base_ref}`"))
         beside = [p for p in paths if p.startswith(NOT_WITH_A_REQUEST)]
         checks.append(("the pull request changes nothing in tools/, factory/ or .github/", not beside,
                        "it also changes " + ", ".join(beside[:5]) + ": a change to the tools, the definition or the workflows is a pull "
                        "request of its own, merged before the request is prepared"))
-        done = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(repo / study), "--act", act,
-                               "--factory", str(factory)], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
+        done = subprocess.run(check_argv(tools, factory, repo / study, act), capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = [ln for ln in (done.stderr + done.stdout).strip().splitlines() if not ln.startswith("warning: ")]
         checks.append(("the request's manifest matches the files at the head of the pull request", done.returncode == 0,
                        " ".join(said)[-900:] or "the study tool gave no answer"))
@@ -230,7 +245,7 @@ def main() -> int:
     text = "\n".join(lines) + ("\n" if lines else "")
     if a.summary_out:
         Path(a.summary_out).write_text(text)
-    print(text or "verify_request: this pull request touches no lock request and no signature request; nothing to check")
+    print(text or "verify_request: this pull request touches no lock, signature or so-what request; nothing to check")
     print("verify_request: " + {0: "PASS", 1: "FAIL", 2: "NOT CHECKED"}[code])
     return code
 

@@ -4,14 +4,14 @@
 # dependencies = ["pyyaml"]
 # ///
 """record_act: after a pull request that carried a lock request or a signature request is merged, write the act
-into the study log.
+into the study log; after one that carried a so-what request, write the person's so what into the exploration's log.
 
 Run by the job that follows the merge on the protected branch (acts.workflow.yml), under the repository's own
 identity. It reads the platform's record of the merged pull request and of its reviews, and hands the study tool
 a small file made from them: the pull request, its author, who merged it, and each person other than the author
 whose latest review is an approval, with the commit they approved. The study tool then checks the merge with git
 (`sf.py lock --record-merge`, `sf.py signature --record-merge`) and writes the lock or the signature under the
-actor `platform:github`. The names it handed over are recorded as handed over, and the act stands as `merge
+actor `platform:github` (for a so what, `explore.py so-what --record-merge`, then `explore.py verify-so-what`). The names it handed over are recorded as handed over, and the act stands as `merge
 found, people not verified`: the study tool cannot tell this job from anybody else who runs the same command with
 a file of their own. The step after this one in the workflow, `sf.py verify-acts`, asks the platform itself, and
 only its answer makes the act `verified`.
@@ -99,25 +99,28 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
         return 1
     found, _paths = check.requests_touched(repo, f"{commit}^1", commit)
     if not found:
-        print("record_act: this merge brought in no lock request and no signature request; nothing to record")
+        print("record_act: this merge brought in no lock, signature or so-what request; nothing to record")
         return 0
     worst = 0
     for study, act in found:
         with tempfile.TemporaryDirectory() as t:
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
-            done = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--record-merge", commit,
-                                   "--platform-record", str(rec), "--by", "platform:github", "--factory", str(factory)],
+            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
+                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--factory", str(factory)])
+            done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
         print(f"record_act: the {act} of {study}: " + ("recorded" if done.returncode == 0 else "NOT RECORDED") + "\n" + said)
         worst = max(worst, 1 if done.returncode else 0)
         if verify and done.returncode == 0:
-            asked = subprocess.run(["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--by", "platform:github",
-                                    "--factory", str(factory)], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
+            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study)] if act == "so-what" else
+                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory)])
+            asked = subprocess.run(argv + ["--by", "platform:github"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
+            good = asked.returncode == 0 and (act != "so-what" or "; standing verified" in said)  # verify-so-what says the standing, and exits 0 either way
             print(f"record_act: the platform was asked about the acts of {study}: "
-                  + ("verified" if asked.returncode == 0 else "NOT VERIFIED (the act stays at `merge found, people not verified`)") + "\n" + said)
+                  + ("verified" if good else "NOT VERIFIED (the act stays at `merge found, people not verified`)") + "\n" + said)
     return worst
 
 
@@ -129,6 +132,7 @@ def selftest(only: str | None = None) -> int:
     import contextlib
     import io
     import shutil
+    ex = _load("explore", ROOT / "tools" / "explore.py")  # first: it loads the study tool beside it, and the two share that one copy
     sf = _load("sf", ROOT / "tools" / "sf.py")
     results = []
 
@@ -142,7 +146,7 @@ def selftest(only: str | None = None) -> int:
             text = text.replace(k, v)
         return text
     A = sf.A
-    V, R = "the required check", "recording the merge"
+    V, R, X = "the required check", "recording the merge", "the so-what request"
     held = {k: os.environ.get(k) for k in ("UV_NATIVE_TLS", "UV_NO_PROGRESS")}
     os.environ.update({"UV_NATIVE_TLS": "", "UV_NO_PROGRESS": "1"})
     try:
@@ -333,6 +337,97 @@ def selftest(only: str | None = None) -> int:
             sf.cmd_close(study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted))
             ok("a study whose lock and signature were merged pull requests, each confirmed by the platform, closes as a signed finding",
                study.last("study.closed")["data"]["outcome"] == "finding-signed" and sf.check_log(study, posted)["status"].startswith(sf.SIGNED), R)
+
+            # ---- a person's so what on a reviewed lead, the same way: the agent writes it up, the App opens it, a person approves and merges
+            XA, sf.PLATFORM_CALL = ex.A, sf._dead_platform
+            g("checkout", "-q", "-b", "agent/so-what-X1", "main")
+            x_base = sha()
+            x = ex.Exploration(repo / "explorations" / "X1")
+            data = tmp / "data" / "record.json"
+            data.parent.mkdir(parents=True)
+            data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
+                                        "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "x": m * 1.0, "y": m * 2.0} for m in range(1, 13)]}))
+            (tmp / "request-X1.md").write_text("# Request\n\nDoes y follow x, and where does it not?\n")
+            ex._start_typed(x, XA(by="agent:analysis-x", request=str(tmp / "request-X1.md"), id="X1", subject="record=toy,case=X1",
+                                  set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="Does y follow x?"))
+            ex.cmd_reviewer(x, XA(by="agent:coordinating-x", reviewer="agent:review-x"))
+            ex.cmd_known(x, XA(by="agent:analysis-x", bundle=[]))
+            (x.d / "looks").mkdir(exist_ok=True)
+            (x.d / "looks" / "ratio.py").write_text("import json, sys\nrows = json.load(open(sys.argv[1]))['rows']\nprint('rows', len(rows))\n")
+            ex.cmd_look(x, XA(by="agent:analysis-x", argv=["--", "{python}", "looks/ratio.py", str(data)], why="how many rows there are"))
+            import yaml
+            (tmp / "lead-X1.yaml").write_text(yaml.safe_dump({
+                "summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+                            "cannot_settle": "Whether it holds in 2025, which was set aside."},
+                "what_looks_true": "y looks as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
+                "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
+                "proposed_plan": {"question": "Over 2025, does y follow x within five percent?", "quantity_estimated": "the ratio of y to x",
+                                  "difference_that_matters": "five percent, proposed", "rule_sketch": "supported if the interval lies inside the band"}}, sort_keys=False))
+            ex.cmd_lead(x, XA(by="agent:analysis-x", file=str(tmp / "lead-X1.yaml")))
+            (tmp / "review-X1.md").write_text("# Review (exploring)\n\nChecked the log and the look. No holes found in what it claims.\n")
+            lead_sha = sf.sha_file(x.d / "lead.json")
+            ex.cmd_review(x, XA(by="agent:review-x", verdict="no-holes-found", file=str(tmp / "review-X1.md"), read_lead=lead_sha))
+            words = "Yes, that is worth a proper test on next year's data."
+            ask = lambda **kw: XA(**{"by": "agent:coordinating-x", "answer": "worth-confirming", "in_words": words, "read_lead": lead_sha, **kw})  # noqa: E731
+            ok("a so-what request for a lead the person did not read, with no words of theirs, or with an answer it does not take, is refused, and "
+               "nothing is written", "--read-lead" in sf._refusal(ex.cmd_request_so_what, x, ask(read_lead="0" * 64))
+               and "--in-words" in sf._refusal(ex.cmd_request_so_what, x, ask(in_words="yes"))
+               and "direction" in sf._refusal(ex.cmd_request_so_what, x, ask(answer="try-instead"))
+               and not (x.d / "so-what-request").exists(), X)
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                ex.cmd_request_so_what(x, ask())
+            ev_x = x.events()
+            evidence = (x.d / "so-what-request" / "EVIDENCE.md").read_text()
+            ok("request-so-what writes the request, records nothing as decided, and leaves the lead waiting on the person's merge",
+               (x.d / "so-what-request" / "manifest.json").is_file() and ev_x[-1]["kind"] == "so-what.requested"
+               and ex.so_what_now(ev_x) is None and ex.stage_of(x)["so_what_request"] == "so-what-request/EVIDENCE.md", X)
+            ok("its evidence summary puts the answer and the person's words first, then the lead, the review, how many things were tried and what "
+               "each answer leads to", evidence.index("`worth-confirming`") < evidence.index(words) < evidence.index("## The lead")
+               < evidence.index("## The review") < evidence.index("## What each answer leads to")
+               and "1 looks were run and logged" in evidence and "No holes found in what it claims" in evidence, X)
+            ok("it prints the agent's route with paths from the top of the repository, never a path of this machine",
+               "git switch -c agent/so-what-X1" in printed.getvalue() and "git add -- explorations/X1" in printed.getvalue()
+               and "Request-Body: explorations/X1/so-what-request/EVIDENCE.md" in printed.getvalue() and str(tmp) not in printed.getvalue(), X)
+            g("add", "-A"), g("commit", "-q", "-m", "So what: X1")
+            x_head = sha()
+            by_app = lambda **more: {**event(HEAD_SHA=x_head, BASE_SHA=x_base, HEAD_REF="agent/so-what-X1", **more),  # noqa: E731
+                                     }
+            x_event = by_app()
+            x_event["pull_request"] = {**x_event["pull_request"], "user": {"login": "example-agent[bot]", "type": "Bot"}}
+            x_ok = check.verify(repo, x_event, fixture("reviews.approved.json", APPROVED_SHA=x_head), tools, factory)
+            ok("a so-what request the App's bot authored and a person approved passes the required check, and the comment shows its evidence",
+               x_ok[0] == 0 and "## The so-what of `explorations/X1`: every check passed" in said(x_ok) and words in said(x_ok), V)
+            ok("unapproved, it fails like any request", check.verify(repo, x_event, fixture("reviews.none.json"), tools, factory)[0] == 1, V)
+            (x.d / "so-what-request" / "EVIDENCE.md").write_text(evidence.replace(words, "Yes, confirm it."))
+            g("add", "-A"), g("commit", "-q", "-m", "the words changed after the request was written")
+            edited = check.verify(repo, {**x_event, "pull_request": {**x_event["pull_request"], "head": {"ref": "agent/so-what-X1", "sha": sha()}}},
+                                  fixture("reviews.approved.json", APPROVED_SHA=sha()), tools, factory)
+            ok("a so-what request whose evidence summary was edited after it was written fails the check", edited[0] == 1
+               and "edited after the request was written" in said(edited), V)
+            g("reset", "-q", "--hard", x_head)
+            g("checkout", "-q", "main")
+            g("merge", "-q", "--no-ff", "-m", "Merge the so-what request", "agent/so-what-X1")
+            x_merge = sha()
+            x_pull = fixture("pull.merged.json", HEAD_SHA=x_head, BASE_SHA=x_base, HEAD_REF="agent/so-what-X1", BASE_REF="main", MERGE_SHA=x_merge)
+            x_pull["user"] = {"login": "example-agent[bot]", "type": "Bot"}
+            x_done = record(repo, x_pull, fixture("reviews.approved.json", APPROVED_SHA=x_head), x_merge, tools, factory)
+            got = ex.so_what_now(x.events())
+            ok("after the merge the job records the person's so what in the exploration's log under the platform's name, with their words, "
+               "standing `merge found, people not verified`", x_done == 0 and got is not None and got["actor"] == "platform:github"
+               and got["data"]["route"] == "pull-request" and got["data"]["in_words"] == words and got["data"]["merge"]["commit"] == x_merge
+               and got["data"]["merge"]["people"]["approved"] == ["octo-steward"] and ex.so_what_standing(x.events(), got) == sf.MERGE_FOUND, R)
+            ok("a so what recorded from a merge and not confirmed by the platform holds the exploration's hand-over back",
+               (sf._refusal(ex.cmd_end, x, XA(by="agent:analysis-x", outcome="lead", summary="worth a test, the person said")) == "")
+               and "did not confirm when asked now" in sf._refusal(ex.cmd_hand_over, x, XA(by="agent:coordinating-x", study_id="STUDY-X1")), R)
+            ok("the same merge is not recorded twice: a so what already stands on the lead",
+               record(repo, x_pull, fixture("reviews.approved.json", APPROVED_SHA=x_head), x_merge, tools, factory) == 1, R)
+            sf.PLATFORM_CALL = sf._stand_in_platform(x, "so-what", x_merge, x_head, number=9)
+            ex.cmd_verify_so_what(x, XA(by="platform:github"))
+            ok("asked as the lock is, the platform confirms the merge, and the so what stands verified on that answer alone",
+               ex.so_what_standing(x.events(), got, ex.so_what_ask_now(x, got)) == sf.VERIFIED
+               and ex.last(x.events(), "so-what.verification")["data"]["result"] == sf.VERIFIED
+               and any(q["endpoint"].endswith("/pulls/9") for q in ex.last(x.events(), "so-what.verification")["data"]["asked"]), R)
         finally:
             sf.Study.default_model = sf.Study.default_route = None
             sf.PLATFORM_CALL = None
