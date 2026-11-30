@@ -1501,6 +1501,19 @@ def selftest() -> int:
            and json.loads((pc.d / "hand-over" / "hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == TOLD
            and "the lock is still the person's approval, verified with the platform" in (pc.d / "hand-over" / "request.md").read_text()
            and "standing: told the agent" in (pc.d / "hand-over" / "request.md").read_text())
+        ho_t = json.loads((pc.d / "hand-over" / "hand-over.json").read_text())
+        st_t = sf.Study(work / "studies" / "STUDY-TOLD")
+        quiet(sf.cmd_start, st_t, argparse.Namespace(id="STUDY-TOLD", question=ho_t["question"], by="agent:tester-coordinating",
+                                                     request=str(pc.d / "hand-over/request.md"), asked_by=None))
+        loose_t, _l = sf.so_what_for_study(st_t, None, st_t.events(), needs_confirmed=False)
+        firm_t, lines_t = sf.so_what_for_study(st_t, None, st_t.events(), needs_confirmed=True)
+        ok("tiers: the so what told to the agent starts the confirming study's plan, for a practice lock and for a real one, and the lock "
+           "request shows it as told the agent", loose_t == [] and firm_t == [] and any("standing: told the agent" in ln for ln in lines_t))
+        ok("tiers: but it never makes the lock: typed, a lock is refused unless it says practice, so the lock stays the person's approval of "
+           "a pull request, and nothing is opened without one", "pull request" in said(sf.cmd_lock, st_t, A(by=PERSON, evidence="https://example.org/pull/1"))
+           and not st_t.last("lock.recorded")
+           and said(sf.cmd_open_held_out, st_t, A(test="held-out", by="agent:tester-coordinating", people_not_verified=None)) != ""
+           and not st_t.last("opening.started"))
 
         # M1: a number is a number however it is written, and a page the explorer wrote backs nothing
         m1 = fresh("E-13", subject="reach_id=R17,gauge=G17")
