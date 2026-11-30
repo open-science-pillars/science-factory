@@ -128,7 +128,7 @@ def selftest() -> int:
         old_text = old_text.replace("      route: pull-request\n      shows: [the question, what the opening showed",
                                     "      route: pull-request\n" + as_act + "      shows: [the question, what the opening showed", 1)
         # a copy of that time had a so what that was a comment, with no fallback (the so what as a pull request came in 0.39.0)
-        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: pull-request ")) + "\n"
+        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: told-the-agent ")) + "\n"
         old_text = old_text.replace(so_route, "    route: comment\n" + "".join(ln + "\n" for ln in plat_lines if ln.lstrip().startswith(("harness:", "repository:"))), 1)
         old_text = "".join(ln for ln in old_text.splitlines(keepends=True) if not ln.startswith("    fallback: "))
         old_text = set_version(old_text, "0.80.0")
