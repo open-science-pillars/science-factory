@@ -137,6 +137,30 @@ jobs:
           sw_vers
           test -x /usr/bin/sandbox-exec
           env -u UV_PYTHON_INSTALL_DIR -u NO_SUCH_VARIABLE true
+      - name: Diagnose Seatbelt (temporary; prints what the profile denies)
+        continue-on-error: true
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          PY=$(uv python find 3.13)
+          echo "python: $PY -> $(realpath "$PY")"
+          cat > "$RUNNER_TEMP/diag.py" <<'PYEOF'
+          import os, subprocess, sys, tempfile
+          sys.path.insert(0, "tools")
+          import fence
+          py = os.path.realpath(sys.argv[1])
+          home = os.path.realpath(os.path.dirname(os.path.dirname(py)))
+          tmp = os.path.realpath(tempfile.mkdtemp())
+          read = [q for q in dict.fromkeys(os.path.realpath(q) for q in [*fence.MAC_SYSTEM_FOLDERS, home]) if os.path.exists(q)]
+          write = [tmp, os.path.realpath("/dev/null")]
+          prof = fence.seatbelt_profile(read, write)
+          print(prof)
+          for label, p in [("as built", prof), ("with system.sb", prof.replace("(deny default)", "(deny default)\n(import \"system.sb\")"))]:
+              r = subprocess.run(["/usr/bin/sandbox-exec", "-p", p, py, "-I", "-S", "-c", "print('started')"], capture_output=True, text=True, timeout=60)
+              print("==", label, "rc", r.returncode, "out", repr(r.stdout[-300:]), "err", repr(r.stderr[-1500:]))
+          PYEOF
+          uv run --no-config python "$RUNNER_TEMP/diag.py" "$PY" || true
+          log show --last 3m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null | grep -i deny | tail -60 || true
       - name: The fence tests itself, with Seatbelt
         run: uv run --no-config tools/fence.py --selftest
       - name: The local harness's launcher tests itself
