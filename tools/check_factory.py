@@ -209,7 +209,7 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "common.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))

@@ -664,6 +664,7 @@ def _selftest_release(tmp: Path, check) -> None:
         early_east = locked_with("R10", release_months + [{"time": "2026-08-01T01:00:00+02:00", "Mean": 0.4}])
         clean_utc = locked_with("R11", [{"time": "2026-08-01T00:00:00Z", "Mean": 0.5}, {"time": "2026-09-15", "Mean": 0.5},
                                         {"time": "2026-10-31T23:59:59+00:00", "Mean": 0.5}])
+        print("DBG-A408", opening(late_west)[:300], "|", opening(early_east)[:300], "|", opening(clean_utc)[:300], file=sys.stderr)
         check("A4-08: a timestamp at the cut-off is taken at whichever of its own day and its day in UTC counts against it: the evening of "
               "the cut-off in the west (after it in UTC) and the first hour after it in the east (before it in UTC) are refused, and the "
               "release's own timestamps in UTC open",
@@ -1332,7 +1333,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
               and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
                   cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
         cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
-        check("an actor `platform:<host>` writes nothing but a merged act", "records one thing only" in _refusal(
+        check("an actor `platform:<host>` writes nothing but a merged act, a verification and the opening workflow's opening", "records three things only" in _refusal(
             cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
 
         # ---- the lock as a pull request, checked with git alone
@@ -2617,6 +2618,7 @@ def selftest() -> int:
         cmd_open_held_out(study, opening())
         study.log.write_text("\n".join(ln for ln in study.log.read_text().splitlines() if '"opening.' not in ln) + "\n")
         (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
+        print("DBG-CUT", study.chain_problems(), _refusal(cmd_open_held_out, study, opening()), check_log(study)["status"], file=sys.stderr)
         check("outside git too, a log cut back behind its opening takes no second opening: the record still holds the first",
               not study.chain_problems() and "does not contain" in _refusal(cmd_open_held_out, study, opening())
               and check_log(study)["status"] == INVALID)
