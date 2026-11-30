@@ -1,0 +1,56 @@
+# Requests by the agent: the agent is the author of a request, a person approves and merges it. A template: copy it to
+# .github/workflows/agent-requests.yml of the repository where the studies live. README.md beside this file says how a
+# person makes the GitHub App it needs, once, and why. A first version of it ran on GitHub in one study repository and
+# opened a pull request as the App's bot.
+#
+# An agent writes a request (`sf.py request-lock`, `sf.py request-signature`, `explore.py request-so-what`) and pushes it
+# to a branch agent/...; each of those commands prints the exact commands. This workflow then opens the pull request with
+# an installation token of the repository's own GitHub App, so the platform names the App's bot as the author. GitHub
+# never counts an author's approval; a person who approves a pull request the bot opened is not its author, so their
+# approval counts, and their merge is the act. The App's id and private key are the secrets SF_AGENT_APP_ID and
+# SF_AGENT_APP_KEY, set by a person in the repository's settings and written nowhere else.
+#
+# The limit: the commits themselves are pushed through whatever account the agent's session uses. The bot is the author
+# of the pull request, not of its commits, and nothing here tells which program typed them.
+#
+# The pull request's description is the request's evidence summary, named by a line `Request-Body: <path>` in the commit
+# message (the commands the tools print write it), cut at what GitHub takes; the required check puts the whole summary,
+# with its figures, on the pull request as a comment.
+name: requests by the agent
+
+on:
+  push:
+    branches: ['agent/**']
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.SF_AGENT_APP_ID }}
+          private-key: ${{ secrets.SF_AGENT_APP_KEY }}
+      - name: Open the pull request as the agent, once per branch
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.ref_name }}
+          BASE: main                  # the protected branch that factory.yaml names
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq 'length')
+          if [ "$open" != "0" ]; then echo "a pull request is already open for $BRANCH"; exit 0; fi
+          title=$(git log -1 --format=%s)
+          body_file=$(git log -1 --format=%b | sed -n 's/^Request-Body: //p' | head -1)
+          case "$body_file" in /*|*..*) body_file="";; esac   # a path in the repository, never one outside it
+          if [ -n "$body_file" ] && [ -f "$body_file" ]; then
+            head -c 60000 "$body_file" > "$RUNNER_TEMP/body.md"
+          else
+            git log -1 --format=%b > "$RUNNER_TEMP/body.md"
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"

@@ -1,6 +1,7 @@
 # The report, published as one page on GitHub Pages. A template: copy it to .github/workflows/report.yml in the
 # repository where the studies live, with tools/ and factory/ of the science factory in that repository, and turn on
-# Pages for that repository with "GitHub Actions" as the source. This workflow has never run on GitHub;
+# Pages for that repository with "GitHub Actions" as the source (until then the job says so and publishes nothing). It has
+# run on GitHub in one study repository, where Pages was off;
 # `tools/report.py --selftest` tests the report it builds, on scratch workspaces.
 #
 # Once a week, on every push to the protected branch, and by hand, it runs `tools/report.py` on the repository, writes
@@ -39,6 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write           # only to push report.json to the branch factory-status, for a hub
+      pages: read               # only to ask whether Pages is on
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -75,12 +79,30 @@ jobs:
             git -C "$RUNNER_TEMP/status" push -q origin HEAD:refs/heads/factory-status && break
             sleep 5
           done
+      - name: Is GitHub Pages on, with the source GitHub Actions?
+        # Without Pages the deploy fails with a bare Not Found; this says what to do and skips the publishing, and the job passes.
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null) || source=""
+          if [ "$source" = "workflow" ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            note="turn on GitHub Pages with the source GitHub Actions (Settings, Pages, Build and deployment, Source: GitHub Actions); until then nothing is published, and the job summary above is the page"
+            if [ -n "$source" ]; then note="$note. Pages is on now with the source $source"; fi
+            echo "::notice::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outputs.on == 'true'
         with:
           path: ${{ runner.temp }}/site
 
   publish:
     needs: build
+    if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write              # to publish the page, and nothing else

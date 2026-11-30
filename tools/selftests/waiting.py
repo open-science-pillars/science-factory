@@ -193,9 +193,11 @@ def selftest() -> int:
         x = _exploration_to_review(tmp, xw)
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"]]
         sw = [i for i in got if i["what"] == "so-what-wanted"]
-        check("a reviewed lead with no so what appears once, for a person, with the lines of the comment for the tracking issue",
-              len(sw) == 1 and sw[0]["who"] == "people" and f"lead: {sf.sha_file(x.d / 'lead.json')[:16]}" in sw[0]["next_step"]["do"]
-              and "exploration: explorations/X1" in sw[0]["next_step"]["do"] and len(got) == 1)
+        check("a reviewed lead with no so what appears once, for a person, who tells the agent; the step is the agent's command that writes "
+              "their words up, with the path from the workspace and the lead's checksum",
+              len(sw) == 1 and sw[0]["who"] == "people" and "tells the coordinating agent" in sw[0]["next_step"]["do"]
+              and f"request-so-what --exploration explorations/X1 " in sw[0]["next_step"]["command"]
+              and f"--read-lead {sf.sha_file(x.d / 'lead.json')}" in sw[0]["next_step"]["command"] and len(got) == 1)
         (xw / TRACKING).write_text("explorations/X1: 14\n")
         w = waiting([xw], sf.FACTORY)
         check("with tracking-issues.yaml, the group names its issue, the step opens it, and the issue is listed as waiting",
@@ -220,6 +222,30 @@ def selftest() -> int:
         explore.cmd_so_what(y, XA(by=person, answer="not-interesting", reason="a shared source of error explains it",
                                   read_lead=sf.sha_file(y.d / "lead.json"), local_practice=True))
         check("and leaves once the expert answers", not [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"] if gr["path"] == "explorations/X2"])
+
+        # the so what as a pull request: written up and not merged; merged and not verified
+        z = _exploration_to_review(tmp, xw, "X4")
+        zl = sf.sha_file(z.d / "lead.json")
+        explore.cmd_request_so_what(z, XA(by="agent:coordinating-x", answer="worth-confirming", in_words="Yes, test it on next year.", read_lead=zl))
+        mine = lambda: [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"] if gr["path"] == "explorations/X4"]  # noqa: E731
+        got = mine()
+        check("a so what written up from a person's words and not merged appears once, for the person, in place of the so what wanted, "
+              "pointing at the request's evidence", [i["what"] for i in got] == ["so-what-request-not-merged"] and got[0]["who"] == "people"
+              and "explorations/X4/so-what-request/EVIDENCE.md" in got[0]["next_step"]["do"] and got[0]["details"]["answer"] == "worth-confirming")
+        ev_file = z.d / "so-what-request" / "EVIDENCE.md"
+        kept = ev_file.read_text()
+        ev_file.write_text(kept + "\nedited\n")
+        got = mine()
+        check("a so-what request edited after it was written is the agent's to write again", [i["what"] for i in got] == ["so-what-request-not-merged"]
+              and got[0]["who"] == "agent:coordinating" and "request-so-what" in got[0]["next_step"]["command"])
+        ev_file.write_text(kept)
+        z.add("platform:github", "so-what.recorded", {"answer": "worth-confirming", "of_lead_version": 1, "of_lead_json_sha": zl, "route": "pull-request",
+                                                      "question": None, "in_words": "Yes, test it on next year.",
+                                                      "merge": {"commit": "a" * 40, "branch": "main", "pull_request": 9, "people": {"approved": ["octo-steward"]}}})
+        got = mine()
+        check("a so what merged and not confirmed by GitHub appears once, for a person with a read token, with the command that asks",
+              [i["what"] for i in got] == ["so-what-merged-not-verified"] and "verify-so-what --exploration explorations/X4" in got[0]["next_step"]["command"]
+              and "merge found, people not verified" in got[0]["standing"])
 
         # a draft in the queue
         pages = xw / QUEUE / "pages"
