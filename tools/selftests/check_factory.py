@@ -264,6 +264,10 @@ def selftest() -> int:
         case("a so what as a pull request under acts declared as practice",
              lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1))),
              "the so what is a pull request and the acts are declared as practice")
+        case("local mode: acts made on this machine under a platform block that still names a repository and a branch are refused",
+             lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
+                            "      route: local                             # how a real study makes this act"),
+             "local mode names no repository, branch, approvals or merge methods")
         case("a so what with a route the exploring tool no longer takes (a comment, before 0.41.0)",
              lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "comment        ", 1)), "route")
         case("a knowledge acceptance with a route this tool does not know",

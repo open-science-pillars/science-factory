@@ -17,6 +17,8 @@ the command all the same: then the rendered Claude Code settings are the only gu
 import sys
 
 sys.dont_write_bytecode = True
+# The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its
+# source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).
 _start = __file__.replace("\\", "/").rpartition("/")[0] + "/../../../tools/_start.py"
 exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
