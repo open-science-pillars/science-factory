@@ -7,7 +7,7 @@ For a scientist who works alone, on one machine (Linux or a Mac), with no platfo
 1. In `factory/factory.yaml`, the `procedure.platform` block says `harness: local` and nothing else, and each act in `acts_by_people` says `route: local` (the lock with `opening_needs: confirmed-on-this-machine`). Record the change (`sf.py log-change`).
 2. Render the Claude Code files: `uv run factory/harnesses/claude-code/render.py`. In local mode it also writes `.claude/settings.json`, which denies the agent writes to `acts/` (its file tools, and its shell through Claude Code's own sandbox).
 3. Start every agent session through the launcher, which denies the ledger's folder to the session and all it starts, by the kernel where this machine has a backend: `uv run factory/harnesses/local/sandboxed.py -- claude`.
-4. Run the settings check: `uv run tools/doctor.py --repo .`. It says whether the kernel backend is here, whether the ledger's folder is yours and not writable by others, and whether the settings are rendered (at 0.43.0 it reports them missing even when rendered: it compares them with `harness.yaml`'s list alone, while `render.py` also denies the acts' commands).
+4. Run the settings check: `uv run tools/doctor.py --repo .`. It says whether the kernel backend is here, whether the ledger's folder is yours and not writable by others, and whether the settings are rendered: that `.claude/settings.json` holds everything `harness.yaml` gives, beside `render.py`'s denial of the acts' commands.
 
 ## An act
 

@@ -205,6 +205,8 @@ def local_factory(tmp: Path) -> Path:
 
 def _selftest_local(tmp: Path, check) -> None:
     """Local mode: the acts made on this machine, by a process that can write the ledger, which the agent's sandbox cannot."""
+    import contextlib
+    import io
     lf = local_factory(tmp)
     ws = tmp / "ws"
     (ws / "studies").mkdir(parents=True)
@@ -295,7 +297,15 @@ def _selftest_local(tmp: Path, check) -> None:
         (tmp / "local-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         posted = _posted(study)
-        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        first = said.getvalue().splitlines()[0]
+        check("local mode: the signature request's first line says the person signs on this machine, and speaks of no pull request",
+              "pull request" not in first and "on this machine" in first and "Nothing is signed" in first)
+        check("local mode: status names the five standings an act can have, `told the agent` and `confirmed on this machine` among them",
+              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, "
+                                                                  "people not verified; verified; confirmed on this machine."))
         cmd_signature(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
         rep = check_log(study, posted, factory=lf)
         check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
@@ -3119,6 +3129,10 @@ def selftest() -> int:
           and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
+    people = build_parser().format_help().split("For people")[1].split("For workflows")[0]
+    check("`sf.py --help` lists the person's acts in local mode (`lock --local`, `signature --local`, `void-unread --local`) beside "
+          "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
+                                    for act in ("lock", "signature", "void-unread")))
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fence_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

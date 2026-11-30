@@ -13,6 +13,7 @@ LOCAL = "local"                 # local mode: the act was made on this machine b
 CONFIRMED_HERE = "confirmed on this machine"  # the ledger holds the act's entry; it claims nothing about anyone else verifying
 CONFIRMED_NO_KERNEL = "confirmed on this machine; the agent's sandbox is not enforced by the kernel here"
 LOCAL_CONFIRMED = (CONFIRMED_HERE, CONFIRMED_NO_KERNEL)
+ALL_STANDINGS = (PRACTICE, TOLD, MERGE_FOUND, VERIFIED, CONFIRMED_HERE)  # the five, as docs/WORDS.md and AGENTS.md name them
 SANDBOX_NAMES = {"landlock": "Landlock (Linux)", "seatbelt": "Seatbelt (macOS)"}  # the kernel backend a ledger entry names
 NOT_IN_LEDGER = "not in this machine's ledger"  # a local act the ledger does not hold: it counts for nothing
 REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
