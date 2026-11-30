@@ -604,7 +604,9 @@ def refuse_typed_act(a, act: str, factory: Path) -> None:
         raise Refused(ROUTES.format(act=act))
 
 
-def write_request(study: Study, folder: str, summary: list, manifest: dict) -> tuple:
+def write_request(study: Study, folder: str, summary: list, manifest: dict, by: str) -> tuple:
+    study.check_actor(by)
+    study.check_writer(by)  # before any file: a refused model leaves no request behind
     out = study.d / folder
     out.mkdir(exist_ok=True)
     text = "\n".join(summary).rstrip() + "\n"
@@ -1082,7 +1084,7 @@ def cmd_request_lock(study: Study, a) -> None:
                     repository=(acts_declared(factory).get("lock") or {}).get("repository"),
                     after_opening=got["data"]["after_opening"])
     manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
-    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory)), why) + lock_summary(study, got, factory)[2:], manifest)
+    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory)), why) + lock_summary(study, got, factory)[2:], manifest, a.by)
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
@@ -1880,7 +1882,7 @@ def cmd_request_void(study: Study, a) -> None:
                "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
                "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
                "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
-    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest)
+    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest, a.by)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
           "a person's approval and merge of the pull request that carries it is the void")

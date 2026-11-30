@@ -331,6 +331,13 @@ def _selftest_local(tmp: Path, check) -> None:
               "how many words `--why` may have; nothing is written",
               bool(counted) and int(counted.group(2)) == common.counted_words(long_why)
               and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "lock-request").exists())
+        before = len(trial.events())
+        trial.model = "auto"
+        bad_model = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
+        trial.model = None
+        check("a lock request whose agent names a stand-in for a model is refused before anything is written: no request "
+              "folder is left behind and the log has no new event",
+              "--model `auto`" in bad_model and not (trial.d / "lock-request").exists() and len(trial.events()) == before)
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             fits = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
