@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
+# every step runs with it unset, so uv uses its own folder.
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
 jobs:
   demo:
     name: optional demo (needs two other repositories)
@@ -35,8 +41,6 @@ jobs:
           ref: c04ae2e156ca8672c7724254a2c738bd252e9de6
           path: nasa-daac-knowledge
       - uses: astral-sh/setup-uv@v7
-      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
-        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: The demo's system trial plan, which pairs with the hydrology script, is complete

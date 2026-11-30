@@ -33,6 +33,12 @@ concurrency:
   group: hub-pages
   cancel-in-progress: true
 
+# setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
+# every step runs with it unset, so uv uses its own folder.
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,15 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
-        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       # With a GitHub App instead of a token, make its installation token here (actions/create-github-app-token, with the
       # App's id and private key as secrets, the member repositories as its repositories, Contents read) and pass its
       # output as SF_HUB_TOKEN below.
       - name: Every member's report and waiting list, gathered into one page
-        shell: bash                 # with pipefail: the check's own exit is the step's, through tee
+        shell: env -u UV_PYTHON_INSTALL_DIR bash --noprofile --norc -eo pipefail {0}  # with pipefail: the check's own exit is the step's, through tee
         env:
           SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
         run: |

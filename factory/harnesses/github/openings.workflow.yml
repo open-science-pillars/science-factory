@@ -23,6 +23,12 @@ permissions:
 env:
   HUB: OWNER/hub                # the hub's repository on GitHub, which holds the registry
 
+# setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
+# every step runs with it unset, so uv uses its own folder.
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
 jobs:
   record:
     runs-on: ubuntu-latest
@@ -34,8 +40,6 @@ jobs:
         with:
           fetch-depth: 2
       - uses: astral-sh/setup-uv@v7
-      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
-        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       - name: The hub, cloned beside the studies, and the registry's folder in it, as its hub.yaml says

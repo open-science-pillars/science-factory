@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
+# every step runs with it unset, so uv uses its own folder.
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
 jobs:
   hub-check:
     runs-on: ubuntu-latest
@@ -31,13 +37,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: head
       - uses: astral-sh/setup-uv@v7
-      - name: uv's Python folder as uv chooses it (setup-uv sets UV_PYTHON_INSTALL_DIR, which the tools refuse)
-        run: echo "UV_PYTHON_INSTALL_DIR=" >> "$GITHUB_ENV"
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       # The tools come from the protected branch, never from the pull request, so a pull request cannot bring its own check.
       - name: hub.yaml, the members' pins, and the catalog of findings
-        shell: bash                 # with pipefail: the check's own exit is the step's, through tee
+        shell: env -u UV_PYTHON_INSTALL_DIR bash --noprofile --norc -eo pipefail {0}  # with pipefail: the check's own exit is the step's, through tee
         env:
           SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
         run: |
