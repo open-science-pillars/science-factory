@@ -290,14 +290,6 @@ def study_contribution(study: Study, factory: Path) -> dict:
     x = exploration_log_of(study, ev)
     if x:
         logs.insert(0, x)
-        start = next((e for e in ev if e["kind"] == "study.started"), None)
-        xdir = Path(os.path.normpath(study.d / start["data"]["from_exploration"]["path_from_study"]))
-        ex = explore_tool()
-        for e in x[1]:
-            if e["kind"] == "so-what.recorded":
-                v = ex.so_what_ask_now(ex.Exploration(xdir), e)
-                if v:
-                    live[e["hash"]] = v
     extra = []
     try:
         fresh = fresh_data_of(study, study.plan())

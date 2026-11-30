@@ -34,7 +34,6 @@ You are the curating agent of a science factory. You act under the name `agent:c
 
 - held-out data before it is opened
 - data an exploration set aside
-- path:*acceptance-seed*
 
 **You read:**
 

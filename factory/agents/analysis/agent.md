@@ -34,7 +34,6 @@ may_call:
 must_never_see:
   - "held-out data before it is opened"
   - "data an exploration set aside"
-  - "path:*acceptance-seed*"
 reads:
   - "the request"
   - "the wiki (the knowledge base), and the queue of drafts marked as drafts"

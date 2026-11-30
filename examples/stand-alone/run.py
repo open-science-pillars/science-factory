@@ -284,10 +284,6 @@ def main() -> int:
              "What would make it unremarkable" in (x / "so-what" / "QUESTION-001.md").read_text()
              and "a person's answer" in tool("explore.py", "so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--read-lead", lead_read(),
                                               "--local-practice", expect=2))
-        step("this factory takes the so what as the person's word to the agent, so no pull request is written for it",
-             "told-the-agent" in tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--in-words",
-                                      "Yes, test it.", "--read-lead", lead_read(), "--recommend", "merge", "--why", "They said so.", expect=2)
-             and not (x / "so-what-request").exists())
         person = "human:throwaway-placeholder"  # nobody: a name for a scratch folder, typed here and nowhere that is kept
         step("typed at a command line, a person's so what is refused unless it says it is practice: it is their word to the agent",
              "--local-practice" in tool("explore.py", "so-what", *E, "--by", person, "--answer", "worth-confirming", "--read-lead", lead_read(), expect=2))

@@ -175,7 +175,7 @@ uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --mode
   --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Where the definition says `route: pull-request`, the coordinator writes it up instead (`explore.py request-so-what ... --recommend merge --why "..."`), the person approves the pull request, and it is recorded and verified as the lock is. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice

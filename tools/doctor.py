@@ -59,8 +59,7 @@ TOKENS = ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 CHECK = "request-check"
 WORKFLOWS = {"acts.yml": "acts.workflow.yml", "agent-requests.yml": "agent-requests.workflow.yml", "waiting.yml": "waiting.workflow.yml"}
 REQUEST_PATHS = {"the lock": "studies/*/lock-request/", "the signature": "studies/*/signature-request/",
-                 "the void": "studies/*/void-request/", "the so what": "explorations/*/so-what-request/",
-                 "the knowledge acceptance": "knowledge-queue/"}
+                 "the void": "studies/*/void-request/"}
 SECRETS = ("SF_AGENT_APP_ID", "SF_AGENT_APP_KEY")
 LOGIN = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))(?:/[A-Za-z0-9_.-]+)?")
 PLACEHOLDER_REPOSITORIES = ("example-org/example-studies",)

@@ -3,7 +3,7 @@
 # its source text in check_factory.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 # ---------------------------------------------------------------- the self-test
-SO_LINE = "    route: told-the-agent                      # told-the-agent (the default); pull-request, on the platform above as the lock; or practice"
+SO_LINE = "    route: told-the-agent                      # told-the-agent (the default), or practice"
 
 
 def selftest() -> int:
@@ -150,10 +150,9 @@ def selftest() -> int:
                         "merge methods or its approvals, one at a time, or with no platform at all, are refused, each naming what is missing",
                         sorted(lacking) == sorted(words) and all(got[0] == "invalid" and any(words[k] in q for q in got[2]) for k, got in lacking.items())
                         and (lambda got: got[0] == "invalid" and any("has no `procedure.platform`" in q for q in got[2]))(result(no_block))))
-        case("an act or the so what that names a field of the platform itself, so that one could name another repository, is refused",
-             lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
-                             "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
-                        edit(d, "factory.yaml", SO_LINE, "    harness: github\n" + SO_LINE.replace("told-the-agent ", "pull-request   ", 1))),
+        case("an act that names a field of the platform itself, so that one could name another repository, is refused",
+             lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
+                            "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
              "the key `repository` is not one this schema has")
         case("an act with a route this tool does not know",
              lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act", "      route: by-word-of-mouth      #"),
@@ -243,9 +242,8 @@ def selftest() -> int:
         case("a so what declared as practice, under acts declared as practice, that still names a platform",
              lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "practice       ", 1))),
              "declared as practice (typed) and `procedure.platform` still names")
-        case("a so what as a pull request under acts declared as practice",
-             lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1))),
-             "the so what is a pull request and the acts are declared as practice")
+        case("a so what as a pull request, a route the exploring tool no longer takes (before 0.42.0)",
+             lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1)), "route")
         case("local mode: acts made on this machine under a platform block that still names a repository and a branch are refused",
              lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                              "      route: local                             # how a real study makes this act"),
@@ -255,8 +253,8 @@ def selftest() -> int:
         case("a so what with a route the exploring tool no longer takes (a comment, before 0.41.0)",
              lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "comment        ", 1)), "route")
         case("a knowledge acceptance with a route this tool does not know",
-             lambda d: edit(d, "factory.yaml", "    route: told-the-agent                      # told-the-agent (the default); pull-request; or practice",
-                            "    route: by-word-of-mouth"), "route")
+             lambda d: edit(d, "factory.yaml", "    route: told-the-agent                      # told-the-agent (the default), or practice\n\n",
+                            "    route: by-word-of-mouth\n\n"), "route")
         case("an act whose merge methods include a rebase merge, which the study tool does not accept",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: [merge, rebase]"), "merge_methods")
         case("an act that is a pull request with no merge method at all",

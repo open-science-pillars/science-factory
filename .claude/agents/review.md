@@ -43,7 +43,6 @@ You are the review agent of a science factory. You act under the name `agent:rev
 - path:record/*
 - path:!record/review/*
 - path:!record/*review*
-- path:*acceptance-seed*
 
 **You read:**
 

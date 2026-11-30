@@ -32,9 +32,8 @@ that the commit is on that branch now; and that the branch is protected. Where t
 rules they are held to the definition too (a pull request required, as many approvals, the check `request-check`
 required); where it may not, the answer says the rules were not shown.
 
-A person's so what on a lead and a knowledge acceptance, where the definition takes them as pull requests, are asked about
-exactly as the lock is, with their folders so-what-request/ and acceptance-request/. Who merged is recorded as the platform
-says, and decides nothing: with auto-merge it is the App, and the approvals are the decision.
+A void is asked about exactly as the lock is, with its folder void-request/. Who merged is recorded as the platform says,
+and decides nothing: with auto-merge it is the App, and the approvals are the decision.
 
 What it does not mean: that the approving accounts are the right people (whoever reads the names judges that; the
 repository's code owners say who may approve), or that whoever ran the verification ran this code on an honest

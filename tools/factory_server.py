@@ -131,9 +131,9 @@ ALLOW = {
 }
 # What no entry may ever name: the acts by people, their verification, an opening, a promotion, a change to the
 # definition, anything that runs a script, and every option that types a person's act or records the platform's.
-FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-acts", "verify-so-what", "open-held-out", "void-unread", "promote", "log-change",
+FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-acts", "open-held-out", "void-unread", "promote", "log-change",
                       "look", "recheck", "test", "rehearse", "review", "lead", "end", "hand-over", "resolve", "close", "attach", "reveal",
-                      "request-lock", "request-signature", "request-so-what", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
+                      "request-lock", "request-signature", "request-void", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}
 FORBIDDEN_OPTIONS = {"--local-practice", "--record-merge", "--platform-record", "--record-comment", "--author-permission", "--evidence",
                      "--nothing-set-aside", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html"}

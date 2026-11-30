@@ -1,11 +1,10 @@
-# The acts by people, as a GitHub workflow: the lock, the signature and the void, and the so what and the knowledge
-# acceptance where the definition takes them as pull requests, each a pull request an agent opened and a person approves.
+# The acts by people, as a GitHub workflow: the lock, the signature and the void, each a pull request an agent opened and a
+# person approves.
 # A template: copy it to .github/workflows/acts.yml in the repository where the studies live, with tools/ and factory/ of the science factory in that repository. README.md beside this
 # file is the checklist that goes with it. It has run on GitHub in one study repository (docs/reviews/README.md, G); the
 # two scripts it calls are tested as ordinary programs (their own --selftest).
 #
-# request: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, an exploration's
-#   so-what-request/, or a queue's acceptance-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
+# request: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
 #   that enough people other than its author have approved, and that nothing an approval covered changed afterwards;
 #   shows the evidence summary on the pull request; and posts the result as the check run `request-check`, which is the
 #   required status check on the protected branch. Before anyone has approved, and with nothing else wrong, its conclusion
@@ -13,9 +12,8 @@
 #   neutral as passing, so the merge stays blocked until the approval, when the check runs again and passes, and auto-merge
 #   (agent-requests.workflow.yml) merges. On the pull request that sets the factory up, whose base has no factory yet, it
 #   passes with a note, and fails if that pull request also carries a request.
-# record: after the merge, writes the lock or the signature into the study log, or the so what into the exploration's
-#   log, citing the merge commit; then asks the platform itself who approved (`sf.py verify-acts`, `explore.py
-#   verify-so-what`) and records its answer; then commits the log under the repository's name. Until the platform has
+# record: after the merge, writes the lock, the signature or the void into the study log, citing the merge commit; then
+#   asks the platform itself who approved (`sf.py verify-acts`) and records its answer; then commits the log under the repository's name. Until the platform has
 #   answered, the act stands as `merge found, people not verified`.
 #   The second reader: GitHub does not count the pull request's author, so the approval comes from somebody else, one
 #   of the code owners CODEOWNERS names for the request's folder, whom GitHub asks to review when the pull request opens.
@@ -23,7 +21,7 @@
 #   for a lock, a person who did not write the request and did not do the exploration; for a signature, a steward who is
 #   not the scientist who asked. With the App as the author (agent-requests.workflow.yml) one scientist alone can approve;
 #   without it, a repository that names one person can lock nothing for real.
-# A so what or a knowledge acceptance told to the agent (the default) is no pull request and needs nothing here.
+# A so what or a knowledge acceptance is told to the agent: no pull request, and nothing here.
 name: acts by people
 
 on:
@@ -82,7 +80,7 @@ jobs:
           if [ ! -f base/factory/harnesses/github/verify_request.py ]; then
             # The pull request that sets the factory up: its base has no factory to check with, and the check never takes
             # the pull request's own.
-            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|so-what|void|acceptance)-request/(manifest\.json|EVIDENCE\.md)$' || true)
+            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|void)-request/(manifest\.json|EVIDENCE\.md)$' || true)
             if [ -n "$touched" ]; then
               echo "the protected branch has no factory yet: a request is checked with the factory of the protected branch, so merge the factory first, in a pull request of its own. This one carries: $touched" | tee -a "$GITHUB_STEP_SUMMARY"
               rc=1
@@ -157,13 +155,11 @@ jobs:
         run: |
           test -s "$RUNNER_TEMP/pull.json" || exit 0
           uv run --no-config factory/harnesses/github/record_act.py --repo . --pull "$RUNNER_TEMP/pull.json" --reviews "$RUNNER_TEMP/reviews.json" --commit "${{ github.sha }}" --verify
-      - name: Commit the study log, or the exploration's, under the repository's name
+      - name: Commit the study log under the repository's name
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # a knowledge acceptance moves its pages from the queue into the wiki, and keeps its log beside the queue
-          wiki=$(python3 -I -c 'import re, sys; m = re.search(r"^  own:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*$", open("factory/factory.yaml").read(), re.M); print(m.group(1) if m else "openwiki")')
-          git add -A -- '*study-log.jsonl' '*exploration-log.jsonl' '*acceptances.jsonl' "$wiki" '*knowledge-queue*'
+          git add -A -- '*study-log.jsonl'
           git diff --cached --quiet && exit 0
           git commit -m "Record the act merged in ${{ github.sha }}"
           git push

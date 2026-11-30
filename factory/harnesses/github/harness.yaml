@@ -1,8 +1,7 @@
-# A harness for the acts by people. It starts no agent. It carries a lock, a signature or a void (and a so what or a
-# knowledge acceptance where the definition takes them as pull requests) as a pull request an agent opened in the repository
+# A harness for the acts by people. It starts no agent. It carries a lock, a signature or a void as a pull request an agent opened in the repository
 # where the work lives, and records the merge in the log afterwards. The name of this harness
 # is the name of this folder, and factory.yaml names it under procedure.platform, which the acts share.
-description: "Carries the lock, the signature and the void, and the so what and the knowledge acceptance where the definition selects `route: pull-request`, as pull requests on a protected branch, opened by the repository's GitHub App with auto-merge on: a required check on the request that waits in words before the approval, a job that records the merge, and a verification that asks the platform who approved."
+description: "Carries the lock, the signature and the void as pull requests on a protected branch, opened by the repository's GitHub App with auto-merge on: a required check on the request that waits in words before the approval, a job that records the merge, and a verification that asks the platform who approved."
 starts: "no agent: a GitHub workflow (acts.workflow.yml) runs verify_request.py on a pull request that touches a study's request, and record_act.py after the merge; `sf.py verify-acts` runs verify_acts.py, there and on any machine"
 models: any                         # no model runs here; the two scripts call no model
 status: "built"                     # partly exercised: the scripts test themselves on recorded payloads and a throwaway repository; the workflows have run in one study repository (docs/reviews/README.md, G), and no act has been verified there yet
@@ -38,10 +37,9 @@ holds:
   - "that somebody other than the pull request's author approved, as many as the definition asks (verify_request.py, from the platform's reviews)"
   - "that no commit after an approval changed what the approval covered (verify_request.py)"
   - "that a pull request which carries a request changes nothing in tools/, factory/ or .github/ (verify_request.py)"
-  - "that a void merged from a void request is recorded under the platform's name and counts for a new opening only on the platform's answer, and that a knowledge acceptance merged from an acceptance request moves its pages into the wiki and signs them only on the platform's answer (record_act.py, sf.py void-unread --record-merge, knowledge.py accept --record-merge and verify-acceptance)"
+  - "that a void merged from a void request is recorded under the platform's name and counts for a new opening only on the platform's answer (record_act.py, sf.py void-unread --record-merge)"
   - "that before the approval, with nothing else wrong, the required check run `request-check` is `action_required` and titled \"Waiting on your approval: nothing is wrong\", and a request that does not check out is `failure` (verify_request.py --check-run-out, acts.workflow.yml)"
   - "that the agent's route turns auto-merge on with a merge commit by GitHub's own mutation, never merging itself, and that a merge GitHub made by auto-merge is recorded and verified on the approvals, with who merged kept as GitHub says (agent-requests.workflow.yml, record_act.py, verify_acts.py)"
-  - "that a person's so what merged from a so-what request is recorded in the exploration's log as the lock is, and stands verified only on the platform's answer (record_act.py, explore.py so-what --record-merge and verify-so-what)"
   - "that the lock or the signature in the study log cites the merge commit, and that the commit has the shape of an allowed merge method (record_act.py, through sf.py --record-merge); the names it copies are not verified by being copied"
   - "that an act is called `verified` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
 by_instruction_only:

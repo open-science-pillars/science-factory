@@ -454,8 +454,7 @@ def owners_of(rules: list, path: str) -> tuple:
 
 
 ACT_PATHS = {"lock-request-not-merged": "lock-request/EVIDENCE.md", "lock-merged-not-verified": "lock-request/EVIDENCE.md",
-             "signature-request-not-merged": "signature-request/EVIDENCE.md", "signature-merged-not-verified": "signature-request/EVIDENCE.md",
-             "so-what-request-not-merged": "so-what-request/EVIDENCE.md", "so-what-merged-not-verified": "so-what-request/EVIDENCE.md"}
+             "signature-request-not-merged": "signature-request/EVIDENCE.md", "signature-merged-not-verified": "signature-request/EVIDENCE.md"}
 
 
 def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: dict) -> tuple:

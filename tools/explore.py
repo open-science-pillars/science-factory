@@ -92,20 +92,12 @@ Commands.
   ask-so-what    an agent drafts the question a person is asked about a
                  reviewed lead: what it shows, why it might matter, what would
                  make it unremarkable
-  request-so-what an agent writes up the person's so what, in their words,
-                 as a request (so-what-request/) for a pull request the
-                 person approves and merges; it records nothing as decided
-  check-request  does the so-what request still match the files? (the
-                 required check of its pull request)
   told-the-agent the person's so what, told to the agent in plain words:
                  worth-confirming, try-instead (a direction), not-interesting
                  (a reason; the exploration ends as a lead noted) or
                  needs-an-expert (which kind), recorded by that agent in the
                  person's words; standing `told the agent`
-  so-what        the same answer as the merge of the person's approved
-                 so-what request, recorded by the job that follows it
-                 (--record-merge, under platform:github), or typed (practice)
-  verify-so-what ask the platform about each so what that was a merge
+  so-what        the same answer, typed by a person (practice)
   end            ended as a lead, a note, a method or a stop; as a lead only
                  after a person said the reviewed lead is worth confirming
   hand-over      what `sf.py start` needs, for a confirming study
@@ -327,14 +319,10 @@ OUTCOMES = ("lead", "note", "method", "stop", "lead-noted")  # lead-noted: a per
 SO_WHAT = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # a person's answer to a reviewed lead
 SO_WHAT_NEEDS = {"try-instead": "direction", "not-interesting": "reason", "needs-an-expert": "expertise"}  # what each answer says in words
 # The routes of a so what. Told to the agent (the default): the person tells the agent in plain words and the agent records them
-# (`told-the-agent`), standing `told the agent`. As a pull request, for a group that wants one: the agent writes it up
-# (`request-so-what`), the person approves, and it is recorded after the merge like the lock, `merge found, people not verified`
-# until GitHub answers. Typed: practice.
+# (`told-the-agent`), standing `told the agent`. Typed: practice. An older log may hold one recorded from a comment (before
+# 0.41.0) or a merged pull request (before 0.42.0): each is read as the steer it was, and nothing asks the platform about it.
 TOLD_ROUTE, TOLD = sf.TOLD_ROUTE, sf.TOLD
-SO_WHAT_PR = sf.PULL_REQUEST
-SO_WHAT_REQUEST = "so-what-request"
-SO_WHAT_STANDINGS = (sf.PRACTICE, TOLD, sf.MERGE_FOUND, sf.VERIFIED)
-COMMENT, COMMENT_FOUND = "comment", "comment recorded, person not verified"  # a route before definition 0.41.0, read in old logs only
+COMMENT, COMMENT_FOUND = "comment", "comment recorded, person not verified"
 QUESTION_KEYS = ("what_the_lead_shows", "why_it_might_matter", "what_would_make_it_unremarkable")
 QUESTION_OPTIONAL = ("options",)  # the ways on the lead sets out for the person, none chosen
 VERDICTS = ("holes-found", "no-holes-found")
@@ -357,7 +345,7 @@ ID_PREFIX = re.compile(r"^[A-Za-z]{2,10}[-_:]")      # the agency in front of a 
 COMPARISONS = re.compile(r"^comparisons:\s*(\d+)\s*$", re.I | re.M)
 DEPTHS = ("whole", "skimmed")
 NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.requested", "so-what.recorded",
-                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring
+                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
 # A look runs in a scratch folder of its own, which holds its script and the files its command names and nothing else.
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
@@ -369,7 +357,7 @@ SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"
                   "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/run/systemd/resolve")
 CONFINED_BY_THE_KERNEL = "kernel"   # Landlock was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
 SCRATCH_ONLY = "scratch-only"       # no kernel fence here: the script ran in a scratch folder and could still open a path it built itself
-AFTER_END = ("note.resolved", "handed.over", "review.verdict", "so-what.verification", "method.promoted")
+AFTER_END = ("note.resolved", "handed.over", "review.verdict", "method.promoted")
 LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
              "pitfalls", "proposed_plan")
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
@@ -414,11 +402,8 @@ class Exploration(sf.Study):
 
     def add(self, actor: str, kind: str, data: dict) -> dict:
         self.check_actor(actor)
-        if sf.PLATFORM_ACTOR.fullmatch(actor or "") and kind not in ("so-what.recorded", "so-what.verification") and not (
-                kind == "exploration.ended" and data.get("outcome") == "lead-noted"):
-            raise Refused("an actor `platform:<host>` writes one thing into an exploration: a person's so what that was a merged pull "
-                          "request, recorded by the job that follows it (`so-what --record-merge`), and the platform's answer about it "
-                          "(`verify-so-what`). Everything else is written by human:<id> or agent:<id>")
+        if sf.PLATFORM_ACTOR.fullmatch(actor or ""):
+            raise Refused("an actor `platform:<host>` writes nothing into an exploration: everything is written by human:<id> or agent:<id>")
         with self.held() as f:
             ev = self.read_held(f)
             if any(e["kind"] == "exploration.ended" for e in ev) and kind not in AFTER_END:
@@ -1533,17 +1518,10 @@ def cmd_hand_over(x: Exploration, a) -> None:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.study_id or "") or a.study_id == x.d.name:
         raise Refused("`--study-id` names the confirming study (for example STUDY-0002); it is not the exploration's name")
     said = so_what_now(ev)
-    asked = so_what_ask_now(x, said, getattr(a, "factory", None))
-    standing = so_what_standing(ev, said, asked)
+    standing = so_what_standing(ev, said)
     if standing == sf.PRACTICE and not practice_so_what(a):
         raise Refused("the person's so what on this lead was typed at a command line (practice). A hand-over from a practice so what "
                       "says so: add `--local-practice`, and the lock request will show it")
-    if standing in (COMMENT_FOUND, sf.MERGE_FOUND) and not practice_so_what(a):
-        raise Refused("the person's so what on this lead is " + ("a comment" if standing == COMMENT_FOUND else "a merged pull request")
-                      + " the platform did not confirm when asked now (" + "; ".join((asked or {}).get("problems") or ["no answer"])[:300]
-                      + "): what the job recorded from a file is a file anybody with the account can write. Hand over when the platform can "
-                      "be asked (a token and a network), or, to try the tools out, with `--local-practice`, which the hand-over and the lock "
-                      "request show")
     lead = json.loads((x.d / "lead.json").read_text())
     sa, stub = start["data"]["set_aside"], lead["proposed_plan"]
     verdict = [e for e in ev if e["kind"] == "review.verdict"][-1]
@@ -1576,9 +1554,10 @@ def cmd_hand_over(x: Exploration, a) -> None:
         + (f". The lead's wording was corrected {len(lead['corrections'])} time(s) before that review, and not since" if lead.get("corrections") else "")
         + f"; the exploring was done under {', '.join(sorted({e['actor'] for e in ev if e['kind'] in ('look.run', 'lead.recorded')}))}. "
         "Names are typed, not proven: whether the reviewer was a separate agent with a fresh context is in the run's record, not in this line.", "",
-        f"**The so what.** {so_what_in_words(ev, said, asked)}" + ({sf.VERIFIED: "", TOLD: " (the person's word to the agent: it starts the "
-                                                                   "plan, and the lock is still the person's approval, verified with the platform)"}.get(
-            standing, " (handed over in practice: the so what was not confirmed by the platform)")) + ".", "",
+        f"**The so what.** {so_what_in_words(ev, said)}" + ({TOLD: " (the person's word to the agent: it starts the plan, and the lock is "
+                                                             "still the person's approval, verified with the platform)",
+                                                             sf.PRACTICE: " (handed over in practice: the so what was typed)"}.get(
+            standing, " (a so what an older log holds, read as the steer it was)")) + ".", "",
         f"**The fit note.** {' '.join(sf.fit_in_words(last(ev, 'fit.noted'))[:2])}", "",
         f"Lead checksum (lead.json): {sf.sha_file(x.d / 'lead.json')}. Exploration log fingerprint: {ev[-1]['seq']}:{ev[-1]['hash']}.", ""])
     (out / "request.md").write_text(request)
@@ -1632,7 +1611,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         "plan_stub": {"file": "hand-over/analysis-plan.stub.yaml", "sha256": sf.sha_file(out / "analysis-plan.stub.yaml")},
         "lead": {"version": lead["version"], "sha256": sf.sha_file(x.d / "lead.json"), "status": LEAD_STATUS},
         "review": verdict["data"], "so_what": {"seq": said["seq"], "hash": said["hash"], "answer": said["data"]["answer"], "by": said["actor"],
-                                              "standing_at_the_hand_over": standing, "asked_at_the_hand_over": (asked or {}).get("asked_now_at"),
+                                              "standing_at_the_hand_over": standing,
                                               "practice": standing != sf.VERIFIED,
                                               "note": "a standing shown here is what it was at the hand-over; the study asks the platform again"},
         "set_aside": sa, "record": start["data"]["record"], "start_command": command,
@@ -1813,24 +1792,14 @@ def stage_of(x: Exploration) -> dict:
         elif answer == "needs-an-expert":
             here = {"stage": "so-what", "who": "people", "waiting_for": said["data"]["expertise"],
                     "does": "the lead waits for a person with this expertise; their so what on the same lead decides"}
-        elif so_what_request_waiting(ev):
-            here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
-                    "so_what_request": f"{SO_WHAT_REQUEST}/EVIDENCE.md",
-                    "does": "a person reads the so-what request an agent wrote up from their words, and approves and merges the pull request "
-                            "that carries it: the merge is their so what",
-                    "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         else:
-            pr = so_what_declared(getattr(x, "factory", None)).get("route") == SO_WHAT_PR
             here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
                     "does": "a person says whether the reviewed lead is worth confirming, in their own words, to the coordinating agent, "
-                            + ("which writes it up (explore.py request-so-what) for them to approve" if pr else
-                               "which records them (explore.py told-the-agent)")
-                            + " (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
+                            "which records them (explore.py told-the-agent) (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
                     "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         if said:
-            asked_now = so_what_ask_now(x, said)
-            here["so_what"] = so_what_in_words(ev, said, asked_now)
-            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said, asked_now),
+            here["so_what"] = so_what_in_words(ev, said)
+            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said),
                                                               sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
@@ -1839,8 +1808,7 @@ def stage_of(x: Exploration) -> dict:
     given = [e for e in ev if e["kind"] == "so-what.recorded"]
     if given:
         counts["so_whats"] = [{"seq": e["seq"], "answer": e["data"]["answer"], "by": e["actor"], "of_lead_version": e["data"]["of_lead_version"],
-                               "standing": so_what_standing(ev, e, so_what_ask_now(x, e)),
-                               **({"last_checked": so_what_last_checked(ev, e)} if so_what_last_checked(ev, e) else {})} for e in given]
+                               "standing": so_what_standing(ev, e)} for e in given]
     counts["looks_by_fence"] = fence_counts(ev)
     if sessions_of(ev):
         counts["sessions"] = sessions_of(ev)
@@ -2166,8 +2134,7 @@ def cmd_contribution(x: Exploration, a) -> None:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
         model = yaml.safe_load(Path(fresh["file"]).read_text())["proposed"]["model"]
     extra = [{"kind": "fresh-data.proposed", "actor": fresh["proposed_by"], "model": model, "data": {}}] if fresh.get("proposed_by") else []
-    live = {e["hash"]: v for e in ev if e["kind"] == "so-what.recorded" for v in [so_what_ask_now(x, e)] if v}
-    c = sf.contribution([(f"the exploration {start['data']['id']}", ev)], sf.roles_of(sf.FACTORY), extra, live)
+    c = sf.contribution([(f"the exploration {start['data']['id']}", ev)], sf.roles_of(sf.FACTORY), extra, {})
     lines = sf.contribution_lines(c, f"{start['data']['id']} ({WAY}; a lead, not a finding)")
     if not getattr(a, "print_only", False):  # --print-only: the same statement, and no file written (the factory server's read tool)
         (x.d / "contribution.md").write_text("\n".join(lines))
@@ -2196,10 +2163,7 @@ def build_parser() -> argparse.ArgumentParser:
             "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
             "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
             "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
-            "request-so-what": "the person's so what, in their words, written up as a request for them to approve and merge",
-            "check-request": "does the so-what request still match the files? (the required check of its pull request)",
-            "told-the-agent": "the person's so what, told to the agent, in their words", "so-what": "the person's so what as a merge, or typed",
-            "verify-so-what": "ask GitHub whether the so what is a person's merge",
+            "told-the-agent": "the person's so what, told to the agent, in their words", "so-what": "the person's so what, typed (practice)",
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
@@ -2208,10 +2172,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
         ("For agents:", ["start", "fit", "known", "read", "look", "session", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "told-the-agent", "request-so-what", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+                         "ask-so-what", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
                          "check-log", "fingerprint", "contribution"]),
-        ("For people (an agent may not):", ["so-what --local-practice", "verify-so-what"]),
-        ("For workflows (the jobs that follow a person's merge):", ["check-request", "so-what --record-merge"]),
+        ("For people (an agent may not):", ["so-what --local-practice"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
@@ -2301,11 +2264,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "the sha256 of the lead.json you read; `status` prints it"}),
         (["--local-practice"], {"action": "store_true", "dest": "local_practice",
-                                "help": "typed at a command line, for trying the tools: the so what says it is practice"}),
-        (["--record-merge"], {"default": None, "dest": "record_merge",
-                              "help": "for the job that follows the merge of a so-what request (--by platform:github): the merge commit"}),
-        (["--platform-record"], {"default": None, "dest": "platform_record",
-                                 "help": "with --record-merge: the platform's record of the merged pull request, as record_act.py writes it"}), factory)
+                                "help": "typed at a command line, for trying the tools: the so what says it is practice"}), factory)
     add("told-the-agent", cmd_told_the_agent, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
         (["--told-by"], {"required": True, "dest": "told_by", "help": "the person's name or login in words, as they gave it; checked by nothing"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
@@ -2313,19 +2272,6 @@ def build_parser() -> argparse.ArgumentParser:
         (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}), factory)
-    add("request-so-what", cmd_request_so_what, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
-        (["--direction"], {"default": None, "help": "for try-instead: the direction, in the person's words"}),
-        (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
-        (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
-        (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
-        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}),
-        (["--recommend"], {"required": True,
-                           "help": "the agent's recommendation on merging: " + "; ".join(f"{k}, {v}" for k, v in sf.common.RECOMMENDATIONS.items())}),
-        (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, read at a glance"}),
-        (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
-                       "help": "a question the agent asked the person and their answer; repeatable"}), factory)
-    add("check-request", cmd_check_request)
-    add("verify-so-what", cmd_verify_so_what, by, (["--report-only"], {"action": "store_true", "dest": "report_only"}), factory)
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
         (["--file"], {"default": None}))
     add("hand-over", cmd_hand_over, by, (["--study-id"], {"required": True, "dest": "study_id"}),

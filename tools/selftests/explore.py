@@ -12,7 +12,7 @@ class A:
                         bundle=[], drafts=[], tag=[], takes=None, boundary_from=None, depth=None, old=None, new=None,
                         also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
                         reason=None, expertise=None, local_practice=None, told_by=None, report_only=None, export=None,
-                        record_merge=None, platform_record=None, in_words=None,
+                        in_words=None,
                         notebook=None, data=None, port=None, idle_minutes=60,
                         recommend="merge", asked=None)  # `why` above also serves as the reason of a recommendation
         self.__dict__.update(defaults)
@@ -1299,31 +1299,6 @@ def selftest() -> int:
            "factory's route; it carries no comment lines, a route the factory no longer takes",
            "Tell the agent your answer, in your own words" in qtext and "explore.py told-the-agent" in qtext and "--told-by" in qtext
            and "standing `told the agent`" in qtext and "so-what: worth-confirming" not in qtext and "request-so-what" not in qtext)
-        pr_ask = A(by="agent:tester-coordinating", answer="try-instead", direction="look at the low-stage readings first",
-                   in_words="Interesting, but look at the low-stage readings first, then come back.", read_lead=sf.sha_file(sw.d / "lead.json"))
-        ok("request-so-what is refused where the factory takes the so what as the person's word to the agent, and writes nothing",
-           "told-the-agent" in said(cmd_request_so_what, sw, pr_ask) and not (sw.d / "so-what-request").exists())
-        told_declared = so_what_declared
-        globals()["so_what_declared"] = lambda factory=None: {**told_declared(factory), "route": SO_WHAT_PR}  # a group that wants the pull request
-        try:
-            ok("with `route: pull-request` the question tells the agent to write the so what up as a pull request for the person to approve",
-               "explore.py request-so-what" in render_question(json.loads((sw.d / "lead.json").read_text()), yaml.safe_load(qf.read_text()), sw,
-                                                              last(sw.events(), "review.verdict")))
-            printed = io.StringIO()
-            with contextlib.redirect_stdout(printed):
-                cmd_request_so_what(sw, pr_ask)
-        finally:
-            globals()["so_what_declared"] = told_declared
-        ok("request-so-what records nothing as decided: the lead still waits on the person, and the request names the question it answers",
-           so_what_now(sw.events()) is None and last(sw.events(), "so-what.requested")["data"]["answer"] == "try-instead"
-           and json.loads((sw.d / "so-what-request" / "manifest.json").read_text())["question"]["file"] == "so-what/QUESTION-001.md"
-           and stage_of(sw)["so_what_request"] == "so-what-request/EVIDENCE.md" and str(tmp) not in printed.getvalue())
-        ok("check-request passes on the request as written, and fails once a file it binds changes (here the lead's words)",
-           said(cmd_check_request, sw, A()) == "" and (lambda keep: ((sw.d / "lead.md").write_text(keep + "\nchanged\n"),
-                                                                   "lead" in said(cmd_check_request, sw, A()), (sw.d / "lead.md").write_text(keep))[1])((sw.d / "lead.md").read_text())
-           and said(cmd_check_request, sw, A()) == "")
-        ok("a merge is recorded only under the platform's name, never by an agent", "platform's name" in said(
-            cmd_so_what, sw, A(by="agent:tester-coordinating", record_merge="a" * 40, platform_record=str(tmp / "none.json"))))
         ok("an agent cannot type the answer as its own, under its own name or as practice",
            "a person's answer" in so_what(sw, by="agent:tester-coordinating") and "a person's answer" in so_what(sw, by="agent:tester-review")
            and not count(sw.events(), "so-what.recorded"))
@@ -1478,22 +1453,17 @@ def selftest() -> int:
            and "no actor's id" in told(told_by="human:dlee") and "no actor's id" in told(told_by="  ")
            and "--in-words" in told(in_words="yes") and "--read-lead" in told(read_lead="0" * 64) and "direction" in told(answer="try-instead")
            and not count(pc.events(), "so-what.recorded"))
-        ok("the platform writes nothing else into an exploration", "writes one thing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
+        ok("the platform writes nothing into an exploration", "writes nothing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
         ok("told to the agent, it is recorded under the agent's name, with the name it was given and the person's words, standing "
            "`told the agent`, and nothing asks a platform about it", told() == "")
         got_sw = last(pc.events(), "so-what.recorded")
         st_pc = stage_of(pc)
         ok("status shows it plainly: the answer, told to the agent by the name given, in their words, standing `told the agent`",
            got_sw["actor"] == "agent:tester-coordinating" and got_sw["data"]["route"] == TOLD_ROUTE and got_sw["data"]["told_by"] == "Dana Lee"
-           and got_sw["data"]["in_words"] == words_pc and so_what_standing(pc.events(), got_sw) == TOLD and so_what_ask_now(pc, got_sw) is None
+           and got_sw["data"]["in_words"] == words_pc and so_what_standing(pc.events(), got_sw) == TOLD
            and st_pc["so_whats"][-1]["standing"] == TOLD
            and "told to agent:tester-coordinating by Dana Lee" in st_pc["so_what"] and "standing: told the agent" in st_pc["so_what"])
         ok("a second so what told on the same lead is refused: one stands", "already stands" in told(answer="not-interesting", reason="nothing new in it"))
-        pc.add("platform:github", "so-what.verification", {"of": {"seq": got_sw["seq"], "hash": got_sw["hash"]}, "result": sf.VERIFIED,
-                                                          "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": False,
-                                                          "note": "written by hand, as the fourth attack did; no platform was asked"})
-        ok("A4-04: a verification appended to the log by hand moves nothing: the so what stays `told the agent`, which claims nothing about "
-           "verification", so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == TOLD and stage_of(pc)["so_whats"][-1]["standing"] == TOLD)
         quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, the person told the agent"))
         ok("a so what told to the agent starts a confirming study's plan: the hand-over needs no word of practice, and says the standing and "
            "that the lock is still the person's approval, verified",

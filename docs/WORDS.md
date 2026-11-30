@@ -18,8 +18,7 @@ Today's words, one line each, in groups. What a word used to be is in git histor
 - **exploring**: looking at data to find out what is there; it ends in a lead, a note, a method or a stop.
 - **confirming**: testing one claim, stated in advance, once, on fresh data.
 - **lead**: what an exploration found that looks true and is worth testing; never a finding.
-- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, which records it in their words (`told-the-agent`), or, where the definition says `route: pull-request`, writes it up for them to approve. No agent chooses it.
-- **so-what request**: what `explore.py request-so-what` writes from the person's words: their answer and words first, the lead, its figures and the review, and a manifest of checksums.
+- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, which records it in their words (`told-the-agent`). No agent chooses it.
 - **lead noted**: how an exploration ends when a person says its lead is not interesting; not a failure.
 - **finding**: the signed result of a confirming study, and nothing else.
 - **the wall**: data used to explore is never used to confirm what the exploring found.
@@ -66,7 +65,7 @@ Today's words, one line each, in groups. What a word used to be is in git histor
 - **the lock**: people approve the plan, the code and the fresh data together, by merging a pull request.
 - **lock request**: what `sf.py request-lock` writes: an evidence summary in plain words and a manifest of checksums.
 - **layered summary**: the top of every request's evidence summary and pull request (`tools/common.py`): what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to and what being wrong would cost, readable in thirty seconds wherever it is read first; then what you told the agent, the five-minute version and the full record.
-- **void request**, **acceptance request**: what `sf.py request-void` and `knowledge.py request-acceptance` write, for a person to approve and merge: the void of an opening whose fetch failed and read nothing, and drafted pages entering the wiki signed by the steward.
+- **void request**: what `sf.py request-void` writes, for a person to approve and merge: the void of an opening whose fetch failed and read nothing.
 - **settings check**: `tools/doctor.py`, which says what of the repository's GitHub set-up is missing and where to fix it.
 - **opening**: the one run of the locked analysis on the fresh data.
 - **access gate**: the step of the study tool that fetches the fresh data at the opening, and nothing else does.

@@ -309,8 +309,6 @@ def selftest(checker: Path | None) -> int:
            "otherwise nothing enters the wiki", _refuses(cmd_told_the_agent, ta(by="human:throwaway-placeholder"))
            and _refuses(cmd_told_the_agent, ta(told_by="human:steward")) and _refuses(cmd_told_the_agent, ta(in_words="yes"))
            and _refuses(cmd_told_the_agent, ta(model=None)) and not (tw / "gotchas").exists())
-        ok("where the acceptance is the steward's word to the agent (the shipped definition), a request for a pull request is refused",
-           _refuses(cmd_request_acceptance, ta()) and not (tq / "acceptance-request").exists())
         with contextlib.redirect_stdout(io.StringIO()):
             cmd_told_the_agent(ta())
         tp = tw / "gotchas" / "degraded.md"

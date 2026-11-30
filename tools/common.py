@@ -146,20 +146,15 @@ def _steer(block) -> dict:
 
 
 def so_what_declared(spec) -> dict:
-    """The so what (`procedure.so_what`) as every tool reads it: as a pull request, with all five fields of the platform in
-    it, as the lock reads them; told to the agent or typed, as it is written; {} where the definition has none."""
-    so = _steer(_procedure(spec).get("so_what"))
-    return {**so, **_platform(spec, PLATFORM_FOR_ACTS)} if so.get("route") == "pull-request" else so
+    """The so what (`procedure.so_what`) as every tool reads it: told to the agent or typed, as it is written; {} where the
+    definition has none."""
+    return _steer(_procedure(spec).get("so_what"))
 
 
 def acceptance_declared(spec) -> dict:
     """The steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
-    so what is. A definition before 0.41.0 has no such block, and its acceptance is a pull request carried as the signature is."""
-    block = _procedure(spec).get("knowledge_acceptance")
-    if not isinstance(block, dict):
-        sig = acts_declared(spec).get("signature")
-        return dict(sig) if isinstance(sig, dict) else {}
-    return {**block, **_platform(spec, PLATFORM_FOR_ACTS)} if block.get("route") == "pull-request" else dict(block)
+    so what is."""
+    return dict(_steer(_procedure(spec).get("knowledge_acceptance")))
 
 
 def agent_route(folder: str, title: str, branch: str, evidence: str, protected_branch: str | None = None) -> list:

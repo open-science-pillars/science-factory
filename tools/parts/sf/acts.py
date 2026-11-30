@@ -43,15 +43,12 @@ def acts_declared(factory: Path) -> dict:
 
 
 VOID_ACT = "void"  # a person's void of an opening whose fetch failed and left nothing behind, when it is a pull request
-SO_WHAT_ACT = "so-what"  # a person's so what on a reviewed lead, when it is a pull request: carried and verified as the lock is
 
 
 def act_rules(factory: Path, act: str) -> dict:
-    """How the definition declares one act by people: the lock or the signature (`acts_by_people`), the so what
-    (`procedure.so_what`) or the knowledge acceptance (`procedure.knowledge_acceptance`), each a pull request with the platform's
-    fields in it, or told to the agent, or practice."""
-    if act == SO_WHAT_ACT:
-        return common.so_what_declared(definition_of(Path(factory)))
+    """How the definition declares one act by people: the lock or the signature (`acts_by_people`), each a pull request with
+    the platform's fields in it, local or practice, or the knowledge acceptance (`procedure.knowledge_acceptance`), told to the
+    agent or practice."""
     if act == VOID_ACT:  # a person's void of an opening whose fetch failed: carried, recorded and verified as the lock is
         act = "lock"
     if act == "acceptance":  # the steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`), read as the so what is
@@ -73,8 +70,7 @@ def request_commands(study: "Study", act: str, protected_branch: str | None, fac
     repo = repo_of(study)
     d = study.d.resolve()
     folder = d.relative_to(repo).as_posix() if repo is not None and d.is_relative_to(repo) else study.d.name
-    title = {"lock": "Lock request", "signature": "Signature request", SO_WHAT_ACT: "So what", VOID_ACT: "Void request",
-             "acceptance": "Knowledge acceptance"}[act] + f": {study.d.name}"
+    title = {"lock": "Lock request", "signature": "Signature request", VOID_ACT: "Void request"}[act] + f": {study.d.name}"
     return common.agent_route(folder, title, f"agent/{act}-{study.d.name}", f"{folder}/{act}-request/EVIDENCE.md", protected_branch)
 
 
@@ -644,9 +640,9 @@ def explorations_of(study: Study, plan: dict | None, ev: list) -> list:
 def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed: bool) -> tuple:
     """(why not, what to show at the lock): a study that comes from an exploration, however it was started, needs the person's
     `worth-confirming` on that exploration's latest reviewed lead. Told to the agent, it is taken and shown as that: it starts the
-    plan, and the lock that follows is the person's own approval, verified with the platform; it never stands in for that lock. A
-    merged so-what request is taken on the platform's answer asked now; a so what typed at a command line (practice) is taken only
-    where `needs_confirmed` is false (a practice lock), and is marked."""
+    plan, and the lock that follows is the person's own act; it never stands in for that lock. One an older log holds as a comment
+    or a merged pull request is taken the same way. A so what typed at a command line (practice) is taken only where
+    `needs_confirmed` is false (a practice lock), and is marked."""
     problems, lines = [], []
     links = explorations_of(study, plan, ev)
     if not links:
@@ -663,9 +659,8 @@ def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed
             problems.append(f"the exploration {Path(link['dir']).name} ({link['how']}) has a log that cannot be read: {r}")
             continue
         said = ex.so_what_now(xev)
-        asked = ex.so_what_ask_now(x, said) if said else None
-        st = ex.so_what_standing(xev, said, asked) if said else None
-        words = ex.so_what_in_words(xev, said, asked)
+        st = ex.so_what_standing(xev, said) if said else None
+        words = ex.so_what_in_words(xev, said)
         lines.append(f"{Path(link['dir']).name} ({link['how']}): {words}")
         name = Path(link["dir"]).name
         if said is None:
@@ -674,10 +669,6 @@ def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed
         elif said["data"]["answer"] != "worth-confirming":
             problems.append(f"this study comes from the exploration {name} ({link['how']}), and the person's so what on its latest reviewed lead is "
                             f"{words}, not worth-confirming: a lead a person did not call worth confirming is not confirmed")
-        elif st in (ex.COMMENT_FOUND, MERGE_FOUND) and needs_confirmed:
-            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what is "
-                            + ("a comment" if st == ex.COMMENT_FOUND else "a merged pull request") + " the platform did not "
-                            "confirm when asked now: " + "; ".join((asked or {}).get("problems") or ["no answer"])[:300])
         elif st == PRACTICE and needs_confirmed:
             problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what was typed at a command line "
                             "(practice): held-out data on a real lock is opened only on a person's so what the platform confirms")
