@@ -318,8 +318,7 @@ def run_prepared(sf, base: Path, cases: list, tmp: Path, factory: Path | None = 
 
 def run_cases(sf, template: Path, cases: list, known_answer_cases: int | None = None, factory: Path | None = None) -> list:
     """Blind cases through the whole confirming procedure, unattended, in throwaway folders. This is what
-    `blind-test` runs; `tools/benchmark.py` calls the two halves itself, so that configurations which share a plan
-    and its code share one run of the known-answer tests."""
+    `blind-test` runs."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp).resolve()
         base = prepare(sf, template, known_answer_cases, tmp / "base")

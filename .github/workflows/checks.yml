@@ -42,10 +42,6 @@ jobs:
           else
             echo "no earlier commit in this checkout to compare with"
           fi
-      # The judges: everything up to the point where a model is asked, and back from it. The self-test builds a
-      # study that has been opened and checks that a judging packet holds nothing written after the opening.
-      - name: The scorers tool tests itself, the outcome firewall and the judges' packets included
-        run: uv run --no-config tools/scorers.py selftest
       - name: The study tool tests itself
         run: uv run --no-config tools/sf.py selftest
       - name: The pairing step of this repository's own tests itself
@@ -54,14 +50,6 @@ jobs:
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
-      # The blind test as a benchmark: the shipped design suite, six sealed cases twice each under two configurations
-      # of the definition (the current one, and the current one again), compared by the rule the suite states. The
-      # expected answer is `no difference beyond noise`; `not comparable` (exit 2) fails the step. The acceptance
-      # suite is not run here: its cases come from a seed that is not in the repository.
-      - name: The benchmark tool tests itself (the arithmetic, the acceptance cases, the refusals)
-        run: uv run --no-config tools/benchmark.py selftest
-      - name: The small benchmark suite, the definition against itself
-        run: uv run --no-config tools/benchmark.py run --suite factory/benchmarks/built-in-gain
       - name: The local runner passes the compute contract
         run: uv run --no-config compute/adapter.py conformance
       - name: The conformance test fails every deliberately wrong runner

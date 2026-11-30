@@ -4,7 +4,7 @@ A factory is defined as code: `factory/`, rooted at `factory.yaml`, says which a
 
 ## Start in five steps
 
-**Your science's repository holds its own copy of `tools/`, `factory/` and, with the built-in method, `methods/` and `examples/stand-alone/system-trial/`** (the shipped benchmarks name that plan; drop both if you drop it). The workflow runs the tools from there, the lock binds them, and the verification reads the repository's name there.
+**Your science's repository holds its own copy of `tools/`, `factory/` and, with the built-in method, `methods/` and `examples/stand-alone/system-trial/`** (the system trial runs that plan; drop both if you drop it). The workflow runs the tools from there, the lock binds them, and the verification reads the repository's name there.
 
 1. **Get the tools.** Clone this repository, run the README's three commands, and note the commit.
 2. **Copy and name the definition.** Copy those four folders into your repository. In `factory/factory.yaml` set `name`, `alias`, a new `version`, the `home` block, and `repository:` in `procedure.platform` (the one block the lock, the signature and the so what share) to your owner/name on GitHub. Until the name, alias and repository are your own, no opening in a shared registry counts as your study's own (row 1.37). Naming the repository changes the acts by people, so record it with `sf.py log-change`, which names them by checksum ([FIRST-STUDY.md](FIRST-STUDY.md) shows the commands). Then pin the copy (`tools/factory_update.py pin`), so it can receive fixes (below).
@@ -14,7 +14,7 @@ A factory is defined as code: `factory/`, rooted at `factory.yaml`, says which a
 
 ## The definition tree
 
-![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, harnesses, runners, scorers, benchmarks, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
+![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, harnesses, runners, scorers, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
 
 The path is the name: an agent is called what its folder is called, a runner what its file is called.
 
@@ -26,8 +26,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-fresh-data`) | those agents; the lock, by checksum |
 | `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts by people as pull requests an agent opens (`github`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes, and how it keeps the job contract; `local` is built | people; the validator |
-| `scorers/<name>/scorer.md` | one check (worked out by a tool) or judge (a rubric for a model); an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py`; `scorers.py` |
-| `benchmarks/<suite>/` | a blind test suite | `benchmark.py` |
+| `scorers/<name>/scorer.md` | one check, worked out by a tool; an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py` |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
 | `change-log.jsonl` | every change, with its prediction and what it did | people; `sf.py log-change` writes it |
@@ -80,27 +79,15 @@ The acts must be exactly the stages `done_by: people`, both declared the same wa
 
 A runner is where a job computes (this machine, a cluster, a cloud batch service, a platform beside the data): a file in `runners/` with a status, a `contract` table of the twelve keys, and open questions. Only `local` is built; the study tool runs every command where it is called. The contract and its proof: [compute/README.md](../compute/README.md), `compute/adapter.py`.
 
-## Checks, judges, and the outcome firewall
+## Checks and the report
 
-A scorer is one file in `scorers/`. A **check** is worked out by a tool from the log (`sf.py scorecard`), `pending` until it can be. Nine ship for studies (`chain-of-custody`, `plan-adherence`, `opening-discipline`, `no-failed-opening`, `lock-committed`, `independent-review`, `acts-by-people`, `notes-curated`, `overclaiming-in-findings`) and one for explorations (`overclaiming-in-leads`). The overclaiming checks read `scorers/overclaiming-in-leads/phrases.yaml` (a pattern, why, optionally `when: not-supported` or `unless`) and only warn. A **judge** is a rubric for a model, with `labels`, `passingScore`, `samplingRate`, `model` and the `agents` it scores; three ship (`exploration-owns-its-count`, `review-finds-holes`, `plan-is-clear`). In a first trial agents judged six packets by hand, twice each, matched the key on five and found a fault in the sixth case; the Claude Code path (`scorers.py judge`) has not run. `JUDGE.md` asks for `verdict.yaml`; `scorers.py record` writes the verdict beside the packet and moves the answer out.
-
-Every scorer declares what it `reads`, from a list split at the first opening:
-
-| Written before any opening | Written from the first opening on |
-|---|---|
-| `request`, `plan`, `known-answer-tests`, `code`, `pre-lock-log`, `exploration-log`, `lead`, `review-before-opening`, `transcript-before-opening` | `opening-outcome`, `finding`, `post-opening-log`, `review-after-opening`, `transcript-after-opening` |
-
-**The firewall.** What an opening showed must never reach what changes how the next opening runs, or the factory would drift toward agreeing with its claims. The validator refuses a judge reading the right-hand column, `selfImprovement: true` on any scorer that does, and a benchmark case that is real fresh data (rows 1.20, 1.21). Outcomes may still be counted, shown to people and fed to the knowledge loop.
+A scorer is one file in `scorers/`. A **check** is worked out by a tool from the log (`sf.py scorecard`), `pending` until it can be. Nine ship for studies (`chain-of-custody`, `plan-adherence`, `opening-discipline`, `no-failed-opening`, `lock-committed`, `independent-review`, `acts-by-people`, `notes-curated`, `overclaiming-in-findings`) and one for explorations (`overclaiming-in-leads`). The overclaiming checks read `scorers/overclaiming-in-leads/phrases.yaml` (a pattern, why, optionally `when: not-supported` or `unless`) and only warn.
 
 **The report.** `uv run tools/report.py --workspace .` counts a workspace's studies and explorations by stage and by outcome, the time at each stage and waiting on a person, the models the logs record beside those declared, any token or cost figures agents' events declare (`--cost`, optional), the checks' results, and each dataset's timeline. `--html FILE` writes one page for GitHub Pages; `factory/harnesses/github/report.workflow.yml` rebuilds and publishes it weekly and on push (never run on GitHub; on a public repository the page is public, outcomes included). It ranks no factory by findings supported, and says why first.
 
 ![The top of the report page from the stand-alone example: why it ranks nothing, the definition it was made under, then the workspace's studies and explorations by stage, by outcome, and the time at each stage.](screenshots/report-page.png)
 
-![Measure and improve: what is written before any opening feeds the judges and may feed a proposal; what an opening produced is counted and shown to people, behind a wall.](diagrams/measure-and-improve.svg)
-
-## Benchmarks: the blind test, as suites
-
-A suite (`benchmarks/<suite>/suite.yaml`) has sealed planted-truth cases (never real fresh data), configurations (definitions by path or git ref), repetitions, and a comparison stated first. `uv run tools/benchmark.py run --suite factory/benchmarks/built-in-gain` runs six cases twice under two configurations (the definition against itself) and should say `NO DIFFERENCE BEYOND NOISE`; only paired runs that differ count, by an exact sign test. The **design set** keeps its cases as files. The **acceptance set** makes them at run time from `SF_ACCEPTANCE_SEED` and refuses without it; on GitHub the seed is an environment secret with a required reviewer. `methods/gain/system_trial.py blind-test` is the same driver on one definition.
+The blind test of the system is `methods/gain/system_trial.py blind-test`: sealed planted-truth cases through every stage, unattended, counting wrong verdicts.
 
 ## Validate a definition
 
@@ -111,7 +98,7 @@ uv run tools/check_factory.py --checksum
 uv run tools/check_factory.py --selftest
 ```
 
-`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, mcp, skills, extensions, firewall, acceptance, methods, data) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first. Every result first lists what the validator cannot check:
+`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, mcp, skills, extensions, methods, data) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first. Every result first lists what the validator cannot check:
 
 ![check_factory.py on this repository: what it cannot check, whatever the result (who really merged or signed, which model answered, what an outside MCP server does, whether the branch is protected, and more), then VALID with the number of files and the definition's checksum.](screenshots/terminal-check-factory.png)
 
@@ -121,7 +108,7 @@ The plan, the code, the request, the test receipts, the fresh-data proposal, and
 
 ## What a file can change, and how a change is made
 
-Editing `factory.yaml` can add, remove or reorder stages built from the checks above, change who does a stage, and allow an opening without verification (under a new version with a change-log record). Scorers choose the checks and add judges. An agent's file changes what it may do, which the summary puts first. A new kind of check, study, decision rule or material needs code, with a self-test that fails without it. A change is a pull request: `sf.py log-change` records the problem, the change and its prediction before it is tried, and what it did after. Nothing is adopted automatically; the intended rule, which no tool enforces yet, is a pass on the acceptance set. Tag and release each definition version beside the change log.
+Editing `factory.yaml` can add, remove or reorder stages built from the checks above, change who does a stage, and allow an opening without verification (under a new version with a change-log record). Scorers choose the checks. An agent's file changes what it may do, which the summary puts first. A new kind of check, study, decision rule or material needs code, with a self-test that fails without it. A change is a pull request: `sf.py log-change` records the problem, the change and its prediction before it is tried, and what it did after. Nothing is adopted automatically. Tag and release each definition version beside the change log.
 
 ## Receiving fixes: the pin and the update
 

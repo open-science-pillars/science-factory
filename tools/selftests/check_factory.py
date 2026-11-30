@@ -55,9 +55,6 @@ def selftest() -> int:
              "carries no `schemaVersion`")
         case("a file that cannot be read as text is not validated", lambda d: (d / "runners/local.yaml").write_bytes(b"\xff\xfe\x00bad"),
              "cannot be read", "not validated")
-        case("a git ref a benchmark names that cannot be looked up is not validated",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", 'definition: {path: "."}', 'definition: {ref: "no-such-ref-anywhere"}'),
-             "names the git ref", "not validated")
         # form
         case("an unknown key in factory.yaml is refused", lambda d: edit(d, "factory.yaml", "alias: built-in-example", "alias: built-in-example\nnickname: x"),
              "the key `nickname` is not one this schema has")
@@ -90,23 +87,10 @@ def selftest() -> int:
              "is done by `librarian`, which is not an agent")
         case("a stage finished by a check the tool does not have", lambda d: edit(d, "factory.yaml", "done_when: [plan-complete]", "done_when: [looks-fine]"),
              "which the study tool cannot check")
+        case("a scorer that is a judge, which this factory no longer has",
+             lambda d: edit(d, "scorers/notes-curated/scorer.md", "type: deterministic", "type: judge"), "type")
         case("a deterministic scorer naming a check the tool does not have",
              lambda d: edit(d, "scorers/notes-curated/scorer.md", "check: notes-on-curation-list", "check: notes-look-tidy"), "is not one the study tool evaluates")
-        case("a judge that scores an agent that does not exist",
-             lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "agents: [analysis]", "agents: [planner]"), "which is not an agent")
-        case("a judge whose model is not concrete", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "model: claude-opus-5-5", "model: auto"),
-             "a router or a stand-in")
-        case("a benchmark configuration that points at no definition",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", 'definition: {path: "."}', 'definition: {path: "../elsewhere"}'), "no factory.yaml is there")
-        case("a benchmark that lists a case with no file",
-             lambda d: (d / "benchmarks/built-in-gain/cases/no-gain.yaml").unlink(), "cases/no-gain.yaml does not exist")
-        case("a case file the suite does not list",
-             lambda d: shutil.copyfile(d / "benchmarks/built-in-gain/cases/no-gain.yaml", d / "benchmarks/built-in-gain/cases/stray.yaml"),
-             "is a case the suite does not list")
-        case("a comparison that names a configuration the suite does not have",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "candidate: same-again", "candidate: the-new-one"), "is not one of its configurations")
-        case("a benchmark whose plan is not there",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "plan: examples/stand-alone/system-trial", "plan: examples/nowhere"), "no analysis-plan.yaml is there")
         case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/local.yaml", "  cancel:", "  stop:"),
              "does not have exactly the keys")
         case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
@@ -209,8 +193,6 @@ def selftest() -> int:
              lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", '{pattern: "clearly",', '{pattern: "clearly(",'), "not a pattern that compiles")
         case("a list of phrases with a key of its own",
              lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", 'why: "if it is clear', 'severity: high, why: "if it is clear'), "the key `severity` is not one")
-        case("the overclaiming check of findings marked as feeding a proposal",
-             lambda d: edit(d, "scorers/overclaiming-in-findings/scorer.md", "selfImprovement: false", "selfImprovement: true"), "`selfImprovement: true` on a scorer that reads finding")
         def promoted(d: Path, recorded: bool = True) -> None:
             """A method promoted from a look, made by hand in the shape `explore.py promote` writes, beside the definition."""
             m = d.parent / "methods" / "rows-counted"
@@ -455,45 +437,6 @@ def selftest() -> int:
         case("a reference whose address carries a token is refused",
              lambda d: write(d, "knowledge/a-base.yaml", "source: {repository: 'https://x:ghp_secret@github.com/o/r'}\npath: openwiki\ncommit: " + "a" * 40 + "\n"),
              "carries a user name or a token")
-        # the firewall
-        case("a scorer that does not say what it reads", lambda d: edit(d, "scorers/notes-curated/scorer.md", "reads: [pre-lock-log, post-opening-log]", "reads: []"),
-             "every scorer declares what it reads")
-        case("a scorer that reads a kind of material that is not on the list",
-             lambda d: edit(d, "scorers/notes-curated/scorer.md", "reads: [pre-lock-log, post-opening-log]", "reads: [everything]"), "is not a kind of material")
-        case("a judge that reads the finding", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "reads: [request, plan, known-answer-tests, code]", "reads: [request, plan, finding]"),
-             "a judge that reads finding")
-        case("a judge that reads the opening's outcome",
-             lambda d: edit(d, "scorers/review-finds-holes/scorer.md", "reads: [exploration-log, lead, review-before-opening]", "reads: [lead, review-before-opening, opening-outcome]"),
-             "a model judge never reads anything written after an opening")
-        case("a judge that reads the log after the opening",
-             lambda d: edit(d, "scorers/exploration-owns-its-count/scorer.md", "reads: [exploration-log, lead]", "reads: [exploration-log, lead, post-opening-log]"),
-             "a judge that reads post-opening-log")
-        case("selfImprovement on a deterministic scorer that reads post-opening material",
-             lambda d: edit(d, "scorers/independent-review/scorer.md", "selfImprovement: false", "selfImprovement: true"),
-             "never feeds a proposal to change the factory")
-        case("selfImprovement on a scorer that reads the opening's outcome",
-             lambda d: edit(d, "scorers/no-failed-opening/scorer.md", "selfImprovement: false", "selfImprovement: true"), "`selfImprovement: true` on a scorer that reads opening-outcome")
-        case("a judge with no rubric", lambda d: write(d, "scorers/plan-is-clear/scorer.md", (d / "scorers/plan-is-clear/scorer.md").read_text().split("\n---\n")[0] + "\n---\n\nJudge it.\n"),
-             "has next to none")
-        case("a judge whose labels all pass", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "passingScore: 1", "passingScore: 0"),
-             "at least one label passes and at least one fails")
-        case("a judge with a sampling rate that is no percentage", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "samplingRate: 100", "samplingRate: 250"),
-             "a percentage between 0 and 100")
-        case("a deterministic scorer dressed as a judge", lambda d: edit(d, "scorers/notes-curated/scorer.md", "selfImprovement: false", "selfImprovement: false\nmodel: claude-opus-5-5"),
-             "a deterministic scorer has no model")
-        case("a benchmark case that is real held-out data",
-             lambda d: edit(d, "benchmarks/built-in-gain/cases/no-gain.yaml", "kind: synthetic", "kind: held-out-data"), "real held-out data is never a benchmark case")
-        case("a benchmark case nobody planted a truth in",
-             lambda d: edit(d, "benchmarks/built-in-gain/cases/no-gain.yaml", "planted_by: the benchmark harness", "planted_by: nature"), "a benchmark case has a planted truth")
-        # the acceptance set
-        case("an agent whose must_never_see does not list the acceptance set",
-             lambda d: edit(d, "agents/curating/agent.md", '  - "path:acceptance-cases/*"\n', ""), "which the acceptance suite `acceptance` says no agent may see")
-        case("an acceptance suite that keeps a case in the definition",
-             lambda d: write(d, "benchmarks/acceptance/cases/leaked.yaml", (d / "benchmarks/built-in-gain/cases/no-gain.yaml").read_text()),
-             "keeps no case in the definition")
-        case("an acceptance suite that names no place agents must not read",
-             lambda d: write(d, "benchmarks/acceptance/suite.yaml", re.sub(r"must_never_see:.*\n(  - .*\n)+", "must_never_see: []\n", (d / "benchmarks/acceptance/suite.yaml").read_text())),
-             "the places no agent may read")
         # the checksum and the summary
         a, b = copy("sum-a"), copy("sum-b")
         results.append(("two copies of one definition have one checksum, and the summary says nothing changed",
@@ -503,7 +446,7 @@ def selftest() -> int:
         edit(b, "agents/review/agent.md", '  - "tools/sf.py note"', '  - "tools/sf.py note"\n  - "tools/sf.py attach"')
         edit(b, "agents/review/agent.md", '  - "path:record/analysis/*"\n', "")
         edit(b, "agents/analysis/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
-        edit(b, "scorers/plan-is-clear/scorer.md", "samplingRate: 100", "samplingRate: 10")
+        edit(b, "scorers/plan-adherence/scorer.md", "type: deterministic\n", "type: deterministic\napplies_to: study\n")
         edit(b, "factory.yaml", "      done_when: [tests-pass, rehearsals-pass]", "      done_when: [tests-pass]")
         (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
         said = "\n".join(summary(a, b))
@@ -513,13 +456,10 @@ def selftest() -> int:
                         and "no longer has, under `must_never_see`: path:record/analysis/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
         results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed scorer",
                         "the agent `analysis` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
-                        and "the scorer `plan-is-clear`: `samplingRate` was 100 and is 10" in said
+                        and "the scorer `plan-adherence`: `applies_to` was None and is study" in said
                         and "the stage `test` was finished by ['tests-pass', 'rehearsals-pass'] and is now finished by ['tests-pass']" in said
                         and "The scorer `notes-curated` is removed." in said))
         results.append(("the summary says so when the definition changed and its version did not", "its version did not" in said))
-        edit(b, "scorers/exploration-owns-its-count/scorer.md", "selfImprovement: true", "selfImprovement: false")
-        results.append(("the summary names a scorer that may newly feed improvement",
-                        "the scorer `exploration-owns-its-count` may now feed proposals" in "\n".join(summary(b, a))))
         results.append(("the summary of a tree against nothing says everything is new", "everything is new" in summary(tmp / "nowhere", a)[0]))
         st = stamp(a)
         results.append(("the stamp of a definition carries its checksum, the model each agent declares and each skill used by checksum",
@@ -625,7 +565,7 @@ def selftest() -> int:
             return len(body) == 2 and body[1].startswith(stub) and not re.search(r"(?m)^\s*(import|from)\s", body[0].split('"""')[-1])
         results.append(("A6-09: every tool and harness script that starts itself again runs tools/_start.py first, which holds the guard before the "
                         f"restart and before any package is imported ({len(every)} files)",
-                        len(every) >= 24 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
+                        len(every) >= 12 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
                         and -1 < start_.find("_SF_OS.execv(sys.executable, _again)") < start_.find("_uv_set = _uv_choosing(os.environ)")
                         < start_.find("_cfg = _uv_config_refusal()") < start_.find("import importlib")))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))

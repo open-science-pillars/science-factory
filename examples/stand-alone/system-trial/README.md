@@ -13,6 +13,4 @@ uv run methods/gain/system_trial.py blind-test \
 
 It ends with `"wrong_verdicts": 0` and `"every_run_ready_for_signature": true` in about five minutes. With `--n 200` it counts the true and false cases supported, refuted and inconclusive; on its last run no verdict was wrong. The plan check alone is `uv run tools/sf.py check-plan --study examples/stand-alone/system-trial`.
 
-**As a benchmark**, `uv run tools/benchmark.py run --suite factory/benchmarks/built-in-gain` runs this plan on six sealed cases, twice each, under two configurations, compared by the rule the suite states first. Two of its cases sit near the difference that matters (gains 1.03 and 1.08), which the blind test lacks.
-
 **What it shows**: the study tool, gain method and pairing step hold together and reach right verdicts on kind cases. The driver's false cases sit at gains 0.90 and 1.10, twice the difference that matters; the evidence at that difference and on hard cases is in the known-answer tests. It says nothing about any real record or discipline's pairing script; `examples/baton-rouge` runs the plan with one such script.

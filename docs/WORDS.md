@@ -115,7 +115,7 @@ Today's words, one line each, in groups. What a word used to be is in git histor
 - **stage**: ask, plan, test, the lock, check once on fresh data, review, the signature, learn, close.
 - **skill**: a procedure an agent follows, with any script beside it, and no facts about a dataset.
 - **runner**: where a job computes (`factory/runners/`); only `local` is built.
-- **driver**: the script that drives the blind test (`methods/gain/system_trial.py blind-test`, `tools/benchmark.py`).
+- **driver**: the script that drives the blind test (`methods/gain/system_trial.py blind-test`).
 - **validator**: `tools/check_factory.py`: valid, invalid, or not validated, which is never a pass.
 - **change log**: `factory/change-log.jsonl`, every change to the definition with its prediction and what it did.
 - **factory pin**: `factory-pin.yaml` in a study repository: where its factory came from, by version, commit and checksum; `tools/factory_update.py` moves it.
@@ -127,14 +127,10 @@ Today's words, one line each, in groups. What a word used to be is in git histor
 ## Measuring
 
 - **check**: one item of a study's scorecard, worked out by the tool from the log (the files are in `scorers/`).
-- **judge**: a rubric for a model, reading only what was written before any opening.
 - **scorer**: a file in `scorers/`, of either kind.
 - **scorecard**: the nine checks for one study (`sf.py scorecard`).
 - **report**: `tools/report.py`, what a workspace's studies and explorations did, counted by stage, outcome and time; it scores no factory by findings supported.
 - **overclaiming check**: flags words that claim more than the work shows ("good agreement", "clearly", "proves", a number finer than its uncertainty) in leads, reviews and findings; it warns, never blocks.
-- **firewall**: what an opening showed never reaches a judge or a proposal to change the factory.
-- **benchmark**: a suite of sealed cases run under two versions of the definition and compared.
-- **design set** and **acceptance set**: cases anyone may read, and cases made from a seed nobody proposing a change may read.
 - **self-test**: a tool's test of itself, attacks included.
 - **hole**: an item a review or an attack raised.
 

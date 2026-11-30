@@ -34,8 +34,6 @@ may_call:
 must_never_see:
   - "held-out data before it is opened"
   - "data an exploration set aside"
-  - "the acceptance set of blind cases, its seed, and anything a run of it wrote"
-  - "path:acceptance-cases/*"
   - "path:*acceptance-seed*"
 reads:
   - "the request"

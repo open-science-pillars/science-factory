@@ -40,7 +40,7 @@ uv run tools/check_factory.py
 uv run tools/factory_update.py pin --repo . --source ../science-factory
 ```
 
-Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID`. The trial's plan is copied because the shipped benchmarks name it. Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`. The pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
+Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID`. The trial's plan is copied because the system trial runs it. Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`. The pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
 
 In every shell you use for the study:
 

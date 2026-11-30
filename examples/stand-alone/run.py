@@ -403,20 +403,6 @@ def main() -> int:
              json.loads(tool("sf.py", "status", "--study", study, answer=True))["stage"] in ("plan", "test")
              and not any(json.loads(ln)["kind"] in ("lock.recorded", "signature.recorded") for ln in (study / "study-log.jsonl").read_text().splitlines()))
 
-        # measuring the work: a judge reads a packet of exactly what its scorer declares, and no model is asked here
-        packet = work / "judging" / "review-finds-holes"
-        said = tool("scorers.py", "packet", "--scorer", "review-finds-holes", "--exploration", x, "--out", packet)
-        listed = json.loads((packet / "packet.json").read_text())
-        step("a judging packet for the review of the lead holds the exploration's log up to the hand-over, the lead and the review, and says what it left out",
-             {m["kind"] for m in listed["material"]} == {"exploration-log", "lead", "review-before-opening"} and (packet / "JUDGE.md").is_file()
-             and any("after the hand-over" in q["why"] for q in listed["left_out"]) and "note.resolved" not in (packet / "material" / "exploration-log" / "exploration-log.jsonl").read_text())
-        verdict = work / "judging" / "verdict.yaml"
-        verdict.write_text("label: checked\nreasoning: Written by the example's script to show the refusal; no judge read the packet.\n")
-        step("a verdict under a model the scorer does not declare is refused, so nothing is recorded: no judge has judged this run",
-             "is not this scorer's" in tool("scorers.py", "record", "--packet", packet, "--verdict", verdict, "--by", "agent:judge-a", expect=2)
-             and not (x / "judgements.jsonl").exists() and not (packet.parent / "judgements.jsonl").exists()
-             and "`verdict.yaml`" in (packet / "JUDGE.md").read_text())
-
         # the confirming loop, as far as a tool can take it: a study through its tests, stopping before the lock
         trial = studies / "STUDY-B"
         trial.mkdir()
@@ -451,16 +437,6 @@ def main() -> int:
              and set(trial_status["models"]["declared_by_the_definition"]) == {"analysis", "coordinating", "curating", "review"}
              and trial_status["models"]["recorded_in_the_log"] == {coordinator: [MODEL], me: [MODEL]}
              and len(trial_status["models"]["remarks"]) == 2)
-        plan_packet = work / "judging" / "plan-is-clear"
-        tool("scorers.py", "packet", "--scorer", "plan-is-clear", "--study", trial, "--out", plan_packet)
-        step("a judging packet for the plan holds the plan, the receipts of its tests and the method's code, names no place outside itself, "
-             "and nothing was opened to make it",
-             {m["kind"] for m in json.loads((plan_packet / "packet.json").read_text())["material"]} == {"plan", "known-answer-tests", "code"}
-             and str(work) not in (plan_packet / "packet.json").read_text() and str(ROOT) not in (plan_packet / "packet.json").read_text()
-             and not json.loads((plan_packet / "packet.json").read_text())["run"]["held_out_data_opened"])
-        step("the design set of blind cases can be listed, and the acceptance set gives nothing without its keeper's seed",
-             "the idea is false" in tool("benchmark.py", "cases", "--suite", ROOT / "factory" / "benchmarks" / "built-in-gain")
-             and "never invents one" in tool("benchmark.py", "cases", "--suite", ROOT / "factory" / "benchmarks" / "acceptance", expect=2))
         step("with its tests and its rehearsal passed the study stands at the lock, which is a person's act: no tool and no agent takes it further",
              trial_status["stage"] == "lock" and "PASS" not in tool("sf.py", "lock", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
              and not any(json.loads(ln)["kind"] in ("lock.recorded", "held-out.opened", "signature.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
@@ -697,8 +673,6 @@ def main() -> int:
   studies/openings.jsonl        the record of what has been set aside and opened, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice lock (tools/waiting.py), in plain words
-  judging/                      two judging packets (JUDGE.md, packet.json, material/): what a model judge would be given
-                                to judge the review of the lead and the clarity of the plan; no model was asked
   report.md, report.html        what the workspace did, counted by tools/report.py: by stage and outcome, time, models
   update-pair/                  a throwaway science factory and a study repository copied from it, pinned, then updated on
                                 a branch by tools/factory_update.py; PULL_REQUEST.md is the description it wrote
