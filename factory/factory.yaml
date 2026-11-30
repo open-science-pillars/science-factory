@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.39.0                           # the content of this definition; every change to it is in the change log
+version: 0.40.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -79,6 +79,7 @@ procedure:
   people:        # for people
     scientist: asks in a request, in their own words; approves the plan at the lock with the steward (the difference that matters is theirs, and they approve the fresh data an agent proposed); receives the result first
     steward: locks the plan and the code with the scientist; signs knowledge; the only one who can sign a finding
+    every_act: "every act by a person is approving and merging a pull request an agent opened (the lock, the signature, the so what, the void of a failed opening, the acceptance of drafts into the wiki); everything before it is the agent helping the person understand. Each request begins with the same layered summary (tools/common.py): what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, what you told the agent, a five-minute version, then the record. The void is carried and verified as the lock is, the acceptance as the signature is, on the platform below; typed, each is practice"
     maintainer: reviews and merges method changes
 
   agents:        # what each agent does, in a sentence. Each agent's file quotes its line word for word, and the validator fails when they differ.
@@ -91,7 +92,7 @@ procedure:
     held_out_data:
       rule: "nobody reads held-out measurements before the opening; only the access gate fetches them"
       held_by: "sf.py open-held-out (refuses data that arrived early; the run receipt must name the fetched data by checksum)"
-      not_held_by_the_tool: "public data can be read elsewhere, and where the opening runs does not change that (no clean machine for the opening is built); until the analysis agent works where it has no route to the withheld values, the barrier is instruction and evidence"
+      not_held_by_the_tool: "public data can be read elsewhere, and where the opening runs does not change that (the opening workflow runs it on a fresh runner from a clean checkout of the merged lock, which keeps the machine the method was built on out of the opening, not the public data out of the agent's reach); until the analysis agent works where it has no route to the withheld values, the barrier is instruction and evidence"
     fresh_data_chosen_from_metadata:
       rule: "the fresh data is proposed from metadata only, with its reasons in words, before any look; a random set aside is drawn by the tool, never chosen; people approve the choice at the lock"
       held_by: "tools/fresh_data.py (reads one STAC description of the data, and nothing that is not STAC, and refuses any field that is not metadata; a random set aside draws nothing when proposed, and the opening draws it once from the lock request's merge commit and the proposal's checksum; keeps a record of every proposal beside the studies); explore.py start (sets aside a proposal, all of it, and nothing typed beside it, and never a random one); sf.py request-lock (refuses a proposal not on the record byte for byte, a random set aside drawn when proposed, or a window outside a proposed period, and shows the proposal in words). docs/WHAT-IS-ENFORCED.md rows 1.8 and 1.9 are the statement"
@@ -211,7 +212,7 @@ procedure:
 
   rules_for_people:      # for people: not checked by the tool here; each says what does hold it
     - "Tests are repeated freely. Held-out data is never reopened until it agrees (held by the openings allowed and the record of what has been opened)."
-    - "An agent never makes the lock or the signature (each is a pull request a person approves and merges on the protected branch; an agent may prepare the request, which records nothing as done. The tool finds the merge with git, which shows nothing about people; who approved is what the platform answers when `sf.py verify-acts` asks, and until then the act stands as `merge found, people not verified`)."
+    - "An agent never makes the lock, the signature, a void or an acceptance (each is a pull request a person approves and merges on the protected branch; an agent may prepare the request, which records nothing as done. The tool finds the merge with git, which shows nothing about people; who approved is what the platform answers when `sf.py verify-acts` asks, and until then the act stands as `merge found, people not verified`)."
     - "A finding quotes no number that is not in a run receipt (held by the review agent, which checks every number against a receipt; no tool reads the finding's numbers)."
     - "Nothing about a named data provider's product reaches a public place before the provider has seen it, where the provider asks for that (held by review and by the steward; no tool holds it)."
     - "Inconclusive is a result and is final for that data; the next chance is the next data held out."
@@ -252,7 +253,7 @@ where_it_runs:   # for people: the study tool does not read this block. The tool
                  # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
   default: local
   tests: local
-  opening_held_out_data: "by hand, with sf.py open-held-out: a system trial's in the workspace (its data is made at its own opening), and a real study's best from a fresh clone of the merged lock, somewhere the method was not built. Runners an opening could be sent to later (a cloud or CI job, a cluster scheduler, MAAP beside the data) are a proposal, docs/proposals/runners-not-built.md, and are not declared here"
+  opening_held_out_data: "by the opening workflow (harnesses/github/opening.workflow.yml): on a schedule and by hand, for each study whose lock was a merged pull request GitHub confirms now and whose fresh data has arrived (sf.py opening-ready: the new-data-release check, by dates and the release's catalog), it runs sf.py open-held-out once in a clean checkout of the protected branch under the platform's name, with the job's own token, commits the result and opens an issue that tells the person what came out (sf.py opening-report). It is a new caller of open-held-out, not a new opener: every check and refusal of that command holds. By hand, as before, from a fresh clone of the merged lock, and a system trial's in the workspace. Other runners an opening could be sent to (a cluster scheduler, MAAP beside the data) are a proposal, docs/proposals/runners-not-built.md"
 
 # The contract every runner keeps (compute/adapter.py is the contract and its
 # proof). Each file in runners/ fills in one table with exactly these twelve
