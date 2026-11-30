@@ -48,10 +48,9 @@ jobs:
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
-      # The self-tests below include every attack an independent reviewer made on these tools (docs/reviews/README.md, R1 to
-      # R6). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
-      # this machine's loopback address, where verify_acts.py --selftest also builds the fourth attack's stand-in for GitHub
-      # (a throwaway certificate authority made with openssl) and checks that the verifier, in its own process, refuses it. The exploring tool's tests of the kernel fence run with it where the runner's kernel
+      # The self-tests below keep the checks named after the reviews' findings (A4- to A7-, docs/reviews/README.md) for what
+      # still stands after definition 0.42.0. The GitHub harness's verification asks no platform here: it runs on answers
+      # written by hand. The exploring tool's tests of the kernel fence run with it where the runner's kernel
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
       # factory/checkers.yaml parses; the one checker pinned there belongs to another repository and is run only by the
       # optional demo (demo-with-hydrology.yml), never here.
@@ -80,25 +79,14 @@ jobs:
           uv run --no-config factory/harnesses/local/sandboxed.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/describe_record.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/plot_xy.py --selftest
-      # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0): a release set aside
-      # binding the data as it stands, a long series described from its date column, and the rest.
-      # From definition 0.15.0 they also carry that release into the confirming study (WHAT-IS-ENFORCED row 1.31): sf.py's checks
-      # on a monthly series to a cut-off, explore.py's on a release handed over, fresh_data.py's on the cadence a proposal keeps.
-      # From definition 0.16.0 (R4): the checks named "A4-" in sf.py, explore.py, fresh_data.py, check_factory.py, scorers.py and
-      # verify_acts.py: a standing asked of GitHub where it is used, no bytecode read or bound, the random draw at the lock, the
-      # so what for every study from an exploration, and dates read row by row.
-      # From definition 0.23.0 (R5): the checks named "A5-" in explore.py, sf.py, stac.py, openings.py, hub.py and check_factory.py: the
-      # interpreter of every script chosen by the tool from the definition's pin, never by its header or folder; uv run --no-config with --no-config
-      # and a configuration the tool writes; Parquet read as strictly as text; the registry matching files by checksum across
-      # collections; the catalog asked again at the opening; and the minor fixes. On a runner without Python 3.13, uv installs it.
-      # From definition 0.25.0 (R6): the checks named "A6-" in stac.py, explore.py, extensions.py, check_factory.py, allow.py, wiki_server.py,
-      # knowledge.py, openings.py, hub.py and factory_update.py: the fence's Parquet reading by position, vendored copies fetched again and
-      # compared, the own knowledge base a folder of pages and the wiki server under the per-call check, credentials and uv in MCP commands,
-      # the tools refusing a uv configuration uv read for them (every uv here runs with --no-config), signatures outside code only, the
-      # registry's own openings by factory, the hub's public page, and the minor fixes. No new self-test command: each is in a tool's own.
-      # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page), sf.py's notebook
-      # page at the lock, factory_server.py's page as a figure and check_roles's **Notebooks.** paragraph. They fetch marimo 0.26.0
-      # through uv. The notebook session and Jupyter conversion were removed at 0.42.0.
+      # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0), the release fence
+      # carried into the confirming study (row 1.31), and the checks named "A4-" to "A7-" that still stand: a standing asked
+      # of GitHub where it is used, no bytecode read or bound, the random draw at the lock, dates read row by row, the
+      # interpreter of every script chosen from the definition's pin, Parquet read by position and as strictly as text, a uv
+      # configuration refused (every uv here runs with --no-config), credentials and uv in MCP commands, and a hub's public
+      # page. explore.py's notebook checks (a marimo notebook as a look and its exported page), sf.py's notebook page at the
+      # lock and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
+      # installs it.
       # The example also shows, in practice mode, a fit note, the overclaiming check, a person's so what, figures at the lock, a
       # look promoted to a method in a scratch copy of the definition, and a contribution statement.
       - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder

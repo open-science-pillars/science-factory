@@ -14,7 +14,7 @@ A factory is defined as code: `factory/`, rooted at `factory.yaml`, says which a
 
 ## The definition tree
 
-![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, harnesses, runners, scorers, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
+![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, the harnesses (claude-code, github, local), runners, the deterministic scorers, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
 
 The path is the name: an agent is called what its folder is called, a runner what its file is called.
 

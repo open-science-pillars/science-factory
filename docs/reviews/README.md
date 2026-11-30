@@ -33,10 +33,10 @@ A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and a
 
 ## What is owed now
 
-- **An eighth independent attack**, on the fixes of R7: git reading a repository's own objects and the refusal of a clone with replace refs, grafts, borrowed objects or a shallow history, blob names worked out from the bytes read, the exact clean start, uv's settings refused at a tool's start, and the rest of R7's fixes. Nobody but their author has tested them; R6's fixes were attacked again by R7, and R5's only where R6 reached them.
-- **An eighth independent attack**, on the fixes of R7: the Parquet copy a look is given and the types the fence reads, a plan's step given the bound files one by one, signatures in plain text only, the registry's identity of a factory and the hub's public timeline, and the data rule of the validator. Nobody but their author has tested them.
-- **A first act on GitHub**: a lock or a so what approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 9 of `factory/harnesses/github/README.md`'s checklist is that run.
-- **A real model run** of the three judges in `factory/scorers/`, and of the agents under the Claude Code harness (`factory/harnesses/claude-code/`), whose per-call check has never been called by Claude Code.
+- **An independent look at what definition 0.42.0 removed** ([WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why"): that each removal is one the owner decided (items 19 to 24 of the owner's decisions), and that nothing the measure needs went with it: a plan locked before the fresh data, the data opened once, everything recorded and checkable, a person deciding what cannot be undone, and the agent kept from that decision by the sandbox and the deny rules `render.py` writes.
+- **The deny rules on a real Claude Code run**: `render.py` writes `disallowedTools` for each agent and `.claude/settings.json`; nothing has yet watched Claude Code refuse the reviewer a read of the analysis agent's account.
+- **A first act on GitHub**: a lock or a void approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 9 of `factory/harnesses/github/README.md`'s checklist is that run.
+- **A real model run** of the agents under the Claude Code harness (`factory/harnesses/claude-code/`).
 
 Each is an issue on GitHub, labelled `owed`, once the repository's labels are made (`factory/harnesses/github/README.md`).
 
