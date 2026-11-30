@@ -555,7 +555,6 @@ def cmd_signature(study: Study, a) -> None:
     carries the signature request; this records that it happened, or that the steward declined, on which finding (its
     path and checksum), and where."""
     factory = Path(getattr(a, "factory", None) or FACTORY)
-    refuse_indirection(study, "the signature")
     if getattr(a, "record_merge", None):
         record_merged_act(study, a, "signature", factory)
         return

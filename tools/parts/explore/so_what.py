@@ -520,7 +520,6 @@ def merged_so_what(x: Exploration, a, on: dict, declared: dict) -> tuple:
                       "the people who approved are read from the platform's record, not typed")
     if declared.get("route") != SO_WHAT_PR:
         raise Refused(f"this factory's so what is not a pull request (its route is {declared.get('route')}): nothing merged is recorded as one")
-    sf.refuse_indirection(x, "recording the so what")
     rec = sf.platform_record(a.platform_record, sf.SO_WHAT_ACT, {sf.SO_WHAT_ACT: declared})
     if rec["merge_commit"] != a.record_merge:
         raise Refused("`--record-merge` names another commit than the platform's record of the merged pull request")

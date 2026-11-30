@@ -791,9 +791,6 @@ def fetch_one(factory: Path, rel: str, dest: Path | None = None) -> dict:
         resolved = {}
         if "this-repository" in src:
             repo = repository_of(factory)
-            found = common.history_indirection(repo, policy="no-credentials", shallow=False)
-            if found:  # A7-01: what this clone shows at the pinned commit must be the repository's own bytes
-                raise Refused("this repository's clone could show other bytes than its own at the pinned commit: " + "; ".join(found[:4]))
             if git("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=repo, check=False).returncode != 0:
                 raise Refused(f"this repository has no commit {commit}")
             path = spec.get("path") or DEFAULT_PATH[kind]

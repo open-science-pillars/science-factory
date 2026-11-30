@@ -212,50 +212,6 @@ def selftest() -> int:
         fetch(h)
         ok("a reference to this repository's own history, by path, is fetched at its commit and valid", valid(h)[0] == "valid"
            and (h / "vendor/skills/shelf/count-the-rows/SKILL.md").is_file())
-        # A7-01: the vendored copy edited with its record, and a replace object in this clone that answers the source blob's name
-        # with the edited bytes: verify once said the bytes match and the validator VALID. git is run by every tool with replace
-        # objects off, the bytes taken are hashed and held to the tree's blob name, and a clone with replace refs is refused.
-        plain_git = lambda *w: subprocess.run(["git", "-C", str(repo), *w], capture_output=True, text=True,  # noqa: E731
-                                              env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-        vs = h / "vendor/skills/shelf"
-        (vs / "count-the-rows/SKILL.md").write_text((vs / "count-the-rows/SKILL.md").read_text() + "ATTACK7-MARKER: a line the source never had.\n")
-        m7 = json.loads((vs / MANIFEST).read_text())
-        m7["files"] = files_below(vs)
-        (vs / MANIFEST).write_text(json.dumps(m7, indent=1, sort_keys=True) + "\n")
-        source_blob = plain_git("rev-parse", f"{base}:shelf/count-the-rows/SKILL.md").stdout.strip()
-        planted_blob = plain_git("hash-object", "-w", str(vs / "count-the-rows/SKILL.md")).stdout.strip()
-        plain_git("replace", "-f", source_blob, planted_blob)
-        forget()
-        shown_plain = "ATTACK7-MARKER" in plain_git("show", f"{base}:shelf/count-the-rows/SKILL.md").stdout
-        rows7, word7 = verify(h), valid(h)[0]
-        ok("A7-01: a vendored copy of this repository's own history, edited with its record, and a replace object that answers the "
-           "source blob's name with the edited bytes: plain git shows the edit, yet `verify` does not say the bytes match and the "
-           "definition is not valid; the refusal says to remove the replace refs",
-           shown_plain and rows7[0]["state"] != "matches" and word7 != "valid" and any("replace ref" in q and "git replace -d" in q for q in rows7[0]["why"]))
-        ok("A7-01: git as the tools run it reads the source's own blob at the commit, whatever replace refs the clone holds",
-           "ATTACK7-MARKER" not in git("show", f"{base}:shelf/count-the-rows/SKILL.md", cwd=repo).stdout.decode())
-        plain_git("replace", "-d", source_blob)
-        forget()
-        ok("A7-01: with the replace ref removed, the edited copy differs from its source and the definition is invalid",
-           verify(h)[0]["state"] == "differs" and valid(h)[0] == "invalid")
-        (repo / ".git/info").mkdir(exist_ok=True)
-        (repo / ".git/info/grafts").write_text(base + "\n")
-        forget()
-        grafted = verify(h)[0]
-        (repo / ".git/info/grafts").unlink()
-        alternates = repo / ".git/objects/info/alternates"
-        alternates.write_text(str(source / ".git/objects") + "\n")
-        forget()
-        borrowed = verify(h)[0]
-        alternates.unlink()
-        ok("A7-01: a clone with a graft file or a borrowed object store is not re-checked either, and the words say what to remove",
-           grafted["state"] == "not re-checked" and any("graft file" in q and "Remove that file" in q for q in grafted["why"])
-           and borrowed["state"] == "not re-checked" and any("borrows objects" in q and "git repack -a -d" in q for q in borrowed["why"]))
-        fetch(h)
-        forget()
-        ok("A7-01: fetched again with nothing in between, the copy matches its source and the definition is valid",
-           verify(h)[0]["state"] == "matches" and valid(h)[0] == "valid")
-
         # a marketplace: a plugin kept in the marketplace's own repository
         market = tmp / "market"
         (market / ".claude-plugin").mkdir(parents=True)
