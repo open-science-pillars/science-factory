@@ -207,6 +207,7 @@ import operator  # noqa: E402
 import os  # noqa: E402
 import platform  # noqa: E402
 import re  # noqa: E402
+import secrets  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
@@ -1159,7 +1160,12 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
         drawn = op["data"].get("random_draw") or {}
         if drawn:
             remarks.append(f"the {op['data']['test']} opening drew the random set aside ({', '.join(map(str, drawn.get('members') or []))}) from "
-                           f"{drawn.get('from')}" + (f": {drawn.get('practice')}" if drawn.get("could_be_chosen") else ""))
+                           f"{drawn.get('from')}" + (f": {drawn.get('practice')}" if drawn.get("could_be_chosen") else "")
+                           + (f"; standing `{drawn['standing']}`" if drawn.get("standing") else "")
+                           + (f"; the ledger holds {drawn['local_locks_of_this_study']} local locks of this study, and the draw is the first's"
+                              if (drawn.get("local_locks_of_this_study") or 0) > 1 else "")
+                           + ("; the proposal changed after that lock, so these members are not the ones it would have drawn"
+                              if drawn.get("proposal_changed_since_that_lock") else ""))
         if op["data"].get("earlier_openings_of_this_window"):
             purity.append("this pair and window were already opened by "
                           + ", ".join(sorted({str(x.get("dir")) for x in op["data"]["earlier_openings_of_this_window"]})))

@@ -154,6 +154,14 @@ def selftest() -> int:
               and any(draw_at_the_lock(p, c * 40, sha_file(pfile))["members"] != got["members"] for c in "bcdef")
               and draw(got["seed"], list(reversed(p["draw"]["drawn_from"])), 3) == got["members"]
               and got["seed"] == seed_at_the_lock(commit, sha_file(pfile)) and got["seed"] != seed_at_the_lock(other, sha_file(pfile)))
+        local_value = "c" * 64
+        here = draw_at_the_local_lock(p, local_value, sha_file(pfile)) if "draw_at_the_local_lock" in globals() else {}
+        check("local mode: the members come from the first local lock's random value and the proposal alone, drawn apart from any merge "
+              "commit of the same digits, and the reveal draws them again from that value (`--local-value`); a reveal with both is refused",
+              here.get("members") == draw_at_the_local_lock(p, local_value, sha_file(pfile))["members"] and len(here["members"]) == 3
+              and here["seed"] != seed_at_the_lock(local_value, sha_file(pfile)) and here.get("local_value") == local_value
+              and refused(cmd_reveal, A(proposal=str(pfile), merge_commit=None, local_value=local_value)) == ""
+              and "one of" in refused(cmd_reveal, A(proposal=str(pfile), merge_commit=commit, local_value=local_value)))
         check("a random proposal on the record, still to be drawn, has no problems", problems(pfile, studies) == [])
         drawn_early = tmp / "p" / "drawn-early.yaml"
         drawn_early.write_text(yaml.safe_dump({**p, "members": ["S01", "S02", "S03"], "draw": {**p["draw"], "seed_sha256": "0" * 64}}))
