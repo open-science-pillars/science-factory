@@ -14,6 +14,8 @@ so the server and the command line give the same answer; each result names
 the command line that gives it. It runs no language model.
 
 Read (write nothing):
+  briefing         at the start of a conversation: what waits on this person, each
+                   with its request's thirty-second summary, to walk them through
   waiting          what waits on a person, across the workspaces (waiting.py); given a
                    person or the hub, the hub's combined list, filtered by that person's
                    GitHub login (hub.py waiting, reading what hub.py gather last wrote)
@@ -326,6 +328,10 @@ TOOLS = [
           {"workspace": WS, "format": {"type": "string", "enum": ["text", "json"], "description": "plain words (default) or JSON"},
            "person": _s("a GitHub login: the hub's combined list, only what waits on that person"),
            "hub": _s("the hub by its folder's name (the server's --hub): its combined list")}),
+    _tool("briefing", "At the start of a conversation: what waits on this person, each with its thirty-second summary (what they are "
+          "deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost), the GitHub page to "
+          "open, and the agent's next step where an agent acts first, so Claude can walk them through it. From tools/waiting.py; read-only.",
+          {"workspace": WS}),
     _tool("status", "Where a study or an exploration stands, as sf.py status or explore.py status says, with what waits on a person for it "
           "and the standing of its acts. Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
     _tool("lead", "The latest lead of an exploration: its summary block, its reviews and their verdicts (and whether each reviewed the lead "
@@ -504,6 +510,28 @@ class Server:
                          ws_[0].root) for f, ws_ in by_factory.items()]
         return runs, {"say": "each item says who acts and the next step; where people act, the GitHub page to open. No tool of this server "
                              "makes a person's act."}
+
+    def t_briefing(self, a):
+        """What waits on a person, each item with the thirty-second part of its request: the waiting list, read, trimmed to what a
+        person acts on or is about to be asked (so what wanted, requests to approve, acts to verify), and nothing that is an act."""
+        chosen = [self.ws(a)] if a.get("workspace") else self.workspaces
+        runs, items = [], []
+        for w in chosen:
+            r, got, groups = self.waiting_for(w)
+            runs.append(r)
+            for g in groups:
+                for i in g["items"]:
+                    if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-verified")):
+                        items.append({"workspace": w.root.name, "path": g["path"], "what": i["what"], "wanted": i["wanted"], "since": i["since"],
+                                      "who": i["who"], "thirty_seconds": (i.get("details") or {}).get("summary"),
+                                      "open": i["next_step"].get("open"), "next_step": i["next_step"]["do"], "standing": i.get("standing")})
+        items.sort(key=lambda i: (i["since"] is None, str(i["since"])))
+        return runs, {"composed": True, "answer": {
+            "how_to_use": "Start the conversation here. For each item, read its thirty-second summary to the person in plain words, offer the "
+                          "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to the pull request to "
+                          "approve and merge. Never approve, merge or decide for them, and say each standing in the tool's words.",
+            "waiting_on_a_person": items, "count": len(items),
+            "says": "nothing here is a decision: every act by a person is approving and merging a pull request an agent opened"}}
 
     def t_status(self, a):
         ws = self.ws(a)
@@ -887,9 +915,11 @@ class Server:
         if method == "initialize":
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "science-factory", "version": "0.1.0"},
-                      "instructions": "Read tools and three intake tools of a science factory. None makes a person's act (the so what, the "
-                                      "lock, the signature): where a person acts, the result gives the GitHub page. Say a standing in the "
-                                      "tool's words, and never call a lead a finding."}
+                      "instructions": "Read tools and three intake tools of a science factory. At the start of a conversation call "
+                                      "`briefing`: it gives what waits on this person, each with its thirty-second summary, so you can walk "
+                                      "them through it. None makes a person's act (the so what, the lock, the signature, a void, an "
+                                      "acceptance): where a person acts, the result gives the GitHub page. Say a standing in the tool's words, "
+                                      "and never call a lead a finding."}
         elif method == "ping":
             result = {}
         elif method == "tools/list":

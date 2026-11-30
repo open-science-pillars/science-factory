@@ -151,7 +151,7 @@ def selftest() -> int:
 
         reads = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
                  {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-                 call(10, "waiting"), call(11, "waiting", format="json", workspace="alpha"),
+                 call(10, "waiting"), call(11, "waiting", format="json", workspace="alpha"), call(49, "briefing", workspace="alpha"),
                  call(12, "status", workspace="alpha", path="explorations/X1"), call(13, "status", workspace="alpha", path="S1"),
                  call(14, "lead", workspace="alpha", path="X1"), call(15, "figure", workspace="alpha", path="X1"),
                  call(16, "figure", workspace="alpha", path="X1", look="LOOK-002", sha256=figure_sha[:16]),
@@ -300,7 +300,14 @@ def selftest() -> int:
         check("it answers the handshake, stays silent on a notification, and answers every request of both sessions",
               got.get(1, {}).get("result", {}).get("protocolVersion") == PROTOCOL and len(got) == len([m for m in reads + intake if "id" in m]))
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
-        check("it offers exactly the twelve read tools and three intake tools", names == TOOL_NAMES and len(names) == 15)
+        check("it offers exactly the thirteen read tools and three intake tools", names == TOOL_NAMES and len(names) == 16)
+        bf = doc(49).get("waiting_on_a_person") or []
+        check("briefing gives Claude, at the start of a conversation, what waits on a person, each with its request's thirty-second summary "
+              "where there is a request, the page to open, and how to walk them through it without deciding for them",
+              any(i["what"] == "lock-request-not-merged" and str(i["thirty_seconds"]).startswith("## What you are deciding")
+                  and str(i["open"]).startswith("https://github.com/") for i in bf)
+              and any(i["what"] == "so-what-wanted" for i in bf) and "Never approve, merge or decide for them" in doc(49).get("how_to_use", "")
+              and "call `briefing`" in got.get(1, {}).get("result", {}).get("instructions", ""))
         bad_words = ("lock", "sign", "so_what", "verify", "open", "promote", "change", "approve", "merge", "run", "shell", "exec", "look")
         check("no tool's name is a person's act, an opening, a promotion, a change to the definition or a command",
               not [n for n in names if any(w in n for w in bad_words)])
