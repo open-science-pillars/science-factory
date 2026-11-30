@@ -1715,50 +1715,8 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     return n, prior, before, data_rel
 
 
-def opening_readiness(study: Study, test: str, factory) -> list:
-    """Why the opening workflow would not open `test` of this study now, in words; empty when it would try. It opens only on a
-    lock that was a pull request and that the platform confirms when asked now, while an opening is left, and once a release
-    the plan waits for can be out and its catalog lists it (the new-data-release check, `release_waiting`). It decides nothing:
-    the opening makes every check of its own again, and refuses as it always does."""
-    try:
-        plan = checked_plan(study)
-    except Refused as r:
-        return [f"the plan does not check: {r}"]
-    ev = study.events()
-    lock = study.last("lock.recorded")
-    if not lock:
-        return ["no lock yet"]
-    if route_of(lock) != PULL_REQUEST:
-        return ["the lock was typed (practice): the opening workflow opens only on a lock that was a merged pull request"]
-    if any(e["kind"] == "study.closed" for e in ev):
-        return ["the study is closed"]
-    if test not in plan["tests"]:
-        return [f"{test} is not in the plan"]
-    started, voided = openings_of(ev, test)
-    if len(started) - len(voided) >= study.allowed(plan, test):
-        return [f"the openings allowed for {test} are used up"]
-    rel = lock["data"].get("release")
-    if rel:
-        said = release_waiting(rel, window_for(plan, plan["tests"][test]))
-        if said:
-            return [said]
-    asked = ask_now(study, ev, lock, "lock", factory)
-    if standing_of(ev, lock, asked) != VERIFIED:
-        return [f"the lock is not verified when asked now ({(asked or {}).get('result')}): " + "; ".join((asked or {}).get("problems") or [])[:300]]
-    return []
-
-
-def cmd_opening_ready(study: Study, a) -> None:
-    """Would the opening workflow open this study's fresh data now? Exit 0 when it would try, 2 with the reasons when not."""
-    why = opening_readiness(study, a.test, Path(getattr(a, "factory", None) or FACTORY))
-    if why:
-        raise Refused(f"not ready to open {a.test} of {study.d.name}: " + "; ".join(why))
-    print(f"ready to open {a.test} of {study.d.name}: the lock is verified now, an opening is left, and the fresh data can be out")
-
-
 def opening_report(study: Study, test: str) -> list:
-    """What came out of the last opening of `test`, in the layered shape, for the person: the top of the issue the opening
-    workflow opens. Nothing is asked of the person yet: the finding, its review and the signature request come next."""
+    """What came out of the last opening of `test`, in the layered shape, for the person. Nothing is asked of the person yet: the finding, its review and the signature request come next."""
     plan = checked_plan(study)
     ev = study.events()
     fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test]
@@ -1774,7 +1732,7 @@ def opening_report(study: Study, test: str) -> list:
         deciding=("Nothing yet. The fresh data was opened once" + (f"; under the locked rules: {words_of(outcomes, 10)}" if ran else
                   "; the fetch failed, and nothing was read." if failed else "; the locked analysis did not finish.")
                   + " You decide at the signature."),
-        recommend="merge" if ran else "change", who="opening workflow",
+        recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
         leads_to={"merge": "The finding is written and reviewed, then the steward is asked to sign.",
                   "change": "A failed fetch that left nothing can be voided, by a pull request you approve.",
@@ -1799,11 +1757,6 @@ def cmd_open_held_out(study: Study, a) -> None:
     if a.test not in HELD_OUT_TESTS:
         raise Refused(f"{a.test} is not a test on held-out data")
     study.check_actor(a.by)
-    if PLATFORM_ACTOR.fullmatch(str(a.by)):  # the opening workflow: a new caller of this command, never a new opener
-        if route_of(study.last("lock.recorded")) != PULL_REQUEST or getattr(a, "local_practice", False) or getattr(a, "people_not_verified", None):
-            raise Refused("the opening workflow (`--by platform:<host>`) opens only on a lock that was a merged pull request, verified when "
-                          "asked at the opening: never in practice and never with --people-not-verified. Nothing was opened")
-        study.opening_by_the_workflow = True
     refuse_indirection(study, "the opening")
     plan = checked_plan(study)
     spec = plan["tests"].get(a.test)

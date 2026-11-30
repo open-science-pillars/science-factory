@@ -57,8 +57,7 @@ common = neighbour("common")
 API = "https://api.github.com"
 TOKENS = ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 CHECK = "request-check"
-WORKFLOWS = {"acts.yml": "acts.workflow.yml", "agent-requests.yml": "agent-requests.workflow.yml", "opening.yml": "opening.workflow.yml",
-             "tracking.yml": "tracking.workflow.yml", "waiting.yml": "waiting.workflow.yml"}
+WORKFLOWS = {"acts.yml": "acts.workflow.yml", "agent-requests.yml": "agent-requests.workflow.yml", "waiting.yml": "waiting.workflow.yml"}
 REQUEST_PATHS = {"the lock": "studies/*/lock-request/", "the signature": "studies/*/signature-request/",
                  "the void": "studies/*/void-request/", "the so what": "explorations/*/so-what-request/",
                  "the knowledge acceptance": "knowledge-queue/"}

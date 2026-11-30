@@ -106,11 +106,11 @@ def selftest() -> int:
            and any(f["state"] == "not checked" and "names one account for the lock" in f["what"] for f in doctor(one, None))
            and not any("names one account" in f["what"] for f in doctor(one, answers())))
         placeholder = a_repository(tmp / "ph", repository="example-org/example-studies")
-        (placeholder / ".github" / "workflows" / "opening.yml").unlink()
+        (placeholder / ".github" / "workflows" / "waiting.yml").unlink()
         (placeholder / ".github" / "CODEOWNERS").write_text("studies/*/lock-request/ @THE-STEWARD @THE-SCIENTIST\n")
         ph = in_words(doctor(placeholder, None))
         ok("the shipped placeholder repository, a workflow not copied, a request folder nobody owns and the template's placeholders are each missing",
-           "MISSING: factory.yaml names no repository of yours" in ph and "MISSING: the workflow .github/workflows/opening.yml is not there" in ph
+           "MISSING: factory.yaml names no repository of yours" in ph and "MISSING: the workflow .github/workflows/waiting.yml is not there" in ph
            and "MISSING: CODEOWNERS names nobody for the signature" in ph and "placeholders (@THE-...)" in ph)
         lrepo = a_repository(tmp / "local")
         fy = lrepo / "factory" / "factory.yaml"

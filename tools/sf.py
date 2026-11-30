@@ -61,8 +61,6 @@ Commands, by stage. Each has one name.
                           typed at a command line, for trying the tools
                           out: such a study says so everywhere and never
                           closes as a signed finding
-    opening-ready         would the opening workflow open it now? the
-                          lock verified, an opening left, the release out
     opening-report        what came out of the last opening, for the person
     verify-acts           ask the platform (over https, with a token
                           from the environment) whether the lock and the
@@ -1480,7 +1478,6 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'fit': "the coordinating agent's fit note at intake: how well the question suits agents, a verdict, and what it needs from a person; advice that blocks nothing",
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
-    'opening-ready': 'would the opening workflow open the fresh data now? the lock verified, an opening left, the release out',
     'opening-report': 'what came out of the last opening, in the layered shape, for the person',
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
@@ -1492,10 +1489,10 @@ def build_parser() -> argparse.ArgumentParser:
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
-                         "fingerprint", "check-log", "scorecard", "contribution"]),
+                         "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
         ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice",
                                             "open-held-out --people-not-verified"]),
-        ("For workflows (the jobs that follow a merged pull request, and the opening):", ["check-request", "opening-ready", "opening-report", "lock --record-merge", "signature --record-merge",
+        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -1564,7 +1561,6 @@ def build_parser() -> argparse.ArgumentParser:
                                      "help": "for a place with no network only: open on a lock that is a merge found with git, whose "
                                              "people the platform could not be asked about. Logged with the reason; the study stays at "
                                              "people not verified, and not signed, until `verify-acts` succeeds"}))
-    add("opening-ready", cmd_opening_ready, held_out, proc)
     add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))

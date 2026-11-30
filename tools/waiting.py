@@ -55,7 +55,7 @@ the workflow that keeps the label `waiting-on-a-person` in step
 (factory/harnesses/github/waiting.workflow.yml).
 
 Usage:
-  waiting.py [--workspace DIR ...] [--factory DIR] [--json | --label-plan .github/labels.yml]
+  waiting.py [--workspace DIR ...] [--factory DIR] [--json]
 
 An item that waits on a person to merge a request carries `details.summary`: the
 thirty-second part of its EVIDENCE.md (what they decide, the agent's
@@ -205,35 +205,6 @@ def request_summary(folder: Path) -> str | None:
     with contextlib.suppress(OSError):
         return sf.common.thirty_seconds((Path(folder) / "EVIDENCE.md").read_text()) or None
     return None
-
-
-# the label of each stage: a study's own stages, and an exploration's in four
-EXPLORATION_LABELS = {"set-aside": "explore", "read-what-is-known": "explore", "explore": "explore", "review": "explore",
-                      "revise-or-end": "explore", "so-what": "so what", "hand-over": "hand-over", "learn": "learn", "ended": "closed",
-                      "spoiled": "closed"}
-
-
-def stage_label(kind: str, stage) -> str | None:
-    """The label `stage: ...` a tracking issue carries for a study's or an exploration's stage, or None for a stage with none."""
-    st = str(stage or "")
-    if kind == "exploration":
-        st = EXPLORATION_LABELS.get(st, "")
-    elif st in ("close", "closed"):
-        st = "closed"
-    return f"stage: {st}" if st and not st.startswith("cannot") else None
-
-
-def label_plan(w: dict, labels: list) -> list:
-    """For each tracking issue, the stage label it should carry and the other stage labels to take off: [{number, add, remove,
-    waiting}]. `labels` are the names in .github/labels.yml; a stage with no label there adds nothing."""
-    stages = [n for n in labels if str(n).startswith("stage: ")]
-    out = []
-    for t in w["tracking_issues"]:
-        want = stage_label(t.get("kind") or "", t.get("stage"))
-        want = want if want in stages else None
-        out.append({"number": t["number"], "path": t["path"], "add": [want] if want else [], "remove": [n for n in stages if n != want],
-                    "waiting": t["waiting"], "stage": t.get("stage")})
-    return out
 
 
 def item(what: str, wanted: str, since, who: str, do: str, command: str | None = None, open_: str | None = None, **details) -> dict:
@@ -640,8 +611,6 @@ def main() -> int:
     ap.add_argument("--factory", type=Path, default=sf.FACTORY, help="the factory's definition (default: factory/ beside tools/)")
     ap.add_argument(sf.USE_ITS_CODE, dest="use_workspace_code", action="store_true", help=sf.USE_ITS_CODE_HELP)
     ap.add_argument("--json", action="store_true", help="print the JSON this docstring documents")
-    ap.add_argument("--label-plan", dest="label_plan", type=Path, default=None, metavar="LABELS_YML",
-                    help="print, as JSON, the stage label each tracking issue should carry and the stage labels to take off, from these labels")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     try:
@@ -655,14 +624,6 @@ def main() -> int:
     except Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)
         return 2
-    if a.label_plan:
-        try:
-            names = [str(x.get("name")) for x in yaml.safe_load(a.label_plan.read_text()) or [] if isinstance(x, dict)]
-        except (OSError, yaml.YAMLError) as e:
-            print(f"REFUSED: the labels file could not be read ({e})", file=sys.stderr)
-            return 2
-        print(json.dumps(label_plan(w, names), indent=1))
-        return 0
     print(json.dumps(w, indent=1) if a.json else in_words(w), end="" if not a.json else "\n")
     return 0
 

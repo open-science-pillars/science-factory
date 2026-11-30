@@ -214,13 +214,6 @@ def selftest() -> int:
               and w["tracking_issues"] == [{"workspace": str(xw.resolve()), "path": "explorations/X1", "number": 14,
                                             "url": "https://github.com/example-org/example-studies/issues/14", "waiting": True,
                                             "kind": "exploration", "stage": "so-what"}])
-        names = [str(x_["name"]) for x_ in yaml.safe_load((HERE.parent / ".github" / "labels.yml").read_text())]
-        plan_ = label_plan(w, names)
-        check("the tracking workflow's plan gives each tracking issue the label of its stage, made from .github/labels.yml, and takes the other "
-              "stage labels off", plan_[0]["number"] == 14 and plan_[0]["add"] == ["stage: so what"] and "stage: lock" in plan_[0]["remove"]
-              and "stage: so what" not in plan_[0]["remove"] and stage_label("study", "close") == "stage: closed"
-              and stage_label("exploration", "revise-or-end") == "stage: explore" and stage_label("study", "cannot be read: x") is None
-              and label_plan(w, [n for n in names if n != "stage: so what"])[0]["add"] == [])
         lead = sf.sha_file(x.d / "lead.json")
         explore.cmd_so_what(x, XA(by=person, answer="try-instead", direction="look at the low end of the record", read_lead=lead, local_practice=True))
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"]]

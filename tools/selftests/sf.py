@@ -1478,7 +1478,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
               and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
                   cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
         cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
-        check("an actor `platform:<host>` writes nothing but a merged act, a verification and the opening workflow's opening", "records three things only" in _refusal(
+        check("an actor `platform:<host>` writes nothing but a merged act and a verification", "records two things only" in _refusal(
             cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
 
         # ---- the lock as a pull request, checked with git alone
