@@ -6,8 +6,7 @@ def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
     """The self-tests' way to write a STAC description from the shape the fresh-data tool reads one into (subject, items with
     id, start and end or time or date, site, region, series, release, count, lat and lon; files by name and sha256; releases):
     a Collection and one Item file each. Each Item's assets are the files `assets` gives for its id (`"*"` for every Item), by
-    checksum, and the `files` the shape lists, by the sha256 written there. Not validated: what `fresh_data.py describe`
-    writes is validated where it is written, and a self-test run without pystac reads STAC all the same. Not part of the tool;
+    checksum, and the `files` the shape lists, by the sha256 written there. Not part of the tool;
     returns the Collection's path."""
     out_dir = Path(out_dir)
     item_dir = out_dir / "items"
@@ -36,7 +35,7 @@ def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
            "sf:subject": meta.get("subject") or {}}
     if meta.get("releases"):
         col["sf:releases"] = meta["releases"]
-    return write_description(out_dir, col, items, ndjson=False, validate=False)["collection"]
+    return write_description(out_dir, col, items, ndjson=False)["collection"]
 
 
 PYARROW_TYPES = """# /// script
@@ -106,20 +105,12 @@ def selftest() -> int:
         items = [make_item(f"toy-2025-{m:02d}", "toy-gauges", dt.date(2025, m, 1), dt.date(2025, m, 10), files[m - 1], tmp / "cat" / "items",
                            [-90.0 - m, 30.0 + m, -90.0 - m, 30.0 + m], "none", {"sf:count": 10}) for m in range(1, 4)]
         got = write_description(tmp / "cat", col, items)
-        check("a Collection and its Items, one for each file, with File Info checksums and sizes, are written as static JSON and "
-              "validate against the STAC schemas shipped in pystac, nothing fetched", got["items"] == 3 and not got["ndjson"]
-              and "no schema was fetched" in str(got["validated"]) and (tmp / "cat" / "items" / "toy-2025-02.json").is_file())
+        check("a Collection and its Items, one for each file, with File Info checksums and sizes, are written as static JSON",
+              got["items"] == 3 and not got["ndjson"] and (tmp / "cat" / "items" / "toy-2025-02.json").is_file())
         desc = read_description(tmp / "cat" / "collection.json")
         a0 = assets_of(desc["items"][0])["data"]
         check("an asset's checksum is the sha256 of its file, as a sha2-256 multihash, and its href is relative",
               a0["sha256"] == sha_file(files[0]) and not str(a0["href"]).startswith("/") and a0["size"] == files[0].stat().st_size)
-        bad = json.loads(json.dumps(items[0]))
-        bad["properties"].pop("start_datetime")
-        check("an Item with no datetime and no start is refused by the schema", validate_objects([bad])["problems"])
-        unknown = json.loads(json.dumps(items[0]))
-        unknown["stac_extensions"] = ["https://example.invalid/schema.json"]
-        check("an extension whose schema is not shipped is said to be not validated, and nothing is fetched",
-              any("not validated" in q for q in validate_objects([unknown])["problems"]))
         check("writing over a folder that holds files is refused", "already holds files" in refused(write_description, tmp / "cat", col, items))
         many = write_description(tmp / "nd", col, json.loads(json.dumps(items)), ndjson=True)
         nd = read_description(tmp / "nd" / "collection.json")

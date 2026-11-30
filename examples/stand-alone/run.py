@@ -559,8 +559,8 @@ def main() -> int:
                     "--stac", work / "gauge-stac")
         item = json.loads((work / "gauge-stac" / "items" / "2025.json").read_text())
         step("the data is described as STAC from its date and position columns only: a Collection, one Item for each file with its start "
-             "and end, its place, and its file by checksum and size, validated against the schemas shipped with pystac",
-             "STAC description written" in said and "no schema was fetched" in said and item["geometry"]["type"] == "Point"
+             "and end, its place, and its file by checksum and size",
+             "STAC description written" in said and item["geometry"]["type"] == "Point"
              and item["properties"]["start_datetime"] == "2025-01-01T00:00:00Z"
              and item["assets"]["data"]["file:checksum"] == "1220" + hashlib.sha256((held / "2025.parquet").read_bytes()).hexdigest()
              and "stage" not in (work / "gauge-stac" / "items" / "2025.json").read_text())

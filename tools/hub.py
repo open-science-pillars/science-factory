@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
 """hub: one view across the study repositories of a group that shares one factory.
 

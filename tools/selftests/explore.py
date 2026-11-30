@@ -570,7 +570,7 @@ def selftest() -> int:
         st_items = [st_.make_item(n, "a-b", d0, d1, f, stdir / "cat" / "items", None, "global", {"sf:count": c})
                     for n, d0, d1, f, c in (("first", dt.date(2024, 1, 15), dt.date(2024, 12, 15), w24, 12),
                                             ("second", dt.date(2025, 6, 15), dt.date(2025, 12, 15), l25, 7))]
-        st_.write_description(stdir / "cat", stcol, st_items, validate=False)  # validated where it is written for real, by fresh_data.py
+        st_.write_description(stdir / "cat", stcol, st_items)
         sprop = tmp / "proposals" / "stac-later.yaml"
         quiet(fdt.cmd_propose, fdt.A(metadata=str(stdir / "cat" / "collection.json"), kind="later-period", from_="2025-04-28", what="w", why="y",
                                     unfair="u", studies=str(work / "studies"), out=str(sprop)))

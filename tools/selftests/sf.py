@@ -882,7 +882,7 @@ def _selftest_stac_release(tmp: Path, check) -> None:
            "sf:subject": {"record": "toy-monthly"},
            "sf:releases": [{"name": "next-update", "cadence": "monthly", "after": "2026-07-31"}]}
     items = [st.make_item("toy-2026-h1", "toy-monthly", dt.date(2026, 1, 1), dt.date(2026, 7, 31), csv, cat / "items", None, "global", {"sf:count": 7})]
-    st.write_description(cat, col, items, validate=False)  # validated where it is written for real (fresh_data.py describe)
+    st.write_description(cat, col, items)
     prop = tmp / "proposals" / "stac-release.yaml"
     fd.cmd_propose(fd.A(metadata=str(cat / "collection.json"), kind="next-release", release="next-update", periods=3, what="the next three months",
                         why="they come after every month explored", unfair="a reprocessing of the old months", studies=str(studies), out=str(prop)))

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
 """factory_server: the factory, reached from Claude by a scientist's plain words.
 

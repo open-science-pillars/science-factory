@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
 """fresh_data: the fresh data for a confirming study, proposed from metadata only.
 
@@ -111,7 +111,7 @@ def _fence():
 
 
 def _stac():
-    """tools/stac.py, by its path: STAC descriptions read, written, validated and queried."""
+    """tools/stac.py, by its path: STAC descriptions read, written and queried."""
     return neighbour("stac")
 
 
@@ -695,7 +695,7 @@ def cmd_describe(a) -> None:
     read_metadata(done["collection"])  # what it wrote is a description the proposing step accepts
     print(f"STAC description written: {done['collection']}: the collection `{cid}`, {done['items']} Item(s)"
           + (f" for {len(names)} series ({', '.join(sorted(names))})" if names else "") + f", {first} to {last}"
-          + (" as one NDJSON file" if done["ndjson"] else " as one file each") + f", each asset by sha256 and size; validated with {done['validated']}"
+          + (" as one NDJSON file" if done["ndjson"] else " as one file each") + f", each asset by sha256 and size"
           + (f"; release `{a.release}` declared, {a.cadence}, after {last}" if a.release else ""))
 
 

@@ -12,19 +12,8 @@ class A:
 
 
 def describe_here(**k) -> Path:
-    """`describe --stac`, as another tool's self-test runs it in that tool's own environment: where pystac is not installed
-    there (the study tool's, the exploring tool's), what it writes is not validated, as tools/stac.py's `write_description`
-    writes it when asked not to; this tool's own self-test validates what describe writes. Returns the Collection's path.
-    Not part of the tool."""
-    st, kept = _stac(), _stac().validate_objects
-    try:
-        import pystac  # noqa: F401
-    except ImportError:
-        st.validate_objects = lambda objs: {"problems": [], "how": "not validated (a self-test run where pystac is not installed)"}
-    try:
-        cmd_describe(A(**k))
-    finally:
-        st.validate_objects = kept
+    """`describe --stac`, as another tool's self-test runs it. Returns the Collection's path. Not part of the tool."""
+    cmd_describe(A(**k))
     return Path(k["stac"]) / "collection.json"
 
 

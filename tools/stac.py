@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
 """stac: data described as STAC, for the fresh-data tool and the fence.
 
@@ -10,9 +10,8 @@ STAC (the SpatioTemporal Asset Catalog, an OGC Community Standard, core
 static: JSON files (a Collection, and its Items as files or as one NDJSON
 file) that live in git and read in a pull request's diff. Each asset of an Item carries its checksum and size
 (the File Info extension, `file:checksum` as a sha2-256 multihash, and
-`file:size`). This file reads such descriptions, writes them, validates
-them against the STAC JSON schemas that ship inside the pystac package (no
-schema is fetched: one that is not there is said to be not validated),
+`file:size`). This file reads such descriptions, writes them, checks that
+what it wrote reads back as a description the proposing step accepts,
 queries them (a collection, a time after a cut-off or inside a window, a
 bounding box), and reads the date column of a Parquet file for the fence.
 Nothing here goes to the network: a live STAC API and the stac-geoparquet
@@ -31,8 +30,9 @@ Fields of this factory, beside the STAC fields: on a Collection,
 `sf:release`. They are plain additional fields, not a STAC extension with a
 schema of its own.
 
-A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. Validation runs inside
-`fresh_data.py describe`, and a search inside a proposal.
+A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. A description is written
+by `fresh_data.py describe`, and searched inside a proposal. Validation against the STAC JSON schemas shipped in
+pystac was removed at definition 0.42.0.
 
 Usage: stac.py selftest
 """
@@ -418,10 +418,10 @@ def make_item(item_id: str, collection: str, first: dt.date, last: dt.date, asse
     return it
 
 
-def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool | None = None, validate: bool = True) -> dict:
+def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool | None = None) -> dict:
     """Write a static description: collection.json, and the Items as items/<id>.json or as items.ndjson. Each Item links to its
-    collection and the root; the Collection links to each Item file, or to the NDJSON file with rel `items`. Validated before
-    anything is written. Returns {"collection", "items", "ndjson", "validated"}."""
+    collection and the root; the Collection links to each Item file, or to the NDJSON file with rel `items`. Returns
+    {"collection", "items", "ndjson", "sha256"}."""
     out_dir = Path(os.path.abspath(out_dir))
     if out_dir.exists() and any(out_dir.iterdir()):
         raise Refused(f"{out_dir} already holds files: a description is written into a new folder and never over one")
@@ -437,9 +437,6 @@ def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool
                              "title": "the Items, one on each line (NDJSON is not a form of STAC core)"})
     else:
         col["links"] += [{"rel": "item", "href": f"./items/{it['id']}.json", "type": "application/geo+json"} for it in items]
-    found = validate_objects([col] + items) if validate else {"problems": [], "how": "not validated (asked not to, by a self-test that only reads)"}
-    if found["problems"]:
-        raise Refused("the description is not valid STAC, and nothing was written: " + "; ".join(found["problems"][:4]))
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "collection.json").write_text(json.dumps(col, indent=1) + "\n")
     if many:
@@ -451,7 +448,7 @@ def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool
         for it in items:
             (out_dir / "items" / f"{it['id']}.json").write_text(json.dumps(it, indent=1) + "\n")
     back = read_description(out_dir / "collection.json")
-    return {"collection": out_dir / "collection.json", "items": len(back["items"]), "ndjson": many, "validated": found["how"],
+    return {"collection": out_dir / "collection.json", "items": len(back["items"]), "ndjson": many,
             "sha256": back["sha256"]}
 
 
@@ -460,55 +457,6 @@ def rebase_assets(items: list, from_dir: Path, to_dir: Path) -> None:
     for it in items:
         for a in (it.get("assets") or {}).values():
             a["href"] = os.path.relpath(Path(os.path.normpath(from_dir / a["href"])), to_dir)
-
-
-# ---- validation, with the schemas pystac ships and nothing fetched -------------------------------------------------------
-def validate_objects(objs: list) -> dict:
-    """Validate STAC objects (Catalogs, Collections, Items as dicts) against the STAC 1.1.0 JSON schemas and the File Info
-    v2.1.0 schema shipped inside the pystac package, and read each with pystac. No schema is fetched: one that is not shipped
-    there makes the object `not validated`, and that is said. {"problems", "how"}."""
-    try:
-        import importlib.resources
-        import jsonschema
-        import pystac
-        import referencing
-        from pystac.validation.local_validator import get_local_schema_cache
-    except ImportError as e:
-        return {"problems": [f"not validated: the validation packages are not installed here ({e.name})"], "how": None}
-    store = dict(get_local_schema_cache())
-    ext = importlib.resources.files("pystac.extensions") / "json-schema" / "file" / "v2.1.0.json"
-    store[FILE_EXT] = json.loads(ext.read_text())
-
-    def retrieve(uri):
-        key = uri.rstrip("#")
-        if key in store:
-            return referencing.Resource.from_contents(store[key], default_specification=referencing.jsonschema.DRAFT7)
-        raise referencing.exceptions.NoSuchResource(ref=uri)
-    registry = referencing.Registry(retrieve=retrieve)
-    problems = []
-    for o in objs:
-        kind = {"Feature": "item", "Collection": "collection", "Catalog": "catalog"}.get(o.get("type"))
-        if kind is None:
-            problems.append(f"`{o.get('id')}` is not a STAC Item, Collection or Catalog")
-            continue
-        core = f"https://schemas.stacspec.org/v{STAC_VERSION}/{kind}-spec/json-schema/{kind}.json"
-        for uri in [core] + list(o.get("stac_extensions") or []):
-            if uri.rstrip("#") not in store:
-                problems.append(f"not validated: `{o.get('id')}` names the schema {uri}, which pystac does not ship and is not fetched here")
-                continue
-            v = jsonschema.Draft7Validator(store[uri.rstrip("#")], registry=registry)
-            try:
-                errs = sorted(v.iter_errors(o), key=lambda e: list(e.path))
-            except referencing.exceptions.Unresolvable as e:
-                problems.append(f"not validated: `{o.get('id')}`: a schema refers to {e}, which is not shipped and is not fetched")
-                continue
-            problems += [f"`{o.get('id')}` against {uri.rsplit('/', 3)[-3]}: {e.message[:200]}" for e in errs[:3]]
-        try:
-            {"item": pystac.Item, "collection": pystac.Collection, "catalog": pystac.Catalog}[kind].from_dict(json.loads(json.dumps(o)), migrate=False)
-        except Exception as e:  # noqa: BLE001  pystac's errors are many kinds
-            problems.append(f"`{o.get('id')}` is not read by pystac: {type(e).__name__}: {str(e)[:200]}")
-    return {"problems": problems, "how": f"the STAC {STAC_VERSION} and File Info v2.1.0 JSON schemas shipped in pystac {pystac.__version__}, "
-                                         "and pystac's own reading; no schema was fetched"}
 
 
 # ---- well-known binary, for the fence's reading of a geometry column ------------------------------------------------
