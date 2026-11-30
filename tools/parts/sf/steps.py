@@ -235,7 +235,7 @@ def step_window_problems(study: Study, plan: dict) -> list:
     return out
 
 
-def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
+def run_argv(study: Study, plan: dict, argv: list, passes=(), network: bool = False) -> int:
     """Run one command of the plan the way a look is run (tools/fence.py): in a scratch copy of the study, with an
     interpreter prepared beforehand, an environment the tool builds (a fixed short list and the names the plan
     step lists under `passes_environment`), the kernel fence where the machine has one, and nothing left running
@@ -243,7 +243,8 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
     folder of a bound Python file it may list, not read, A7-02) and the system's folders; it can write its scratch copy.
     It is never shown the study log, the notes or the verdicts, and it cannot read the tools: a plan naming a file of
     the tools fails its check and is not run. What it wrote is brought back into the study afterwards, except a change
-    to a file the tool keeps, which fails the run. There is no input to read."""
+    to a file the tool keeps, which fails the run. There is no input to read. `network`: whether it may reach the network where
+    the kernel fence can deny it (Seatbelt); the opening's fetch alone asks for it."""
     try:
         launcher, script = launch(argv)
         if launcher is None:
@@ -277,7 +278,8 @@ def run_argv(study: Study, plan: dict, argv: list, passes=()) -> int:
         read = [*ready.read, *bound]
         never = [str(p) for p in (study.log, TOOL, TOOL.parent) if not any(Path(p).resolve().is_relative_to(Path(r).resolve()) for r in read)]
         try:
-            ran = ready.run(words, work, also_read=bound, also_list=listed, never_read=never, never_write=[str(study.d)], inherit=True)
+            ran = ready.run(words, work, also_read=bound, also_list=listed, never_read=never, never_write=[str(study.d)], inherit=True,
+                            network=network)
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127

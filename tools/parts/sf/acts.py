@@ -13,6 +13,7 @@ LOCAL = "local"                 # local mode: the act was made on this machine b
 CONFIRMED_HERE = "confirmed on this machine"  # the ledger holds the act's entry; it claims nothing about anyone else verifying
 CONFIRMED_NO_KERNEL = "confirmed on this machine; the agent's sandbox is not enforced by the kernel here"
 LOCAL_CONFIRMED = (CONFIRMED_HERE, CONFIRMED_NO_KERNEL)
+SANDBOX_NAMES = {"landlock": "Landlock (Linux)", "seatbelt": "Seatbelt (macOS)"}  # the kernel backend a ledger entry names
 NOT_IN_LEDGER = "not in this machine's ledger"  # a local act the ledger does not hold: it counts for nothing
 REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
 PLATFORM_CALL = None  # a stand-in for the harness's own call to the platform. Only a self-test sets it, inside its own process:
@@ -117,7 +118,9 @@ def local_answer(study, e: dict, factory=None) -> dict:
     entry = next((x for x in entries if x.get("study") == study.d.name and x.get("act") == e["kind"]
                   and x.get("event") == {"seq": e["seq"], "hash": e["hash"]}), None)
     standing = NOT_IN_LEDGER if entry is None else CONFIRMED_HERE if (entry.get("guard") or {}).get("backend") else CONFIRMED_NO_KERNEL
+    kept_by = (((entry or {}).get("guard") or {}).get("backend") or None)
     return {"local": True, "of": {"seq": e["seq"], "hash": e["hash"]}, "result": standing, "standing": standing, "ledger": str(path), "entry": entry,
+            "sandbox": SANDBOX_NAMES.get(kept_by, kept_by) if kept_by else None,
             "problems": ([broken] if broken else []) + ([] if entry else [f"the ledger ({path}) holds no entry for this act"])}
 
 
@@ -154,7 +157,7 @@ def record_local_act(study, a, kind: str, data: dict, factory=None) -> dict:
         entry["hash"] = sha_text(json.dumps(entry, sort_keys=True))
         f.write(json.dumps(entry, sort_keys=True) + "\n")
     print(f"recorded on this machine in {path.name}: standing `{CONFIRMED_HERE if guard['backend'] else CONFIRMED_NO_KERNEL}`. "
-          + ("" if guard["backend"] else fence.NO_KERNEL_GUARD + ". ")
+          + (f"The agent's sandbox here is the kernel's: {SANDBOX_NAMES[guard['backend']]}. " if guard["backend"] else fence.NO_KERNEL_GUARD + ". ")
           + f"To show when it was made, post this checksum anywhere that keeps dates (a remote, OSF): {entry['hash']}")
     return e
 
@@ -1648,7 +1651,7 @@ def cmd_open_held_out(study: Study, a) -> None:
     data, rp = study.path(data_rel), study.path(spec["receipt"])
     passes = spec.get("passes_environment") or ()
     mark = len(RUNS)
-    fetch_exit = run_argv(study, plan, spec["fetch"], passes)
+    fetch_exit = run_argv(study, plan, spec["fetch"], passes, network=True)  # the one command a kernel fence lets reach the network
     after = study.listing()
     fetch_wrote = sorted(k for k, v in after.items() if before.get(k) != v)  # new or changed during the fetch
     rel = (study.last("lock.recorded") or {}).get("data", {}).get("release")
