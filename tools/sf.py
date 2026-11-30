@@ -795,7 +795,7 @@ def cmd_close(study: Study, a) -> None:
         if LATE_EXITS[a.outcome] == "signed" or (a.outcome == "practice-ended" and sig["data"]["decision"] == "signed"):
             rep = check_log(study, getattr(a, "anchor", None))
             want = AWAITING if a.outcome == "awaiting-verification" else SIGNED if a.outcome in SIGNED_FINDINGS else PRACTICE_SIGNED
-            if rep["status"] != want and not (a.outcome == "system-trial-accepted" and rep["status"] == SIGNED):
+            if rep["status"] != want and not (a.outcome == "system-trial-accepted" and rep["status"] in (SIGNED, LOCAL_SIGNED)):
                 raise Refused(f"`{a.outcome}` needs a study whose log check still says it is signed; this one says: "
                               f"{rep['status']}" + ("".join("; " + x for x in rep["problems"][:3])))
         if a.outcome == "system-trial-accepted":
@@ -808,6 +808,10 @@ def cmd_close(study: Study, a) -> None:
                 raise Refused(f"the system trial's verdict is `{verdict['data'].get('verdict')}`, not `right`: a trial is accepted "
                               "only when the factory was right. Record the steward's decision as declined and close as "
                               "system-trial-declined; a new trial is a new study")
+            if rep["status"] == LOCAL_SIGNED:  # local mode: both acts confirmed on this machine, labelled so
+                study.append(a.by, "study.closed", {"outcome": a.outcome, "cite": a.cite, "comment": a.comment, "local": True})
+                print(f"closed: {a.outcome} (local: both acts confirmed on this machine, nobody else verified them)")
+                return
     else:
         raise Refused(f"the outcome is one of {EARLY_EXITS + tuple(LATE_EXITS)}")
     study.append(a.by, "study.closed", {"outcome": a.outcome, "cite": a.cite, "comment": a.comment})

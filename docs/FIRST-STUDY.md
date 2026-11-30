@@ -176,7 +176,7 @@ On one machine there is no App, CODEOWNERS, token or second person. What changes
 - **The opening** needs no token: `sf open-held-out --study $W --by agent:coordinating --model $M`.
 - **The finding's first line** must be, word for word, `LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has verified them.`
 - **The signature**, by the person: `uv run tools/sf.py signature --study studies/TRIAL-1 --by human:YOUR-ID --decision signed --local`; then the verdict as in block 4.
-- **The close.** A study of your own closes as `finding-signed`, marked local. A system trial cannot yet close as `system-trial-accepted` in local mode: at 0.43.0 the close wants a log check that says signed on GitHub and refuses the local one, even with a `right` verdict.
+- **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted --anchor $LOCK --anchor $OPEN`, which needs no token and is marked local too.
 
 ## A study of your own: the fresh data proposed
 

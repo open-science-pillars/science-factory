@@ -305,8 +305,33 @@ def _selftest_local(tmp: Path, check) -> None:
               and "on this machine" in stage_of(study, lf)["in_plain_words"][1]
               and _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted, factory=str(lf))) == ""
               and study.last("study.closed")["data"].get("local") is True)
+        # a system trial in local mode: both acts confirmed on this machine, the sealed answer right, it closes as accepted, marked local
+        trial_plan = json.loads(json.dumps(PLAN))
+        trial_plan.update(study_kind="system_trial")
+        trial_plan["data"]["held_out"]["pair"] = "a blind test case"
+        trial = _fresh(ws / "studies", "LOCAL-TRIAL", plan=trial_plan)
+        cmd_test(trial, A(what="known-answers", by="agent:analysis"))
+        cmd_test(trial, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(trial, A(by="agent:coordinating", factory=str(lf)))
+        cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
+        cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        cmd_review(trial, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
+        tposted = _posted(trial)
+        cmd_request_signature(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
+        cmd_signature(trial, A(by=person, decision="signed", anchor=tposted, comment=None, local=True, evidence=None, factory=str(lf)))
+        tclose = A(by="agent:coordinating", outcome="system-trial-accepted", cite=None, comment=None, anchor=tposted, factory=str(lf))
+        no_verdict = _refusal(cmd_close, trial, tclose)
+        trial.append(person, "trial.verdict", {"verdict": "right", "data_sha": trial.last("opening.finished")["data"]["data_sha"]})
+        accepted = _refusal(cmd_close, trial, tclose)
+        check("local mode: a system trial whose lock and signature were confirmed on this machine, and whose sealed answer was right, closes "
+              "as `system-trial-accepted`, marked local (and not before its verdict)",
+              "verdict" in no_verdict and accepted == "" and trial.last("study.closed")["data"].get("outcome") == "system-trial-accepted"
+              and trial.last("study.closed")["data"].get("local") is True)
         text = ledger.read_text().splitlines()
-        ledger.write_text("\n".join(text[:-1] + [text[-1].replace(person, "human:someone-else")]) + "\n")
+        signed_at = study.last("signature.recorded")["hash"]
+        ledger.write_text("\n".join(ln.replace(person, "human:someone-else") if json.loads(ln)["event"]["hash"] == signed_at else ln
+                                    for ln in text) + "\n")
         check("local mode: a ledger edited by hand breaks its chain, and the act it names no longer stands",
               stage_of(study, lf)["acts"]["signature"]["standing"] == NOT_IN_LEDGER)
     finally:
