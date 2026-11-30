@@ -205,6 +205,8 @@ def local_factory(tmp: Path) -> Path:
 
 def _selftest_local(tmp: Path, check) -> None:
     """Local mode: the acts made on this machine, by a process that can write the ledger, which the agent's sandbox cannot."""
+    import contextlib
+    import io
     lf = local_factory(tmp)
     ws = tmp / "ws"
     (ws / "studies").mkdir(parents=True)
@@ -295,7 +297,15 @@ def _selftest_local(tmp: Path, check) -> None:
         (tmp / "local-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         posted = _posted(study)
-        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+        first = said.getvalue().splitlines()[0]
+        check("local mode: the signature request's first line says the person signs on this machine, and speaks of no pull request",
+              "pull request" not in first and "on this machine" in first and "Nothing is signed" in first)
+        check("local mode: status names the five standings an act can have, `told the agent` and `confirmed on this machine` among them",
+              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, "
+                                                                  "people not verified; verified; confirmed on this machine."))
         cmd_signature(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
         rep = check_log(study, posted, factory=lf)
         check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
@@ -305,8 +315,88 @@ def _selftest_local(tmp: Path, check) -> None:
               and "on this machine" in stage_of(study, lf)["in_plain_words"][1]
               and _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted, factory=str(lf))) == ""
               and study.last("study.closed")["data"].get("local") is True)
+        # a system trial in local mode: both acts confirmed on this machine, the sealed answer right, it closes as accepted, marked local
+        trial_plan = json.loads(json.dumps(PLAN))
+        trial_plan.update(study_kind="system_trial", question="In the blind test case, is the gain that was put in within five percent of one?")
+        trial_plan["data"]["held_out"]["pair"] = "a blind test case"
+        trial = _fresh(ws / "studies", "LOCAL-TRIAL", plan=trial_plan)
+        cmd_test(trial, A(what="known-answers", by="agent:analysis"))
+        cmd_test(trial, A(what="working-data", by="agent:analysis"))
+        guide = dict(asked=["What difference would matter to you?=The sealed answer, exactly: this is a system trial."], factory=str(lf))
+        long_why = ("The known-answer tests, the working data and the rehearsal of the opening path all passed on exactly this plan "
+                    "and this code, with nothing left open.")
+        too_long = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why=long_why, **guide))
+        counted = re.search(r"it takes (\d+) words, and may take 150; `--why` takes (\d+) of them: say it in (\d+) or fewer", too_long)
+        check("local mode: a lock request over the thirty seconds' limit is refused with the words it takes, the words it may take, and "
+              "how many words `--why` may have; nothing is written",
+              bool(counted) and int(counted.group(2)) == common.counted_words(long_why)
+              and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "lock-request").exists())
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            fits = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
+        check("local mode: FIRST-STUDY's lock request, its `--why` and its answer word for word, fits the thirty seconds",
+              fits == "" and "lock request written" in said.getvalue())
+        cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
+        cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        cmd_review(trial, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
+        tposted = _posted(trial)
+        cmd_request_signature(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
+        cmd_signature(trial, A(by=person, decision="signed", anchor=tposted, comment=None, local=True, evidence=None, factory=str(lf)))
+        tclose = A(by="agent:coordinating", outcome="system-trial-accepted", cite=None, comment=None, anchor=tposted, factory=str(lf))
+        no_verdict = _refusal(cmd_close, trial, tclose)
+        trial.append(person, "trial.verdict", {"verdict": "right", "data_sha": trial.last("opening.finished")["data"]["data_sha"]})
+        accepted = _refusal(cmd_close, trial, tclose)
+        check("local mode: a system trial whose lock and signature were confirmed on this machine, and whose sealed answer was right, closes "
+              "as `system-trial-accepted`, marked local (and not before its verdict)",
+              "verdict" in no_verdict and accepted == "" and trial.last("study.closed")["data"].get("outcome") == "system-trial-accepted"
+              and trial.last("study.closed")["data"].get("local") is True)
+        # a random set aside in local mode: drawn from a value the local lock made outside the agent's sandbox, kept in the ledger
+        fd = fresh_tool()
+        meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
+            {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
+            for i in range(1, 11) for y in (2030, 2031)]})
+        rp = ws / "studies" / "LOCAL-RANDOM-fresh-data.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the lock", why="many similar sites", unfair="neighbouring sites share weather",
+                            studies=str(ws / "studies"), out=str(rp), kind="random", fraction=0.3))
+        rplan = json.loads(json.dumps(PLAN))
+        rplan["data"]["held_out"]["fresh_data"] = "../LOCAL-RANDOM-fresh-data.yaml"
+        rs = _fresh(ws / "studies", "LOCAL-RANDOM", plan=rplan)
+        cmd_test(rs, A(what="known-answers", by="agent:analysis"))
+        cmd_test(rs, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
+        asked_words = (rs.d / "lock-request" / "EVIDENCE.md").read_text()
+        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+        rlocks = lambda: [json.loads(ln) for ln in ledger.read_text().splitlines()  # noqa: E731
+                          if json.loads(ln)["study"] == "LOCAL-RANDOM" and json.loads(ln)["act"] == "lock.recorded"]
+        first_entry = rlocks()[0]
+        value = str((first_entry.get("random_set_aside") or {}).get("value"))
+        check("local mode: a lock of a plan with a random set aside makes a random value outside the agent's sandbox and keeps it in the "
+              "ledger entry of the lock, and the lock request says the members are drawn from it",
+              bool(re.fullmatch(r"[0-9a-f]{64}", value)) and value not in json.dumps(rs.events())
+              and "a random value the local lock makes on this machine" in asked_words and "merge commit GitHub creates" not in asked_words)
+        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
+        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+        second_entry = rlocks()[-1]
+        check("local mode: a second local lock of the same study is recorded in the ledger, and makes no new value: the draw stays the "
+              "first local lock's, so locking again does not draw again",
+              len(rlocks()) == 2 and (second_entry.get("random_set_aside") or {}).get("value") is None
+              and (second_entry.get("random_set_aside") or {}).get("drawn_from_entry") == first_entry["hash"])
+        cmd_open_held_out(rs, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        drawn = (rs.last("opening.started") or {"data": {}})["data"].get("random_draw") or {}
+        again = fd.draw_at_the_local_lock(fd.load(rp), value, sha_file(rp)) if hasattr(fd, "draw_at_the_local_lock") else {}
+        remarks = " ".join(check_log(rs)["remarks"])
+        check("local mode: the opening draws the random set aside once, from the first local lock's value in the ledger, labelled with the "
+              "lock's standing (`confirmed on this machine`), never practice and not one that could be chosen; it names both locks, and "
+              "anybody can draw the members again from the value it records",
+              drawn.get("members") == again.get("members") and len(drawn.get("members") or []) == 3 and drawn.get("could_be_chosen") is False
+              and "practice" not in drawn and drawn.get("standing") == want and drawn.get("local_value") == value
+              and drawn.get("ledger_entry") == first_entry["hash"] and drawn.get("local_locks_of_this_study") == 2
+              and "confirmed on this machine" in remarks and "could be chosen" not in remarks and "2 local locks" in remarks)
         text = ledger.read_text().splitlines()
-        ledger.write_text("\n".join(text[:-1] + [text[-1].replace(person, "human:someone-else")]) + "\n")
+        signed_at = study.last("signature.recorded")["hash"]
+        ledger.write_text("\n".join(ln.replace(person, "human:someone-else") if json.loads(ln)["event"]["hash"] == signed_at else ln
+                                    for ln in text) + "\n")
         check("local mode: a ledger edited by hand breaks its chain, and the act it names no longer stands",
               stage_of(study, lf)["acts"]["signature"]["standing"] == NOT_IN_LEDGER)
     finally:
@@ -3094,6 +3184,10 @@ def selftest() -> int:
           and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
+    people = build_parser().format_help().split("For people")[1].split("For workflows")[0]
+    check("`sf.py --help` lists the person's acts in local mode (`lock --local`, `signature --local`, `void-unread --local`) beside "
+          "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
+                                    for act in ("lock", "signature", "void-unread")))
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fence_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

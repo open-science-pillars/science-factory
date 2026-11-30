@@ -13,6 +13,7 @@ LOCAL = "local"                 # local mode: the act was made on this machine b
 CONFIRMED_HERE = "confirmed on this machine"  # the ledger holds the act's entry; it claims nothing about anyone else verifying
 CONFIRMED_NO_KERNEL = "confirmed on this machine; the agent's sandbox is not enforced by the kernel here"
 LOCAL_CONFIRMED = (CONFIRMED_HERE, CONFIRMED_NO_KERNEL)
+ALL_STANDINGS = (PRACTICE, TOLD, MERGE_FOUND, VERIFIED, CONFIRMED_HERE)  # the five, as docs/WORDS.md and AGENTS.md name them
 SANDBOX_NAMES = {"landlock": "Landlock (Linux)", "seatbelt": "Seatbelt (macOS)"}  # the kernel backend a ledger entry names
 NOT_IN_LEDGER = "not in this machine's ledger"  # a local act the ledger does not hold: it counts for nothing
 REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
@@ -137,9 +138,10 @@ def open_ledger(study, factory=None):
                       "outside the agent's session. Nothing was recorded")
 
 
-def record_local_act(study, a, kind: str, data: dict, factory=None) -> dict:
+def record_local_act(study, a, kind: str, data: dict, factory=None, entry_too=None) -> dict:
     """A lock, a signature or a void made by the person on this machine (local mode): the ledger is opened first, so a command
-    inside the agent's sandbox writes nothing; then the event, then the ledger's entry naming it by sequence and hash."""
+    inside the agent's sandbox writes nothing; then the event, then the ledger's entry naming it by sequence and hash.
+    `entry_too(entries)` gives what else the entry keeps, from the ledger as it stands (a lock's random value)."""
     if not str(a.by).startswith("human:") or str(a.by).lower() in PLACEHOLDER_ACTORS:
         raise Refused(f"`--local` is a person's act, under human:<their id>; {a.by} is not. An agent writes the request and never the act")
     if not local_declared(factory):
@@ -153,13 +155,48 @@ def record_local_act(study, a, kind: str, data: dict, factory=None) -> dict:
         e = study.append(a.by, kind, {**data, "route": LOCAL})
         guard = fence.ledger_guard()
         entry = {"at": now(), "act": kind, "study": study.d.name, "event": {"seq": e["seq"], "hash": e["hash"]}, "by": a.by,
-                 "guard": {"backend": guard["backend"], "version": guard["version"]}, "prev": entries[-1]["hash"] if entries else "genesis"}
+                 "guard": {"backend": guard["backend"], "version": guard["version"]}, "prev": entries[-1]["hash"] if entries else "genesis",
+                 **((entry_too(entries) if entry_too else None) or {})}
         entry["hash"] = sha_text(json.dumps(entry, sort_keys=True))
         f.write(json.dumps(entry, sort_keys=True) + "\n")
     print(f"recorded on this machine in {path.name}: standing `{CONFIRMED_HERE if guard['backend'] else CONFIRMED_NO_KERNEL}`. "
           + (f"The agent's sandbox here is the kernel's: {SANDBOX_NAMES[guard['backend']]}. " if guard["backend"] else fence.NO_KERNEL_GUARD + ". ")
           + f"To show when it was made, post this checksum anywhere that keeps dates (a remote, OSF): {entry['hash']}")
     return e
+
+
+def random_proposal_of(study, plan: dict) -> Path | None:
+    """The proposal of the fresh data where it is a random set aside, or None."""
+    rel = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
+    if rel is None or fresh_tool().load(study.path(rel)).get("kind") != "random":
+        return None
+    return study.path(rel)
+
+
+def local_lock_entries(study, entries: list) -> list:
+    """The ledger's entries of this study's local locks, oldest first."""
+    return [x for x in entries if x.get("study") == study.d.name and x.get("act") == "lock.recorded"]
+
+
+def first_local_value(study, entries: list):
+    """The ledger entry of this study's first local lock that made a random value, or None: the value every draw of its random
+    set aside comes from, so a second local lock does not draw again."""
+    return next((x for x in local_lock_entries(study, entries) if re.fullmatch(r"[0-9a-f]{64}", str((x.get("random_set_aside") or {}).get("value")))), None)
+
+
+def local_random_value(study, plan: dict):
+    """For a local lock, what its ledger entry keeps about a random set aside, as a function of the ledger as it stands: a value
+    made now from the operating system, outside the agent's sandbox, the first time; after that, the entry it is drawn from."""
+    proposal = random_proposal_of(study, plan)
+    if proposal is None:
+        return None
+
+    def kept(entries: list) -> dict:
+        first = first_local_value(study, entries)
+        if first:
+            return {"random_set_aside": {"drawn_from_entry": first["hash"], "proposal_sha256": sha_file(proposal)}}
+        return {"random_set_aside": {"value": secrets.token_hex(32), "proposal_sha256": sha_file(proposal)}}
+    return kept
 
 
 def route_of(event: dict | None) -> str | None:
@@ -837,8 +874,11 @@ def lock_evidence(study: Study, a) -> dict:
         say(f"the fresh data: proposed in {fresh['file']} (sha256 {fresh['sha256'][:16]}), {fresh['proposal']['kind_in_words']}, by "
             f"{fresh['proposal']['proposed']['by']}; on the record beside the studies, {fresh['record']['for_this_subject']} proposal(s) for this subject"
             + (f"; the members of the random set aside are to be drawn at the opening, {fresh['proposal']['rule'].get('k')} of "
-               f"{len((fresh['proposal'].get('draw') or {}).get('drawn_from') or [])}, from the merge commit GitHub creates for this lock "
-               "request and the proposal's checksum: nobody can choose them" if fresh.get("to_be_drawn_at_the_lock") else ""))
+               f"{len((fresh['proposal'].get('draw') or {}).get('drawn_from') or [])}, from "
+               + ("a random value the local lock makes on this machine, outside the agent's sandbox, kept in the acts ledger (a second "
+                  "local lock of this study makes none), " if local_declared(getattr(a, "factory", None)) else
+                  "the merge commit GitHub creates for this lock request ")
+               + "and the proposal's checksum: nobody can choose them" if fresh.get("to_be_drawn_at_the_lock") else ""))
     else:
         say("the fresh data: the plan names no proposal (`data.held_out.fresh_data`), so nothing records who chose it or why")
     say("what is held out, and every change to it this study's log knows:")
@@ -966,11 +1006,17 @@ def recommendation_of(a) -> tuple:
     return a.recommend, " ".join(str(a.why).split()), asked_of(a)
 
 
-def readable_top(lines: list) -> list:
+def readable_top(lines: list, why: str | None = None) -> list:
     """The request's lines, refused when its thirty-second part would not read in thirty seconds (common.top_problems): the agent's
-    `--why` is the part it controls, so the refusal says to shorten it."""
+    `--why` is the part it controls, so the refusal says how many words it takes and how many it may take here."""
     problems = common.top_problems("\n".join(lines))
     if problems:
+        total, mine = common.counted_words(common.thirty_seconds("\n".join(lines))), common.counted_words(why)
+        room = common.THIRTY_SECOND_WORDS - (total - mine)
+        if why is not None and total > common.THIRTY_SECOND_WORDS:
+            problems[0] += (f"; `--why` takes {mine} of them: say it in {room} or fewer" if room >= 3 else
+                            f"; `--why` takes {mine} of them, and the rest already takes {total - mine}: a tool's words are too long here, "
+                            "which is a fault to raise")
         raise Refused("the top of the request would not read in thirty seconds: " + "; ".join(problems)
                       + ". Say `--why` in fewer words; the full reasoning belongs in the record. Nothing was written")
     return lines
@@ -1006,7 +1052,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
         deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
                  "judged by fixed rules.",
         recommend=recommend, why=why,
-        leads_to={"merge": ("Locked on this machine, in the ledger the agent cannot write; " if local else "Locked; ")
+        leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
                            + "the fresh data opens once when it arrives, and you are told the result.",
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
@@ -1036,7 +1082,7 @@ def cmd_request_lock(study: Study, a) -> None:
                     repository=(acts_declared(factory).get("lock") or {}).get("repository"),
                     after_opening=got["data"]["after_opening"])
     manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
-    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory))) + lock_summary(study, got, factory)[2:], manifest)
+    msha, ssha = write_request(study, "lock-request", readable_top(lock_top(study, got, recommend, why, asked, local_declared(factory)), why) + lock_summary(study, got, factory)[2:], manifest)
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
@@ -1070,7 +1116,8 @@ def cmd_lock(study: Study, a) -> None:
                           + ". The agent writes it again (`sf.py request-lock`); nothing was recorded")
         got = lock_evidence(study, a)
         e = record_local_act(study, a, "lock.recorded", {**got["data"], "evidence": None,
-                                                          "lock_request": {"manifest_sha": sha_file(study.d / "lock-request" / "manifest.json")}}, factory)
+                                                          "lock_request": {"manifest_sha": sha_file(study.d / "lock-request" / "manifest.json")}},
+                             factory, local_random_value(study, got["plan"]))
         print(f"The lock: plan and code locked on this machine (local mode). Log fingerprint {e['seq']}:{e['hash']}")
         return
     need_person(a, "the lock")
@@ -1389,12 +1436,14 @@ def judge(plan: dict, receipt_path: Path, data_path: Path, exit_code) -> tuple:
 MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read
 
 
-def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: dict | None) -> dict | None:
+def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: dict | None, factory=None) -> dict | None:
     """The members of a random set aside, drawn now, once, at the opening: from the merge commit GitHub created when the lock
     request was merged, as the platform says in its answer asked at this opening, and the proposal's checksum. Nobody
     working on the question knew that commit before the merge, so nobody could choose the members. A practice lock is typed:
     its draw comes from its own log entry, which whoever typed it could have made again, and is marked as one that could be
-    chosen. A lock the platform did not confirm draws nothing. None when the plan holds out no random set aside."""
+    chosen. A local lock (local mode) draws from the random value the study's first local lock made outside the agent's sandbox
+    and kept in the acts ledger, labelled with that act's standing. A lock the platform did not confirm draws nothing. None when
+    the plan holds out no random set aside."""
     rel = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
     if rel is None or fresh_tool().load(study.path(rel)).get("kind") != "random":
         return None
@@ -1412,6 +1461,23 @@ def random_draw_at_the_opening(study: Study, plan: dict, lock: dict, checked: di
         got = fresh_tool().draw_at_the_lock(fresh["proposal"], merge, fresh["sha256"])
         return {**got, "from": "the merge commit of the lock request, as the platform said when asked at this opening", "could_be_chosen": False,
                 "how_asked": via_words(checked), "stand_in": bool((checked or {}).get("stand_in_for_the_platform"))}
+    if route_of(lock) == LOCAL:
+        entries, _broken = ledger_entries(ledger_file(study, factory))
+        first, standing = first_local_value(study, entries), local_answer(study, lock, factory)["standing"]
+        if standing not in LOCAL_CONFIRMED or first is None:
+            raise Refused("a random set aside in local mode is drawn from the random value the study's first local lock made and kept in "
+                          "the acts ledger, and " + ("the lock is not in this machine's ledger" if standing not in LOCAL_CONFIRMED else
+                                                     "the ledger holds no such value for this study (a lock made by older tools): the "
+                                                     "person locks again on this machine")
+                          + ". Nothing was opened and the opening is not used up")
+        kept = first["random_set_aside"]
+        got = fresh_tool().draw_at_the_local_lock(fresh["proposal"], kept["value"], fresh["sha256"])
+        locks = len(local_lock_entries(study, entries))
+        return {**got, "from": f"the random value the first local lock of this study made on this machine, outside the agent's sandbox, kept "
+                               f"in the acts ledger (entry {first['hash'][:16]}, {first.get('at')})", "could_be_chosen": False,
+                "standing": CONFIRMED_HERE if (first.get("guard") or {}).get("backend") else CONFIRMED_NO_KERNEL,
+                "ledger_entry": first["hash"], "local_locks_of_this_study": locks,
+                **({"proposal_changed_since_that_lock": True} if kept.get("proposal_sha256") != fresh["sha256"] else {})}
     got = fresh_tool().draw_at_the_lock(fresh["proposal"], lock["hash"], fresh["sha256"])
     return {**got, "from": "the practice lock's own log entry (its checksum stands in for a merge commit)", "could_be_chosen": True,
             "practice": "PRACTICE: whoever typed the lock could have typed it again until the members suited them; this draw could be chosen"}
@@ -1565,7 +1631,7 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     wanting, _so_whats = so_what_for_study(study, plan, ev, needs_confirmed=route_of(lock) in (PULL_REQUEST, LOCAL))
     if wanting:
         raise Refused("the held-out data is not opened: " + "; ".join(wanting) + ". Nothing was opened and the opening is not used up")
-    drawn = random_draw_at_the_opening(study, plan, lock, checked if route_of(lock) == PULL_REQUEST else None)
+    drawn = random_draw_at_the_opening(study, plan, lock, checked if route_of(lock) == PULL_REQUEST else None, factory)
     n = len(started) + 1
     prior = earlier_openings(study, plan, spec, ev)
     if drawn:
@@ -1814,7 +1880,7 @@ def cmd_request_void(study: Study, a) -> None:
                "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
                "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
                "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
-    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None)))) + details, manifest)
+    msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
           "a person's approval and merge of the pull request that carries it is the void")

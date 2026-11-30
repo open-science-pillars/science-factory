@@ -128,6 +128,24 @@ def selftest() -> int:
            "local mode: the acts are made on this machine" in lfound and "may be written by others than you" in lfound
            and "Claude Code settings that deny the agent writes to the ledger are not rendered" in lfound and "workflow" not in lfound
            and [f["what"] for f in lgood if f["state"] != "ok"] == ([] if kernel else [neighbour("fence").NO_KERNEL_GUARD, NO_LOOK_FENCE]))
+        cc = yaml.safe_load((lrepo / "factory" / "harnesses" / "local" / "harness.yaml").read_text())["ledger"]["claude_code_settings"]
+        as_rendered = json.loads(json.dumps(cc))
+        as_rendered["permissions"]["deny"] = cc["permissions"]["deny"] + ["Bash(uv run tools/sf.py lock:*)", "Bash(uv run --no-config tools/sf.py lock:*)"]
+        (lrepo / ".claude" / "settings.json").write_text(json.dumps(as_rendered, indent=1) + "\n")
+        rendered_found = in_words(doctor(lrepo, None))
+        weaker = json.loads(json.dumps(as_rendered))
+        weaker["sandbox"]["allowUnsandboxedCommands"] = True
+        (lrepo / ".claude" / "settings.json").write_text(json.dumps(weaker))
+        weaker_found = in_words(doctor(lrepo, None))
+        no_deny = json.loads(json.dumps(as_rendered))
+        no_deny["permissions"]["deny"] = no_deny["permissions"]["deny"][1:]
+        (lrepo / ".claude" / "settings.json").write_text(json.dumps(no_deny))
+        no_deny_found = in_words(doctor(lrepo, None))
+        ok("local mode: the settings as render.py writes them (the harness's, with the person's commands denied beside them) are rendered; a "
+           "sandbox that lets a command out, or a ledger deny rule taken away, is not",
+           "ok: the Claude Code settings deny the agent writes to the ledger's folder" in rendered_found
+           and "settings that deny the agent writes to the ledger are not rendered" in weaker_found
+           and "settings that deny the agent writes to the ledger are not rendered" in no_deny_found)
         ok("local mode: it names the kernel fence of looks and a plan's commands here (Landlock, Seatbelt) or says there is none",
            (f"ok: a look and a plan's command run inside the kernel fence here: {LOOK_FENCES[neighbour('fence').backend()]}" in lfound) if kernel
            else f"MISSING: {NO_LOOK_FENCE}" in lfound)

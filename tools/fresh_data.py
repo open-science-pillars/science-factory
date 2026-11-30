@@ -47,7 +47,11 @@ seed a proposing tool could make (as this one once did) can be drawn again
 and again until the members suit somebody, record or no record. A study
 whose lock is typed (practice) draws from the practice lock's own log
 entry, which whoever typed it could have made again: such a draw could be
-chosen, and the study says so.
+chosen, and the study says so. In local mode the lock is a command the
+person runs outside the agent's sandbox: it makes a random value from the
+operating system and keeps it in the acts ledger, which the agent's sandbox
+cannot write, and the opening draws from the study's first such value, so
+locking again does not draw again.
 
 Commands.
 
@@ -61,8 +65,9 @@ Commands.
             beside the studies
   show      a proposal in plain words
   reveal    draw a random set aside from a merge commit (`--merge-commit`),
-            as the opening drew it, so anybody can check the members; a seed
-            handed in is refused
+            or in local mode from the first local lock's random value
+            (`--local-value`), as the opening drew it, so anybody can check
+            the members; a seed handed in is refused
   check     what a reviewer asks of a proposal: it is on the record, its
             words are written, a random set aside is still to be drawn, and it
             was written before the exploration or study it serves started
@@ -175,7 +180,9 @@ NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; i
                 "(for the built-in gain method, `methods/gain/known_answer_tests.py --passes N`) and compare")
 DRAW = "every item ranked by the sha256 of the seed, a line break and the item's identifier; the first k taken"
 DRAWN_AT = ("the opening, after the lock: the seed is the sha256 of `science-factory random set aside`, the merge commit GitHub created "
-            "for the lock request (as the platform says when asked then) and this proposal's sha256, each on its own line")
+            "for the lock request (as the platform says when asked then) and this proposal's sha256, each on its own line; in local "
+            "mode, of `science-factory random set aside, local lock`, the random value the study's first local lock made outside the "
+            "agent's sandbox (kept in the acts ledger) and this proposal's sha256")
 VARIABILITY = (". Nor does it use the record's own variability: that is a measured value, which a description never holds and a "
                "proposal never reads. Take it from the working data in the method's known-answer tests, at the size counted here")
 
@@ -314,6 +321,23 @@ def draw_at_the_lock(p: dict, merge_commit: str, proposal_sha256: str) -> dict:
     d, rule = p.get("draw") or {}, p.get("rule") or {}
     seed = seed_at_the_lock(merge_commit, proposal_sha256)
     return {"seed": seed, "merge_commit": merge_commit, "proposal_sha256": proposal_sha256, "k": int(rule.get("k") or 0),
+            "of": len(d.get("drawn_from") or []), "members": draw(seed, list(d.get("drawn_from") or []), int(rule.get("k") or 0))}
+
+
+def seed_at_the_local_lock(value: str, proposal_sha256: str) -> str:
+    """The seed of a random set aside in local mode: from the random value the first local lock of the study made outside the
+    agent's sandbox, kept in the acts ledger, and the proposal, nothing else; apart from a merge commit's seed by its first line."""
+    if not re.fullmatch(r"[0-9a-f]{64}", str(value)) or not re.fullmatch(r"[0-9a-f]{64}", str(proposal_sha256)):
+        raise Refused("a random set aside in local mode is drawn from the local lock's random value (64 hexadecimal digits, kept in "
+                      "the acts ledger) and the proposal's sha256")
+    return sha_bytes(f"science-factory random set aside, local lock\n{value}\n{proposal_sha256}".encode())
+
+
+def draw_at_the_local_lock(p: dict, value: str, proposal_sha256: str) -> dict:
+    """The members of a random set aside in local mode, drawn from the first local lock's random value: {seed, members, k, of}."""
+    d, rule = p.get("draw") or {}, p.get("rule") or {}
+    seed = seed_at_the_local_lock(value, proposal_sha256)
+    return {"seed": seed, "local_value": value, "proposal_sha256": proposal_sha256, "k": int(rule.get("k") or 0),
             "of": len(d.get("drawn_from") or []), "members": draw(seed, list(d.get("drawn_from") or []), int(rule.get("k") or 0))}
 
 
@@ -851,7 +875,7 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                   f"items this proposal names, at {rule.get('drawn_at') or DRAWN_AT}. {rule.get('method')}. No seed exists before the lock "
                   "request is merged, so nobody can draw again until the members suit them; the opening records the commit, the seed and the "
                   "members, and anybody can draw again from them (`uv run tools/fresh_data.py reveal --proposal <this proposal> "
-                  "--merge-commit <the commit>`). A practice lock is typed, not merged: its draw comes from its own log entry, which whoever "
+                  "--merge-commit <the commit>`, or in local mode `--local-value <the value>`). A practice lock is typed, not merged: its draw comes from its own log entry, which whoever "
                   "typed it could have made again, so a practice study's draw could be chosen, and it says so."]
     if record is not None:
         lines += ["", f"**On the record.** " + ("This proposal is on the record beside the studies, byte for byte" if record.get("on_record")
@@ -874,10 +898,15 @@ def cmd_reveal(a) -> None:
     found = problems(a.proposal)
     if found:
         raise Refused("; ".join(found))
-    if not getattr(a, "merge_commit", None):
+    commit, value = getattr(a, "merge_commit", None), getattr(a, "local_value", None)
+    if commit and value:
+        raise Refused("give one of `--merge-commit` (GitHub) and `--local-value` (local mode): a set aside is drawn from one of them")
+    if not commit and not value:
         raise Refused("the members are drawn at the lock: give `--merge-commit` (the commit GitHub created when the lock request was "
-                      "merged, which the opening records) to draw them as the opening did")
-    got = draw_at_the_lock(p, a.merge_commit.strip().lower(), sha_file(Path(a.proposal)))
+                      "merged, which the opening records), or in local mode `--local-value` (the random value the first local lock "
+                      "made, which the opening records), to draw them as the opening did")
+    got = (draw_at_the_lock(p, commit.strip().lower(), sha_file(Path(a.proposal))) if commit else
+           draw_at_the_local_lock(p, value.strip().lower(), sha_file(Path(a.proposal))))
     print(json.dumps(got, indent=1))
 
 
@@ -971,6 +1000,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reveal", allow_abbrev=False, help="draw a random set aside from the lock's merge commit, as the opening drew it")
     p.add_argument("--proposal", required=True)
     p.add_argument("--merge-commit", dest="merge_commit", default=None, help="the commit GitHub created when the lock request was merged")
+    p.add_argument("--local-value", dest="local_value", default=None, help="in local mode: the random value the first local lock made, "
+                                                                           "which the opening records")
     p.set_defaults(fn=cmd_reveal)
     p = sub.add_parser("check", allow_abbrev=False, help="what a reviewer asks of a proposal")
     p.add_argument("--proposal", required=True)

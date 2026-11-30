@@ -1285,7 +1285,14 @@ def selftest() -> int:
         ok("a key that is not a question's is still refused", "may have `options`" in said(
             cmd_ask_so_what, sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json"))))
         qf.write_text(yaml.safe_dump({**asked_q, "options": ["test the gain on next year's data", "look at the low-stage readings first"]}))
-        quiet(cmd_ask_so_what, sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json")))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            cmd_ask_so_what(sw, A(by="agent:tester-coordinating", file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json")))
+        asked_text = (sw.d / "so-what" / "QUESTION-001.md").read_text()
+        ok("where the so what is told to the agent, the question and the tool's message say the agent records the person's words and "
+           "never chooses the answer, and neither says no agent records it",
+           "no agent records" not in printed.getvalue() and "no agent records" not in asked_text
+           and "explore.py told-the-agent" in printed.getvalue() and "records it in their words" in asked_text)
         ok("an agent drafts the question for the person: what the lead shows, why it might matter, what would make it unremarkable",
            (sw.d / "so-what" / "QUESTION-001.md").is_file() and "What would make it unremarkable" in (sw.d / "so-what" / "QUESTION-001.md").read_text()
            and last(sw.events(), "so-what.asked")["actor"] == "agent:tester-coordinating")

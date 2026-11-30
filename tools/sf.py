@@ -57,7 +57,10 @@ Commands, by stage. Each has one name.
                           branch, recorded with --record-merge by the
                           job that follows the merge. What that records
                           is a merge found with git, which says nothing
-                          about people. --local-practice records a lock
+                          about people. In local mode it is --local,
+                          run by the person in a terminal of their own,
+                          outside the agent's sandbox, and kept in the
+                          acts ledger. --local-practice records a lock
                           typed at a command line, for trying the tools
                           out: such a study says so everywhere and never
                           closes as a signed finding
@@ -86,7 +89,8 @@ Commands, by stage. Each has one name.
     request-void          write the request to void an opening whose
                           fetch failed and left nothing behind
     void-unread           the void itself, a person's act: the merge of
-                          that request (--record-merge), or typed for
+                          that request (--record-merge), made on this
+                          machine in local mode (--local), or typed for
                           practice (--local-practice)
   Review, sign and learn
     attach                the written finding joins the record; its first
@@ -98,7 +102,8 @@ Commands, by stage. Each has one name.
                           what merging would sign. Nothing is signed
     signature             the steward signed, or declined, which finding,
                           and where: the merge of the pull request that
-                          carries the request (--record-merge), or, for
+                          carries the request (--record-merge), made on
+                          this machine in local mode (--local), or, for
                           practice, typed (--local-practice)
     note                  something missing or wrong, with evidence
     curation-list         open notes, for the curating agent
@@ -202,6 +207,7 @@ import operator  # noqa: E402
 import os  # noqa: E402
 import platform  # noqa: E402
 import re  # noqa: E402
+import secrets  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
@@ -579,12 +585,13 @@ def cmd_signature(study: Study, a) -> None:
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
         body = signature_summary(study, plan, ev, rep, att, a.decision)
-        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)))
+        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)), why)
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
-              "Nothing is signed. The steward's approval and merge of the pull request that carries it, on the protected branch, is "
-              "the signature")
+              "Nothing is signed. " + ("The steward reads it and makes the signature on this machine" if local_declared(factory) else
+                                       "The steward's approval and merge of the pull request that carries it, on the protected branch, "
+                                       "is the signature"))
         for line in request_commands(study, "signature", manifest.get("protected_branch"), factory):
             print(line)
         return
@@ -795,7 +802,7 @@ def cmd_close(study: Study, a) -> None:
         if LATE_EXITS[a.outcome] == "signed" or (a.outcome == "practice-ended" and sig["data"]["decision"] == "signed"):
             rep = check_log(study, getattr(a, "anchor", None))
             want = AWAITING if a.outcome == "awaiting-verification" else SIGNED if a.outcome in SIGNED_FINDINGS else PRACTICE_SIGNED
-            if rep["status"] != want and not (a.outcome == "system-trial-accepted" and rep["status"] == SIGNED):
+            if rep["status"] != want and not (a.outcome == "system-trial-accepted" and rep["status"] in (SIGNED, LOCAL_SIGNED)):
                 raise Refused(f"`{a.outcome}` needs a study whose log check still says it is signed; this one says: "
                               f"{rep['status']}" + ("".join("; " + x for x in rep["problems"][:3])))
         if a.outcome == "system-trial-accepted":
@@ -808,6 +815,10 @@ def cmd_close(study: Study, a) -> None:
                 raise Refused(f"the system trial's verdict is `{verdict['data'].get('verdict')}`, not `right`: a trial is accepted "
                               "only when the factory was right. Record the steward's decision as declined and close as "
                               "system-trial-declined; a new trial is a new study")
+            if rep["status"] == LOCAL_SIGNED:  # local mode: both acts confirmed on this machine, labelled so
+                study.append(a.by, "study.closed", {"outcome": a.outcome, "cite": a.cite, "comment": a.comment, "local": True})
+                print(f"closed: {a.outcome} (local: both acts confirmed on this machine, nobody else verified them)")
+                return
     else:
         raise Refused(f"the outcome is one of {EARLY_EXITS + tuple(LATE_EXITS)}")
     study.append(a.by, "study.closed", {"outcome": a.outcome, "cite": a.cite, "comment": a.comment})
@@ -912,10 +923,11 @@ def stage_of(study: Study, factory: Path) -> dict:
 
 
 def acts_report(study: Study, live: dict | None = None) -> dict:
-    """How this study's two acts by people stand, for `status`, the scorecard and anyone reading either. Each has
-    one of three standings: `practice` (typed at a command line), `merge found, people not verified` (git here
-    shows a merge; nothing shows people) or `verified` (the platform, asked now, confirmed the pull request and who
-    approved it). What an earlier verification said is shown as that, with its time, and decides nothing."""
+    """How this study's two acts by people stand, for `status`, the scorecard and anyone reading either. Of the five
+    standings an act can have, a lock or a signature has one of four: `practice` (typed at a command line), `merge found,
+    people not verified` (git here shows a merge; nothing shows people), `verified` (the platform, asked now, confirmed
+    the pull request and who approved it) or, in local mode, `confirmed on this machine` (the ledger holds it). What an
+    earlier verification said is shown as that, with its time, and decides nothing."""
     out = {}
     ev = study.events()
     live = live_acts(study, ev) if live is None else live
@@ -973,7 +985,8 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
                          "note": "PRACTICE: typed at a command line, with no approval the platform recorded. This study cannot close as a signed finding"}
     if any(isinstance(v, dict) and v["route"] == PRACTICE for v in out.values()):
         out["practice"] = True
-    out["standings"] = ("each act has one of three standings: " + "; ".join(STANDINGS) + ". `verified` is the platform's answer asked "
+    out["standings"] = ("each act has one of five standings: " + "; ".join(ALL_STANDINGS) + ". A lock, a signature or a void is never "
+                        f"`{TOLD}`, which is a steer's (the so what) or a knowledge acceptance's. `verified` is the platform's answer asked "
                         "now; with no token or no network an act from a merge is at most `" + MERGE_FOUND + "`. In local mode an act made on "
                         f"this machine stands `{CONFIRMED_HERE}` while the ledger holds it")
     return out
@@ -1147,7 +1160,12 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
         drawn = op["data"].get("random_draw") or {}
         if drawn:
             remarks.append(f"the {op['data']['test']} opening drew the random set aside ({', '.join(map(str, drawn.get('members') or []))}) from "
-                           f"{drawn.get('from')}" + (f": {drawn.get('practice')}" if drawn.get("could_be_chosen") else ""))
+                           f"{drawn.get('from')}" + (f": {drawn.get('practice')}" if drawn.get("could_be_chosen") else "")
+                           + (f"; standing `{drawn['standing']}`" if drawn.get("standing") else "")
+                           + (f"; the ledger holds {drawn['local_locks_of_this_study']} local locks of this study, and the draw is the first's"
+                              if (drawn.get("local_locks_of_this_study") or 0) > 1 else "")
+                           + ("; the proposal changed after that lock, so these members are not the ones it would have drawn"
+                              if drawn.get("proposal_changed_since_that_lock") else ""))
         if op["data"].get("earlier_openings_of_this_window"):
             purity.append("this pair and window were already opened by "
                           + ", ".join(sorted({str(x.get("dir")) for x in op["data"]["earlier_openings_of_this_window"]})))
@@ -1444,13 +1462,13 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'held-out-change': 'the coordinating step records that what the plan holds out has changed, and why; without it the tests and the lock refuse a plan whose held-out block is not the one on record',
     'request-lock': 'write the lock request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is locked',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
-    'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
-    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge.", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
+    'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `confirmed on this machine`. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
+    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge.", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
     'request-void': 'write the void request into the study: the failed opening and what the tool checked. Nothing is voided',
     'attach': 'the written finding joins the record; its first line says so when the lock is not verified',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
     'request-signature': 'write the signature request into the study: the finding, the review, the outcome, and what merging would sign. Nothing is signed',
-    'signature': 'the steward signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), or, for practice, typed (--local-practice)',
+    'signature': 'the steward signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
     'note': 'something missing or wrong, with evidence',
     'curation-list': 'open notes, for the curating agent',
     'resolve': 'a note is drafted, linked or declined',
@@ -1470,7 +1488,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
-        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice"]),
+        ("For people (an agent may not): --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
+                                                                                                  "void-unread --local", "lock --local-practice",
+                                                                                                  "signature --local-practice", "void-unread --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),

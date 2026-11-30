@@ -168,15 +168,15 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## In local mode
 
-On one machine there is no App, CODEOWNERS, token or second person. What changes, as run on Linux at 0.43.0:
+On one machine there is no App, CODEOWNERS, token or second person. What changes, as run on Linux at 0.44.0:
 
-- **Set-up.** In `procedure.platform` keep only `harness: local`; in `acts_by_people` set each `route: local` and the lock's `opening_needs: confirmed-on-this-machine`; give the version a `+local.1` and record it with `log-change` ([the local harness](../factory/harnesses/local/README.md)). Render the Claude Code files, start every agent session with `uv run factory/harnesses/local/sandboxed.py -- claude`, and run `uv run tools/doctor.py --repo .`. At 0.43.0 doctor reports the rendered settings as missing, because it compares `.claude/settings.json` with the harness's list alone while `render.py` adds the acts' deny rules.
-- **The requests.** The same commands. The local thirty seconds are a few words longer, so keep `--why` short (`"The tests and the rehearsal passed."`): over 150 words the request is refused. The tool prints the command for the person instead of a branch and a push.
+- **Set-up.** In `procedure.platform` keep only `harness: local`; in `acts_by_people` set each `route: local` and the lock's `opening_needs: confirmed-on-this-machine`; give the version a `+local.1` and record it with `log-change` ([the local harness](../factory/harnesses/local/README.md)). Render the Claude Code files, start every agent session with `uv run factory/harnesses/local/sandboxed.py -- claude`, and run `uv run tools/doctor.py --repo .`: with the files rendered it says the settings deny the agent writes to the ledger's folder.
+- **The requests.** The same commands, `--why` and all. The thirty seconds may take 150 words; over that the request is refused with the words it takes and how many `--why` may have. The tool prints the command for the person instead of a branch and a push.
 - **The lock.** The person, in a terminal of their own and outside the sandbox: `uv run tools/sf.py lock --study studies/TRIAL-1 --by human:YOUR-ID --local`. It prints the act's checksum and `confirmed on this machine`. Inside the sandbox it refuses before anything is recorded. Then commit the study and the ledger (`git add -A && git commit`): the opening refuses a lock that is not in a commit.
 - **The opening** needs no token: `sf open-held-out --study $W --by agent:coordinating --model $M`.
 - **The finding's first line** must be, word for word, `LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has verified them.`
 - **The signature**, by the person: `uv run tools/sf.py signature --study studies/TRIAL-1 --by human:YOUR-ID --decision signed --local`; then the verdict as in block 4.
-- **The close.** A study of your own closes as `finding-signed`, marked local. A system trial cannot yet close as `system-trial-accepted` in local mode: at 0.43.0 the close wants a log check that says signed on GitHub and refuses the local one, even with a `right` verdict.
+- **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted --anchor $LOCK --anchor $OPEN`, which needs no token and is marked local too.
 
 ## A study of your own: the fresh data proposed
 
@@ -188,7 +188,7 @@ uv run tools/fresh_data.py propose --metadata YOUR-STAC/collection.json --kind l
   --by agent:analysis --model $M --out studies/STUDY-1-fresh-data.yaml --studies studies
 ```
 
-The plan names it under `data.held_out` as `fresh_data: ../STUDY-1-fresh-data.yaml`. A study from an exploration names the hand-over's copy ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md)), and needs the person's `worth-confirming` at the lock request, the lock and the opening. Other kinds: `--kind next-release --release NAME`, `--kind another-site --sites A,B`, `--kind random --fraction 0.2` (nothing is drawn yet: the opening draws the members from the lock's merge commit; in local mode from the lock's own record, which the study marks as a draw that could have been chosen).
+The plan names it under `data.held_out` as `fresh_data: ../STUDY-1-fresh-data.yaml`. A study from an exploration names the hand-over's copy ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md)), and needs the person's `worth-confirming` at the lock request, the lock and the opening. Other kinds: `--kind next-release --release NAME`, `--kind another-site --sites A,B`, `--kind random --fraction 0.2` (nothing is drawn yet: the opening draws the members from the lock's merge commit; in local mode from a random value the study's first local lock made outside the agent's sandbox and kept in the ledger, so a second lock does not draw again).
 
 A next release is proposed before the start, and given to it with the data as it stands: `sf start ... --fresh-data studies/STUDY-1-fresh-data.yaml --working-data <the file>` binds the cut-off and the file's checksum from the first event (a hand-over brings both from the exploration's start). The opening then refuses a working file changed since the lock. Until the release can be out it says `waiting`, with the cut-off and the periods the plan needs. It does not analyse data dated on or before the cut-off, and an opening refused for an old date is used up, so rehearse the fetch to keep only the release's own rows.
 

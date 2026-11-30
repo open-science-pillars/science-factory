@@ -30,7 +30,7 @@ Today's words, one line each, in groups, used the same way on every page. What a
 - **working data**: anything you or your group have already looked at.
 - **metadata**: what may be read before the lock because it cannot move the answer: dates, places, versions, counts, flags.
 - **proposal of the fresh data**: what `tools/fresh_data.py propose` writes: the kind, exactly what, why, what would make it unfair, the test size.
-- **random set aside**: fresh data drawn by the tool at the opening from the items the metadata lists; on GitHub from the lock's merge commit, so nobody chooses the members.
+- **random set aside**: fresh data drawn by the tool at the opening from the items the metadata lists; on GitHub from the lock's merge commit, in local mode from a random value the first local lock kept in the ledger, so nobody chooses the members.
 - **STAC**: the SpatioTemporal Asset Catalog, an open standard that describes data as Items grouped in Collections; here, static JSON files read on this machine.
 - **spent**: data once opened; working data for every later question.
 - **subject** (`pair` in a plan): what the data is about, as key and value; the records match on it.
