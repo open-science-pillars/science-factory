@@ -31,11 +31,7 @@ to carry on its old definition. This tool writes it; nobody edits it by hand.
 How an update merges, file by file, against the definition at the pinned
 commit (the base): a file changed only upstream is taken; a file changed only
 here is kept; a file changed on both sides is merged line by line and refused
-if the lines meet. References (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
-knowledge/<base>.yaml, methods/<ref>.yaml) and their vendored copies under vendor/
-are this repository's own: an update keeps them as they are and never moves one
-(tools/extensions.py bump does), and lists upstream's, which it does not take.
-`factory.yaml` is merged field by field: a field changed on
+if the lines meet. `factory.yaml` is merged field by field: a field changed on
 both sides to different values is refused, by name, with the three values,
 and the merged text must say exactly what the merged fields say. A copy
 made before definition 0.34.0, whose lock, signature and so what each named
@@ -76,7 +72,7 @@ The JSON (`--json`), schema `science-factory/factory-update/v1`:
   {"schema", "repository", "pin", "from": {"version", "commit", "definition_sha256"},
    "to": {"version", "commit", "definition_sha256"}, "moved", "update_needed",
    "factory": {"from_upstream": [path], "kept_here": [path], "merged": [path],
-               "fields_kept_here": [{"field", "value"}], "references_kept": [path], "upstream_references_not_taken": [path],
+               "fields_kept_here": [{"field", "value"}],
                "conflicts": [{"file", "field"?, "base", "here", "upstream", "why"}]},
    "tools": {"from_upstream": [path], "kept_here": [path], "conflicts": [...]},
    "change_log": {"upstream_records": [{"version", "change", "predicted", "observed", "at"}]},
@@ -435,6 +431,23 @@ def log_lines(data: bytes | None) -> list:
     return [ln for ln in (data or b"").decode().splitlines() if ln.strip()]
 
 
+def continues_at(old: list, new: list) -> int | None:
+    """Where the records of `new` that `old` does not have begin, when `new` continues `old`; None when it does not. A change log
+    is only added to, with one exception: a baseline record at its top (`context.records_summarised`: n) stands for its first n
+    records, which git history holds, so a log that keeps them in full is continued by the records after the baseline."""
+    if new[:len(old)] == old:
+        return len(old)
+    try:
+        n = int(json.loads(new[0])["context"]["records_summarised"]) if new else None
+    except (ValueError, KeyError, TypeError):
+        n = None
+    if n is None:
+        return None
+    if len(old) <= n:
+        return 1
+    return 1 + len(old) - n if new[1:1 + len(old) - n] == old[n:] else None
+
+
 def plain(rec: dict) -> dict:
     return {"version": (rec.get("context") or {}).get("definition_version"), "change": rec.get("change"), "predicted": rec.get("predicted"),
             "observed": rec.get("observed"), "at": rec.get("at")}
@@ -506,25 +519,14 @@ def plan_update(a, t: Path) -> dict:
     lb, lh, lu = (log_lines((x.get(LOG) or (b"", False))[0]) for x in (fb, fh, fu))
     for x in (fb, fh, fu):
         x.pop(LOG, None)
-    # References and their vendored copies are this repository's own: an update never moves one (extensions.py bump does,
-    # in a pull request of its own), and upstream's are listed, not taken.
-    ext = cf.extensions_module()
-    own = lambda rel: ext.is_reference_path(rel) or rel.startswith(ext.VENDOR + "/")  # noqa: E731
-    refs_kept = sorted(r for r in fh if own(r) and r.endswith(".yaml") and not r.startswith(ext.VENDOR + "/"))
-    refs_not_taken = sorted(r for r in fu if own(r) and not r.startswith(ext.VENDOR + "/") and fu.get(r) != fh.get(r))
-    for x in (fb, fu):
-        for r in [k for k in x if own(k)]:
-            del x[r]
-    for r in [k for k in fh if own(k)]:
-        fb[r] = fu[r] = fh[r]
     fac = merge_tree(fb, fh, fu, "factory.yaml", True)
-    fac["references_kept"], fac["upstream_references_not_taken"] = refs_kept, refs_not_taken
     tools = merge_tree(files(base_tree / "tools"), files(repo / "tools"), files(up_tree / "tools"), None, False)
-    if lh[:len(lb)] != lb:
+    if continues_at(lb, lh) is None:
         refused.append("the change log here does not begin with the change log at the pinned commit: a change log is only added to")
-    if lu[:len(lb)] != lb:
+    start = continues_at(lb, lu)
+    if start is None:
         refused.append("upstream's change log does not begin with the change log at the pinned commit: it was rewritten upstream")
-    new_up = lu[len(lb):]
+    new_up = lu[start:] if start is not None else []
     records = []
     for ln in new_up:
         with contextlib.suppress(ValueError):
@@ -552,8 +554,7 @@ def plan_update(a, t: Path) -> dict:
     moved = pin["commit"] != up_commit
     return {"schema": SCHEMA, "repository": str(repo), "pin": pin, "from": frm, "to": to, "moved": moved,
             "update_needed": moved and (sums["definition_sha256"] != to["definition_sha256"] or sums["tools_sha256"] != to["tools_sha256"] or bool(new_up)),
-            "factory": {k: fac[k] for k in ("from_upstream", "kept_here", "merged", "fields_kept_here", "conflicts", "references_kept",
-                                            "upstream_references_not_taken")},
+            "factory": {k: fac[k] for k in ("from_upstream", "kept_here", "merged", "fields_kept_here", "conflicts")},
             "tools": {k: tools[k] for k in ("from_upstream", "kept_here", "conflicts")},
             "change_log": {"upstream_records": records}, "locked_studies": locked, "refused": refused, "version_after": after,
             "branch": None, "commit": None, "check": None, "body": None, "says": SAYS, "_merged": (fac["files"], tools["files"], lh, new_up, up_tree)}
@@ -622,13 +623,6 @@ def body_of(p: dict, summary: str, check: dict, a=None) -> str:
     lines += [f"- `tools/{f}`: edited here, unchanged upstream, kept. TAKE NOTE: a tool is not meant to be edited here." for f in p["tools"]["kept_here"]]
     if not (kept or p["factory"]["kept_here"] or p["tools"]["kept_here"]):
         lines.append("Nothing: this repository had not edited its copy.")
-    lines += ["", "## References", ""]
-    lines += [f"- `factory/{r}` and its vendored copy are this repository's own and stay where they are: an update never moves a reference "
-              "(`tools/extensions.py bump` does, in a pull request of its own)." for r in p["factory"].get("references_kept") or []]
-    lines += [f"- `factory/{r}` is upstream's reference and is not taken; to use it, copy it here and run `tools/extensions.py fetch`."
-              for r in p["factory"].get("upstream_references_not_taken") or []]
-    if not (p["factory"].get("references_kept") or p["factory"].get("upstream_references_not_taken")):
-        lines.append("Neither side takes anything by reference.")
     lines += ["", "## Tools", "", (f"{len(p['tools']['from_upstream'])} file(s) of `tools/` come from upstream: "
                                     + ", ".join(p["tools"]["from_upstream"][:12]) + ".") if p["tools"]["from_upstream"] else "No tool changes.",
               "", "## Studies", ""]

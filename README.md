@@ -47,7 +47,7 @@ Reference: [the words](docs/WORDS.md), [proposals](docs/proposals/), [screenshot
 | Folder | What is in it |
 |---|---|
 | `factory/` | the definition: `factory.yaml`, the agents, skills, harnesses, runners, checks, templates and change log |
-| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `openings.py` (the registry of openings), `knowledge.py`, `check_roles.py`, `waiting.py`, `doctor.py` (the settings check), `factory_update.py`, `extensions.py` (references), `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
+| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `openings.py` (the registry of openings), `knowledge.py`, `check_roles.py`, `waiting.py`, `doctor.py` (the settings check), `factory_update.py`, `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
 | `methods/` | the built-in method the trials and examples use |
 | `compute/` | the contract any runner keeps, and its test |
 | `openwiki/` | this repository's knowledge base, a wiki |

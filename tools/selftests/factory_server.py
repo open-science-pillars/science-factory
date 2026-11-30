@@ -302,7 +302,7 @@ def selftest() -> int:
         check("it answers the handshake, stays silent on a notification, and answers every request of both sessions",
               got.get(1, {}).get("result", {}).get("protocolVersion") == PROTOCOL and len(got) == len([m for m in reads + intake if "id" in m]))
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
-        check("it offers exactly the thirteen read tools and three intake tools", names == TOOL_NAMES and len(names) == 16)
+        check("it offers exactly the twelve read tools and three intake tools", names == TOOL_NAMES and len(names) == 15)
         bf = doc(49).get("waiting_on_a_person") or []
         check("briefing gives Claude, at the start of a conversation, what waits on a person, each with its request's thirty-second summary "
               "where there is a request, the page to open, and how to walk them through it without deciding for them",
@@ -323,14 +323,10 @@ def selftest() -> int:
               all("error" in got.get(100 + n, {}) and "no such tool" in got[100 + n]["error"]["message"] for n in range(11)))
         check("every tool takes only the arguments it lists", all(t["inputSchema"].get("additionalProperties") is False for t in TOOLS))
         # the allow list
-        check("the allow list is exactly the fourteen commands the tools wrap",
+        check("the allow list is exactly the thirteen commands the tools wrap",
               set(ALLOW) == {("waiting.py", None), ("report.py", None), ("check_factory.py", None), ("sf.py", "status"), ("sf.py", "contribution"),
                              ("explore.py", "status"), ("explore.py", "contribution"), ("fresh_data.py", "describe"), ("fresh_data.py", "propose"),
-                             ("explore.py", "start"), ("openings.py", "check"), ("openings.py", "timeline"), ("hub.py", "waiting"), ("extensions.py", "list")})
-        ext_reply = Server([PACKAGE], None).call("extensions", {"workspace": PACKAGE.name})
-        ext_doc = json.loads(ext_reply["content"][0]["text"])
-        check("the extensions tool lists what the definition takes by reference, as `extensions.py list --json` says, and runs nothing else",
-              not ext_reply["isError"] and ext_doc["answer"] == [] and ext_doc["same_as"][0].startswith("uv run tools/extensions.py list --factory="))
+                             ("explore.py", "start"), ("openings.py", "check"), ("openings.py", "timeline"), ("hub.py", "waiting")})
         t3 = lambda i: ((got3.get(i, {}).get("result") or {}).get("content") or [{}])[0].get("text", "")  # noqa: E731
         e3 = lambda i: "error" in got3.get(i, {}) or (got3.get(i, {}).get("result") or {}).get("isError") is True  # noqa: E731
         whole = {}

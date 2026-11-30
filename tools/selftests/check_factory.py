@@ -419,24 +419,18 @@ def selftest() -> int:
                         result(d1 / "factory")[0] == "valid" and data_in_repository(d1) == []
                         and "ignored/kept-out.parquet" not in repository_files(d1)))
         # A6-03: the own knowledge base is a folder of pages of its own
-        for own_ in ('"."', "explorations", "tools", "factory/vendor/knowledge/x"):
+        for own_ in ('"."', "explorations", "tools", "factory/x"):
             case(f"A6-03: knowledge.own {own_} is refused", lambda d, o=own_: edit(d, "factory.yaml", "  own: openwiki", f"  own: {o}"), "knowledge.own")
-        case("A6-03: an own knowledge base holding a role's account or acceptance cases is refused",
+        case("A6-03: an own knowledge base holding a role's account is refused",
              lambda d: (write(d.parent, "openwiki/record/analysis/account.md", "# x\n")), "knowledge.own")
         case("A6-03: an own knowledge base holding a file that is no page is refused",
              lambda d: (write(d.parent, "openwiki/data.csv", "day,v\n")), "knowledge.own")
         # A6-04: a skill's front-matter name is its folder's
         case("A6-04: a local skill whose front matter names another skill is refused",
              lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "name: read-what-is-known", "name: review-work"), "a skill is known by one name")
-        # extensions by reference (tools/extensions.py tests the fetch, the copies and the overrides)
-        case("a skill reference pinned to a branch is refused",
+        case("a file where the definition has no place for one, such as a reference to a skill elsewhere, is refused",
              lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),
-             "is not a full commit")
-        case("a vendored copy that no reference names is refused", lambda d: write(d, "vendor/skills/left-behind/VENDORED.json", "{}\n"),
-             "no reference names")
-        case("a reference whose address carries a token is refused",
-             lambda d: write(d, "knowledge/a-base.yaml", "source: {repository: 'https://x:ghp_secret@github.com/o/r'}\npath: openwiki\ncommit: " + "a" * 40 + "\n"),
-             "carries a user name or a token")
+             "skills/borrowed.yaml")
         # the checksum and the summary
         a, b = copy("sum-a"), copy("sum-b")
         results.append(("two copies of one definition have one checksum, and the summary says nothing changed",

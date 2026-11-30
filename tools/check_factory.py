@@ -14,9 +14,7 @@ three results. It runs no language model and it edits nothing.
   invalid        exit 1   at least one rule is broken; each is printed
   not validated  exit 2   the tool could not tell: the folder or a file in
                           it cannot be read, the schema version is one this
-                          tool does not know, a vendored copy's source
-                          cannot be reached to re-check it. This is never a
-                          pass.
+                          tool does not know. This is never a pass.
 
 The tree it reads (the path is the name: a resource is called what its
 folder or file is called, and nothing inside a file can rename it):
@@ -59,19 +57,8 @@ The rules, by name (the name is printed with each broken rule):
               `uv run [--no-config] --script tools/<tool>.py` and its options;
               no agent names a server for people, and a command that runs the
               factory server is for people whatever its name
-  extensions  every reference (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
-              knowledge/<base>.yaml, methods/<ref>.yaml) is of the known form,
-              pinned to a full commit (a branch or a tag is refused), with an
-              address that carries no credentials; its vendored copy under
-              vendor/ is there, was fetched for this pin, and is the bytes it
-              records, file by file, with nothing added; fetched again from its
-              source at that commit, it is the same bytes (a source that cannot
-              be reached here leaves the definition not validated); no copy is
-              left that no reference names; a referenced skill's name is used
-              once, unless the reference says it `replaces` a local skill, which
-              the summary names; a skill's front-matter `name` is its folder's;
-              the own knowledge base is a folder of pages of its own
-              (tools/extensions.py)
+  knowledge   a skill's front-matter `name` is its folder's; the own
+              knowledge base is a folder of pages of its own
 
 What it cannot check is printed with every result: who really merged a
 lock, which model really answered (a model is declared, by the definition
@@ -169,7 +156,7 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
+TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "fence.py",
               "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))
@@ -283,16 +270,37 @@ def links_in(root: Path) -> list:
     return [rel for rel in files_of(root) if (root / rel).is_symlink()]
 
 
-def extensions_module():
-    """tools/extensions.py, from beside this file: how references and their vendored copies are read."""
-    return neighbour("extensions")
-
-
 def skill_dirs(root: Path) -> dict:
-    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. The skills references include
-    are among them, from their vendored copies (factory/vendor/), a referenced skill that `replaces` a local one in that
-    one's place. A name used twice otherwise keeps the local one and is reported by the validator."""
-    return extensions_module().skill_dirs(Path(root))
+    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. A name used twice keeps the first
+    and is reported by the validator."""
+    root, out = Path(root), {}
+    for scope, base in [("shared", root / "skills")] + [(a.name, a / "skills") for a in sorted((root / "agents").glob("*")) if a.is_dir()]:
+        for d in sorted(q for q in base.iterdir() if q.is_dir()) if base.is_dir() else []:
+            out.setdefault(d.name, (scope, d))
+    return out
+
+
+def skill_name_problems(root: Path) -> list:
+    """A skill is known by its folder here and by the `name` in its SKILL.md's front matter to Claude Code, which keeps every
+    skill in one flat folder: the two must be the same, or one skill could take another's name (A6-04)."""
+    out = []
+    for name, (_scope, d) in skill_dirs(root).items():
+        try:
+            text = (d / "SKILL.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not text.startswith("---\n") or text.find("\n---", 4) < 0:
+            continue
+        where = d.relative_to(Path(root)).as_posix()
+        try:
+            fm = yaml.safe_load(text[4:text.find("\n---", 4)])
+        except yaml.YAMLError:
+            out.append(f"{where}/SKILL.md: its front matter does not parse")
+            continue
+        if isinstance(fm, dict) and "name" in fm and str(fm["name"]) != name:
+            out.append(f"{where}/SKILL.md says `name: {fm['name']}`, and its folder is `{name}`: a skill is known by one name, its folder's, "
+                       "so its front matter names the folder or nothing (Claude Code would take it as the skill `" + str(fm["name"])[:60] + "`)")
+    return out
 
 
 def skill_checksums(root: Path) -> dict:
@@ -348,9 +356,7 @@ def stamp(root: Path) -> dict:
     return {"sha256": tree["sha256"], "files": tree["files"], "name": spec.get("name"), "version": spec.get("version"),
             "schemaVersion": spec.get("schemaVersion"),
             "models": {a: {k: m[k] for k in ("harness", "model")} for a, m in models.items()},
-            "skills": {s: sums[s]["sha256"] for s in used if s in sums},
-            "extensions": {rel: {k: v for k, v in pin.items() if k in ("kind", "source", "commit", "include", "replaces", "vendored_sha256")}
-                           for rel, pin in extensions_module().pins(root).items()}}
+            "skills": {s: sums[s]["sha256"] for s in used if s in sums}}
 
 
 # ---------------------------------------------------------------- the schema
@@ -481,10 +487,6 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "skills" and len(parts) >= 3:
         return True
-    if top == "vendor" and len(parts) >= 3:      # a vendored copy: the files a reference names, as fetched (tools/extensions.py)
-        return True
-    if extensions_module().is_reference_path(rel):  # a reference: skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml, knowledge/, methods/
-        return True
     if top == "agents" and len(parts) == 3 and parts[2] == "agent.md":
         return True
     if top == "agents" and len(parts) >= 5 and parts[2] == "skills":
@@ -504,12 +506,10 @@ def names_in(rel: str) -> list:
     if parts[0] in ("agents", "harnesses", "scorers") and len(parts) >= 3:
         out = [parts[1]]
         if parts[0] == "agents" and len(parts) >= 4 and parts[2] == "skills":
-            out.append(parts[3].removesuffix(".yaml") if len(parts) == 4 else parts[3])
+            out.append(parts[3])
         return out
     if parts[0] == "skills" and len(parts) >= 2:
-        return [parts[1].removesuffix(".yaml") if len(parts) == 2 else parts[1]]
-    if parts[0] in ("knowledge", "methods") and len(parts) == 2:
-        return [parts[1].removesuffix(".yaml")]
+        return [parts[1]]
     if parts[0] == "runners" and len(parts) == 2:
         return [parts[1].removesuffix(".yaml")]
     return []
@@ -815,26 +815,11 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         m = re.fullmatch(r"(skills|agents/([^/]+)/skills)/([^/]+)/SKILL\.md", rel)
         if m:
             seen.setdefault(m.group(3), []).append(m.group(2) or "shared")
-    ext = extensions_module()
-    for name, places in ext.referenced_skills(root).items():  # a skill a reference includes is held to the same rules
-        scope, _folder, _ref, replaces = places[0]
-        if name not in seen or replaces:
-            seen[name] = [scope]
-    ext_problems = ext.problems(root)
-    for q in ext_problems:
-        bad("extensions", q)
-    # A6-02: a vendored copy is checked against its source, not only against its own record, which can be edited with it.
-    # Each reference whose copy matches its record is fetched again at its pinned commit, by the same safe route, and compared;
-    # a source that cannot be reached here leaves the definition not validated, never valid.
-    for r in ext.references(root):
-        if r["spec"] and not r["problems"] and not ext.vendored_problems(root, r["rel"], r["spec"]):
-            got = ext.verify_one(root, r["rel"])
-            if got["state"] == "differs":
-                bad("extensions", f"{ext.vendored_rel(r['rel'])} is not its source's bytes at commit {str(got['commit'])[:12]} (fetched again "
-                                  f"from {got['source']} at {got['at']}): " + "; ".join(got["why"][:5]))
-            elif got["state"] != "matches":
-                nv.append(f"extensions: vendored copy not re-checked against its source: {r['rel']} ({'; '.join(got['why'])[:300]}); "
-                          "nothing here says its bytes are the source's at the commit it names")
+    for q in skill_name_problems(root):
+        bad("knowledge", q)
+    spec_k = spec.get("knowledge") if isinstance(spec.get("knowledge"), dict) else {}
+    if "own" in spec_k and common.own_base_problem(spec_k.get("own"), root.resolve().parent):
+        bad("knowledge", f"factory.yaml: knowledge.own `{spec_k.get('own')}`: {common.own_base_problem(spec_k.get('own'), root.resolve().parent)}")
     for d in sorted({"/".join(rel.split("/")[:2]) for rel in rels if rel.startswith("skills/") and rel.count("/") >= 2}
                     | {"/".join(rel.split("/")[:4]) for rel in rels if re.match(r"agents/[^/]+/skills/[^/]+/", rel)}):
         if d.split("/")[-1] not in seen:
@@ -1175,11 +1160,11 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
             elif isinstance(servers[n], dict) and (servers[n].get("for_people") is True or runs_tool_file(
                     [str(w) for w in servers[n].get("command") or []] if isinstance(servers[n].get("command"), list) else [], "factory_server.py")):
                 out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which is for a person's own session (`for_people`), never an agent's")
-    # a value for a declared secret, anywhere in the definition's own text (the vendored copies apart: they are another's words)
+    # a value for a declared secret, anywhere in the definition's own text
     if secrets:
         pattern = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(sorted(map(re.escape, secrets))) + r")[\"']?\s*[:=]\s*[\"']?([^\s\"',}\]]+)")
         for rel in files_of(root):
-            if rel.startswith("vendor/") or rel == "change-log.jsonl":
+            if rel == "change-log.jsonl":
                 continue
             try:
                 text = (root / rel).read_text(encoding="utf-8")
@@ -1250,8 +1235,6 @@ def describe(root: Path) -> dict:
             "scorers": scorers,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
             "mcp_servers": spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {},
-            "extensions": extensions_module().pins(root), "overrides": extensions_module().overrides(root),
-            "titles": {rel: extensions_module().titles(root, rel) for rel in extensions_module().pins(root)},
             "checksum": tree_checksum(root)["sha256"]}
 
 
@@ -1327,8 +1310,6 @@ def summary(old: Path | None, new: Path) -> list:
         for key in ("type", "check", "applies_to", "phrases"):
             if x.get(key) != y.get(key):
                 first.append(f"TAKE NOTE: the scorer `{name}`: `{key}` was {x.get(key)} and is {y.get(key)}.")
-    for line in extension_changes(a, b):
-        (first if line.startswith("TAKE NOTE") else rest).append(line)
     new_files = sorted(set(b["files"]) - set(a["files"]))
     gone = sorted(set(a["files"]) - set(b["files"]))
     changed = sorted(k for k in set(a["files"]) & set(b["files"]) if a["files"][k] != b["files"][k])
@@ -1337,45 +1318,6 @@ def summary(old: Path | None, new: Path) -> list:
         if names:
             rest.append(f"  {label}: {', '.join(names[:40])}" + (f", and {len(names) - 40} more" if len(names) > 40 else ""))
     return first + rest
-
-
-def extension_changes(a: dict, b: dict) -> list:
-    """What a change does to the references and their vendored copies, in plain words: a reference added, removed or
-    moved to another commit, an override of a local skill, and, in each vendored copy, the files added, removed and
-    changed with the titles of the skills or pages they are."""
-    out = []
-    x, y = a.get("extensions") or {}, b.get("extensions") or {}
-    for rel in sorted(set(y) - set(x)):
-        r = y[rel]
-        out.append(f"TAKE NOTE: the reference `{rel}` is added: {r['source']} at commit {str(r['commit'])[:12]}"
-                   + (f", taking {', '.join(r['include'])}" if r.get("include") else ", a knowledge base taken whole") + ".")
-    for rel in sorted(set(x) - set(y)):
-        out.append(f"TAKE NOTE: the reference `{rel}` is removed (it was {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]}).")
-    for rel in sorted(set(x) & set(y)):
-        if x[rel]["commit"] != y[rel]["commit"] or x[rel]["source"] != y[rel]["source"]:
-            out.append(f"TAKE NOTE: the reference `{rel}` moves from {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]} to "
-                       f"{y[rel]['source']} at commit {str(y[rel]['commit'])[:12]}.")
-        if x[rel].get("include") != y[rel].get("include"):
-            out.append(f"TAKE NOTE: the reference `{rel}` takes {y[rel].get('include')} (it took {x[rel].get('include')}).")
-    was = {(s, r) for s, r, _ in a.get("overrides") or []}
-    for s, r, scope in b.get("overrides") or []:
-        line = f"the skill `{s}` of the reference `{r}` replaces the local skill `{s}` ({scope}), as the reference says (`replaces`)."
-        out.append(("TAKE NOTE: " + line) if (s, r) not in was else line[0].upper() + line[1:])
-    for rel in sorted(set(x) | set(y)):
-        ta, tb = (a.get("titles") or {}).get(rel) or {}, (b.get("titles") or {}).get(rel) or {}
-        prefix = "vendor/" + rel.removesuffix(".yaml") + "/"
-        fa = {k[len(prefix):]: v for k, v in a["files"].items() if k.startswith(prefix)}
-        fb = {k[len(prefix):]: v for k, v in b["files"].items() if k.startswith(prefix)}
-        if fa == fb:
-            continue
-        added, removed = sorted(set(fb) - set(fa)), sorted(set(fa) - set(fb))
-        changed = sorted(k for k in set(fa) & set(fb) if fa[k] != fb[k] and k != "VENDORED.json")
-        out.append(f"In the vendored copy of `{rel}`: {len(added)} file(s) added, {len(removed)} removed, {len(changed)} changed.")
-        for label, names, titles in (("added", added, tb), ("removed", removed, ta), ("changed", changed, tb)):
-            named = [f"{k} ({titles[k]})" if titles.get(k) else k for k in names if k != "VENDORED.json"]
-            if named:
-                out.append(f"  {label} in `{rel}`: " + "; ".join(named[:20]) + (f"; and {len(named) - 20} more" if len(named) > 20 else ""))
-    return out
 
 
 def selftest(*args, **kwargs) -> int:

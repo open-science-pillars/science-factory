@@ -803,7 +803,7 @@ def cmd_known(x: Exploration, a) -> None:
     x.add(a.by, "knowledge.listed", {
         "question": a.question or start["data"]["question"], "bundles": [os.path.relpath(b, x.d) for b in bundles],
         "bases": [{key: info.get(key) for key in ("name", "kind", "reference", "source", "commit", "sha256")}
-                  for info in (k.extensions_module().base_info(b) for b in bundles)],
+                  for info in (k.base_info(b) for b in bundles)],
         "drafts": [os.path.relpath(d, x.d) for d in a.drafts or []],
         "concepts": [{k_: c[k_] for k_ in ("path", "sha256", "type", "status", "signed", "signed_by", "why")} for c in found]})
     print(k.render(found))
@@ -850,7 +850,7 @@ def cmd_read(x: Exploration, a) -> None:
                  for e in x.events() if e["kind"] == "knowledge.listed" for c in e["data"].get("concepts") or [])
     roots = [Path(os.path.normpath(x.d / rel)).resolve() for e in x.events() if e["kind"] == "knowledge.listed" for rel in e["data"].get("bundles") or []]
     home = next((r for r in roots if f.resolve().is_relative_to(r)), None)
-    base = k.extensions_module().base_info(home) if home else {"name": None, "commit": None}
+    base = k.base_info(home) if home else {"name": None, "commit": None}
     x.add(a.by, "knowledge.read", {"path": os.path.relpath(f, x.d), "sha256": sha, "status": k.status_of(fm, _body),
                                    "signed": signed, "signed_by": by, "takes": a.takes, "depth": depth, "listed": listed,
                                    "base": base["name"], "base_commit": base.get("commit")})

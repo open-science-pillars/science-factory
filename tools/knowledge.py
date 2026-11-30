@@ -70,8 +70,7 @@ page with no front matter is still read, as working memory. What is this
 project's own, laid on top: the matching rules, the rule that only a page
 signed by a person is established, the queue of drafts outside the wiki
 (agents never write into the wiki), the `Signed-by` line for a page
-without front matter. (An `import` command, which copied another base's pages into a wiki, was removed at
-definition 0.27.0: nothing used it, and a base is now taken by reference, `tools/extensions.py`.)
+without front matter. Another base's pages come in by a reviewed pull request that copies them.
 
 What the overlap check is, and is not. It finds a draft that shares a name,
 a title, or several specific tags with a page in the wiki. It cannot read
@@ -272,27 +271,25 @@ def links_of(p: Path, fm: dict, body: str, root: Path) -> set:
     return out
 
 
-def extensions_module():
-    """tools/extensions.py, from beside this file: where a knowledge base came from (a vendored copy's record)."""
-    return neighbour("extensions")
+def base_info(root: Path) -> dict:
+    """Where a knowledge base is: its folder, read in place, at the commit checked out (tools/common.py)."""
+    return common.base_info(root)
 
 
 def bases_of(factory: Path) -> list:
-    """The folders of every knowledge base a definition declares, this repository's own first (tools/extensions.py)."""
-    ext = extensions_module()
+    """The folder of the knowledge base a definition declares: this repository's own (`knowledge.own`)."""
     try:
-        spec = ext.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+        spec = common.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001  the validator says what is wrong with an unreadable definition
         spec = {}
     own = (spec.get("knowledge") or {}).get("own") if isinstance(spec, dict) and isinstance(spec.get("knowledge"), dict) else None
-    why = ext.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
+    why = common.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
     if why:  # A6-03: never served, never searched
         raise Refused(f"factory.yaml's knowledge.own `{own}` is not a knowledge base: {why}")
-    found = ext.knowledge_bases(Path(factory))
+    found = common.knowledge_bases(Path(factory))
     missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
     if missing:
-        raise Refused(f"the definition declares the knowledge base(s) {', '.join(missing)}, and there is no folder for them here: "
-                      "run `uv run tools/extensions.py fetch` for a referenced base")
+        raise Refused(f"the definition declares the knowledge base {', '.join(missing)}, and there is no folder for it here")
     return [Path(b["path"]) for b in found]
 
 
@@ -308,7 +305,7 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
         if not Path(root).is_dir():
             raise Refused(f"{root} is not a directory")
         entries = concepts(root)
-        base = extensions_module().base_info(root) if not queued else {"name": Path(root).name, "kind": "queue", "source": "a queue of drafts", "commit": None}
+        base = base_info(root) if not queued else {"name": Path(root).name, "kind": "queue", "source": "a queue of drafts", "commit": None}
         by_path = {p.resolve(): (p, fm, body) for p, fm, body in entries}
         fields = {p.resolve(): (("tags", tags_of(fm), 3), ("name", words(p.stem.replace("-", " ")), 2), ("title", words(title_of(p, fm, body)), 2),
                                 ("description", words(fm.get("description")), 1),

@@ -230,10 +230,9 @@ scripts:
   python: "3.13"
   package_index: https://pypi.org/simple
 
-# The knowledge bases agents read before work (tools/knowledge.py, tools/wiki_server.py): this repository's own, read in place,
-# and any other base in the Open Knowledge Format, each by a reference in knowledge/<name>.yaml pinned to a commit and vendored
-# under vendor/knowledge/<name>/ (tools/extensions.py fetch), read-only. Every page is shown with the base it came from, its
-# commit and who signed it in that base. The lock binds the referenced bases with the definition and records the own one.
+# The knowledge base agents read before work (tools/knowledge.py, tools/wiki_server.py): this repository's own, read in place.
+# Every page is shown with the commit and who signed it. The lock records the base's checksum. Pages from another base come in
+# by a reviewed pull request that copies them.
 knowledge:
   own: openwiki
 

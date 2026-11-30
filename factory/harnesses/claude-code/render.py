@@ -181,16 +181,19 @@ def defaults(root: Path) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def extensions_module():
-    """This package's tools/extensions.py, loaded from its source: where a referenced skill's vendored copy is."""
-    return neighbour("extensions")
+def skill_dirs(factory: Path) -> dict:
+    """{skill: (scope, folder)}: the shared skills and each agent's own, the first of a name kept (the validator refuses two)."""
+    factory, out = Path(factory), {}
+    for scope, base in [("shared", factory / "skills")] + [(a.name, a / "skills") for a in sorted((factory / "agents").glob("*")) if a.is_dir()]:
+        for d in sorted(q for q in base.iterdir() if q.is_dir()) if base.is_dir() else []:
+            out.setdefault(d.name, (scope, d))
+    return out
 
 
 def skill_folders(root: Path) -> list:
-    """Every skill of the definition: the shared ones, each agent's own, and those references include, from their
-    vendored copies (factory/vendor/; one that `replaces` a local skill in its place). Claude Code keeps them in one flat
-    folder, so a skill's name is its folder's name whichever scope it sits in (the validator refuses two of one name)."""
-    found = [(name, folder) for name, (_scope, folder) in extensions_module().skill_dirs(root / "factory").items() if (folder / "SKILL.md").is_file()]
+    """Every skill of the definition: the shared ones and each agent's own. Claude Code keeps them in one flat folder, so a
+    skill's name is its folder's name whichever scope it sits in (the validator refuses two of one name)."""
+    found = [(name, folder) for name, (_scope, folder) in skill_dirs(root / "factory").items() if (folder / "SKILL.md").is_file()]
     return [folder for _name, folder in sorted(found)]
 
 
@@ -322,16 +325,6 @@ def selftest() -> int:
                         and "mcpServers:\n- openwiki\n- tide-api" in got[".claude/agents/analysis.md"].decode()
                         and "tide-api" not in got[".claude/agents/review.md"].decode()
                         and mcp["tide-api"]["env"] == {"TIDE_API_TOKEN": "${TIDE_API_TOKEN}"} and mcp["tide-api"]["args"] == ["-y", "tide-mcp@1.2.3"]))
-        write(tmp)
-        vend = tmp / "factory/vendor/agents/review/skills/borrowed"
-        (vend / "review-work").mkdir(parents=True)
-        (vend / "review-work/SKILL.md").write_text("---\nname: review-work\ndescription: from elsewhere\n---\n\nThe referenced one.\n")
-        (vend / "VENDORED.json").write_text("{}\n")
-        (tmp / "factory/agents/review/skills/borrowed.yaml").write_text("source: {repository: https://github.com/o/r}\ncommit: " + "a" * 40
-                                                                      + "\ninclude: [review-work]\nreplaces: [review-work]\n")
-        results.append(("a skill a reference includes, in place of the local one it replaces, is rendered from its vendored copy",
-                        rendered(tmp)[".claude/skills/review-work/SKILL.md"] == (vend / "review-work/SKILL.md").read_bytes()
-                        and any(".claude/skills/review-work/SKILL.md is not what" in q for q in drift(tmp))))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for n, good in results if not good]

@@ -30,7 +30,6 @@ Read (write nothing):
   contribution     who did each step (sf.py or explore.py contribution --print-only)
   knowledge        search and read the wiki (wiki_server.py's own search and read)
   factory_summary  each workspace's definition: version, checksum, validity (check_factory.py)
-  extensions       what its definition takes by reference, and each pin (extensions.py list)
 Intake (write only where a tool of this package writes, and never over a file):
   submit_request      a request from factory/templates/request.md, in the person's words
   propose_fresh_data  fresh_data.py describe or propose, from metadata only
@@ -126,7 +125,6 @@ ALLOW = {
     ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
     ("openings.py", "timeline"): {"options": {"--catalog", "--studies", "--registry"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
-    ("extensions.py", "list"): {"options": {"--factory"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
                                           "--set-aside-path", "--fresh-data", "--working", "--working-data", "--working-window",
                                           "--studies"}},
@@ -356,9 +354,6 @@ TOOLS = [
            "page": _s("a page's path below the wiki, as search returns it"), "section": _s("a heading of the page")}),
     _tool("factory_summary", "Each workspace's factory: which definition it uses, its version and checksum, and whether it is valid "
           "(tools/check_factory.py). Read-only.", {"workspace": WS}),
-    _tool("extensions", "What a workspace's factory takes by reference (skills, knowledge bases, methods): each reference's source, the "
-          "commit it is pinned to, what it takes, and whether its vendored copy is the bytes it records (tools/extensions.py list). "
-          "Read-only.", {"workspace": WS}),
     _tool("registry_check", "What the shared registry of openings (a static STAC catalog, given to the server with --registry) says about "
           "a proposal's fresh data: whether another study opened these Items or this query, and when against this study's lock "
           "(tools/openings.py check). It records nothing. Read-only.",
@@ -708,10 +703,6 @@ class Server:
             text = self._wiki_server.read(self.wiki, str(page), a.get("section"))
             same = "the wiki server's openwiki_read (tools/wiki_server.py)"
         return [], {"content": [{"type": "text", "text": text}, {"type": "text", "text": json.dumps({"same_as": same}, indent=1)}]}
-
-    def t_extensions(self, a):
-        ws = self.ws(a)
-        return [run_tool(["extensions.py", "list", f"--factory={ws.factory}", "--json"], ws.root)], {}
 
     def t_factory_summary(self, a):
         chosen = [self.ws(a)] if a.get("workspace") else self.workspaces

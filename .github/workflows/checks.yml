@@ -29,8 +29,6 @@ jobs:
       # validator has three results, and `not validated` (exit 2) fails this step like `invalid` does.
       - name: The factory's definition is valid
         run: uv run --no-config tools/check_factory.py
-      - name: Each vendored copy is its source's bytes at the commit its reference names (fetched again and compared)
-        run: uv run --no-config tools/extensions.py verify
       - name: The validator tests itself, each rule with a definition that breaks it
         run: uv run --no-config tools/check_factory.py --selftest
       - name: What this change does to the definition, in plain words
@@ -75,7 +73,6 @@ jobs:
           uv run --no-config tools/hub.py selftest
           uv run --no-config tools/waiting.py --selftest
           uv run --no-config tools/factory_update.py selftest
-          uv run --no-config tools/extensions.py selftest
           uv run --no-config tools/report.py --selftest
           uv run --no-config tools/doctor.py --selftest
           uv run --no-config tools/check_roles.py --selftest
@@ -116,12 +113,6 @@ jobs:
       # The hub (definition 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
       # the loopback address, and builds a finding verified by a stand-in inside its own process; the hub example runs the members' own
       # workflow steps with bash against local bare repositories, and asks GitHub nothing.
-      - name: The extensions example (a skill and a knowledge base by reference, a bump, the opening blocked, in a scratch folder)
-        run: uv run --no-config examples/extensions/run.py --remove
-      - name: The extensions example again, with the setting that makes the launcher warn on standard error
-        env:
-          UV_NATIVE_TLS: "true"
-        run: uv run --no-config examples/extensions/run.py --remove
       - name: The hub example (two members and a hub, in a scratch folder)
         run: uv run --no-config examples/hub/run.py --remove
       - name: The hub example again, with the setting that makes the launcher warn on standard error

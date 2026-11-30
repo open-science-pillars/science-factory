@@ -358,10 +358,9 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
     out = {"schema": "science-factory/act-request/v1", "act": act, "study": study.d.name,
            "plan_sha": study.plan_sha(), "code": study.code_hashes(plan),
            "request": {"file": request["file"], "sha": sha_file(study.d / request["file"])} if request else None,
-           # the referenced bases only: this repository's own base is read in place and accepts pages while a request waits, so the
-           # lock records it (cmd_lock) and a request does not bind it
-           "definition": {**{k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "extensions", "tools")},
-                          "knowledge": [b for b in definition["knowledge"] if b.get("kind") != "own"]},
+           # this repository's own knowledge base is read in place and accepts pages while a request waits, so the lock records
+           # it (cmd_lock) and a request does not bind it
+           "definition": {k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "tools")},
            "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("fresh_data")
     if fresh is not None:  # the proposal and, for a random set aside, its seed: a change to either after the request shows
@@ -806,17 +805,6 @@ def lock_evidence(study: Study, a) -> dict:
         say(f"  {remark}")
     for remark in definition["remarks"]:
         say(f"  {remark}")
-    # A6-02: each vendored copy fetched again from its source at its pinned commit and compared; a copy that is not its source's
-    # bytes refuses the request, and one whose source could not be reached is said in capitals, with when it was asked
-    rechecked = definition_tool().extensions_module().verify(Path(getattr(a, "factory", None) or FACTORY))
-    differs = [r for r in rechecked if r["state"] == "differs"]
-    if differs:
-        raise Refused(f"the vendored copy of {differs[0]['reference']} is not its source's bytes at commit {str(differs[0]['commit'])[:12]} "
-                      f"(fetched again at {differs[0]['at']}): " + "; ".join(differs[0]["why"][:3]) + ". Fetch it again (`uv run tools/extensions.py fetch`)")
-    for r in rechecked:
-        say(f"the vendored copy of {r['reference']}: " + ("re-checked against its source" if r["state"] == "matches" else
-                                                          "NOT RE-CHECKED AGAINST ITS SOURCE") + f" at {r['at']}")
-    definition["rechecked"] = [{k: r[k] for k in ("reference", "commit", "source", "state", "at")} | {"why": r["why"][:3]} for r in rechecked]
     say(f"bound files ({len(code)}), each by sha256; a change to any of them, or anything new that Python could import "
           "beside them, blocks the opening:")
     for k in sorted(code):
@@ -892,8 +880,7 @@ def lock_evidence(study: Study, a) -> dict:
         say(("  SAME SUBJECT  " if ln in same else "  ") + json.dumps(ln, sort_keys=True))
     data = {"plan_sha": psha, "code": code, "receipts": bound, "after_opening": after_opening, "request": request,
             "uv_environments": environments,
-            "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "extensions", "knowledge", "tools",
-                                                      "rechecked")},
+            "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "knowledge", "tools")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
             "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
@@ -966,15 +953,7 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
             "The held-out data opens only on a lock the platform confirms when asked at the opening.", "",
             "Models its agents declare (declared, not proven): " + "; ".join(f"{k} {m['model']} under {m['harness']}" for k, m in sorted(d["definition"]["models"].items())) + ".",
             "Models the log records so far: " + ("; ".join(f"{k} {', '.join(m)}" for k, m in sorted(d["models_recorded"].items())) or "no agent has written to it") + ".", "",
-            "Taken by reference, each vendored under factory/vendor/ and bound by the checksum above: "
-            + ("; ".join(f"{rel} ({x['kind']}), {x['source']} at commit {str(x['commit'])[:12]}" + (f", taking {', '.join(x['include'])}" if x.get("include") else "")
-                         for rel, x in sorted((d["definition"].get("extensions") or {}).items())) or "nothing") + ".",
-            *(["Each vendored copy, fetched again from its source at that commit when this request was written and compared file by file: "
-               + "; ".join(f"{r['reference']} " + ("matched its source" if r["state"] == "matches" else
-                                                   "**WAS NOT RE-CHECKED AGAINST ITS SOURCE** (" + "; ".join(r["why"])[:200] + ")") + f" at {r['at']}"
-                           for r in d["definition"].get("rechecked") or []) + "."] if d["definition"].get("rechecked") else []),
-            "Knowledge bases (a referenced base moved after the lock blocks the opening, as a changed definition does; this repository's own "
-            "is read in place, and its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
+            "The knowledge base (this repository's own, read in place; its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
                                                                         f"{str(b['sha256'] or 'absent')[:16]})" for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",
             "## Open notes", ""] + ([f"- {n}" for n in notes] or ["None."])
     out += ["", "## The exploration that led here, and what its reviewer said", ""]
