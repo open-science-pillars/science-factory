@@ -56,6 +56,8 @@ def act_rules(factory: Path, act: str) -> dict:
         return common.so_what_declared(definition_of(Path(factory)))
     if act == VOID_ACT:  # a person's void of an opening whose fetch failed: carried, recorded and verified as the lock is
         act = "lock"
+    if act == "acceptance":  # the steward's acceptance of drafts into the wiki: carried, recorded and verified as the signature is
+        act = "signature"
     return acts_declared(factory).get(act) or {}
 
 

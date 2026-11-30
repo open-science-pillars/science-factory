@@ -99,24 +99,29 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
         return 1
     found, _paths = check.requests_touched(repo, f"{commit}^1", commit)
     if not found:
-        print("record_act: this merge brought in no lock, signature or so-what request; nothing to record")
+        print("record_act: this merge brought in no lock, signature, so-what, void or acceptance request; nothing to record")
         return 0
     worst = 0
     for study, act in found:
         with tempfile.TemporaryDirectory() as t:
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
-            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
-                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--factory", str(factory)])
+            uv = ["uv", "run", "--no-config", "--quiet"]
+            argv = (uv + [str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
+                    uv + [str(tools / "knowledge.py"), "accept", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
+                    if act == "acceptance" else
+                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study), "--factory", str(factory)])
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
         print(f"record_act: the {act} of {study}: " + ("recorded" if done.returncode == 0 else "NOT RECORDED") + "\n" + said)
         worst = max(worst, 1 if done.returncode else 0)
         if verify and done.returncode == 0:
-            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study)] if act == "so-what" else
-                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory)])
-            asked = subprocess.run(argv + ["--by", "platform:github"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
+            argv = (uv + [str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study), "--by", "platform:github"] if act == "so-what" else
+                    uv + [str(tools / "knowledge.py"), "verify-acceptance", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
+                    if act == "acceptance" else
+                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory), "--by", "platform:github"])
+            asked = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             good = asked.returncode == 0 and (act != "so-what" or "; standing verified" in said)  # verify-so-what says the standing, and exits 0 either way
             print(f"record_act: the platform was asked about the acts of {study}: "
