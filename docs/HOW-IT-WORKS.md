@@ -20,7 +20,7 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 
 These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads). An exploration sets aside a proposal of one of them and nothing else.
 
-A random set aside is drawn at the opening, on GitHub from the merge commit of the lock request, so nobody chooses the members (in local mode from the lock's own record, which the study marks as a draw that could have been chosen); an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/openings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
+A random set aside is drawn at the opening, on GitHub from the merge commit of the lock request, so nobody chooses the members (in local mode from a random value the first local lock of the study made outside the agent's sandbox and kept in the ledger, so locking again does not draw again); an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/openings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
 
 ![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once, by steps that read only what the lock binds.](diagrams/fresh-data.svg)
 

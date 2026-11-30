@@ -91,7 +91,7 @@ You need `git` and [`uv`](https://docs.astral.sh/uv/). Ask Claude to set the fac
 
 On a Mac the sandbox is Seatbelt, macOS's own, which the launcher starts with `sandbox-exec`; on Linux it is Landlock. The same kernel fence keeps each of the agent's looks at the data to its scratch folder. Elsewhere (Windows) local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
 
-Two things to know. A local history can be rewritten: to show when you locked, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates. And a random set aside, in local mode, is drawn from your lock's own record, so the study says it could have been chosen; prefer a later period, the next release or another site.
+Two things to know. A local history can be rewritten: to show when you locked, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates. And a random set aside is drawn from a random value your lock makes and keeps in your record of acts, where the agent cannot change it; locking the study again does not draw again, and the study says how many times you locked it.
 
 ## Setting up on GitHub
 
