@@ -74,6 +74,9 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **act by a person**: what only a person does, tiered by consequence: the lock, the void and the signature are approvals of pull requests an agent opened, verified with GitHub; the so what and the knowledge acceptance are the person's word to the agent.
 - **the agent's route**: a request pushed to a branch `agent/...`, where the repository's GitHub App opens the pull request, so the App's bot is its author and a person's approval counts.
 - **standing**: how an act stands: `practice`, `told the agent` (a steer or acceptance the agent recorded as told; it claims nothing about verification), `merge found, people not verified`, or `verified`.
+- **local mode**: a factory on one machine with no platform (`harness: local`): the person makes the lock, the signature and the void in a terminal of their own, and the acts ledger the agent's sandbox cannot write keeps them.
+- **acts ledger**: `acts/ledger.jsonl`, chained by hash, which a local act's command must be able to write.
+- **confirmed on this machine**: the standing of a local act the ledger holds; it claims nothing about anyone else verifying it.
 - **told the agent**: the standing of what the person told the agent and the agent recorded in their words, with the name it was given: exactly that, and nothing more.
 - **tiers**: what opens or spends fresh data or signs a finding needs a verified approval; what steers the work is the person's word to the agent.
 - **auto-merge**: GitHub merging a request once the person approves and the required checks pass, so the approval is the one gesture and the decision.

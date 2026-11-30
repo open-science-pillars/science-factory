@@ -54,7 +54,14 @@ Working alone, you see "approved by you" for what you approved, and "you told th
 - **verified**: GitHub, asked, said the merge was a pull request into the protected branch, approved by enough people other than its author. Only this opens fresh data or signs a finding.
 - **merge found, people not verified**: git shows the merge, which a copy of the repository could fake; GitHub has not been asked yet. The job that follows the merge asks at once, so this normally lasts minutes; if it stays, run the settings check (below).
 - **told the agent**: what you told the agent, in your words, as it recorded them. It says exactly that: nobody checks who spoke. It steers the work and starts a confirming study's plan, never its lock.
+- **confirmed on this machine**: local mode (below). You made the act in your own terminal, and this machine's ledger holds it. It opens fresh data and signs a local finding, labelled local everywhere, and claims nothing about anyone else verifying it.
 - **practice**: typed at a command line, for trying the tools out. It counts for nothing, and a practice study never closes as a signed finding.
+
+## Working on one machine, with no platform (local mode)
+
+If you work alone and want no GitHub, the factory can run on your machine alone ([the local harness](../factory/harnesses/local/README.md)). The agent's session runs in a sandbox that may read the acts ledger and never write it. When a request is ready, Claude tells you; you read it (the thirty seconds first) and, if it is yours, run the one command it names in a terminal of your own, such as `uv run tools/sf.py lock --study studies/<study> --by human:<you> --local`. The command refuses inside the agent's sandbox, so an act in the ledger was made outside it.
+
+The guard is the kernel: Landlock on Linux. On a Mac there is no kernel backend yet (macOS's sandbox is the next one); local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here". A local history can be rewritten: to show when you locked, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates (a lock registered at OSF, for one). Moving to GitHub later keeps every local act's standing; new acts follow GitHub's route.
 
 ## What you set up once
 
