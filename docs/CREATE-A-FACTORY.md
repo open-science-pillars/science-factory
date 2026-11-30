@@ -89,7 +89,7 @@ A scorer is one file in `scorers/`. A **check** is worked out by a tool from the
 
 ![The top of the report page from the stand-alone example: why it ranks nothing, the definition it was made under, then the workspace's studies and explorations by stage, by outcome, and the time at each stage.](screenshots/report-page.png)
 
-The blind test of the system is `methods/gain/system_trial.py blind-test`: sealed planted-truth cases through every stage, unattended, counting wrong verdicts.
+The blind test is `methods/gain/system_trial.py blind-test`: sealed cases through every stage, counting wrong verdicts.
 
 ## Validate a definition
 
@@ -114,7 +114,7 @@ Editing `factory.yaml` can add, remove or reorder stages built from the checks a
 
 ## Receiving fixes: the pin and the update
 
-`factory-pin.yaml`, at the top of your repository, names the source, the version and commit your copy came from, and the checksums of its definition and tools. `uv run tools/factory_update.py status --repo . --source ../science-factory` says whether the source has moved and what an update would do. `update` writes it on a branch: your own edits kept, `tools/` taken from upstream, the version `<upstream>+local.<n>`, the pin moved, a change-log record added, and with `--body-out` the pull request's description (the summary of the change and upstream's change-log records between the two versions). What it refuses is row 1.32: a field or lines changed on both sides, and any update while a study is locked and not closed, unless you carry it on its old version (`--carry-on-old-version studies/NAME`; it is then opened from a checkout of the commit before the update). A copy made before definition 0.34.0, whose acts and so what each named the repository, has its own values written once in `procedure.platform`, and is refused where they differ. `update.workflow.yml` does this weekly and opens the pull request; it has never run on GitHub. `methods/` and `examples/` are not touched.
+`factory-pin.yaml`, at the top of your repository, names the source, the version and commit your copy came from, and the checksums of its definition and tools. `uv run tools/factory_update.py status --repo . --source ../science-factory` says whether the source has moved and what an update would do. `update` writes it on a branch: your own edits kept, `tools/` taken from upstream, the version `<upstream>+local.<n>`, the pin moved, a change-log record added, and with `--body-out` the pull request's description (the summary of the change and upstream's change-log records between the two versions). What it refuses is row 1.32: a field or lines changed on both sides, and any update while a study is locked and not closed, unless you carry it on its old version (`--carry-on-old-version studies/NAME`; it is then opened from a checkout of the commit before the update). `update.workflow.yml` does this weekly and opens the pull request; it has never run on GitHub. `methods/` and `examples/` are not touched.
 
 ## Adding skills, knowledge, tools and methods
 

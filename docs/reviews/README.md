@@ -4,7 +4,7 @@ The reviews and attacks made of this factory: each round in one line, and one li
 
 **How to read "fixed".** One author made every fix and wrote its self-test. A fix was checked by an attack only where the table of rounds says so. "Fixed" means the attack as shown, and the author's variations on it, no longer work; it does not mean it cannot be done.
 
-**Labels.** A label is the round's prefix and the label the round gave: `P1-S1` is the statistician's first finding in the first red team pass. The independent attacks are `R1-01` to `R1-12`, `R2-01` to `R2-14`, `R3-01` to `R3-05`, `R4-01` to `R4-15`, `R5-01` to `R5-11`, `R6-01` to `R6-22` and `R7-01` to `R7-10`, with the attacker's own label beside each; `DR-1` to `DR-4` were found while drawing the diagrams. A test named as a tool is its self-test (`uv run tools/<tool> selftest`, or `--selftest` for the scripts that take it), with the checks' names in quotes where they carry the attack's words; "none named" means the round named no test, and "none" that none applies.
+**Labels.** A label is the round's prefix and the label the round gave (`P1-S1`, `R4-03`, `DR-1`); the attacks' run from `R1-01` to `R7-10`. A test named as a tool is its self-test, with the checks' names in quotes where they carry the attack's words; "none named" means the round named no test, and "none" that none applies.
 
 Several parts these rounds attacked were removed in definition 0.42.0 (the registry, extensions, judges, the comment and pull-request routes for the steers, the TLS stand-in, opening without verification): [WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why", says which and why.
 

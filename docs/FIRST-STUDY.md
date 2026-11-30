@@ -17,7 +17,7 @@ A confirming study tests one claim, stated in advance, once, on fresh data. Make
 
 ## The second person
 
-GitHub never counts a pull request's author. With the App opening each request its bot is the author, and your approval counts; without it, a request you open yourself needs somebody else's approval, and a repository with one person can lock nothing for real (practice still works). Even with the App, the group's rule asks for a second reader: name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, the group's rule says who answers, and `uv run tools/hub.py check` warns of a member that names only one person.
+GitHub never counts a pull request's author. With the App opening each request its bot is the author and your approval counts; without it, somebody else must approve, and a repository with one person can lock nothing for real on GitHub (practice works, and so does local mode). The group's rule may still ask for a second reader: name two accounts or more on each act's line of `.github/CODEOWNERS` (the template shows three for the lock): for the lock someone who did not write the request or do the exploration, for the signature a steward who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), `uv run tools/hub.py check` warns of a member that names only one person.
 
 ## Set up, once
 
