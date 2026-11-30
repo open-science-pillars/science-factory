@@ -97,10 +97,9 @@ jobs:
       # compared, the own knowledge base a folder of pages and the wiki server under the per-call check, credentials and uv in MCP commands,
       # the tools refusing a uv configuration uv read for them (every uv here runs with --no-config), signatures outside code only, the
       # registry's own openings by factory, the hub's public page, and the minor fixes. No new self-test command: each is in a tool's own.
-      # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page, a Jupyter notebook
-      # stripped and converted, a notebook session driven over the loopback address as a browser drives it, a cell in it kept out of
-      # set-aside data by the kernel fence), sf.py's notebook page at the lock, factory_server.py's page as a figure and check_roles's
-      # **Notebooks.** paragraph. They fetch marimo 0.26.0 through uv. The example also opens a short notebook session.
+      # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page), sf.py's notebook
+      # page at the lock, factory_server.py's page as a figure and check_roles's **Notebooks.** paragraph. They fetch marimo 0.26.0
+      # through uv. The notebook session and Jupyter conversion were removed at 0.42.0.
       # The example also shows, in practice mode, a fit note, the overclaiming check, a person's so what, figures at the lock, a
       # look promoted to a method in a scratch copy of the definition, and a contribution statement.
       - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder

@@ -1016,7 +1016,6 @@ def selftest() -> int:
         quiet(cmd_end, w, A(outcome="lead", summary="A rises and falls with B; worth a test"))
         ok("once the exploration has ended a note can be resolved",
            said(cmd_resolve, w, A(by="agent:tester-curating", note="NOTE-001", disposition="linked", ref="gotchas/follow-datum.md")) == "")
-        ok("a log that was written in the order the tool holds draws no remark", remarks(w.events()) == [])
         (w.d / "figures/scatter.svg").write_text("<svg/>")
         ok("check-log catches a changed figure", any("figure figures/scatter.svg" in q for q in check_log(w)))
         wb = fresh("E-6", subject="reach_id=R10,gauge=G10")
@@ -1726,7 +1725,7 @@ def selftest() -> int:
         else:
             ok("a log rewritten with every hash right is caught against the commit (not run: no git here)", True)
 
-        # ================= notebooks: a marimo notebook as a look, a fenced session, Jupyter accepted =================
+        # ================= notebooks: a marimo notebook as a look =================
         kernel = bool(landlock())
         nb_head = f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\nimport marimo\n\napp = marimo.App()\n\n\n'
         nb_tail = '\n\nif __name__ == "__main__":\n    app.run()\n'
@@ -1792,144 +1791,6 @@ def selftest() -> int:
            "is for a marimo notebook" in said(cmd_look, nbx, A(argv=["--", "uv", "run", plain], why="a page of a script", export="html"))
            and "name marimo" in look(nbx, ["uv", "run", bare, str(data)]) and "name marimo" in look(nbx, ["{python}", nb1, str(data)]))
 
-        # Jupyter: stripped of what it carries, converted beside itself, and the conversion run as the look
-        old_nb = {"nbformat": 4, "nbformat_minor": 5, "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
-                                                                    "widgets": {"state": {"w": {"value": 3.14}}}},
-                  "cells": [{"cell_type": "markdown", "id": "m1", "metadata": {}, "source": ["# Rows\n"]},
-                            {"cell_type": "code", "id": "c1", "metadata": {"execution": {"iopub.execute_input": "x"}}, "execution_count": 7,
-                             "outputs": [{"output_type": "stream", "name": "stdout", "text": ["an old output 7.7777\n"]}],
-                             "source": ["import json, sys\n", "rows = json.load(open(sys.argv[1]))['rows']\n"]},
-                            {"cell_type": "code", "id": "c2", "metadata": {}, "execution_count": 3, "outputs": [],
-                             "source": ["total = sum(r['a'] for r in rows)\n", "total = total * 2\n", "print('twice the total', total)\n"]}]}
-        (nbx.d / "looks" / "old.ipynb").write_text(json.dumps(old_nb))
-        ran_j = said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="the old Jupyter notebook"))
-        e = last(nbx.events(), "look.run")["data"]
-        conv = (e.get("ran_in") or {}).get("notebook", {}).get("converted_from_jupyter") or {}
-        ok("a Jupyter notebook given as a look is stripped of its outputs, execution counts, timings and widget state in place, converted "
-           "beside itself inside the fence with `marimo convert`, and the conversion runs as the look" + (f" (the look said: {ran_j[:300]})" if ran_j else ""),
-           ran_j == "" and not any(ipynb_left(json.loads((nbx.d / "looks/old.ipynb").read_text())).values())
-           and conv.get("stripped") == {"outputs": 1, "execution_counts": 2, "attachments": 0, "timings": 1, "widget_state": 1}
-           and e["argv"][2] == "looks/old.py" and e["ran_in"]["given_as"][2] == "looks/old.ipynb" and "twice the total 156.0" in e["out_head"]
-           and "7.7777" not in (nbx.d / "looks/old.py").read_text() and marimo_notebook((nbx.d / "looks/old.py").read_text())
-           and last(nbx.events(), "notebook.converted")["data"]["sha256"] == sf.sha_file(nbx.d / "looks/old.py"))
-        again_j = said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="again"))
-        (nbx.d / "looks/old.py").write_text((nbx.d / "looks/old.py").read_text() + "\n# edited\n")
-        ok("given again, the notebook is the same conversion and runs again; a conversion edited by hand is never written over",
-           again_j == "" and "is not this notebook's conversion" in said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/old.ipynb", str(data)], why="once more")))
-        bad_nb = json.loads(json.dumps(old_nb))
-        bad_nb["cells"][1]["outputs"][0]["text"] = ["2025-06-01 5.1 5.6\n"]
-        (nbx.d / "looks" / "bad.ipynb").write_text(json.dumps(bad_nb))
-        before_bad = sf.sha_file(nbx.d / "looks" / "bad.ipynb")
-        ok("a Jupyter notebook whose outputs carry set-aside data is refused at the fence and logged, and neither stripped nor converted",
-           "neither stripped nor run" in said(cmd_look, nbx, A(argv=["--", "uv", "run", "looks/bad.ipynb"], why="a notebook with set-aside outputs"))
-           and last(nbx.events(), "look.refused")["data"]["argv"][2] == "looks/bad.ipynb" and sf.sha_file(nbx.d / "looks" / "bad.ipynb") == before_bad
-           and not (nbx.d / "looks" / "bad.py").exists())
-        (nbx.d / "looks" / "bad.ipynb").unlink()
-        (nbx.d / "looks" / "kept.ipynb").write_text(json.dumps(old_nb))
-        carries = [q for q in check_log(nbx) if "kept.ipynb carries" in q]
-        (nbx.d / "looks" / "kept.ipynb").unlink()
-        ok("the log check refuses a Jupyter notebook kept in the exploration that still carries outputs (data could hide there)",
-           carries and check_log(nbx) == [])
-        writes_nb = script(nbx, "writes_nb.py", "import json\njson.dump(" + repr(old_nb) + ", open('made.ipynb', 'w'))\nprint('wrote a notebook')\n")
-        said_w = look(nbx, ["uv", "run", writes_nb])
-        kept_nb = json.loads((nbx.d / "made.ipynb").read_text()) if (nbx.d / "made.ipynb").is_file() else {}
-        ok("a Jupyter notebook a look writes is kept only stripped of its outputs, and the receipt says so",
-           said_w == "" and kept_nb and not any(ipynb_left(kept_nb).values()) and check_log(nbx) == []
-           and any(q.get("stripped") for q in last(nbx.events(), "look.run")["data"]["ran_in"]["not_kept"]))
-
-        # a session: marimo's editor in the fence, driven here as a browser would drive it, over the loopback address
-        nbs = fresh("E-NBS", subject="reach_id=R42,gauge=G42")
-        known(nbs)
-        nbs_nb = script(nbs, "session_nb.py", nb_head + reads_rows + nb_tail)
-        ok("a session that would be given data nobody declared as working data is refused, and the refusal is logged",
-           "not opened" in said(cmd_session, nbs, A(by=PERSON, notebook=nbs_nb, data=[str(held2 / "record-2025.json")]))
-           and last(nbs.events(), "look.refused")["data"]["session"] is True)
-        script(nbs, "dated_nb.py", nb_head + "@app.cell\ndef _():\n    when = '2025-06-01'\n    return\n" + nb_tail)
-        ok("a session whose notebook names a set-aside date is refused before it opens",
-           "not opened" in said(cmd_session, nbs, A(by=PERSON, notebook="looks/dated_nb.py")))
-        sh = subprocess.Popen([sys.executable, str(HERE / "explore.py"), "session", "--exploration", str(nbs.d), "--by", PERSON, "--notebook", nbs_nb,
-                               "--data", str(data), "--idle-minutes", "5"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        told, got_ = [], {}
-        threading.Thread(target=lambda: [told.append(ln) for ln in sh.stdout], daemon=True).start()
-        try:
-            for _ in range(600):
-                m_ = re.search(r"http://127\.0\.0\.1:(\d+)/\?access_token=(\S+) .*?Its folder is (\S+)\.\n", "".join(told), re.S)
-                if m_ or sh.poll() is not None:
-                    break
-                time.sleep(0.25)
-            if m_:
-                port_, token_, folder_ = m_.group(1), m_.group(2), Path(m_.group(3))
-
-                def browse() -> None:
-                    with contextlib.suppress(OSError, ValueError):
-                        with urllib.request.urlopen(f"http://127.0.0.1:{port_}/sse?session_id=s-selftest&access_token={token_}", timeout=120) as r_:
-                            for ln in r_:
-                                if ln.startswith(b"data:") and "id" not in got_ and b'"notebook"' in ln:
-                                    got_["id"] = json.loads(ln[5:])["notebook"]["id"]
-
-                def execute(code: str) -> dict:
-                    req_ = urllib.request.Request(f"http://127.0.0.1:{port_}/api/kernel/execute", data=json.dumps({"code": code}).encode(), method="POST",
-                                                  headers={"Content-Type": "application/json", "Marimo-Client": "marimo-pair-execute",
-                                                           "Marimo-Stable-Session-Id": got_.get("id", ""), "Authorization": f"Bearer {token_}"})
-                    out_, name_ = {"stdout": "", "stderr": ""}, None
-                    with contextlib.suppress(OSError, ValueError):
-                        with urllib.request.urlopen(req_, timeout=120) as r_:
-                            for ln in r_:
-                                ln = ln.decode()
-                                if ln.startswith("event:"):
-                                    name_ = ln[6:].strip()
-                                elif ln.startswith("data:") and name_ in ("stdout", "stderr"):
-                                    out_[name_] += json.loads(ln[5:])["data"]
-                                elif ln.startswith("data:") and name_ == "done":
-                                    return {**out_, "success": json.loads(ln[5:])["success"]}
-                    return out_
-                threading.Thread(target=browse, daemon=True).start()
-                for _ in range(120):
-                    if "id" in got_:
-                        break
-                    time.sleep(0.25)
-                inside_ = execute("import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']), sys.argv[1])")
-                reach_ = execute("import os\ntry:\n    print('READ', len(open(os.path.join(*" + repr(list((held2 / "record-2025.json").parts)) + ")).read()))\n"
-                                 "except OSError as err:\n    print('kept out', type(err).__name__)")
-                ok("while a session is open no other command writes to the exploration: a look is refused",
-                   "is held" in look(nbs, ["uv", "run", nbs_nb, str(data)]))
-                ok("a cell run in the session reads the working data the session declared, given to the notebook as its argument as a look's is",
-                   "rows 12 outside/01-a_b_2024.json" in inside_.get("stdout", ""))
-                if kernel:
-                    ok("a cell run in the session that reads set-aside data by a path it builds fails: the server and its kernel are inside "
-                       "the kernel fence", "kept out PermissionError" in reach_.get("stdout", "") and "READ" not in reach_.get("stdout", ""))
-                else:
-                    ok("a cell in the session cannot read set-aside data (not run: no kernel fence on this machine)", True)
-                text_ = (folder_ / nbs_nb).read_text()
-                for n_, said_ in enumerate(("print('rows seen'", "print('rows now'"), 1):  # an editor saving the notebook, twice
-                    (folder_ / nbs_nb).write_text(text_.replace("print('rows'", said_))
-                    for _ in range(80):
-                        if count(nbs.events(), "session.saved") >= n_:
-                            break
-                        time.sleep(0.25)
-            sh.send_signal(signal.SIGTERM)
-            sh.wait(90)
-        finally:
-            if sh.poll() is None:
-                sh.kill()
-        ev_ = nbs.events()
-        started_, saved_, ended_ = last(ev_, "session.started"), [q for q in ev_ if q["kind"] == "session.saved"], last(ev_, "session.ended")
-        ok("a session logs its start with the notebook's checksum, each saved version (kept under sessions/), and its end, and writes the "
-           "final version back to the notebook" + ("" if sh.returncode == 0 else f" (the session said: {sh.stderr.read()[-400:] if sh.stderr else ''})"),
-           sh.returncode == 0 and started_ and started_["data"]["notebook_sha256"] == sf.sha_text(nb_head + reads_rows + nb_tail)
-           and len(saved_) == 2 and all(sf.sha_file(nbs.d / q["data"]["file"]) == q["data"]["sha256"] for q in saved_)
-           and ended_ and ended_["data"]["versions"] == 2 and ended_["data"]["final_sha256"] == saved_[-1]["data"]["sha256"]
-           and sf.sha_file(nbs.d / nbs_nb) == saved_[-1]["data"]["sha256"] and "'rows now'" in (nbs.d / nbs_nb).read_text()
-           and ended_["data"]["confined"] == (CONFINED_BY_THE_KERNEL if kernel else SCRATCH_ONLY) and check_log(nbs) == [])
-        ok("what was tried in a session is counted as its saved versions, with the note that cell runs are not logged, and its numbers "
-           "are not quotable until its final notebook runs as a look",
-           "2 saved version(s)" in sessions_in_words(sessions_of(ev_)) and "never a cell run" in sessions_in_words(sessions_of(ev_))
-           and "has not run as a look" in sessions_in_words(sessions_of(ev_)) and stage_of(nbs)["sessions"][0]["run_as_a_look"] is None)
-        final_look = said(cmd_look, nbs, A(argv=["--", "uv", "run", nbs_nb, str(data)], why="the session's final notebook, as a look"))
-        ok("once the final notebook has run as a look, the lead may quote what that look printed" + (f" (the look said: {final_look[:300]})" if final_look else ""),
-           sessions_of(nbs.events())[0]["run_as_a_look"] == last(nbs.events(), "look.run")["data"]["id"]
-           and "rows now 12" in last(nbs.events(), "look.run")["data"]["out_head"])
-
         # ================= the fifth independent attack (TOOL-ATTACK-5), finding by finding =================
         # A5-01: a look chose its own interpreter through its header, and a program it planted ran outside the fence first
         a5 = fresh("E-A5", subject="reach_id=R50,gauge=G50")
@@ -1957,9 +1818,6 @@ def selftest() -> int:
         ok("A5-01: `uv run --python` naming another Python than the definition pins is refused; a path is refused before that",
            "another interpreter than the one the definition pins" in look(a5, ["uv", "run", "--python", "3.12", script(a5, "p.py", "print('p')\n")])
            and "does not name a Python version" in look(a5, ["uv", "run", "--python", str(prog), "looks/p.py"]) and not marker.exists())
-        nb_bad = script(a5, "bad_nb.py", nb_head.replace('# requires-python = ">=3.11"', f'# requires-python = "{prog}"') + reads_rows + nb_tail)
-        ok("A5-01: a notebook session whose notebook names a program as its interpreter is not opened, and the program never runs",
-           "the session was not opened" in said(cmd_session, a5, A(by=PERSON, notebook=nb_bad, data=[str(data)], idle_minutes=1)) and not marker.exists())
         for folder_ in (a5.d, a5.d / "looks", a5.d.parent):  # A5-05: uv's own configuration beside the look and in every folder above it
             (folder_ / "uv.toml").write_text('python-install-mirror = "file:///nowhere"\npython-preference = "only-managed"\n'
                                              '[pip]\nindex-url = "http://127.0.0.1:9/simple"\n')
@@ -2176,21 +2034,6 @@ def selftest() -> int:
            and unbacked_numbers(a5, {"what_looks_true": "the gain is 8.539721", "evidence": [e["id"]]}, a5.events()) == ["8.539721"]
            and unbacked_numbers(a5, {"what_looks_true": "the gain is 1.5", "evidence": [e["id"]]}, a5.events()) == []
            and "second run" in "\n".join(figures_for_the_question({"figures": [], "evidence": [e["id"]]}, a5)))
-
-        # A5-08: outputs on a cell that is not a code cell
-        mixed = {"nbformat": 4, "nbformat_minor": 5, "metadata": {},
-                 "cells": [{"cell_type": "markdown", "id": "m1", "metadata": {}, "source": ["# Rows\n"], "execution_count": 4,
-                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["9.8765 from a run nobody logged\n"]}]},
-                           {"cell_type": "raw", "id": "r1", "metadata": {}, "source": ["raw\n"],
-                            "outputs": [{"output_type": "stream", "name": "stdout", "text": ["6.5432 hidden in a raw cell\n"]}]},
-                           {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": None, "outputs": [], "source": ["print('ran', 3)\n"]}]}
-        (a5.d / "looks" / "mixed.ipynb").write_text(json.dumps(mixed))
-        said_mixed = said(cmd_look, a5, A(argv=["--", "uv", "run", "looks/mixed.ipynb"], why="a notebook with outputs on its markdown and raw cells"))
-        kept_mixed = (a5.d / "looks" / "mixed.ipynb").read_text()
-        ok("A5-08: stripping takes the outputs off every kind of cell, a markdown and a raw cell too, so the kept notebook carries none and "
-           "the log check finds none" + (f" (the look said: {said_mixed[:300]})" if said_mixed else ""),
-           said_mixed == "" and "9.8765" not in kept_mixed and "6.5432" not in kept_mixed and not any(ipynb_left(json.loads(kept_mixed)).values())
-           and not [q for q in check_log(a5) if "mixed.ipynb" in q])
 
         # A5-11: a recheck of a look logged the old way (no `ran_in`) ran with the kernel fence off; now it is refused and runs nothing
         old_ = script(a5, "old.py", "import os\nparts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"

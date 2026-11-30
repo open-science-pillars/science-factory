@@ -218,7 +218,7 @@ procedure:
     - "Nothing about a named data provider's product reaches a public place before the provider has seen it, where the provider asks for that (held by review and by the steward; no tool holds it)."
     - "Inconclusive is a result and is final for that data; the next chance is the next data held out."
 
-# What every script the tools run (a look, a notebook, a session's kernels, a plan's test, rehearsal or opening step, a recheck)
+# What every script the tools run (a look, a notebook, a plan's test, rehearsal or opening step, a recheck)
 # is started with, chosen here and never by the script, its header or its folder (tools/fence.py). uv finds this Python
 # among its own installs or the system's, the receipt records the interpreter by path and checksum, and a header asking
 # for another (`requires-python` it does not meet, a path, `[tool.uv]`) is refused. A script's packages come from this

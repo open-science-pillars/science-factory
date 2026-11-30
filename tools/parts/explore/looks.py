@@ -1,4 +1,4 @@
-# Part of tools/explore.py: a look run in a scratch folder of its own, and notebooks (marimo, Jupyter). Not a tool and not a module of its own: explore.py runs this file from its source
+# Part of tools/explore.py: a look run in a scratch folder of its own, and marimo notebooks. Not a tool and not a module of its own: explore.py runs this file from its source
 # text in its own globals at the place it stood (`_part("looks")`), so every name here is the tool's and the tool's are its.
 
 # ---- a look runs in a folder of its own ---------------------------------------
@@ -198,9 +198,7 @@ def run_in_scratch(x: Exploration, sa: dict, argv_as_run: list, launcher_words: 
 
 # ---- notebooks ---------------------------------------------------------------------------------------
 # A marimo notebook is a Python file that runs as a script (`python NOTEBOOK`), its cells in the order they depend on each
-# other; it keeps its dependencies inline (PEP 723). As a look it runs in the fence like any script. A Jupyter notebook is
-# JSON that can carry outputs, data among them, and its cells may have been run in any order: given as a look, it is stripped
-# of what it carries and converted (`marimo convert`), and the conversion is run. A session is marimo's editor in the fence.
+# other; it keeps its dependencies inline (PEP 723). As a look it runs in the fence like any script.
 def marimo_notebook(text: str) -> bool:
     """Is this Python file a marimo notebook as marimo reads one: `import marimo`, `app = marimo.App(...)` and cells under
     `@app.cell`? Read from the file's syntax; nothing in it is run."""
@@ -233,66 +231,6 @@ def marimo_installed(python: str) -> str | None:
     return found[0].name[len("marimo-"):-len(".dist-info")] if found else None
 
 
-def ipynb_left(nb: dict) -> dict:
-    """What a Jupyter notebook carries beside its code and its words: outputs, execution counts, attachments, timings and the
-    state of its widgets. Data can hide in any of them."""
-    left = {"outputs": 0, "execution_counts": 0, "attachments": 0, "timings": 0, "widget_state": 0}
-    for c in nb.get("cells") or []:
-        if isinstance(c, dict):
-            left["outputs"] += len(c.get("outputs") or [])
-            left["execution_counts"] += c.get("execution_count") is not None
-            left["attachments"] += len(c.get("attachments") or {})
-            left["timings"] += bool((c.get("metadata") or {}).get("execution"))
-    left["widget_state"] += bool((nb.get("metadata") or {}).get("widgets"))
-    return left
-
-
-def stripped_ipynb(nb: dict) -> dict:
-    """The notebook without what `ipynb_left` counts: its code, its words and its other metadata as they were."""
-    nb = json.loads(json.dumps(nb))
-    for c in nb.get("cells") or []:
-        if isinstance(c, dict):  # every kind of cell: a markdown or raw cell given outputs carries them as a code cell would (A5-08)
-            if c.get("cell_type") == "code":
-                c["outputs"], c["execution_count"] = [], None
-            else:
-                c.pop("outputs", None)
-                c.pop("execution_count", None)
-            c.pop("attachments", None)
-            if isinstance(c.get("metadata"), dict):
-                c["metadata"].pop("execution", None)
-    if isinstance(nb.get("metadata"), dict):
-        nb["metadata"].pop("widgets", None)
-    return nb
-
-
-def read_ipynb(f: Path, shown: str) -> dict:
-    try:
-        nb = json.loads(f.read_text())
-    except (OSError, ValueError, UnicodeDecodeError):
-        raise Refused(f"`{shown}` is not a Jupyter notebook the tool can read (JSON, nbformat 4)")
-    if not isinstance(nb, dict) or nb.get("nbformat") != 4 or not isinstance(nb.get("cells"), list):
-        raise Refused(f"`{shown}` is not a Jupyter notebook in nbformat 4")
-    return nb
-
-
-def ipynb_problems(folder: Path) -> list:
-    """Every Jupyter notebook kept in a folder that still carries outputs or anything else data could hide in."""
-    p = []
-    for f in sorted(folder.rglob("*.ipynb")):
-        if f.is_symlink() or not f.is_file():
-            continue
-        rel = f.relative_to(folder).as_posix()
-        try:
-            left = {k: v for k, v in ipynb_left(read_ipynb(f, rel)).items() if v}
-        except Refused as r:
-            p.append(str(r))
-            continue
-        if left:
-            p.append(f"the Jupyter notebook {rel} carries " + ", ".join(f"{v} {k.replace('_', ' ')}" for k, v in left.items())
-                     + ": a notebook is kept only stripped, because data can hide there")
-    return p
-
-
 def run_marimo(x: Exploration, sa: dict, files: dict, words: list) -> tuple:
     """Run marimo itself (`python -m marimo WORDS`) inside the fence, in a scratch folder holding only FILES ({name: path}), with
     an interpreter prepared from the marimo the tool names. (what ran, the scratch folder); the caller removes the folder."""
@@ -319,47 +257,3 @@ def run_marimo(x: Exploration, sa: dict, files: dict, words: list) -> tuple:
         raise
 
 
-def converted_header(word: str, stripped_sha: str) -> str:
-    return (f'# /// script\n# requires-python = ">=3.11"\n# dependencies = ["{MARIMO}"]\n# ///\n'
-            f"# Converted from {word} (sha256 {stripped_sha}, outputs stripped) by explore.py with `marimo convert`.\n"
-            "# Add the packages its cells import to the dependencies above, then run this file as a look: `uv run` it.\n")
-
-
-def convert_jupyter(x: Exploration, a, sa: dict, argv: list, at: int) -> tuple:
-    """A Jupyter notebook given as a look (`uv run looks/NAME.ipynb`): stripped of its outputs in place, converted beside it to
-    a marimo notebook (looks/NAME.py) inside the fence, and the conversion run as the look. (the command with the converted
-    notebook in the Jupyter notebook's place, what was done)."""
-    word = argv[at]
-    f = x.d / word
-    if Path(word).is_absolute() or ".." in Path(word).parts or f.is_symlink() or not f.is_file():
-        raise Refused(f"`{word}`: a Jupyter notebook given as a look is a file in the exploration, such as looks/NAME.ipynb")
-    problems = file_problems(f, sa, word)
-    if problems:
-        x.add(a.by, "look.refused", {"argv": argv, "why": a.why, "refused_because": problems})
-        raise Refused("this Jupyter notebook names what was set aside (in its code or in the outputs it carries), so it is neither "
-                      "stripped nor run (the refusal is logged): " + "; ".join(problems[:4]))
-    nb = read_ipynb(f, word)
-    given, left = sf.sha_file(f), ipynb_left(nb)
-    if any(left.values()):
-        f.write_text(json.dumps(stripped_ipynb(nb), indent=1, ensure_ascii=False) + "\n")
-    stripped = sf.sha_file(f)
-    target = f.with_suffix(".py")
-    rel = target.relative_to(x.d).as_posix()
-    ran, scratch = run_marimo(x, sa, {f.name: f}, ["-q", "-y", "convert", f.name, "-o", target.name])
-    try:
-        made = scratch / "work" / target.name
-        if ran["code"] != 0 or not made.is_file() or made.is_symlink():
-            raise Refused(f"`marimo convert` could not convert `{word}` (exit {ran['code']}): " + (ran["err"] or ran["out"]).strip()[-400:])
-        body = converted_header(word, stripped) + made.read_text()
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    if not marimo_notebook(body):
-        raise Refused(f"what `marimo convert` made of `{word}` is not a marimo notebook the tool can read")
-    if target.exists() and (target.is_symlink() or target.read_text(errors="replace") != body):
-        raise Refused(f"`{rel}` exists and is not this notebook's conversion as it stands (it was edited, or the notebook changed): run it "
-                      f"as a look (`-- uv run {rel}`), or move it away to convert `{word}` again")
-    target.write_text(body)
-    done = {"from": word, "sha256_given": given, "stripped": left, "sha256_stripped": stripped, "to": rel, "sha256": sf.sha_file(target),
-            "by": "marimo convert", "marimo": ran.get("marimo"), "confined": ran["confined"]}
-    x.add(a.by, "notebook.converted", done)
-    return [*argv[:at], rel, *argv[at + 1:]], done

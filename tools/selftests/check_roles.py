@@ -85,8 +85,8 @@ def selftest(root: Path) -> int:
         case("the role file and a skill disagree on when to call end",
              lambda d: edit(d, "factory/agents/analysis/skills/write-up-a-lead/SKILL.md", "do not call `end`: status names the review agent", "call `end`: status then names the review agent"),
              "do not say the same thing under **When to end.**")
-        case("a skill lets an agent quote a number seen only in a notebook session",
-             lambda d: edit(d, "factory/agents/analysis/skills/write-up-a-lead/SKILL.md", "is quoted only once the session's final notebook has run as a look and printed it",
+        case("a skill lets an agent quote a number seen only in a person's notebook",
+             lambda d: edit(d, "factory/agents/analysis/skills/write-up-a-lead/SKILL.md", "is quoted only once that notebook has run as a look and printed it",
                             "may be quoted as it was seen"), "do not say the same thing under **Notebooks.**")
         case("the role file drops the paragraph the skills must carry",
              lambda d: edit(d, "factory/agents/analysis/agent.md", "**When to end.** After", "After"), "no paragraph beginning **When to end.**")
