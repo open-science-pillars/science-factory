@@ -1,10 +1,10 @@
-# A harness for the two acts by people. It starts no agent. It carries a lock or a signature as a pull request in
-# the repository where the study lives, and records the merge in the study log afterwards. The name of this harness
+# A harness for the acts by people. It starts no agent. It carries a lock, a signature or a person's so what as a pull
+# request an agent opened in the repository where the work lives, and records the merge in the log afterwards. The name of this harness
 # is the name of this folder, and factory.yaml names it under procedure.platform, which the acts share.
-description: "Carries the lock and the signature as pull requests on a protected branch: a required check on the request, a job that records the merge, and a verification that asks the platform who approved."
+description: "Carries the lock, the signature and the so what as pull requests on a protected branch, opened by the repository's GitHub App: a required check on the request, a job that records the merge, and a verification that asks the platform who approved."
 starts: "no agent: a GitHub workflow (acts.workflow.yml) runs verify_request.py on a pull request that touches a study's request, and record_act.py after the merge; `sf.py verify-acts` runs verify_acts.py, there and on any machine"
 models: any                         # no model runs here; the two scripts call no model
-status: "built, not exercised"      # the scripts test themselves on recorded payloads and a throwaway repository; the workflow has never run on GitHub, and verify_acts.py has never asked GitHub anything
+status: "built"                     # partly exercised: the scripts test themselves on recorded payloads and a throwaway repository; the workflows have run in one study repository (docs/reviews/README.md, G), and no act has been verified there yet
 # The platform a verification asks (`sf.py verify-acts`, and every command where an act's standing decides or is shown).
 # The address is here, in the definition and under its checksum, and verify_acts.py asks that one host and no other. It
 # runs in a process of its own, with an environment that holds the token alone: no proxy or certificate setting of the
@@ -26,6 +26,7 @@ platform:
     - "the merge commit's parents, and whether the commit is on the protected branch now"
     - "whether the branch is protected, and its rules where the token may see them"
     - "the request's manifest and evidence summary as they stood at each approved commit"
+    - "for a so what given as a comment (the fallback): the comment, and its author's permission on the repository (admin, maintain or write), never its author_association"
   proves:
     - "that the commit an act cites is the merge of a pull request into the protected branch of the named repository"
     - "that enough accounts other than its author, none a bot, hold an approval as their latest word, given before the merge, on the request byte for byte as it was merged"
@@ -39,6 +40,7 @@ holds:
   - "that somebody other than the pull request's author approved, as many as the definition asks (verify_request.py, from the platform's reviews)"
   - "that no commit after an approval changed what the approval covered (verify_request.py)"
   - "that a pull request which carries a request changes nothing in tools/, factory/ or .github/ (verify_request.py)"
+  - "that a person's so what merged from a so-what request is recorded in the exploration's log as the lock is, and stands verified only on the platform's answer (record_act.py, explore.py so-what --record-merge and verify-so-what)"
   - "that the lock or the signature in the study log cites the merge commit, and that the commit has the shape of an allowed merge method (record_act.py, through sf.py --record-merge); the names it copies are not verified by being copied"
   - "that an act is called `verified` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
 by_instruction_only:

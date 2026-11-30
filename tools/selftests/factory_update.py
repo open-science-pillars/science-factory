@@ -122,8 +122,10 @@ def selftest() -> int:
         old_text = old_text.replace(lock_route, lock_route + as_act, 1)
         old_text = old_text.replace("      route: pull-request\n      shows: [the question, what the opening showed",
                                     "      route: pull-request\n" + as_act + "      shows: [the question, what the opening showed", 1)
-        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: comment ")) + "\n"
-        old_text = old_text.replace(so_route, so_route + "".join(ln + "\n" for ln in plat_lines if ln.lstrip().startswith(("harness:", "repository:"))), 1)
+        # a copy of that time had a so what that was a comment, with no fallback (the so what as a pull request came in 0.39.0)
+        so_route = next(ln for ln in old_text.split("\n") if ln.startswith("    route: pull-request ")) + "\n"
+        old_text = old_text.replace(so_route, "    route: comment\n" + "".join(ln + "\n" for ln in plat_lines if ln.lstrip().startswith(("harness:", "repository:"))), 1)
+        old_text = "".join(ln for ln in old_text.splitlines(keepends=True) if not ln.startswith("    fallback: "))
         old_text = set_version(old_text, "0.80.0")
         ofy.write_text(old_text)
         old_spec = yaml.safe_load(old_text)

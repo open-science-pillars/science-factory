@@ -33,33 +33,60 @@ concurrency:
   group: hub-pages
   cancel-in-progress: true
 
+# setup-uv@v7 sets UV_PYTHON_INSTALL_DIR, a uv setting that chooses where the Python comes from, which the tools refuse;
+# every step runs with it unset, so uv uses its own folder.
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pages: read               # only to ask whether Pages is on
+    outputs:
+      pages: ${{ steps.pages.outputs.on }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
       # With a GitHub App instead of a token, make its installation token here (actions/create-github-app-token, with the
       # App's id and private key as secrets, the member repositories as its repositories, Contents read) and pass its
       # output as SF_HUB_TOKEN below.
       - name: Every member's report and waiting list, gathered into one page
-        shell: bash                 # with pipefail: the check's own exit is the step's, through tee
+        shell: env -u UV_PYTHON_INSTALL_DIR bash --noprofile --norc -eo pipefail {0}  # with pipefail: the check's own exit is the step's, through tee
         env:
           SF_HUB_TOKEN: ${{ secrets.SF_HUB_TOKEN }}
         run: |
           mkdir -p "$RUNNER_TEMP/site"
           uv run --no-config tools/hub.py gather --hub . --out "$RUNNER_TEMP/site" --html "$RUNNER_TEMP/site/index.html" | tee -a "$GITHUB_STEP_SUMMARY"
           touch "$RUNNER_TEMP/site/.nojekyll"
+      - name: Is GitHub Pages on, with the source GitHub Actions?
+        # Without Pages the deploy fails with a bare Not Found; this says what to do and skips the publishing, and the job passes.
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null) || source=""
+          if [ "$source" = "workflow" ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            note="turn on GitHub Pages with the source GitHub Actions (Settings, Pages, Build and deployment, Source: GitHub Actions); until then nothing is published, and the job summary above is the page"
+            if [ -n "$source" ]; then note="$note. Pages is on now with the source $source"; fi
+            echo "::notice::$note"
+            echo "$note" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outputs.on == 'true'
         with:
           path: ${{ runner.temp }}/site
 
   publish:
     needs: build
+    if: needs.build.outputs.pages == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write              # to publish the page, and nothing else

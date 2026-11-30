@@ -45,6 +45,27 @@ def acts_declared(factory: Path) -> dict:
     return common.acts_declared(definition_of(Path(factory)))
 
 
+SO_WHAT_ACT = "so-what"  # a person's so what on a reviewed lead, when it is a pull request: carried and verified as the lock is
+
+
+def act_rules(factory: Path, act: str) -> dict:
+    """How the definition declares one act by people: the lock or the signature (`acts_by_people`), or the so what
+    (`procedure.so_what`), each a pull request with the platform's fields in it."""
+    if act == SO_WHAT_ACT:
+        return common.so_what_declared(definition_of(Path(factory)))
+    return acts_declared(factory).get(act) or {}
+
+
+def request_commands(study: "Study", act: str, protected_branch: str | None) -> list:
+    """The exact commands for the agent's route of a request written in `study` (common.agent_route), with paths from the top
+    of the repository, never paths of this machine."""
+    repo = repo_of(study)
+    d = study.d.resolve()
+    folder = d.relative_to(repo).as_posix() if repo is not None and d.is_relative_to(repo) else study.d.name
+    title = {"lock": "Lock request", "signature": "Signature request", SO_WHAT_ACT: "So what"}[act] + f": {study.d.name}"
+    return common.agent_route(folder, title, f"agent/{act}-{study.d.name}", f"{folder}/{act}-request/EVIDENCE.md", protected_branch)
+
+
 def route_of(event: dict | None) -> str | None:
     """How a lock or a signature in the log was made: `practice`, `pull-request`, or None when there is none. An act
     that names no route (the tools always name one) is taken as practice, the least an act can be."""
@@ -562,8 +583,9 @@ def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed
         elif said["data"]["answer"] != "worth-confirming":
             problems.append(f"this study comes from the exploration {name} ({link['how']}), and the person's so what on its latest reviewed lead is "
                             f"{words}, not worth-confirming: a lead a person did not call worth confirming is not confirmed")
-        elif st == ex.COMMENT_FOUND and needs_confirmed:
-            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what is a comment the platform did not "
+        elif st in (ex.COMMENT_FOUND, MERGE_FOUND) and needs_confirmed:
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what is "
+                            + ("a comment" if st == ex.COMMENT_FOUND else "a merged pull request") + " the platform did not "
                             "confirm when asked now: " + "; ".join((asked or {}).get("problems") or ["no answer"])[:300])
         elif st == PRACTICE and needs_confirmed:
             problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what was typed at a command line "
@@ -905,6 +927,8 @@ def cmd_request_lock(study: Study, a) -> None:
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
           "locked. Commit the study, open a pull request against the protected branch, and have it approved and merged by the "
           "people the definition names; the merge is the lock")
+    for line in request_commands(study, "lock", manifest.get("protected_branch")):
+        print(line)
 
 
 def cmd_check_request(study: Study, a) -> None:
@@ -1049,7 +1073,7 @@ def act_harness(factory: Path, act: str) -> tuple:
     if Path(factory).resolve() != FACTORY.resolve():
         raise Refused("an act is verified with the harness of this factory's own definition (factory/ beside the tools): the program "
                       "that asks the platform is not taken from another folder")
-    return harness_of(str((acts_declared(factory).get(act) or {}).get("harness") or ""))
+    return harness_of(str(act_rules(factory, act).get("harness") or ""))
 
 
 def run_verifier(argv: list, **kw) -> subprocess.CompletedProcess:
@@ -1126,7 +1150,7 @@ def verify_act(study: Study, ev: list, e: dict, act: str, factory: Path) -> dict
         data.update(result=REFUTED, problems=["git here: " + p for p in problems])
         return data
     mod, block = act_harness(factory, act)
-    declared = acts_declared(factory).get(act) or {}
+    declared = act_rules(factory, act)
     repository = merge.get("repository") or found["manifest"].get("repository") or declared.get("repository")
     data.update(platform=block.get("name"), api=mod.API, repository=repository)
     if not repository:

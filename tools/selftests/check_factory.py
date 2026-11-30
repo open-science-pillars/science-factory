@@ -166,7 +166,8 @@ def selftest() -> int:
         case("an act or the so what that names a field of the platform itself, so that one could name another repository, is refused",
              lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                              "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
-                        edit(d, "factory.yaml", "    route: comment ", "    harness: github\n    route: comment ")),
+                        edit(d, "factory.yaml", "    route: pull-request                        # on the platform above, as the lock",
+                             "    harness: github\n    route: pull-request                        # on the platform above, as the lock")),
              "the key `repository` is not one this schema has")
         case("an act with a route this tool does not know",
              lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act", "      route: by-word-of-mouth      #"),
@@ -189,9 +190,12 @@ def selftest() -> int:
         clean = tmp / "clean" / "factory"
         practice = copy("practice-factory")
         practice_acts(practice)
+        edit(practice, "factory.yaml", "    route: pull-request                        # on the platform above, as the lock",
+             "    route: comment                        # on the platform above")  # a so what that is a pull request needs acts that are
         text = (practice / "factory.yaml").read_text()
         (practice / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
-                                                       if not ln.startswith(("    protected_branch: ", "    merge_methods: ", "    approvals: "))))
+                                                       if not ln.startswith(("    protected_branch: ", "    merge_methods: ", "    approvals: ",
+                                                                             "    fallback: "))))
         unrecorded = result(practice)
         recorded_change(practice)
         results.append(("a factory whose two acts are both declared as practice is valid once the change is recorded under a new version, and "
@@ -252,10 +256,20 @@ def selftest() -> int:
              "`so_what.answers`")
         case("a so what on the platform whose harness cannot ask the platform",
              lambda d: edit(d, "factory.yaml", "    harness: github                          # a folder", "    harness: by-hand                         # a folder"),
-             "nothing could ask the platform about the comment")
+             "nothing could ask the platform about the so what")
         case("a so what declared as practice, under acts declared as practice, that still names a platform",
-             lambda d: (practice_acts(d), edit(d, "factory.yaml", "    route: comment ", "    route: practice ")),
+             lambda d: (practice_acts(d), edit(d, "factory.yaml", "    route: pull-request                        # on the platform above, as the lock",
+                                               "    route: practice                        # on the platform above, as the lock"),
+                        edit(d, "factory.yaml", "    fallback: comment ", "    #fallback: comment ")),
              "declared as practice (typed) and `procedure.platform` still names")
+        case("a so what as a pull request under acts declared as practice",
+             lambda d: practice_acts(d), "the so what is a pull request and the acts are declared as practice")
+        case("a fallback for a so what that is not a pull request",
+             lambda d: edit(d, "factory.yaml", "    route: pull-request                        # on the platform above, as the lock",
+                            "    route: comment                        # on the platform above, as the lock"),
+             "`so_what.fallback` is for a so what that is a pull request")
+        case("a so what with a fallback the exploring tool does not take",
+             lambda d: edit(d, "factory.yaml", "    fallback: comment ", "    fallback: by-word-of-mouth "), "fallback")
         case("an act whose merge methods include a rebase merge, which the study tool does not accept",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: [merge, rebase]"), "merge_methods")
         case("an act that is a pull request with no merge method at all",

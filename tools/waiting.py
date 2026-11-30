@@ -14,6 +14,9 @@ what is stuck, grouped by study or exploration, oldest first, each with what
 is wanted, since when, who acts next and the exact next step:
 
   so-what-wanted               a reviewed lead with no person's so what
+  so-what-request-not-merged   a so what an agent wrote up from a person's words, its
+                               pull request not merged
+  so-what-merged-not-verified  a so what merged on GitHub, its people not verified
   expert-wanted                a lead a person said needs an expert, waiting for one
   try-instead-not-picked-up    a person said try instead, and no agent has looked since
   lock-request-not-merged      a lock request written, and no lock recorded after it
@@ -375,7 +378,31 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
         question = asked[-1]["data"]["file"] if asked else None
         expert = said is not None and said["data"].get("answer") == "needs-an-expert"
         lines = ["so-what: worth-confirming", f"exploration: {rel}", f"lead: {sha[:16]}"]
-        if c.so_what_route == sf.PRACTICE:
+        pending = explore.so_what_request_waiting(ev) if c.so_what_route == explore.SO_WHAT_PR else None
+        stale = []
+        if pending:
+            with contextlib.suppress(Refused, OSError, ValueError, KeyError, TypeError):
+                stale = explore.so_what_request_problems(x)
+        write_up = (f"{c.tool('explore.py')} request-so-what --exploration {rel} --by agent:coordinating --model MODEL --answer ANSWER "
+                    f"--in-words \"WHAT THE PERSON SAID\" --read-lead {sha}")
+        if pending and stale:
+            out.append(item("so-what-request-not-merged", "the so-what request, written again: it no longer matches the files", pending["at"],
+                            "agent:coordinating", f"nobody approves this request as it stands ({'; '.join(stale[:2])}); the coordinating agent "
+                            "writes it up again from the person's words, and the person approves and merges the new one",
+                            command=write_up, stale=stale[:4]))
+        elif pending:
+            out.append(item("so-what-request-not-merged", f"the so what: the person reads what the agent wrote up from their words, approves and "
+                            f"merges its pull request into `{c.branch}`", pending["at"], "people",
+                            f"read {rel}/{explore.SO_WHAT_REQUEST}/EVIDENCE.md (the pull request shows it): your answer and your words first, "
+                            "then the lead and its figures; approve and merge if it is yours. If no pull request carries it yet, the agent "
+                            "pushes it by the route its command printed", open_=c.pulls(f"{d.name}+{explore.SO_WHAT_REQUEST}"),
+                            answer=pending["data"].get("answer"), lead=f"{rel}/lead.md", lead_sha256=sha))
+        if c.so_what_route == explore.SO_WHAT_PR:
+            step = dict(command=write_up, open_=(c.issue(rel) or {}).get("url"))
+            do = ("a person who knows the field reads the lead and its figures and tells the coordinating agent their answer in their own "
+                  "words (worth-confirming, try-instead with a direction, not-interesting with a reason, needs-an-expert with the expertise); "
+                  "the agent writes it up with this command, and the person approves and merges its pull request")
+        elif c.so_what_route == sf.PRACTICE:
             step = dict(command=f"{c.tool('explore.py')} so-what --exploration {rel} --by human:YOUR-ID --answer ANSWER --read-lead {sha} --local-practice")
             do = "a person who knows the field reads the lead and answers; this factory's so what is typed (practice)"
         else:
@@ -384,12 +411,28 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
             do = ("a person who knows the field reads the lead and its figures, then comments on the tracking issue with these lines "
                   "(one of worth-confirming, try-instead with `direction:`, not-interesting with `reason:`, needs-an-expert with "
                   "`expertise:`): " + " / ".join(lines))
-        out.append(item("expert-wanted" if expert else "so-what-wanted",
-                        (f"a so what from a person with this expertise: {said['data'].get('expertise')}" if expert else
-                         "a person's so what on the reviewed lead: is it worth confirming?"),
-                        (said["at"] if expert else (verdicts[-1]["at"] if verdicts else None)), "people", do, **step,
-                        question=question, lead=f"{rel}/lead.md", lead_sha256=sha,
-                        standing=(explore.so_what_in_words(ev, said, explore.so_what_ask_now(x, said)) if said else None)))
+        if not pending:
+            out.append(item("expert-wanted" if expert else "so-what-wanted",
+                            (f"a so what from a person with this expertise: {said['data'].get('expertise')}" if expert else
+                             "a person's so what on the reviewed lead: is it worth confirming?"),
+                            (said["at"] if expert else (verdicts[-1]["at"] if verdicts else None)), "people", do, **step,
+                            question=question, lead=f"{rel}/lead.md", lead_sha256=sha,
+                            standing=(explore.so_what_in_words(ev, said, explore.so_what_ask_now(x, said)) if said else None)))
+    given = explore.last(ev, "so-what.recorded")
+    if (given and given["data"].get("route") == explore.SO_WHAT_PR and given["data"].get("answer") == "worth-confirming"
+            and not explore.last(ev, "handed.over")):
+        asked = explore.so_what_ask_now(x, given)
+        if explore.so_what_standing(ev, given, asked) == sf.MERGE_FOUND:
+            m = given["data"].get("merge") or {}
+            words = explore.so_what_in_words(ev, given, asked)
+            if not isinstance(asked, dict) or asked.get("result") == sf.NOT_CHECKED:
+                words += f"; {explore.so_what_last_checked(ev, given) or NOT_RECHECKED}"
+            out.append(item("so-what-merged-not-verified", "the so what was merged; GitHub has not confirmed the people who approved it",
+                            given["at"], "people", "ask GitHub, with a read token for this repository (Contents and Pull requests, read), "
+                            "and record its answer; the so what is verified only on GitHub's answer, and the lead is handed over after",
+                            command=f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('explore.py')} verify-so-what --exploration {rel} --by human:YOUR-ID",
+                            open_=m.get("url") if str(m.get("url") or "").startswith("https://") else None, standing=words,
+                            merge_commit=m.get("commit")))
     if stage == "explore" and xs.get("next_question"):
         said = explore.so_what_now(ev) or explore.last(ev, "so-what.recorded")
         picked = [e for e in ev if said and e["seq"] > said["seq"] and str(e["actor"]).startswith("agent:")

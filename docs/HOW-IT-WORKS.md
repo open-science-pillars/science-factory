@@ -32,7 +32,7 @@ Plot, compare, try a method, see where it breaks, look again: nothing here is sl
 2. **Set the fresh data aside**, exactly as the agent proposed it from metadata (`tools/fresh_data.py`). The rest is working data.
 3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, given a copy of the working data it names, and logged by checksum with any figure it draws; one that reaches for what was set aside is refused. A notebook can also be worked in by hand inside the fence, then run once as a look before anything it showed is quoted.
 4. **Record choices and notes as you go**, each choice with its alternatives and how many looks had run when it was written.
-5. **Write up the lead, have it reviewed, ask a person so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it. Then a person who knows the field answers worth confirming, try instead, not interesting, or needs an expert, by a comment on the tracking issue (not a pull request: the so what spends nothing, so it is lighter than the two acts). Only `worth-confirming` sends it on. A lead is never a finding.
+5. **Write up the lead, have it reviewed, ask a person so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it. Then a person who knows the field tells the agent, in plain words, worth confirming, try instead, not interesting, or needs an expert; the agent writes it up, and the person approves and merges its pull request, as for the lock. Only `worth-confirming` sends it on. A lead is never a finding.
 
 ![The exploring loop: read what is known, set the fresh data aside, look, record choices, write up a lead and have it reviewed.](diagrams/exploring-loop.svg)
 
@@ -82,7 +82,7 @@ A testbed is scarce because it is one machine; fresh data, because every opening
 - **Metadata is defined by a test:** anything that cannot move the answer whatever the fresh values are (pass times, flags, site lists, release dates).
 - **The opening is rehearsed** on working data, end to end, before the lock.
 - **One window, one opening.** A second study of the same subject and window is exploratory, whatever it finds. That makes inconclusive final.
-- **The acts are made where a person is a person.** On one machine a typed name cannot say who acted, so the lock and signature are GitHub pull requests, verified only on GitHub's answer, asked where it is used.
+- **The acts are made where a person is a person.** On one machine a typed name cannot say who acted, so the lock, the signature and the so what are GitHub pull requests an agent opens and a person approves and merges, verified only on GitHub's answer, asked where it is used.
 - **Set the fresh data aside first, then explore.** Most science starts with no hypothesis.
 
 None of this is new: preregistration fixes the plan before the outcomes, physics hides results, hydrology splits samples, Earth observation validates each product version independently, and machine learning learned that a reused test set stops being one. Formal locking is rare in Earth science, so the factory asks it only of claims to be signed.

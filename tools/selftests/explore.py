@@ -12,6 +12,7 @@ class A:
                         bundle=[], drafts=[], tag=[], takes=None, boundary_from=None, depth=None, old=None, new=None,
                         also_reads=None, variant=None, reviewer=None, working_data=None, read_lead=None, fresh_data=None, answer=None, direction=None,
                         reason=None, expertise=None, local_practice=None, record_comment=None, report_only=None, export=None,
+                        record_merge=None, platform_record=None, author_permission=None, in_words=None,
                         notebook=None, data=None, port=None, idle_minutes=60)
         self.__dict__.update(defaults)
         self.__dict__.update(kw)
@@ -1290,12 +1291,34 @@ def selftest() -> int:
            and last(sw.events(), "so-what.asked")["actor"] == "agent:tester-coordinating")
         ok("the question shows the options the lead sets out, none chosen (found by the first real run: they had no key of their own)",
            "b. look at the low-stage readings first" in (sw.d / "so-what" / "QUESTION-001.md").read_text())
+        qtext = (sw.d / "so-what" / "QUESTION-001.md").read_text()
+        ok("G4: the question writes the exploration's path from the top of the repository, never a path of the machine it ran on",
+           f"--exploration explorations/{sw.d.name} " in qtext and str(tmp) not in qtext and str(sw.d) not in qtext)
+        ok("the question tells the person to tell the agent in their own words, and the agent to write it up with request-so-what for the "
+           "person to approve and merge; the comment is named only as the fallback",
+           "Tell the agent your answer, in your own words" in qtext and "explore.py request-so-what" in qtext
+           and qtext.index("request-so-what") < qtext.index("so-what: worth-confirming") and "Only where that route cannot be used" in qtext)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            cmd_request_so_what(sw, A(by="agent:tester-coordinating", answer="try-instead", direction="look at the low-stage readings first",
+                                      in_words="Interesting, but look at the low-stage readings first, then come back.", read_lead=sf.sha_file(sw.d / "lead.json")))
+        ok("request-so-what records nothing as decided: the lead still waits on the person, and the request names the question it answers",
+           so_what_now(sw.events()) is None and last(sw.events(), "so-what.requested")["data"]["answer"] == "try-instead"
+           and json.loads((sw.d / "so-what-request" / "manifest.json").read_text())["question"]["file"] == "so-what/QUESTION-001.md"
+           and stage_of(sw)["so_what_request"] == "so-what-request/EVIDENCE.md" and str(tmp) not in printed.getvalue())
+        ok("check-request passes on the request as written, and fails once a file it binds changes (here the lead's words)",
+           said(cmd_check_request, sw, A()) == "" and (lambda keep: ((sw.d / "lead.md").write_text(keep + "\nchanged\n"),
+                                                                   "lead" in said(cmd_check_request, sw, A()), (sw.d / "lead.md").write_text(keep))[1])((sw.d / "lead.md").read_text())
+           and said(cmd_check_request, sw, A()) == "")
+        ok("a merge is recorded only under the platform's name, never by an agent", "platform's name" in said(
+            cmd_so_what, sw, A(by="agent:tester-coordinating", record_merge="a" * 40, platform_record=str(tmp / "none.json"))))
         ok("an agent cannot record the answer, by any route: not under its own name, not as practice, not as the platform without a comment",
            "a person's answer" in so_what(sw, by="agent:tester-coordinating") and "a person's answer" in so_what(sw, by="agent:tester-review")
            and "platform's name" in said(cmd_so_what, sw, A(by="agent:tester-coordinating", record_comment=str(tmp / "none.json")))
            and not count(sw.events(), "so-what.recorded"))
-        ok("typed without saying practice, a so what is refused on a factory whose so what is a comment on the platform",
-           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == COMMENT)
+        ok("typed without saying practice, a so what is refused on a factory whose so what is a pull request on the platform, with a comment as its fallback",
+           "--local-practice" in so_what(sw, local_practice=False) and so_what_declared().get("route") == SO_WHAT_PR
+           and so_what_declared().get("fallback") == COMMENT)
         ok("a so what for a lead the person did not read is refused", "--read-lead" in so_what(sw, read_lead="0" * 64))
         ok("each answer that needs words is refused without them, and words that belong to another answer are refused",
            "direction" in so_what(sw, "try-instead") and "reason" in so_what(sw, "not-interesting") and "expertise" in so_what(sw, "needs-an-expert")
@@ -1437,20 +1460,30 @@ def selftest() -> int:
         body = f"so-what: worth-confirming\nexploration: explorations/{pc.d.name}\nlead: {sf.sha_file(pc.d / 'lead.json')[:16]}\n"
         cm = {"id": 77, "html_url": f"https://github.com/{repo}/issues/3#issuecomment-77", "user": {"login": "a-scientist", "type": "User"},
               "author_association": "MEMBER", "created_at": "2026-11-26T10:00:00Z", "body": body}
-        cf = tmp / "comment.json"
+        cf, pf = tmp / "comment.json", tmp / "permission.json"
+        perm = {"permission": "write", "role_name": "write", "user": {"login": "a-scientist", "type": "User"}}
 
-        def comment(**change) -> str:
+        def comment(permission: dict | None = perm, **change) -> str:
             cf.write_text(json.dumps({**cm, **change}))
-            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf)))
+            pf.write_text(json.dumps(permission))
+            return said(cmd_so_what, pc, A(by="platform:github", record_comment=str(cf), author_permission=str(pf) if permission else None))
         ok("a comment by a bot, by an account outside the repository, for another lead or for another exploration is not recorded",
            "not call the comment's author a user" in comment(user={"login": "helper[bot]", "type": "Bot"})
-           and "does not belong to the repository" in comment(author_association="NONE")
+           and "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "read"}, author_association="NONE")
            and "the lead on file" in comment(body=body.replace(sf.sha_file(pc.d / "lead.json")[:16], "0" * 16))
            and "not this one" in comment(body=body.replace(pc.d.name, "EXPLORATION-ELSE"))
            and not count(pc.events(), "so-what.recorded"))
+        ok("G7: membership is the platform's answer about the author's permission, never `author_association`: an owner the job is shown as "
+           "MEMBER but whose permission is read is refused, an answer about another account is refused, and a comment with no such answer "
+           "is refused", "does not belong to the repository" in comment(permission={**perm, "permission": "read", "role_name": "triage"})
+           and "not the comment's author" in comment(permission={**perm, "user": {"login": "someone-else"}})
+           and "--author-permission" in comment(permission=None) and not count(pc.events(), "so-what.recorded"))
         ok("the platform writes nothing else into an exploration", "writes one thing" in said(cmd_note, pc, A(by="platform:github", kind="missing", about="a", text="b")))
-        comment()
+        comment(author_association="CONTRIBUTOR")
         got_sw = last(pc.events(), "so-what.recorded")
+        ok("G7: a member of the repository the job's token is shown only as CONTRIBUTOR (private membership of the organization) is taken on "
+           "the platform's answer that the account may write", got_sw is not None and got_sw["data"]["comment"]["permission"] == "write"
+           and got_sw["data"]["comment"]["association_shown"] == "CONTRIBUTOR")
         ok("a person's comment is recorded under the platform's name, with its author as handed, standing `comment recorded, person not verified`",
            got_sw["actor"] == "platform:github" and got_sw["data"]["comment"]["author"] == "a-scientist" and so_what_standing(pc.events(), got_sw) == COMMENT_FOUND)
         quiet(cmd_end, pc, A(outcome="lead", summary="worth a test, a person said on the platform"))
@@ -1468,12 +1501,15 @@ def selftest() -> int:
            and forged["so_whats"][-1]["standing"] == COMMENT_FOUND and "not re-checked now" in forged["so_whats"][-1]["last_checked"]
            and "did not confirm when asked now" in said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")))
         vmod = so_what_harness(so_what_declared())[0]
-        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm} if path == f"/repos/{repo}/issues/comments/77" else {"status": 404, "body": None})
+        cm_now = {**cm, "author_association": "CONTRIBUTOR"}
+        sf.PLATFORM_CALL = lambda api, path, token: ({"status": 200, "body": cm_now} if path == f"/repos/{repo}/issues/comments/77" else
+                                                     {"status": 200, "body": perm} if path == f"/repos/{repo}/collaborators/a-scientist/permission" else
+                                                     {"status": 404, "body": None})
         try:
             quiet(cmd_verify_so_what, pc, A(by="agent:tester-coordinating"))
             ok("asked, the platform confirms the comment, and the so what stands as verified on that answer, marked as a stand-in's here",
                so_what_standing(pc.events(), got_sw, so_what_ask_now(pc, got_sw)) == sf.VERIFIED
-               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PEOPLE
+               and last(pc.events(), "so-what.verification")["data"]["asked"][0]["endpoint"].endswith("/comments/77") and vmod.PERMITTED and last(pc.events(), "so-what.verification")["data"]["asked"][1]["endpoint"].endswith("/collaborators/a-scientist/permission")
                and last(pc.events(), "so-what.verification")["data"]["stand_in_for_the_platform"] is True)
             ok("a hand-over on a comment the platform confirms when asked now needs no word of practice, and says the standing it had then",
                said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-PR")) == ""

@@ -433,7 +433,8 @@ TEXT, NUMBER, WHOLE, FLAG, ANY = "text", "number", "whole number", "true or fals
 # so who acted is the platform's record. `practice`: typed at a command line, for trying the tools out; a study
 # whose acts were made that way never closes as a signed finding.
 ACT_ROUTES = ("pull-request", "practice")
-SO_WHAT_ROUTES = ("comment", "practice")  # a person's so what on a reviewed lead: a comment on the platform, or typed
+SO_WHAT_ROUTES = ("pull-request", "comment", "practice")  # a person's so what on a reviewed lead: a pull request or a comment on the platform, or typed
+SO_WHAT_FALLBACKS = ("comment",)  # where the pull request cannot be used
 SO_WHAT_ANSWERS = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # the answers explore.py takes, and no others
 # How the platform may bring an approved pull request onto the protected branch, and what the study tool accepts.
 # `merge`: a merge commit with two parents, the request reachable from the second parent only; git shows that shape.
@@ -467,8 +468,8 @@ FACTORY = {
         "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "opening_needs": ("one", OPENING_NEEDS),
                                     "opening_without_verification": ("one", UNVERIFIED_OPENING), "shows": STRINGS, "evidence!": TEXT,
                                     "not_held_by_the_tool": TEXT}),
-        "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", SO_WHAT_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
-                    "not_held_by_the_tool": TEXT},
+        "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", SO_WHAT_ROUTES), "fallback": ("one", SO_WHAT_FALLBACKS),
+                    "answers!": STRINGS, "evidence!": TEXT, "not_held_by_the_tool": TEXT},
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
     "knowledge": {"own": TEXT},
@@ -872,7 +873,10 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
             bad("acts", "factory.yaml: the acts are declared as practice (typed at a command line) and the platform still names a branch, "
                         "approvals or merge methods: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
-        if so_route != "comment":
+        if so_route == "pull-request":
+            bad("acts", "factory.yaml: the so what is a pull request and the acts are declared as practice (typed): the so what is carried "
+                        "on the platform as the lock is, so declare the acts as pull requests too, or the so what as a comment or practice")
+        elif so_route != "comment":
             bad("acts", "factory.yaml: the acts and the so what are declared as practice (typed) and `procedure.platform` still names a "
                         "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
@@ -901,14 +905,19 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", "factory.yaml: `so_what.command` is `tools/explore.py so-what`, the one command that records it")
         if list(so.get("answers") or []) != list(SO_WHAT_ANSWERS):
             bad("acts", f"factory.yaml: `so_what.answers` are the four the exploring tool takes, in order: {', '.join(SO_WHAT_ANSWERS)}")
-        if so.get("route") == "comment":
+        if "fallback" in so and so.get("route") != "pull-request":
+            bad("acts", f"factory.yaml: `so_what.fallback` is for a so what that is a pull request, and this one's route is {so.get('route')}")
+        if so.get("route") == "pull-request" and platform is None:
+            bad("acts", "factory.yaml: the so what is a pull request and the definition has no `procedure.platform` to carry it")
+        if so.get("route") in ("comment", "pull-request"):
             plat = platform or {}
             api = ((harnesses.get(plat.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(plat.get("harness")), dict) else None
             if not str(api or "").startswith("https://"):
-                bad("acts", f"factory.yaml: the so what is a comment on the platform, and the platform's `harness` ({plat.get('harness')}) is not "
-                            "a folder in harnesses/ that names a `platform.api` beginning with https://: nothing could ask the platform about the comment")
+                bad("acts", f"factory.yaml: the so what is on the platform, and the platform's `harness` ({plat.get('harness')}) is not "
+                            "a folder in harnesses/ that names a `platform.api` beginning with https://: nothing could ask the platform about "
+                            "the so what (its merge or its comment)")
             if not REPOSITORY.fullmatch(str(plat.get("repository") or "")):
-                bad("acts", "factory.yaml: the so what is a comment on the platform, and the platform's `repository` does not name the "
+                bad("acts", "factory.yaml: the so what is on the platform, and the platform's `repository` does not name the "
                             "repository as owner/name")
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only

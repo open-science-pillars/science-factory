@@ -7,7 +7,7 @@ A confirming study tests one claim, stated in advance, once, on fresh data. Make
 ## What you need
 
 - **Your own GitHub repository**, where the science lives (here `my-science`), cloned beside this one. It holds its own copy of `tools/`, `factory/`, `methods/` and the trial's plan ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md) says why).
-- **The checklist done once** ([factory/harnesses/github/README.md](../factory/harnesses/github/README.md)): workflow, code owners, protected branch, `request-check` required.
+- **The checklist done once** ([factory/harnesses/github/README.md](../factory/harnesses/github/README.md)): workflows, code owners, the repository's GitHub App (so that agents open the requests and you approve them), protected branch, `request-check` required.
 - **A tracking issue** there, for the two log fingerprints.
 - **A read token**: fine-grained, this repository only, read access to Contents and Pull requests, given as `GH_TOKEN` only to the commands below that carry it.
 - `git`, `uv`, and bash or zsh.
@@ -15,7 +15,7 @@ A confirming study tests one claim, stated in advance, once, on fresh data. Make
 
 ## The second person
 
-GitHub never counts a pull request's author, so each act needs an approval by somebody other than whoever opened it, and a repository with one person can lock nothing for real (practice still works). Name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, the group's rule says who answers, and `uv run tools/hub.py check` warns of a member that names only one person.
+GitHub never counts a pull request's author. With the App opening each request its bot is the author, and your approval counts; without it, a request you open yourself needs somebody else's approval, and a repository with one person can lock nothing for real (practice still works). Even with the App, the group's rule asks for a second reader: name at least two accounts on each act's line of `.github/CODEOWNERS`; the template shows three for the lock. For the lock, a person who did not write the request and did not do the exploration; for the signature, a steward who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), name the repository's people and the group's stewards: GitHub asks each code owner to review when the request opens, the group's rule says who answers, and `uv run tools/hub.py check` warns of a member that names only one person.
 
 ## Set up, once
 
@@ -58,7 +58,7 @@ M=THE-MODEL
 ## 1. Agent: the tests, on a branch
 
 ```
-git switch -c trial-1
+git switch -c agent/lock-TRIAL-1
 mkdir -p $W
 sed -e 's/^study: .*/study: TRIAL-1/' -e 's|\.\./\.\./\.\./methods|../../methods|' \
   $T/analysis-plan.yaml > $W/analysis-plan.yaml
@@ -81,10 +81,10 @@ sf curation-list --study $W
 sf request-lock --study $W --by agent:coordinating --model $M
 git add -A
 git commit -m "TRIAL-1: tests passed, lock requested"
-git push -u origin trial-1
+git push -u origin agent/lock-TRIAL-1
 ```
 
-`fit.yaml` is the coordinating agent's fit note, from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml` (`good-fit`: the answer is exact). Expect `started TRIAL-1`, `fit note recorded`, `change recorded under ...`, `plan check: the analysis plan is complete`, `known-answer tests: pass (exit 0)` after a minute or two, `working data: pass (exit 0)`, `rehearsal opening-path: pass (exit 0)`, `note NOTE-001 recorded`, `curation list: 1 open note(s) across 1 subject(s)` and `lock request written`. Open a pull request from `trial-1` into `main`.
+`fit.yaml` is the coordinating agent's fit note, from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml` (`good-fit`: the answer is exact). Expect `started TRIAL-1`, `fit note recorded`, `change recorded under ...`, `plan check: the analysis plan is complete`, `known-answer tests: pass (exit 0)` after a minute or two, `working data: pass (exit 0)`, `rehearsal opening-path: pass (exit 0)`, `note NOTE-001 recorded`, `curation list: 1 open note(s) across 1 subject(s)` and `lock request written`, with the agent's route (the commands above are its branch, commit and push). The App opens the pull request from `agent/lock-TRIAL-1` into `main`; without the App, open it yourself.
 
 ## 2. You: read, approve, merge. That is the lock.
 
@@ -99,7 +99,7 @@ The workflow's `record` job writes the lock into the log on `main`, asks GitHub,
 ```
 git switch main
 git pull
-git switch -c trial-1-result
+git switch -c agent/signature-TRIAL-1
 LOCK=LOCKSEQ:HASH
 GH_TOKEN=YOUR-READ-TOKEN uv run tools/sf.py open-held-out --study $W --by agent:coordinating --model $M
 OPEN=OPENSEQ:HASH
@@ -119,10 +119,10 @@ sf request-signature --study $W --by agent:coordinating --model $M --decision si
   --anchor $LOCK --anchor $OPEN
 git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "TRIAL-1: the write-up, the review, signature requested"
-git push -u origin trial-1-result
+git push -u origin agent/signature-TRIAL-1
 ```
 
-Expect `confirmatory study, ready for the steward's signature`; open a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace opening it.
+Expect `confirmatory study, ready for the steward's signature`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace opening it.
 
 ## 4. You: decide, then reveal the answer
 
