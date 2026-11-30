@@ -1517,20 +1517,18 @@ def build_parser() -> argparse.ArgumentParser:
     platform_rec = (["--platform-record"], {"default": None, "dest": "platform_record",
                                             "help": "the JSON file the recording job wrote from the platform's record of the pull request. "
                                                     "The names in it are recorded as handed to the tool and verify nothing"})
-    registry = (["--registry"], {"default": None, "help": "an override: by default the registry the definition names (`home.registry`), if any. A clone of the shared registry of openings (tools/openings.py): asked whether "
-                                                          "another study opened this fresh data; its answer is in the request in words"})
     recommend = (["--recommend"], {"required": True,
                                    "help": "the agent's recommendation to the person: " + "; ".join(f"{k}, {v}" for k, v in common.RECOMMENDATIONS.items())
                                            + ". Shown at the top as the agent's view, never as the decision"})
     why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, read at a glance"})
     asked = (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
                            "help": "a question the agent asked the person and their answer in their words, shown under \"What you told the agent\"; repeatable"})
-    add("request-lock", cmd_request_lock, by, proc, registry, recommend, why, asked)
+    add("request-lock", cmd_request_lock, by, proc, recommend, why, asked)
     add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
         recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, local, record_merge, platform_rec)
-    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry)
+    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice)
     add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))

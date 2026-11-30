@@ -47,9 +47,8 @@ factory/), and refuses a path with `..`, a hidden part or a symbolic link
 in it.
 
 A hub (`--hub DIR`, a clone of a group's hub, tools/hub.py): `waiting` can
-read its combined list, and, unless `--wiki` or `--registry` is given, the
-knowledge tool searches the hub's knowledge base and registry_check asks
-the hub's registry of openings, in the folders its hub.yaml names.
+read its combined list, and, unless `--wiki` is given, the knowledge tool
+searches the hub's knowledge base, in the folder its hub.yaml names.
 
 Standings are as the command line gives them: the read commands get the
 token variables the server was started with (GH_TOKEN, GITHUB_TOKEN,
@@ -62,7 +61,7 @@ variable, no user site, no start-up file), as every tool here does, and the
 protocol it needs is four methods; the package would bring a stack of
 dependencies into that clean start for no change in what it does.
 
-Usage: factory_server.py --workspace DIR [--workspace DIR ...] [--wiki DIR] [--registry DIR] [--hub DIR]
+Usage: factory_server.py --workspace DIR [--workspace DIR ...] [--wiki DIR] [--hub DIR]
        factory_server.py --selftest
 """
 import sys
@@ -121,9 +120,7 @@ ALLOW = {
                                                 "--license"}, "flags": {"--ndjson"}},
     ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
-                                               "--drop-properties", "--bbox", "--registry"}},
-    ("openings.py", "check"): {"options": {"--registry", "--proposal", "--study"}, "flags": {"--json"}, "reads": True},
-    ("openings.py", "timeline"): {"options": {"--catalog", "--studies", "--registry"}, "flags": {"--json"}, "required_flags": {"--json"}, "reads": True},
+                                               "--drop-properties", "--bbox"}},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
                                           "--set-aside-path", "--fresh-data", "--working", "--working-data", "--working-window",
@@ -354,16 +351,6 @@ TOOLS = [
            "page": _s("a page's path below the wiki, as search returns it"), "section": _s("a heading of the page")}),
     _tool("factory_summary", "Each workspace's factory: which definition it uses, its version and checksum, and whether it is valid "
           "(tools/check_factory.py). Read-only.", {"workspace": WS}),
-    _tool("registry_check", "What the shared registry of openings (a static STAC catalog, given to the server with --registry) says about "
-          "a proposal's fresh data: whether another study opened these Items or this query, and when against this study's lock "
-          "(tools/openings.py check). It records nothing. Read-only.",
-          {"workspace": WS, "proposal": _s("the proposal below the workspace, made from a STAC description"),
-           "study": _s("the study below the workspace (studies/NAME), for when its lock was")}, ["proposal"]),
-    _tool("timeline", "The timeline of one dataset described as STAC (tools/openings.py timeline): each period, and whether it is "
-          "working, fresh, set aside, held out or spent, by which study or exploration of which factory, from the description's IDs, "
-          "datetimes and checksums, the workspace's records and the registry of openings (the server's --registry). It reads no "
-          "measured value and records nothing. Read-only.",
-          {"workspace": WS, "catalog": _s("the dataset's STAC description below the workspace (a Collection's JSON)")}, ["catalog"]),
     _tool("submit_request", "Write a request, in the person's own words, from factory/templates/request.md into requests/NAME.md of a "
           "workspace. Refuses to write over a file. It starts nothing.",
           {"workspace": WS, "name": _s("the file's name, letters, digits, - and _ (requests/NAME.md)"), "by": BY, "model": MODEL,
@@ -391,8 +378,7 @@ TOOLS = [
            "lat_column": _s("describe, stac"), "lon_column": _s("describe, stac"), "place": _s("describe, stac, with no position: global or none"),
            "collection": _s("describe, stac: the Collection's id"), "license": _s("describe, stac"),
            "ndjson": {"type": "boolean", "description": "describe, stac: the Items as one NDJSON file"},
-           "drop_properties": _s("propose, STAC: fields left unread, by name"), "bbox": _s("propose, STAC: west,south,east,north"),
-           "registry": {"type": "boolean", "description": "propose, STAC: ask the registry the server was given (--registry) first"}},
+           "drop_properties": _s("propose, STAC: fields left unread, by name"), "bbox": _s("propose, STAC: west,south,east,north")},
           ["step", "what"]),
     _tool("start_exploration", "Start an exploration (tools/explore.py start): the data set aside first, exactly as its proposal of the fresh "
           "data says, and the working data the looks may be given. It runs no look.",
@@ -412,7 +398,7 @@ TOOL_NAMES = [t["name"] for t in TOOLS]
 # ---------------------------------------------------------------- the server
 
 class Server:
-    def __init__(self, workspaces: list, wiki: Path | None, registry: Path | None = None, hub: Path | None = None):
+    def __init__(self, workspaces: list, wiki: Path | None, hub: Path | None = None):
         try:
             self.workspaces = [Workspace(w) for w in workspaces]
         except Refusal as r:
@@ -424,10 +410,8 @@ class Server:
         if hub is not None:
             self.hub, places = hub_places(Path(hub))
             wiki = places.get("knowledge") if wiki is None else wiki
-            registry = places.get("openings") if registry is None else registry
         wiki = PACKAGE / "openwiki" if wiki is None else wiki
         self.wiki = Path(wiki).resolve() if wiki and Path(wiki).is_dir() else None
-        self.registry = Path(registry).resolve() if registry and (Path(registry) / "catalog.json").is_file() else None
         self._wiki_server = None
 
     # -- choosing
@@ -775,22 +759,6 @@ class Server:
                                "next": "start_exploration with request " + rel + ", or a study by sf.py start --request (an agent's step)",
                                "text": text}, "composed": True}
 
-    def t_registry_check(self, a):
-        ws = self.ws(a)
-        if self.registry is None:
-            raise Refusal("this server was started without a registry of openings (--registry)")
-        argv = ["openings.py", "check", f"--registry={self.registry}", f"--proposal={inside(ws.root, a.get('proposal'), 'proposal')}", "--json"]
-        if a.get("study"):
-            argv.append(f"--study={inside(ws.root, a['study'], 'study')}")
-        return [run_tool(argv, ws.root)], {"says": "read only: what is merged into the registry is the record; a pull request still open is not"}
-
-    def t_timeline(self, a):
-        ws = self.ws(a)
-        argv = ["openings.py", "timeline", f"--catalog={inside(ws.root, a.get('catalog'), 'catalog')}", f"--studies={ws.root / 'studies'}", "--json"]
-        if self.registry is not None:
-            argv.append(f"--registry={self.registry}")
-        return [run_tool(argv, ws.root)], {"says": "a view of what the records say, never the record; without a registry, fresh means fresh here only"}
-
     def t_propose_fresh_data(self, a):
         ws = self.ws(a)
         step = a.get("step")
@@ -826,10 +794,6 @@ class Server:
                     f"--out={inside(ws.root, out, 'out')}", f"--studies={ws.root / 'studies'}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("from", "until", "sites", "regions", "records", "release", "periods", "fraction", "draw_over",
                                                                   "drop_properties", "bbox") if a.get(k) not in (None, "")]
-            if a.get("registry") is True:
-                if self.registry is None:
-                    raise Refusal("this server was started without a registry of openings (--registry)")
-                argv += [f"--registry={self.registry}"]
         else:
             raise Refusal("step is describe or propose")
         return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one STAC description (or, to describe, one CSV file's "
@@ -966,7 +930,7 @@ def refuse_inside_a_look() -> None:
 
 
 def hub_places(hub: Path) -> tuple:
-    """(the hub's folder, {knowledge, openings: folders of the hub}) from its hub.yaml; a place in another repository is left out."""
+    """(the hub's folder, {knowledge: a folder of the hub}) from its hub.yaml; a place in another repository is left out."""
     import yaml
     hub = Path(hub).resolve()
     f = hub / "hub.yaml"
@@ -977,7 +941,7 @@ def hub_places(hub: Path) -> tuple:
     except yaml.YAMLError as e:
         raise SystemExit(f"factory_server: {f} is not YAML ({e})")
     out = {}
-    for what in ("knowledge", "openings"):
+    for what in ("knowledge",):
         raw = str((m if isinstance(m, dict) else {}).get(what) or what)
         if ":" in raw:
             continue
@@ -992,8 +956,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--workspace", action="append", type=Path, default=None, help="a workspace (studies/, explorations/); repeatable")
     ap.add_argument("--wiki", type=Path, default=None, help="the wiki the knowledge tool searches (default: the hub's knowledge base, or openwiki/)")
-    ap.add_argument("--registry", type=Path, default=None, help="a clone of the shared registry of openings, read by registry_check (default: the hub's)")
-    ap.add_argument("--hub", type=Path, default=None, help="a clone of the group's hub: its combined waiting list, knowledge base and registry")
+    ap.add_argument("--hub", type=Path, default=None, help="a clone of the group's hub: its combined waiting list and knowledge base")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -1002,7 +965,7 @@ def main(argv=None) -> int:
     if any(not Path(w).is_dir() for w in a.workspace or []) or not a.workspace:
         print("factory_server: each --workspace is a folder, and at least one is given", file=sys.stderr)
         return 2
-    return Server(a.workspace, a.wiki, a.registry, a.hub).serve()
+    return Server(a.workspace, a.wiki, a.hub).serve()
 
 
 def selftest(*args, **kwargs) -> int:

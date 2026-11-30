@@ -101,120 +101,6 @@ def _sync(repo: Path) -> None:
         _g(repo, "push", "-q", "origin", "main")
 
 
-def _signed_study(tmp: Path, a: Path, hub: Path) -> dict:
-    """A study in the member repository `a` taken through a lock and a signature, each a merge in git, with its fresh data described
-    as STAC, opened, and recorded in the hub's registry: what a real member's study looks like once its steward has signed. GitHub's
-    answers about the two acts come from a stand-in set in this process (the harness's recorded answers in GitHub's shapes); they count
-    as a verification only while sf.STAND_INS_COUNT is true, which the self-tests, and the hub example in its own process, set."""
-    A = sf.A
-    fd = sf.fresh_tool()
-    sf.TODAY = "2027-03-01"
-    data, dcat = tmp / "data", tmp / "dataset"
-    data.mkdir()
-    col = {"type": "Collection", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": "river-gauge", "description": "a toy gauge",
-           "license": "other", "extent": {"spatial": {"bbox": [[-91.5, 30.0, -91.0, 31.0]]}, "temporal": {"interval": [["2024-01-01T00:00:00Z", None]]}},
-           "sf:subject": {"record": "river-gauge"}}
-    files = {}
-    for y in (2024, 2025):
-        files[y] = data / f"{y}.csv"
-        files[y].write_text("time,stage\n" + "".join(f"{y}-{mo:02d}-01,{mo}\n" for mo in range(1, 13)))
-    st.write_description(dcat, col, [st.make_item(f"gauge-{y}", "river-gauge", dt.date(y, 1, 1), dt.date(y, 12, 1), files[y], dcat / "items",
-                                                  [-91.2, 30.5, -91.2, 30.5], "none", {"sf:count": 12}) for y in (2024, 2025)])
-    reg = hub / "openings"
-    prop = a / "proposals" / "later.yaml"
-    fd.cmd_propose(fd.A(metadata=str(dcat / "collection.json"), what="the 2025 readings", why="after every month explored",
-                        unfair="a new gauge in 2025 would make it unfair", studies=str(a / "studies"), out=str(prop), kind="later-period",
-                        from_="2025-01-01", until="2025-12-31", registry=str(reg)))
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "the member's work so far")
-    _g(a, "checkout", "-q", "-b", "lock/F")
-    s = sf.Study(a / "studies" / "F")
-    sf.cmd_start(s, A(id="F", question=sf.PLAN["question"], by="agent:coordinating"))
-    plan = json.loads(json.dumps(sf.PLAN))
-    plan["study"] = "F"
-    plan["data"]["held_out"].update(window={"start": "2025-01-01", "end": "2025-12-31"}, pair={"record": "river-gauge", "case": "F"},
-                                    fresh_data=os.path.relpath(prop, s.d))
-    (s.d / "toy.py").write_text(sf.TOY.replace("POWER", "0.9").replace("TESTED", "None"))
-    s.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-    sf.Study.default_route = None
-    sf.cmd_test(s, A(what="known-answers", by="agent:analysis"))
-    sf.cmd_test(s, A(what="working-data", by="agent:analysis"))
-    sf.cmd_request_lock(s, A(by="agent:coordinating", registry=str(reg)))
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "lock request")
-    head = _g(a, "rev-parse", "HEAD")
-    _g(a, "checkout", "-q", "main")
-    _g(a, "merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/F")
-    merge = _g(a, "rev-parse", "HEAD")
-    _sync(a)
-    rec = tmp / "record.json"
-
-    def platform(commit: str, approved_on: str) -> A:
-        rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
-                                   "merged": True, "merge_commit": commit, "base": "main", "merged_by": "octo-steward",
-                                   "approved": [{"login": "octo-steward", "commit_id": approved_on}]}))
-        return A(by="platform:github", record_merge=commit, platform_record=str(rec), evidence=None)
-    sf.cmd_lock(s, platform(merge, head))
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "record the lock")
-    sf.PLATFORM_CALL = sf._stand_in_platform(s, "lock", merge, head)
-    sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", registry=str(reg)))
-    _g(a, "add", "-A", "--", ".", ":(exclude)studies/*/sealed/*")
-    _g(a, "commit", "-q", "-m", "the opening")
-    rgot = openings.record(reg, s.d, "platform:github", False)
-    _g(hub, "merge", "-q", "--no-ff", "-m", "Merge the opening", rgot["branch"])
-    (tmp / "finding.md").write_text("SUPPORTED, from the receipts: the gain is within the band.\n")
-    sf.cmd_attach(s, A(by="agent:analysis", file=str(tmp / "finding.md")))
-    (tmp / "v.md").write_text("APPROVE")
-    sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
-    posted = sf._posted(s)
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "the finding and the review")
-    _g(a, "checkout", "-q", "-b", "sign/F")
-    sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None))
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "signature request")
-    shead = _g(a, "rev-parse", "HEAD")
-    _g(a, "checkout", "-q", "main")
-    _g(a, "merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/F")
-    smerge = _g(a, "rev-parse", "HEAD")
-    _sync(a)
-    signing = platform(smerge, shead)
-    signing.anchor, signing.comment, signing.decision = None, None, None
-    sf.cmd_signature(s, signing)
-    _g(a, "add", "-A")
-    _g(a, "commit", "-q", "-m", "record the signature")
-    verified = sf._either(sf._stand_in_platform(s, "lock", merge, head), sf._stand_in_platform(s, "signature", smerge, shead, number=8))
-    sf.PLATFORM_CALL = sf._dead_platform
-    return {"study": s, "verified": verified, "files": files, "signature_merge": smerge, "lock_merge": merge}
-
-
-def _practice_signed(ws: Path, tmp: Path, name: str = "PRACTICE"):
-    """A study whose lock and signature were typed (practice), taken to its signature in the member repository `ws`."""
-    A, person = sf.A, "human:throwaway-placeholder"
-    route = sf.Study.default_route
-    sf.Study.default_route = sf.PRACTICE
-    try:
-        pr_ = sf._fresh(ws / "studies", name, start=A(id=name, question=sf.PLAN["question"], by="agent:coordinating"))
-        sf.cmd_test(pr_, A(what="known-answers", by="agent:analysis"))
-        sf.cmd_test(pr_, A(what="working-data", by="agent:analysis"))
-        sf.cmd_lock(pr_, A(by=person, evidence=sf.URL, local_practice=True))
-        _g(ws, "add", "-A")
-        _g(ws, "commit", "-q", "-m", "a practice lock")
-        sf.cmd_open_held_out(pr_, A(test="held-out", by="agent:coordinating", local_practice=True))
-        (tmp / "pf.md").write_text(sf.PRACTICE_WORDS + "\n\nSUPPORTED\n")
-        sf.cmd_attach(pr_, A(by="agent:analysis", file=str(tmp / "pf.md")))
-        (tmp / "pv.md").write_text("APPROVE")
-        sf.cmd_review(pr_, A(by="agent:review", verdict="approve", file=str(tmp / "pv.md")))
-        sf.cmd_request_signature(pr_, A(by="agent:coordinating", decision="signed", anchor=sf._posted(pr_), comment=None, evidence=None))
-        sf.cmd_signature(pr_, A(by=person, evidence=sf.URL, decision="signed", anchor=sf._posted(pr_), comment=None, local_practice=True))
-        _g(ws, "add", "-A")
-        _g(ws, "commit", "-q", "-m", "a practice signature")
-    finally:
-        sf.Study.default_route = route
-    return pr_
-
-
 def selftest() -> int:
     results = []
 
@@ -239,12 +125,12 @@ def selftest() -> int:
             hub = init(tmp / "hub", "A made-up group", ["example-steward"],
                        [parse_member(f"{PUB}=public:example-scientist-a,example-steward"), parse_member(f"{PRIV}=private:example-scientist-b")])
             ok("init writes a hub's skeleton: hub.yaml, the group's README, the workflows and CODEOWNERS from the templates, the knowledge "
-               "base, the registry, the catalog, and the tools and definition its workflows run",
+               "base, and the tools and definition its workflows run",
                all((hub / f).is_file() for f in ("hub.yaml", "README.md", ".github/workflows/hub.yml", ".github/workflows/hub-check.yml",
-                                                 ".github/CODEOWNERS", "knowledge/index.md", "knowledge/quickstart.md", "openings/catalog.json",
-                                                 "findings/catalog.json", "tools/hub.py", "factory/factory.yaml", ".gitignore"))
+                                                 ".github/CODEOWNERS", "knowledge/index.md", "knowledge/quickstart.md",
+                                                 "tools/hub.py", "factory/factory.yaml", ".gitignore"))
                and "/knowledge/         @example-steward" in (hub / ".github" / "CODEOWNERS").read_text()
-               and load(hub)["factory"]["version"] == shared and "A made-up group" in (hub / "README.md").read_text())
+               and not (hub / "openings").exists() and not (hub / "findings").exists() and load(hub)["factory"]["version"] == shared and "A made-up group" in (hub / "README.md").read_text())
             ok("init refuses a folder that is not empty", "not empty" in refusal(init, hub, "again", ["example-steward"], []))
             _g(hub, "init", "-q", "-b", "main")
             _g(hub, "add", "-A")
@@ -445,7 +331,7 @@ def selftest() -> int:
             got = run("member-status", "--kind", "report", "--workspace", str(a), "--out", str(tmp / "r.json"), "--repository", PUB)
             ok("member-status writes the file a member's workflow puts on the branch factory-status, in the shape the docstring gives",
                got.returncode == 0 and set(json.loads((tmp / "r.json").read_text())) == {"schema", "kind", "made_at", "repository", "from_commit", "factory", "body"})
-            ok("where names the hub's knowledge base, registry and catalog", [run("where", "--hub", str(hub), "--what", x).stdout.strip()
+            ok("where names the hub's knowledge base", [run("where", "--hub", str(hub), "--what", x).stdout.strip()
                                                                               for x in PLACES] == [str(hub / x) for x in PLACES])
             # the knowledge base and the hub's own code owners
             page_ = hub / "knowledge" / "a-page.md"
@@ -463,94 +349,6 @@ def selftest() -> int:
             ok("the hub's CODEOWNERS must name a steward for the knowledge base, or the hub is invalid",
                c3["result"] == "invalid" and any("names nobody for knowledge" in p for p in c3["problems"]))
 
-            # the catalog of findings: a study in the public member, its lock and signature verified (a stand-in's answer, in this self-test only)
-            made = _signed_study(tmp, a, hub)
-            s, verified, files, smerge = made["study"], made["verified"], made["files"], made["signature_merge"]
-            sf.PLATFORM_CALL = sf._dead_platform
-            ok("a finding whose acts GitHub cannot be asked about now is refused, and nothing is written",
-               "does not confirm both acts" in refusal(add_finding, hub, PUB, s.d, "platform:github")
-               and not _g(hub, "branch", "--list", "finding/*"))
-            ok("an agent never writes a finding into the catalog, and a person types none",
-               "never writes into the catalog" in refusal(add_finding, hub, PUB, s.d, "agent:coordinating")
-               and "a person types no finding" in refusal(add_finding, hub, PUB, s.d, person))
-            sf.PLATFORM_CALL = verified
-            fgot = add_finding(hub, PUB, s.d, "platform:github")
-            listed = _g(hub, "ls-tree", "-r", "--name-only", fgot["branch"]).split()
-            ok("a signed finding whose lock and signature GitHub confirms enters on a branch of the hub, not yet the record",
-               f"findings/{fgot['collection']}/items/{fgot['item']}.json" in listed and f"findings/{fgot['collection']}/items/{fgot['item']}/finding.md" in listed
-               and catalog_problems(hub) == ([], 0))
-            _g(hub, "merge", "-q", "--no-ff", "-m", "Merge the finding", fgot["branch"])
-            problems, n = catalog_problems(hub)
-            it = json.loads((hub / "findings" / fgot["collection"] / "items" / f"{fgot['item']}.json").read_text())
-            pr, ln = it["properties"], it["links"]
-            ok("once merged it is the record: valid STAC, dated by the signature, with the question, the verdict, the member and study, the "
-               "factory's version and checksum, the models declared, the contribution statement, the acts as GitHub confirmed them",
-               problems == [] and n == 1 and pr["datetime"] == s.last("signature.recorded")["at"] and pr["sf:question"] == sf.PLAN["question"]
-               and pr["sf:verdict"]["outcome"] == "supported" and pr["sf:member"] == PUB and pr["sf:study"] == "F"
-               and pr["sf:factory"]["definition_sha256"] == s.last("lock.recorded")["data"]["definition"]["sha256"] and pr["sf:factory"]["version"] == shared
-               and set(pr["sf:models"]) == {"analysis", "coordinating", "curating", "review"} and pr["sf:contribution"].startswith("Contributions, from the logs")
-               and pr["sf:acts"]["signature"]["standing"] == sf.VERIFIED and pr["sf:acts"]["signature"]["stand_in"] is True)
-            data_links = [x for x in ln if x["rel"] == "derived_from" and x.get("sf:role") != "opening"]
-            opening_link = [x for x in ln if x.get("sf:role") == "opening"]
-            asset = it["assets"]["finding"]
-            ok("its links say where it came from as STAC does (derived_from the data Item opened, with its file's checksum, and the opening's "
-               "record in the registry, which is there), and the finding is its asset by checksum",
-               [(x["sf:item"], st.sha_of(x["file:checksum"])) for x in data_links] == [("gauge-2025", sf.sha_file(files[2025]))]
-               and len(opening_link) == 1 and (hub / "findings" / fgot["collection"] / "items" / opening_link[0]["href"]).resolve().is_file()
-               and st.sha_of(asset["file:checksum"]) == sf.sha_file(s.d / s.last("signature.recorded")["data"]["finding"]["file"])
-               and any(x["rel"] == "via" and x["href"].startswith(f"https://github.com/{PUB}/tree/{smerge}/studies/F") for x in ln))
-            ok("the catalog is searched by data, by period, by verdict and by member, with DuckDB over its JSON",
-               [f["id"] for f in search(hub, data="gauge-2025")] == [fgot["item"]] and not search(hub, data="gauge-2024")
-               and [f["id"] for f in search(hub, period="2025-06-01:2025-06-30")] == [fgot["item"]] and not search(hub, period="2023-01-01:2023-12-31")
-               and len(search(hub, verdict="SUPPORTED")) == 1 and not search(hub, verdict="refuted")
-               and len(search(hub, member=PUB.upper())) == 1 and not search(hub, member=PRIV))
-            ok("adding the same finding again is refused", "already holds" in refusal(add_finding, hub, PUB, s.d, "platform:github"))
-            asset_file = hub / "findings" / fgot["collection"] / "items" / fgot["item"] / "finding.md"
-            kept_bytes = asset_file.read_bytes()
-            asset_file.write_bytes(kept_bytes + b"\nedited in the catalog\n")
-            ok("a finding edited in the catalog fails the catalog's check by its checksum", any("edited after it entered" in p for p in catalog_problems(hub)[0]))
-            asset_file.write_bytes(kept_bytes)
-            item_file = hub / "findings" / fgot["collection"] / "items" / f"{fgot['item']}.json"
-            kept_item = item_file.read_text()
-            relinked = {}
-            for label, target in (("the hub's own README", hub / "README.md"), ("a file of the registry that is not the opening's record",
-                                                                                  hub / "openings" / "catalog.json")):
-                bent = json.loads(kept_item)
-                for x in bent["links"]:
-                    if x.get("sf:role") == "opening":
-                        x["href"] = Path(os.path.relpath(target, item_file.parent)).as_posix()
-                item_file.write_text(json.dumps(bent))
-                relinked[label] = any("opening" in p and ("not in the registry" in p or "not the opening's record" in p) for p in catalog_problems(hub)[0])
-            item_file.write_text(kept_item)
-            ok("A5-10: an Item whose opening link names any other existing file (" + ", ".join(relinked) + ") fails the catalog's check; "
-               "the real link passes", all(relinked.values()) and catalog_problems(hub)[0] == [])
-            sf.STAND_INS_COUNT = False
-            outside = catalog_problems(hub)[0]
-            sf.STAND_INS_COUNT = True
-            ok("an Item whose acts a stand-in confirmed is no verified finding outside the self-tests", any("stand-in" in p for p in outside))
-            # A6-19: an Item that leaves out whether a stand-in answered, or leaves out its opening's link, passed
-            for label, bend in (("no stand_in", lambda x: x["properties"]["sf:acts"]["lock"].pop("stand_in", None)),
-                                ("no opening link", lambda x: x.__setitem__("links", [ln for ln in x["links"] if ln.get("sf:role") != "opening"]))):
-                bent = json.loads(kept_item)
-                bend(bent)
-                item_file.write_text(json.dumps(bent))
-                relinked["A6-19 " + label] = bool(catalog_problems(hub)[0])
-            item_file.write_text(kept_item)
-            ok("A6-19: an Item that does not say a stand-in did not answer, or whose fresh data was STAC and that links to no opening's record, "
-               "fails the catalog's check", relinked["A6-19 no stand_in"] and relinked["A6-19 no opening link"] and catalog_problems(hub)[0] == [])
-            # a practice finding, and a practice Item put in by hand
-            sf.PLATFORM_CALL = sf._dead_platform
-            pr_ = _practice_signed(a, tmp)
-            ok("a practice finding never enters the catalog", "a practice finding never enters" in refusal(add_finding, hub, PUB, pr_.d, "platform:github"))
-            planted = json.loads(json.dumps(it))
-            planted["id"] = "practice--planted"
-            planted["properties"]["sf:practice"] = True
-            planted["properties"]["sf:acts"]["lock"]["standing"] = sf.PRACTICE
-            (hub / "findings" / fgot["collection"] / "items" / "practice--planted.json").write_text(json.dumps(planted))
-            got_p = catalog_problems(hub)[0]
-            (hub / "findings" / fgot["collection"] / "items" / "practice--planted.json").unlink()
-            ok("a practice or unverified Item put into the catalog by hand fails its check",
-               any("a practice finding" in p for p in got_p) and any("is not verified (practice)" in p for p in got_p))
     finally:
         sf.Study.default_model, sf.Study.default_route, sf.PLATFORM_CALL, sf.STAND_INS_COUNT, sf.TODAY = kept
         if stop:

@@ -57,7 +57,7 @@ jobs:
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The exploring tool, the fresh-data tool, STAC and the registry of openings, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, extensions by reference, the report, the settings check, and the checks
+      - name: The exploring tool, the fresh-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
         run: |
           uv run --no-config tools/explore.py selftest
           uv run --no-config tools/knowledge.py selftest
@@ -65,7 +65,6 @@ jobs:
           uv run --no-config tools/factory_server.py --selftest
           uv run --no-config tools/fresh_data.py selftest
           uv run --no-config tools/stac.py selftest
-          uv run --no-config tools/openings.py selftest
           uv run --no-config tools/hub.py selftest
           uv run --no-config tools/waiting.py --selftest
           uv run --no-config tools/factory_update.py selftest

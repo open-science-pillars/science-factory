@@ -20,14 +20,7 @@ copy of tools/ and factory/ and a pin, as a real member does. Then:
     raw files on the loopback address, with no token, and the private one
     from a clone; read without that clone and without a token, the private
     member is listed as not read, with why;
-  - `hub.py waiting --person` gives each person what waits on them;
-  - a finding goes to the catalog in two forms: a practice finding, which
-    the command line refuses; and a signed finding whose lock and signature
-    a stand-in for GitHub confirms inside this script's own process, as the
-    self-tests do, which enters the catalog on a branch a steward merges.
-    The command line's `findings check` then refuses that Item, because a
-    stand-in's answer is no verification outside a test: nothing here has
-    asked GitHub anything.
+  - `hub.py waiting --person` gives each person what waits on them.
 
 No agent and no language model runs here, and nothing reaches the network.
 The scratch folder is left in place and its path printed; nothing is
@@ -112,10 +105,9 @@ def main() -> int:
         for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "the hub")):
             H._g(hub, *args)
         shared = H.load(hub)["factory"]["version"]
-        step("the hub is written into an empty folder: hub.yaml, the group's README, its workflows and CODEOWNERS, the knowledge base, "
-             "the registry of openings and the catalog of findings",
+        step("the hub is written into an empty folder: hub.yaml, the group's README, its workflows and CODEOWNERS, and the knowledge base",
              all((hub / f).is_file() for f in ("hub.yaml", "README.md", ".github/workflows/hub.yml", ".github/workflows/hub-check.yml",
-                                               ".github/CODEOWNERS", "knowledge/index.md", "openings/catalog.json", "findings/catalog.json")))
+                                               ".github/CODEOWNERS", "knowledge/index.md")))
 
         # ---- two members: each a local repository pushed to a bare one standing in for GitHub, with its own tools/ and factory/
         def member(repo: str, version: str, owners: str) -> tuple:
@@ -225,30 +217,6 @@ def main() -> int:
         stop()
         stop = None
 
-        # ---- the catalog of findings: a practice finding, refused; a signed one confirmed by a stand-in in this process
-        with contextlib.redirect_stdout(io.StringIO()):
-            H._practice_signed(a, work)
-        said = hub_cli("add-finding", "--hub", hub, "--member", PUB, "--study", a / "studies" / "PRACTICE", "--by", "platform:github", expect=2).stderr
-        step("a practice finding never enters the catalog: the command line refuses it", "a practice finding never enters" in said)
-        said = hub_cli("add-finding", "--hub", hub, "--member", PUB, "--study", a / "studies" / "PRACTICE", "--by", "agent:coordinating", expect=2).stderr
-        step("and no agent writes into the catalog", "never writes into the catalog" in said)
-        signed_at = work / "signed"
-        signed_at.mkdir()
-        sf.STAND_INS_COUNT = True  # inside this script's process only, as the self-tests do: a stand-in's answer counts here and nowhere else
-        with contextlib.redirect_stdout(io.StringIO()):
-            made = H._signed_study(signed_at, a, hub)
-            sf.PLATFORM_CALL = made["verified"]
-            got = H.add_finding(hub, PUB, made["study"].d, "platform:github")
-        H._g(hub, "merge", "-q", "--no-ff", "-m", "Merge the finding (a steward's merge, here by git)", got["branch"])
-        problems, n = H.catalog_problems(hub)
-        step("a signed finding whose lock and signature a stand-in for GitHub confirms, in this process, enters the catalog on a branch a "
-             "steward merges, and the catalog checks out here", n == 1 and problems == [])
-        sf.PLATFORM_CALL, sf.STAND_INS_COUNT = None, False
-        found = json.loads(hub_cli("findings", "list", "--hub", hub, "--data", "gauge-2025", "--json").stdout)
-        step("the command line finds it by the data its opening opened", [f["id"] for f in found] == [got["item"]] and found[0]["verdict"] == "supported")
-        said = hub_cli("findings", "check", "--hub", hub, expect=1).stdout
-        step("and the command line's check refuses it: a stand-in's answer is no verification outside a test, and nothing here asked GitHub",
-             "confirmed by a stand-in for GitHub" in said and "findings check: FAIL" in said)
     finally:
         if stop:
             stop()

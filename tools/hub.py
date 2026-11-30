@@ -8,18 +8,20 @@
 A hub is a git repository of its own, kept by a group of scientists who
 share one factory and work in several study repositories (its members). It
 holds `hub.yaml` (the group, the factory they share and its version, the
-members and the people who work in each), the group's knowledge base (a
-wiki in the OpenWiki layout), the registry of openings (a static STAC
-catalog, `tools/openings.py`) and the catalog of findings (a static STAC
-catalog of signed findings), and its workflows rebuild one combined page
-for GitHub Pages. It keeps no studies. This tool runs no language model.
+members and the people who work in each) and the group's knowledge base (a
+wiki in the OpenWiki layout), and its workflows rebuild one combined page
+for GitHub Pages: what each member is doing and what waits on whom. It
+keeps no studies. This tool runs no language model. The shared registry of
+openings, the catalog of findings and the timeline across members were
+removed at definition 0.42.0: members share no record of openings, so a
+window one member opened is not refused in another.
 
 Commands.
 
   init          write a hub's skeleton into an empty folder: hub.yaml, a README for
                 the group, .github/ workflows and CODEOWNERS from the templates in
-                factory/harnesses/github/hub/, the knowledge base, the registry and
-                the catalog, and a copy of tools/ and factory/ for its workflows
+                factory/harnesses/github/hub/, the knowledge base, and a copy of
+                tools/ and factory/ for its workflows
   check         validate hub.yaml (unknown keys refused), read every member's pin
                 and list the versions side by side, naming a member behind the
                 shared version and a member that names only one person; valid
@@ -30,13 +32,9 @@ Commands.
                 workflows), and write one combined report and one combined waiting
                 list: Markdown, one self-contained page (--html), JSON (--json)
   waiting       the combined waiting list, filtered by person (--person LOGIN)
-  where         the folder of the hub's knowledge base, registry or catalog
+  where         the folder of the hub's knowledge base
   member-status in a member repository: write report.json or waiting.json, as the
                 member's workflows put them on the branch factory-status
-  add-finding   in a member's workflow: write a signed finding whose acts GitHub
-                confirms now into the hub's catalog, on a branch, for a pull request
-  findings      list and search the catalog (by data, period, verdict, member),
-                or check it (STAC, checksums, nothing practice or unverified)
   selftest      the tool tests itself, with members as local git repositories and a
                 stand-in for GitHub on the loopback address
 
@@ -68,10 +66,8 @@ Usage:
   hub.py check --hub DIR [--member-clone OWNER/NAME=DIR ...] [--github-at URL] [--json]
   hub.py gather --hub DIR [--member-clone ...] [--github-at URL] [--out DIR] [--html FILE] [--json] [--show-private]
   hub.py waiting --hub DIR [--person LOGIN] [--from FILE] [--json]
-  hub.py where --hub DIR --what knowledge|openings|findings
+  hub.py where --hub DIR --what knowledge
   hub.py member-status --kind report|waiting --workspace DIR --out FILE [--repository OWNER/NAME] [--assignees FILE]
-  hub.py add-finding --hub DIR --member OWNER/NAME --study DIR --by platform:github [--branch NAME]
-  hub.py findings list|check|index --hub DIR [--data ITEM] [--period START:END] [--verdict WORD] [--member OWNER/NAME] [--json] [--out FILE]
   hub.py selftest
 
 The JSON shapes:
@@ -96,7 +92,6 @@ The JSON shapes:
   check --json, schema science-factory/hub-check/v1:
     {"schema", "hub", "result": "valid"|"invalid"|"not validated", "problems", "warnings",
      "versions": [{"member", "pinned", "commit", "shared", "relation": "same"|"behind"|"ahead"|"cannot be read"}], "members": [member read]}
-  findings list --json: [{"id", "member", "study", "datetime", "verdict", "question", "window", "data", "href"}]
 """
 import sys
 
@@ -133,9 +128,7 @@ HERE = Path(__file__).resolve().parent
 waiting_tool = neighbour("waiting")  # it loads the exploring tool, which loads the study tool: one copy of each
 explore, sf = waiting_tool.explore, waiting_tool.sf
 report_tool = neighbour("report")
-openings = neighbour("openings")
 common = neighbour("common")  # what the tools share: the time, git by policy, the words of a refusal inside a look
-st = openings.st
 Refused = sf.Refused
 
 HUB_SCHEMA = "science-factory/hub/v1"
@@ -148,14 +141,13 @@ TOKEN_VARS = ("SF_HUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 RAW, API = "https://raw.githubusercontent.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
-HUB_KEYS = ("schema", "name", "about", "factory", "page", "stewards", "members", "knowledge", "openings", "findings")
+HUB_KEYS = ("schema", "name", "about", "factory", "page", "stewards", "members", "knowledge")
 FACTORY_KEYS = ("source", "version", "commit")
 MEMBER_KEYS = ("repository", "visibility", "people", "branch", "about")
-PLACES = {"knowledge": "knowledge", "openings": "openings", "findings": "findings"}
+PLACES = {"knowledge": "knowledge"}
 TEMPLATES = sf.FACTORY / "harnesses" / "github" / "hub"
 VIEW = "view"  # where gather writes, inside the hub, by default; the hub's .gitignore leaves it out of git
 MOST = 20 * 1024 * 1024
-FINDINGS_ID = "science-factory-findings"
 CODEOWNERS_AT = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 PRIVACY = {"public": ("This page is public: anyone with its address can read it. It shows each public member's studies and explorations, "
                       "their stages, the time each waited on a person and, once fresh data was opened, the outcome. A private member is "
@@ -171,7 +163,7 @@ now = common.now
 
 # ---------------------------------------------------------------- the manifest
 def place_of(hub: Path, m: dict, what: str) -> dict:
-    """Where the knowledge base, the registry or the catalog lives: {"inside": True, "path": folder} for a folder of the hub,
+    """Where the knowledge base lives: {"inside": True, "path": folder} for a folder of the hub,
     or {"inside": False, "repository", "path"} for a folder of another repository, written `owner/name:path`."""
     raw = str(m.get(what) or PLACES[what])
     if ":" in raw:
@@ -184,7 +176,7 @@ def manifest_problems(m) -> list:
     """Everything wrong with hub.yaml's form, in words. Unknown keys are refused everywhere."""
     out = []
     if not isinstance(m, dict):
-        return ["hub.yaml is a mapping of keys (schema, name, factory, page, stewards, members, and optionally knowledge, openings, findings, about)"]
+        return ["hub.yaml is a mapping of keys (schema, name, factory, page, stewards, members, and optionally knowledge, about)"]
     out += [f"unknown key `{k}` in hub.yaml (the keys are {', '.join(HUB_KEYS)})" for k in m if k not in HUB_KEYS]
     if m.get("schema") != HUB_SCHEMA:
         out.append(f"`schema` is {HUB_SCHEMA}")
@@ -205,7 +197,7 @@ def manifest_problems(m) -> list:
         out.append("`page` says who can read the combined page: public (a private member is then listed and not shown) or private")
     stewards = m.get("stewards")
     if not isinstance(stewards, list) or not stewards:
-        out.append("`stewards` lists the GitHub logins of the people who approve the group's knowledge, openings and findings (at least one)")
+        out.append("`stewards` lists the GitHub logins of the people who approve the group's knowledge (at least one)")
     else:
         out += [f"`stewards`: {s!r} is not a GitHub login" for s in stewards if not LOGIN.fullmatch(str(s))]
     for k in PLACES:
@@ -584,23 +576,10 @@ def gather(hub, reader: Reader, show_private: bool = False) -> dict:
                            "items": items})
     groups.sort(key=lambda g: waiting_tool.at_key(g["items"][0]["since"] if g["items"] else None))
     rep = {"schema": REPORT_SCHEMA, "made_at": made_at, "hub": head, "why_no_score": report_tool.WHY_NO_SCORE, "privacy": privacy,
-           "read": read, "not_read": not_read, "members": members, "totals": tot, "timelines": hub_timelines(hub, m, withhold)}
+           "read": read, "not_read": not_read, "members": members, "totals": tot}
     wait = {"schema": WAITING_SCHEMA, "made_at": made_at, "hub": head, "privacy": privacy, "read": read, "not_read": not_read, "person": None,
             "groups": groups, "people": {}, "counts": {}, "says": SAYS}
     return {"report": rep, "waiting": counted(wait)}
-
-
-def hub_timelines(hub: Path, m: dict, withhold: bool) -> list:
-    """One timeline for each dataset in the hub's registry of openings (tools/openings.py), where the registry is a folder of
-    the hub; a private member's studies are named only as a private member's on a public page (R6-10)."""
-    place = place_of(hub, m, "openings")
-    if not place["inside"] or not (Path(place["path"]) / "catalog.json").is_file():
-        return []
-    private = [mem["repository"] for mem in m["members"] if withhold and mem["visibility"] == "private"]
-    try:
-        return openings.registry_timelines(place["path"], private, public=withhold)
-    except Refused as r:
-        return [{"collection": None, "periods": [], "registry": str(place["as_written"]), "says": f"the registry could not be read: {r}"}]
 
 
 def counted(w: dict) -> dict:
@@ -650,9 +629,6 @@ def report_tables(rep: dict) -> list:
                                                      "against the shared one", "on this page", "not read of it"], read_rows(rep)),
            ("Members not read", "A member that could not be read is listed here with why, and nothing of it is counted below.",
             ["member", "visibility", "read how", "why"], [[x["member"], x["visibility"], x["how"], "; ".join(x["why"])] for x in rep["not_read"]]),
-           *[(f"The timeline of {tl.get('collection')}", f"{tl['registry']}: {tl['says']}.", ["Item opened", "by whom, and how"],
-              [[p_["item"], "; ".join(f"{x['by']}, {x['what']} ({x['at']})" for x in p_["records"])] for p_ in tl["periods"]])
-             for tl in rep.get("timelines") or []],
            ("What there is, by stage", f"Over the {t['members_shown']} member(s) shown.", ["kind: stage", "how many"], [[k, n] for k, n in sorted(t["by_stage"].items())]),
            ("By outcome", "Counted, and graded by nothing.", ["outcome", "how many"], [[o, n] for o, n in t["by_outcome"].items()]),
            ("Waiting on a person, in all", None, ["", "time"], [["all members shown", span(t["waiting_on_a_person_seconds"])]])]
@@ -785,7 +761,7 @@ def check(hub, reader: Reader) -> dict:
         if not p["inside"]:
             warnings.append(f"the {what} is in another repository ({p['repository']}:{p['path']}); this check does not read it")
             continue
-        need = {"knowledge": "index.md", "openings": "catalog.json", "findings": "catalog.json"}[what]
+        need = {"knowledge": "index.md"}[what]
         if not (p["path"] / need).is_file():
             problems.append(f"the {what} has no {need} in {p['as_written']}/ (`hub.py init` writes one)")
     k = place_of(hub, m, "knowledge")
@@ -881,10 +857,10 @@ def init(hub, name: str, stewards: list, members: list, page: str = "public") ->
     head = ("# The hub of a group that shares one factory (tools/hub.py reads this file; `hub.py check` validates it).\n"
             "# factory: the factory the group shares, by its source and version; every member pins a version (factory-pin.yaml).\n"
             "# page: who can read the combined page: public (a private member is read, listed and not shown) or private.\n"
-            "# stewards: the GitHub logins who approve the group's knowledge, openings and findings; .github/CODEOWNERS names them.\n"
+            "# stewards: the GitHub logins who approve the group's knowledge; .github/CODEOWNERS names them.\n"
             "# members: each study repository, public or private as it is on GitHub, and the logins of the people who work in it.\n"
             "#   Name at least two: a lock and a signature need an approval by somebody other than the pull request's author.\n"
-            "# knowledge, openings, findings: folders of this hub (or owner/name:folder of another repository).\n")
+            "# knowledge: a folder of this hub (or owner/name:folder of another repository).\n")
     (hub / "hub.yaml").write_text(head + yaml.safe_dump(m, sort_keys=False))
     sub = lambda text: text.replace("{{NAME}}", name).replace("@THE-STEWARDS", " ".join(f"@{s}" for s in stewards) or "@THE-STEWARD")  # noqa: E731
     (hub / ".github" / "workflows").mkdir(parents=True)
@@ -903,20 +879,8 @@ def init(hub, name: str, stewards: list, members: list, page: str = "public") ->
                                      ".github/CODEOWNERS approves. Agents never write here.\n")
     (k / "log.md").write_text(f"# Log\n\n## {now()[:10]}\n\nThe knowledge base of the hub, empty, written by `hub.py init`.\n")
     (k / "INSTRUCTIONS.md").write_text("# Instructions for this wiki\n\n*A starting brief written by `hub.py init`: replace it with the group's own words.*\n\n"
-                                       "One thing to a page, said in its title. No findings here: they are in the catalog of findings. A page comes "
+                                       "One thing to a page, said in its title. No findings here: they stay in each member's studies. A page comes "
                                        "from a member's queue of drafts by a pull request to this hub; a steward signs it with their own `verified` line.\n")
-    openings.write_empty(hub / "openings")
-    f = hub / "findings"
-    f.mkdir()
-    cat = {"type": "Catalog", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": FINDINGS_ID,
-           "description": f"The catalog of findings of {name}: one Collection for each member, one Item for each signed finding whose lock "
-                          "and signature GitHub confirmed, added by pull request. Nothing practice or unverified is here.",
-           "links": [{"rel": "root", "href": "./catalog.json", "type": "application/json"}]}
-    (f / "catalog.json").write_text(json.dumps(cat, indent=1) + "\n")
-    (f / "README.md").write_text("# The catalog of findings\n\nA static STAC catalog: `catalog.json`, one folder for each member with its "
-                                 "`collection.json`, and an Item for each signed finding under `items/`, with the finding itself beside it "
-                                 "by checksum. Added to by pull request only, by a member's workflow after its signature is verified "
-                                 "(`tools/hub.py add-finding`); checked by `tools/hub.py findings check`.\n")
     shutil.copytree(sf.FACTORY, hub / "factory", ignore=shutil.ignore_patterns("__pycache__"))
     (hub / "tools").mkdir()
     for t in sf.definition_tool().TOOL_FILES:
@@ -956,288 +920,6 @@ def member_status(kind: str, ws, repository: str | None = None, assignees=None, 
                 raise Refused("--assignees is a JSON file of {issue number: [login]}")
             got = {str(k): [str(x) for x in v] for k, v in raw.items()}
         out["assignees"] = got
-    return out
-
-
-# ---------------------------------------------------------------- the catalog of findings
-def findings_in(catalog: Path) -> list:
-    """(path, Item) for every finding in the catalog's checked-out tree, read with DuckDB in this process."""
-    catalog = Path(catalog).resolve()
-    if not (catalog / "catalog.json").is_file():
-        raise Refused(f"{catalog} is not a catalog of findings (no catalog.json): `hub.py init` writes one")
-    files = sorted(catalog.glob("*/items/*.json"))
-    if not files:
-        return []
-    con = st.duck([catalog])
-    try:
-        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
-                           "filename=true) ORDER BY filename", [str(catalog / '*' / 'items' / '*.json')]).fetchall()  # a parameter (A6-01)
-    except Exception as e:  # noqa: BLE001  DuckDB's errors
-        raise Refused(f"the catalog's Items could not be read ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
-    finally:
-        con.close()
-    return [(Path(f), json.loads(j)) for f, j in rows]
-
-
-def safe_id(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
-
-
-def write_branch(repo: Path, writes, branch: str, message: str) -> str:
-    """Write files into a new branch of the repository that holds `repo`, in a worktree of its own, and commit; the checked-out
-    branch is not changed. `writes(top)` writes into the folder that is `repo` in the new worktree."""
-    git = openings.git
-    base = git(repo, "rev-parse", "HEAD").stdout.strip()
-    prefix = git(repo, "rev-parse", "--show-prefix").stdout.strip()
-    if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode == 0:
-        raise Refused(f"the branch {branch} is already there")
-    tree = Path(tempfile.mkdtemp(prefix="sf-hub-"))
-    shutil.rmtree(tree)
-    git(repo, "worktree", "add", "-q", "-b", branch, str(tree), base)
-    try:
-        writes(tree / prefix)
-        git(tree, "add", "-A")
-        git(tree, "commit", "-q", "-m", message)
-        return git(tree, "rev-parse", "HEAD").stdout.strip()
-    finally:
-        git(repo, "worktree", "remove", "--force", str(tree), check=False)
-
-
-def finding_item(hub: Path, m: dict, member: str, study_dir, by: str) -> tuple:
-    """(the Item, the Collection id, the finding's bytes, words) of a member's signed finding whose lock and signature GitHub
-    confirms now. Refused for a practice study, an act GitHub does not confirm now, a log that does not check out, a finding changed
-    since the signature, and, where the fresh data was described as STAC, an opening the hub's registry does not hold."""
-    why = common.inside_a_look(sf.fence, "; a script the tools run does not call them", why=False)
-    if why:
-        raise Refused(why)
-    if str(by).startswith("agent:"):
-        raise Refused("an agent never writes into the catalog of findings: a member's workflow does, after GitHub confirms the signature")
-    if not re.fullmatch(r"platform:[a-z0-9.-]+", str(by or "")):
-        raise Refused("`--by` is platform:github, the member's workflow: a person types no finding into the catalog, and a practice "
-                      "finding never enters it")
-    mem = member_of(m, member)
-    study = sf.Study(Path(study_dir))
-    ev = study.events()
-    plan = sf.checked_plan(study)
-    lock, sig = study.last("lock.recorded"), study.last("signature.recorded")
-    if not sig:
-        raise Refused("the study has no signature: only a signed finding enters the catalog")
-    if sig["data"].get("decision") != "signed":
-        raise Refused("the steward declined this finding: only a signed finding enters the catalog")
-    if sf.PRACTICE in (sf.route_of(lock), sf.route_of(sig)):
-        raise Refused("this study's acts were typed (practice): a practice finding never enters the catalog")
-    live = sf.live_acts(study, ev)
-    standing = sf.standings(ev, live)
-    if standing != {"lock": sf.VERIFIED, "signature": sf.VERIFIED}:
-        raise Refused(f"GitHub, asked now, does not confirm both acts (lock: {standing['lock']}; signature: {standing['signature']}): nothing "
-                      "unverified enters the catalog, and nothing was written")
-    log = sf.check_log(study, None, None, live)
-    if not str(log.get("status") or "").startswith(sf.SIGNED):
-        raise Refused(f"the study's log check says `{log.get('status')}`: " + "; ".join((log.get("problems") or [])[:3]))
-    fnd = sig["data"].get("finding") or {}
-    fpath = study.d / str(fnd.get("file") or "")
-    if not fnd.get("file") or not fpath.is_file() or sf.sha_file(fpath) != fnd.get("sha"):
-        raise Refused("the finding the steward signed is not in the study as it was signed (its checksum differs, or it is gone)")
-    acts = sf.acts_report(study, live)
-    opened = sf.last_live_opening(ev)
-    outcome = report_tool.study_outcome(ev, plan)
-    held = (plan.get("data") or {}).get("held_out") or {}
-    definition = (lock["data"].get("definition") or {})
-    owner_name = safe_id(member.replace("/", "--"))
-    iid = safe_id(f"{owner_name}--{study.d.name}")
-    links = [{"rel": "root", "href": "../../catalog.json", "type": "application/json"},
-             {"rel": "parent", "href": "../collection.json", "type": "application/json"},
-             {"rel": "collection", "href": "../collection.json", "type": "application/json"}]
-    fresh = sf.fresh_data_of(study, plan)
-    registry_words = "the fresh data was not described as STAC, so the registry of openings holds no record of its opening"
-    data_ids = []
-    if fresh and fresh["proposal"].get("stac"):
-        o_item, o_cid, _w = openings.opening_item(study, by, False)
-        reg = place_of(hub, m, "openings")
-        if not reg["inside"]:
-            raise Refused("the hub's registry of openings is in another repository; add-finding links the opening there only from a clone")
-        held_ids = {o.get("id") for o in openings.openings_in(reg["path"])}
-        if o_item["id"] not in held_ids:
-            raise Refused(f"the opening {o_item['id']} is not in the hub's registry of openings: it is recorded there first "
-                          "(openings.workflow.yml) and merged, then the finding links to it")
-        for ln in o_item["links"]:
-            if ln.get("rel") == "derived_from":
-                links.append({**ln, "title": f"the data Item {ln.get('sf:item')} that the opening opened"})
-                data_ids.append(ln.get("sf:item"))
-        rel_reg = os.path.relpath(reg["path"] / o_cid / "items" / f"{o_item['id']}.json", place_of(hub, m, "findings")["path"] / owner_name / "items")
-        links.append({"rel": "derived_from", "href": Path(rel_reg).as_posix(), "type": "application/geo+json",
-                      "title": "the opening's record in the hub's registry of openings", "sf:role": "opening", "sf:item": o_item["id"]})
-        registry_words = f"the opening is {o_item['id']} in the hub's registry of openings"
-    commit = (acts["signature"].get("merge_commit") if isinstance(acts.get("signature"), dict) else None) or ""
-    rel_study = sf.git("-C", str(study.d), "rev-parse", "--show-prefix").stdout.strip().rstrip("/") or study.d.name
-    links.append({"rel": "via", "href": f"https://github.com/{mem['repository']}/tree/{commit}/{rel_study}", "type": "text/html",
-                  "title": "the study in the member repository, at the signature's merge"})
-
-    def act_of(name: str) -> dict:
-        a = acts[name]
-        v = a.get("verified") or {}
-        return {"standing": a.get("standing"), "pull_request": a.get("pull_request"), "merge_commit": a.get("merge_commit"),
-                "approved_by": a.get("approved_by"), "asked_at": v.get("asked_now_at"), "how": v.get("how"),
-                "stand_in": bool(v.get("BY A STAND-IN FOR THE PLATFORM"))}
-    data = fpath.read_bytes()
-    item = {"type": "Feature", "stac_version": st.STAC_VERSION, "stac_extensions": [st.FILE_EXT], "id": iid, "geometry": None,
-            "properties": {"datetime": sig["at"], "title": plan.get("question"), "sf:question": plan.get("question"),
-                           "sf:verdict": {"outcome": outcome, "decision": "signed", "rules": (opened or {}).get("data", {}).get("outcomes")},
-                           "sf:member": mem["repository"], "sf:study": plan.get("study"), "sf:study_path": rel_study,
-                           "sf:window": held.get("window"), "sf:collection": (fresh or {}).get("proposal", {}).get("stac", {}).get("collection")
-                           if fresh else None, "sf:opened": (fresh or {}).get("proposal", {}).get("kind_in_words") if fresh else None,
-                           "sf:data": data_ids, "sf:registry": registry_words,
-                           "sf:factory": {"version": definition.get("version"), "definition_sha256": definition.get("sha256"),
-                                          "tools_sha256": (definition.get("tools") or {}).get("sha256")},
-                           "sf:models": definition.get("models") or {},
-                           "sf:contribution": sf.study_contribution(study, sf.FACTORY)["paragraph"],
-                           "sf:acts": {"lock": act_of("lock"), "signature": act_of("signature")},
-                           "sf:log_check": log.get("status"), "sf:practice": False, "sf:recorded_by": by, "sf:recorded_at": now()},
-            "links": links,
-            "assets": {"finding": {"href": f"./{iid}/finding.md", "type": "text/markdown", "title": "the finding the steward signed",
-                                   "roles": ["metadata"], "file:checksum": st.multihash(st.sha_bytes(data)), "file:size": len(data)}},
-            "collection": owner_name}
-    problems = st.validate_objects([item])["problems"]
-    if problems:
-        raise Refused("the finding's Item is not valid STAC, and nothing was written: " + "; ".join(problems[:3]))
-    return item, owner_name, data, f"{mem['repository']} {plan.get('study')}: {outcome}, signed at {sig['at']}"
-
-
-def add_finding(hub, member: str, study_dir, by: str, branch: str | None = None) -> dict:
-    hub = Path(hub).resolve()
-    m = load(hub)
-    cat = place_of(hub, m, "findings")
-    if not cat["inside"]:
-        raise Refused("the catalog of findings is in another repository: run add-finding in a clone of that repository's hub")
-    item, cid, data, words = finding_item(hub, m, member, study_dir, by)
-    if any(it.get("id") == item["id"] for _p, it in findings_in(cat["path"])):
-        raise Refused(f"the catalog already holds {item['id']}")
-    name = branch or f"finding/{item['id']}"
-
-    def writes(top: Path) -> None:
-        cdir = top / cid
-        if not (cdir / "collection.json").is_file():
-            cdir.mkdir(parents=True, exist_ok=True)
-            col = {"type": "Collection", "stac_version": st.STAC_VERSION, "stac_extensions": [], "id": cid,
-                   "description": f"The signed findings of {member}: one Item for each.", "license": "other",
-                   "extent": {"spatial": {"bbox": [list(st.GLOBAL)]}, "temporal": {"interval": [[item["properties"]["datetime"], None]]}},
-                   "links": [{"rel": "root", "href": "../catalog.json", "type": "application/json"},
-                             {"rel": "parent", "href": "../catalog.json", "type": "application/json"}]}
-            root = json.loads((top / "catalog.json").read_text())
-            root["links"].append({"rel": "child", "href": f"./{cid}/collection.json", "type": "application/json"})
-            (top / "catalog.json").write_text(json.dumps(root, indent=1) + "\n")
-        else:
-            col = json.loads((cdir / "collection.json").read_text())
-        col["links"].append({"rel": "item", "href": f"./items/{item['id']}.json", "type": "application/geo+json"})
-        problems = st.validate_objects([col])["problems"]
-        if problems:
-            raise Refused("the member's Collection is not valid STAC: " + "; ".join(problems[:3]))
-        (cdir / "collection.json").write_text(json.dumps(col, indent=1) + "\n")
-        (cdir / "items" / item["id"]).mkdir(parents=True, exist_ok=True)
-        (cdir / "items" / item["id"] / "finding.md").write_bytes(data)
-        (cdir / "items" / f"{item['id']}.json").write_text(json.dumps(item, indent=1) + "\n")
-    commit = write_branch(cat["path"], writes, name, f"The finding {item['id']}: {words}")
-    return {"branch": name, "commit": commit, "item": item["id"], "collection": cid, "words": words}
-
-
-def catalog_problems(hub) -> tuple:
-    """(problems, how many findings): every Item valid STAC, of a member, not practice, both acts verified by GitHub (an answer from a
-    stand-in counts only inside the self-tests), its finding's file there with the checksum and size the Item gives, and its link to
-    an opening's record pointing at a record the registry holds."""
-    hub = Path(hub).resolve()
-    m = load(hub)
-    cat = place_of(hub, m, "findings")
-    found = findings_in(cat["path"])
-    members = {str(x["repository"]).lower() for x in m["members"]}
-    problems = []
-    for path, it in found:
-        name = f"{path.relative_to(cat['path']).as_posix()}"
-        pr = it.get("properties") or {}
-        problems += [f"{name}: {p}" for p in st.validate_objects([it])["problems"][:3]]
-        if pr.get("sf:practice") is not False or str(it.get("id", "")).startswith("practice"):
-            problems.append(f"{name}: a practice finding; a practice finding never enters the catalog")
-        if str(pr.get("sf:member") or "").lower() not in members:
-            problems.append(f"{name}: {pr.get('sf:member')} is not a member in hub.yaml")
-        for act in ("lock", "signature"):
-            a = (pr.get("sf:acts") or {}).get(act) or {}
-            if a.get("standing") != sf.VERIFIED:
-                problems.append(f"{name}: its {act} is not verified ({a.get('standing')}); nothing unverified enters the catalog")
-            elif a.get("stand_in") is not True and a.get("stand_in") is not False:
-                # A6-19: the Item says whether a stand-in answered, in so many words; an Item that leaves it out says nothing
-                problems.append(f"{name}: its {act} does not say that GitHub itself answered (`stand_in: false`)")
-            elif a.get("stand_in") and not sf.STAND_INS_COUNT:
-                problems.append(f"{name}: its {act} was confirmed by a stand-in for GitHub, which is no verification outside the self-tests")
-        if not str(pr.get("sf:log_check") or "").startswith(sf.SIGNED):
-            problems.append(f"{name}: the study's log check did not say signed")
-        a = (it.get("assets") or {}).get("finding") or {}
-        f = (path.parent / str(a.get("href") or "")).resolve()
-        if not a.get("href") or not f.is_file() or not f.is_relative_to(cat["path"]):
-            problems.append(f"{name}: its finding is not beside it ({a.get('href')})")
-        elif st.sha_of(a.get("file:checksum")) != sf.sha_file(f) or a.get("file:size") != f.stat().st_size:
-            problems.append(f"{name}: its finding's checksum or size is not what the Item gives: the finding was edited after it entered")
-        reg = place_of(hub, m, "openings")
-        if pr.get("sf:collection") and not any(ln.get("sf:role") == "opening" for ln in it.get("links") or []):
-            problems.append(f"{name}: its fresh data was described as STAC (the collection {pr.get('sf:collection')}), and it links to no "
-                            "opening's record in the registry (A6-19)")
-        for ln in it.get("links") or []:
-            if ln.get("sf:role") == "opening":
-                target = (path.parent / str(ln.get("href"))).resolve()
-                record = None
-                with contextlib.suppress(OSError, ValueError):
-                    record = json.loads(target.read_text()) if target.is_file() else None
-                if not target.is_file() or (reg["inside"] and not target.is_relative_to(reg["path"])):
-                    problems.append(f"{name}: the opening's record it links to is not in the registry ({ln.get('href')})")
-                elif not (isinstance(record, dict) and record.get("type") == "Feature" and (record.get("properties") or {}).get("sf:study")
-                          and record.get("id") == ln.get("sf:item")):
-                    problems.append(f"{name}: the file its opening link names is not the opening's record ({ln.get('href')}): an Item of the "
-                                    "registry with the study and the Item id the link gives")
-    return problems, len(found)
-
-
-def search(hub, data: str | None = None, period: str | None = None, verdict: str | None = None, member: str | None = None) -> list:
-    """The findings that match, with DuckDB over the catalog's JSON: by a data Item opened, by a period (the window held out, or the
-    signature's datetime, meeting START:END), by verdict, by member."""
-    hub = Path(hub).resolve()
-    m = load(hub)
-    cat = place_of(hub, m, "findings")["path"]
-    findings_in(cat)  # refuses a folder that is no catalog
-    if not any(cat.glob("*/items/*.json")):
-        return []
-    where, args = [], []
-    if member:
-        where.append("lower(json_extract_string(json, '$.properties.\"sf:member\"')) = lower(?)")
-        args.append(member)
-    if verdict:
-        where.append("lower(json_extract_string(json, '$.properties.\"sf:verdict\".outcome')) = lower(?)")
-        args.append(verdict)
-    lo = hi = None
-    if period:
-        a, _, b = str(period).partition(":")
-        lo, hi = st.day_of(a) or dt.date.min, st.day_of(b) or dt.date.max
-    con = st.duck([cat])
-    try:
-        rows = con.execute("SELECT filename, json FROM read_json(?, format='unstructured', records=false, columns={'json': 'JSON'}, "
-                           "filename=true)" + (" WHERE " + " AND ".join(where) if where else "")
-                           + " ORDER BY json_extract_string(json, '$.properties.datetime')",
-                           [str(cat / '*' / 'items' / '*.json'), *args]).fetchall()  # the path a parameter (A6-01)
-    finally:
-        con.close()
-    out = []
-    for fname, j in rows:
-        it = json.loads(j)
-        pr = it["properties"]
-        if data and data not in (pr.get("sf:data") or []):
-            continue
-        if lo is not None:
-            w = pr.get("sf:window") or {}
-            s, e = st.day_of(w.get("start")), st.day_of(w.get("end"))
-            signed = st.day_of(pr.get("datetime"))
-            meets = (s and e and s <= hi and e >= lo) or (signed and lo <= signed <= hi)
-            if not meets:
-                continue
-        out.append({"id": it["id"], "member": pr.get("sf:member"), "study": pr.get("sf:study"), "datetime": pr.get("datetime"),
-                    "verdict": (pr.get("sf:verdict") or {}).get("outcome"), "question": pr.get("sf:question"), "window": pr.get("sf:window"),
-                    "data": pr.get("sf:data") or [], "href": Path(fname).relative_to(hub).as_posix()})
     return out
 
 
@@ -1312,31 +994,6 @@ def cmd_member_status(a) -> int:
     return 0
 
 
-def cmd_add_finding(a) -> int:
-    sf.LIVE = {}
-    got = add_finding(a.hub, a.member, a.study, a.by, a.branch)
-    print(f"the finding {got['item']} is written into the branch `{got['branch']}` of the hub (commit {got['commit'][:12]}): {got['words']}. "
-          "It is in the catalog once a steward merges a pull request of that branch.")
-    return 0
-
-
-def cmd_findings(a) -> int:
-    if a.step == "check":
-        problems, n = catalog_problems(a.hub)
-        for p in problems:
-            print(f"PROBLEM  {p}")
-        print(f"findings check: {'PASS' if not problems else 'FAIL'} ({n} finding(s) in the catalog)")
-        return 0 if not problems else 1
-    got = search(a.hub, a.data, a.period, a.verdict, a.member)
-    if a.json:
-        print(json.dumps(got, indent=1))
-    else:
-        print(f"{len(got)} finding(s)" + (":" if got else "."))
-        for f in got:
-            print(f"  {f['datetime']}  {f['member']}  {f['study']}  {f['verdict']}  {f['question']}  ({f['href']})")
-    return 0
-
-
 def selftest(*args, **kwargs) -> int:
     """The tool tests itself: tools/selftests/hub.py, run from its source text in this tool's own globals."""
     return _selftests()["selftest"](*args, **kwargs)
@@ -1375,7 +1032,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_", default=None, help=f"a combined waiting list (default: {VIEW}/waiting.json in the hub)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_waiting)
-    p = sub.add_parser("where", allow_abbrev=False, help="the folder of the knowledge base, the registry or the catalog")
+    p = sub.add_parser("where", allow_abbrev=False, help="the folder of the knowledge base")
     p.add_argument("--hub", required=True)
     p.add_argument("--what", required=True, choices=tuple(PLACES))
     p.set_defaults(fn=cmd_where)
@@ -1387,22 +1044,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--assignees", default=None, help="waiting: a JSON file of {issue number: [login]}, as the workflow read them")
     p.add_argument("--factory", type=Path, default=sf.FACTORY)
     p.set_defaults(fn=cmd_member_status)
-    p = sub.add_parser("add-finding", allow_abbrev=False, help="a member's workflow: a signed, verified finding into the hub's catalog, on a branch")
-    p.add_argument("--hub", required=True, help="a clone of the hub")
-    p.add_argument("--member", required=True, help="the member's owner/name")
-    p.add_argument("--study", required=True)
-    p.add_argument("--by", required=True, help="platform:github (the member's workflow); never an agent, never a person")
-    p.add_argument("--branch", default=None)
-    p.set_defaults(fn=cmd_add_finding)
-    p = sub.add_parser("findings", allow_abbrev=False, help="list, search or check the catalog of findings")
-    p.add_argument("step", choices=("list", "check"))
-    p.add_argument("--hub", required=True)
-    p.add_argument("--data", default=None, help="list: the findings whose opening opened this data Item")
-    p.add_argument("--period", default=None, help="list: START:END, met by the window held out or the signature's date")
-    p.add_argument("--verdict", default=None, help="list: supported, refuted, inconclusive, ...")
-    p.add_argument("--member", default=None, help="list: owner/name")
-    p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=cmd_findings)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")
     return ap
 

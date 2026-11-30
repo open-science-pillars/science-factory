@@ -547,7 +547,7 @@ def main() -> int:
              and "Definition 99.0.0: the review agent reads the request first." in body.read_text() and "**valid**" in body.read_text()
              and "check-factory: VALID" in ran(["uv", "run", str(here_tools / "check_factory.py")], answer=True))
 
-        # Data described as STAC, a Parquet look inside the fence, and the shared registry of openings: a synthetic gauge
+        # Data described as STAC, and a Parquet look inside the fence: a synthetic gauge
         # record in two Parquet files, 2024 to explore and 2025 kept unopened, in a folder the exploration is not given
         gauge, held = work / "gauge-data", work / "gauge-held"
         gauge.mkdir()
@@ -564,13 +564,12 @@ def main() -> int:
              and item["properties"]["start_datetime"] == "2025-01-01T00:00:00Z"
              and item["assets"]["data"]["file:checksum"] == "1220" + hashlib.sha256((held / "2025.parquet").read_bytes()).hexdigest()
              and "stage" not in (work / "gauge-stac" / "items" / "2025.json").read_text())
-        tool("openings.py", "init", "--registry", work / "registry")
         xg = work / "explorations" / "EXPLORATION-G"
         said = tool("fresh_data.py", "propose", "--metadata", work / "gauge-stac" / "collection.json", "--kind", "later-period", "--from", "2025-01-01",
                     "--what", "the whole of 2025 at the gauge", "--why", "only 2024 has been looked at", "--unfair", "a new gauge datum in 2025",
-                    "--by", me, "--studies", studies, "--registry", work / "registry", "--out", xg / "fresh-data.yaml")
-        step("the fresh data is proposed as a STAC query, its Item bound by ID and checksum, after asking the shared registry of openings",
-             "As a STAC query" in said and "2025 (" in said and "records no opening" in (xg / "fresh-data.yaml").read_text())
+                    "--by", me, "--studies", studies, "--out", xg / "fresh-data.yaml")
+        step("the fresh data is proposed as a STAC query, its Item bound by ID and checksum",
+             "As a STAC query" in said and "2025 (" in said)
         tool("explore.py", "start", "--exploration", xg, "--id", "EXPLORATION-G", "--by", me, "--question", "How fast does the gauge rise?",
              "--request", request, "--working", "2024 at the gauge", "--working-data", gauge,
              "--fresh-data", xg / "fresh-data.yaml")
@@ -587,7 +586,7 @@ def main() -> int:
              "the file of the set-aside Item 2025" in tool("explore.py", "look", "--exploration", xg, "--by", me, "--why", "2025",
                                                            "--", "uv", "run", "looks/duck_slope.py", "looks/copy.parquet", expect=2))
         (xg / "looks" / "copy.parquet").unlink()
-        # A marimo notebook as a look; then a short session on it, ended as a person would end it. (Its page is not exported here:
+        # A marimo notebook as a look. (Its page is not exported here:
         # marimo runs an export's cells in a child process, where DuckDB cannot start inside the kernel fence. The self-test
         # of tools/explore.py exports the page of a notebook that does not use DuckDB.)
         shutil.copyfile(HERE / "looks" / "gauge_nb.py", xg / "looks" / "gauge_nb.py")
@@ -596,8 +595,6 @@ def main() -> int:
         receipt = json.loads((xg / "receipts" / "LOOK-002.json").read_text())
         step("a marimo notebook is a look: it runs in the fence top to bottom as a script, with DuckDB over the Parquet working data, and "
              "prints the slope", "slope of the stage per day: 0.0100" in said and receipt["ran_in"]["notebook"]["kind"] == "marimo")
-        step("the registry answers in plain words, as the lock request and the opening will ask it",
-             "records no opening of these Items" in tool("openings.py", "check", "--registry", work / "registry", "--proposal", xg / "fresh-data.yaml"))
 
         # What the workspace did, counted: a report in Markdown and as one page of HTML
         tool("report.py", "--workspace", work, "--out", work / "report.md", "--html", work / "report.html")
@@ -636,7 +633,7 @@ def main() -> int:
   report.md, report.html        what the workspace did, counted by tools/report.py: by stage and outcome, time, models
   update-pair/                  a throwaway science factory and a study repository copied from it, pinned, then updated on
                                 a branch by tools/factory_update.py; PULL_REQUEST.md is the description it wrote
-  gauge-stac/, registry/        a STAC description of a synthetic gauge record (Parquet), and a shared registry of openings
+  gauge-stac/                   a STAC description of a synthetic gauge record (Parquet)
   explorations/EXPLORATION-G/   an exploration set aside from that description, with a DuckDB look over Parquet, a marimo
                                 notebook look with its page in figures/
   data/, request.md             the synthetic record and the request the exploration began with""")

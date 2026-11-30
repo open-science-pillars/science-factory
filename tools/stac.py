@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
 # ///
-"""stac: data described as STAC, for the fresh-data tool, the fence and the registry of openings.
+"""stac: data described as STAC, for the fresh-data tool and the fence.
 
 STAC (the SpatioTemporal Asset Catalog, an OGC Community Standard, core
 1.1.0) describes data as Items grouped in Collections. Here a description is
@@ -32,7 +32,7 @@ Fields of this factory, beside the STAC fields: on a Collection,
 schema of its own.
 
 A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. Validation runs inside
-`fresh_data.py describe` and `hub.py findings check`, and a search inside a proposal.
+`fresh_data.py describe`, and a search inside a proposal.
 
 Usage: stac.py selftest
 """

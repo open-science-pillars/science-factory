@@ -48,7 +48,6 @@ home:
   holds: {studies: "studies/", record_of_openings: "studies/openings.jsonl", change_log: "factory/change-log.jsonl"}
   shared_across_factories: ["the tools", "the curating agent's reading across factories", "where jobs run", "knowledge about data providers"]
   # audience: one-scientist                    # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when one person is named
-  # registry: the registry of openings this factory shares with others (tools/openings.py), a path from the repository's top; when it is named, the lock request, the opening and a proposal ask it without --registry
 
 # What an agent gets when its own file does not say otherwise. The model is a
 # concrete name, never a router and never `auto`: which model wrote a plan or a

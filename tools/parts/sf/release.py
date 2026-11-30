@@ -42,39 +42,6 @@ def fresh_data_of(study: Study, plan: dict) -> dict | None:
             "seed_sha256": None, "record": tool.on_record(f, study.d.parent), "to_be_drawn_at_the_lock": prop["kind"] == "random"}
 
 
-def openings_tool():
-    """tools/openings.py: the shared registry of openings. It loads this tool by the name `sf`, so it is given this one."""
-    if "openings" not in sys.modules:
-        sys.modules.setdefault("sf", sys.modules[__name__])
-    return neighbour("openings")
-
-
-def registry_named(a, proposal: dict | None) -> tuple:
-    """(the registry of openings to ask, where it was named): `--registry`, or else the one the definition names
-    (`home.registry`), which is asked whenever it is named and the fresh data was described as STAC; (None, why) otherwise."""
-    if getattr(a, "registry", None):
-        return a.registry, "given with --registry"
-    named = openings_tool().registry_of_definition(Path(getattr(a, "factory", None) or FACTORY))
-    if not named:
-        return None, "No registry of openings was named (`--registry`, or `home.registry` in the definition)"
-    if not (proposal or {}).get("stac"):
-        return None, (f"The definition names a registry of openings ({named}), which matches data described as STAC; this plan's fresh "
-                      "data was not, so it was not asked")
-    return named, "the registry the definition names"
-
-
-def ask_registry(registry, proposal: dict | None, lock_at: str | None, study_id: str) -> dict:
-    """The registry of openings, asked about a plan's fresh data (tools/openings.py `check`); a refusal there is one here."""
-    if not proposal or not proposal.get("stac"):
-        raise Refused("`--registry` checks fresh data proposed from a STAC description, and this plan's proposal is not one")
-    try:
-        return openings_tool().check(registry, proposal, lock_at, study_id)
-    except Exception as e:  # noqa: BLE001  the registry tool's refusal, raised in its own name
-        if type(e).__name__ != "Refused":
-            raise
-        raise Refused(str(e))
-
-
 def explore_tool():
     """tools/explore.py, for the fence's own reading of dates. Loading it loads its own copy of this tool under the name
     `sf`; whatever stood under that name before is put back."""

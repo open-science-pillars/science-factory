@@ -716,12 +716,6 @@ def cmd_propose(a) -> None:
     studies = Path(os.path.abspath(a.studies))
     got = propose(a)
     p, seed = got["proposal"], got["seed"]
-    reg = getattr(a, "registry", None) or neighbour("openings").registry_of_definition()
-    if reg:  # the shared registry of openings (given, or the one the definition names): data another study opened is not fresh
-        said = neighbour("openings").check(reg, p)
-        if said["before"]:
-            raise Refused("nothing was proposed: " + said["words"])
-        p["registry"] = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"], "at": now()}
     p["stac"]["catalog"] = os.path.relpath(os.path.abspath(p["stac"]["catalog"]), out.parent)  # from where the proposal is
     out.parent.mkdir(parents=True, exist_ok=True)
     body = ("# A proposal of the fresh data for a confirming study, written by tools/fresh_data.py from metadata only.\n"
@@ -934,8 +928,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drop-properties", dest="drop_properties", default=None,
                    help="properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
     p.add_argument("--bbox", default=None, help="a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
-    p.add_argument("--registry", default=None, help="an override (by default the registry the definition names, `home.registry`, if any): a clone of the shared registry of openings, asked whether these Items or this query "
-                   "were opened before; a proposal of opened data is refused")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
     p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
     p.add_argument("--until", default=None, help="the last date of that period, if it ends (contrasting-conditions: it does)")

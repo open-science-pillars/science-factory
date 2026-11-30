@@ -156,7 +156,7 @@ def files_of(root: Path) -> list:
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
 TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "fence.py",
-              "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
+              "fresh_data.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
@@ -386,7 +386,7 @@ STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
     "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "stewards": TEXT, "holds": ("map", TEXT),
-                   "shared_across_factories": STRINGS, "registry": TEXT, "audience": ("one", ("one-scientist", "group"))},
+                   "shared_across_factories": STRINGS, "audience": ("one", ("one-scientist", "group"))},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
         "coordinator!": TEXT, "study_kinds": ("map", TEXT),

@@ -838,20 +838,6 @@ def lock_evidence(study: Study, a) -> dict:
                "request and the proposal's checksum: nobody can choose them" if fresh.get("to_be_drawn_at_the_lock") else ""))
     else:
         say("the fresh data: the plan names no proposal (`data.held_out.fresh_data`), so nothing records who chose it or why")
-    reg_, reg_from = registry_named(a, (fresh or {}).get("proposal"))
-    if reg_:
-        said = ask_registry(reg_, (fresh or {}).get("proposal"), None, plan["study"])
-        if said["before"]:
-            raise Refused("the lock is refused, and nothing was written: " + said["words"])
-        registry = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"]}
-        if reg_from != "given with --registry":
-            registry["words"] += f" (asked because {reg_from}.)"
-    elif reg_from.startswith("No registry"):
-        registry = {"asked": None, "words": "No registry of openings was named (`--registry`): whether another factory has opened this "
-                                            "data was not checked."}
-    else:
-        registry = {"asked": None, "words": reg_from + "."}
-    say("the registry of openings: " + registry["words"])
     say("what is held out, and every change to it this study's log knows:")
     for line in held_out_in_words(held_out_block(plan)["block"]):
         say("  now: " + line[2:])
@@ -874,7 +860,7 @@ def lock_evidence(study: Study, a) -> dict:
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "knowledge", "tools")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "fresh_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_lock")} if fresh else None,
-            "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}), "registry": registry}
+            "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {})}
     for line in so_whats:
         say(f"the exploration this study comes from, and its person's so what, asked now: {line}")
     data["so_whats"] = so_whats
@@ -921,9 +907,6 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
         out += ["The plan names no proposal of the fresh data (`data.held_out.fresh_data`). What it holds out was written into the plan "
                 "by hand, and nothing in the study records who chose it, why, or what would make it unfair. Ask before you approve. "
                 "`tools/fresh_data.py propose` writes such a proposal from metadata only.", ""]
-    if d.get("registry"):
-        out += [f"**The shared registry of openings.** {d['registry']['words']}"
-                + (f" (asked at {d['registry']['asked']}, {d['registry']['openings_read']} opening(s) merged there)" if d["registry"].get("asked") else ""), ""]
     why = ((plan.get("data") or {}).get("held_out") or {}).get("why_this_window")
     out += ["What the plan holds out (the tools call it held-out data):", ""] + held_out_in_words(d["held_out"]["block"])
     out += ([f"- Why this, as the plan says: {' '.join(str(why).split())}"] if why else []) + ["", "Every change to it this study's log knows:", ""]
@@ -1597,7 +1580,7 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     key = subject_key(plan, spec)
     line = {"study": plan["study"], "dir": study.d.name, "test": test, "key": key, "window": window_for(plan, spec),
             "at": started_ev["at"], "started": f"{started_ev['seq']}:{started_ev['hash']}"}
-    try:  # the dataset, where the fresh data was described as STAC: the timeline matches the local record by it (openings.py)
+    try:  # the dataset, where the fresh data was described as STAC, for the record
         cid_ = ((fresh_data_of(study, plan) or {}).get("proposal") or {}).get("stac", {}).get("collection")
     except Refused:
         cid_ = None
@@ -1659,13 +1642,6 @@ def cmd_open_held_out(study: Study, a) -> None:
     spec = plan["tests"].get(a.test)
     if not spec:
         raise Refused(f"{a.test} is not in the plan")
-    registry_said = None
-    reg_, _reg_from = registry_named(a, (fresh_data_of(study, plan) or {}).get("proposal"))
-    if reg_:  # asked before anything is started: a refusal here uses nothing up
-        lock_ = study.last("lock.recorded")
-        registry_said = ask_registry(reg_, (fresh_data_of(study, plan) or {}).get("proposal"), lock_["at"] if lock_ else None, plan["study"])
-        if registry_said["before"]:
-            raise Refused("the opening is refused, and nothing is used up: " + registry_said["words"])
     with study.held() as f:
         n, prior, before, data_rel = start_opening(study, plan, a.test, a.by, f, getattr(a, "factory", None),
                                                    bool(getattr(a, "local_practice", False)))
@@ -1687,8 +1663,7 @@ def cmd_open_held_out(study: Study, a) -> None:
                                                 "figures": figures_drawn(study, spec)[0],
                                                 "env_names": given_names(passes), "ran_in": how_it_ran(mark),
                                                 "outcomes": outcomes, "method_declined": declined,
-                                                **({"release": release} if release else {}),
-                                                **({"registry": {"asked": registry_said["registry"], "words": registry_said["words"]}} if registry_said else {})})
+                                                **({"release": release} if release else {})})
     if (release or {}).get("refused"):
         raise Refused(f"the data fetched is not the release after {rel['cut_off']} that the plan needs: " + "; ".join(release["refused"])
                       + f". The locked analysis was not run. The opening is used up, because the fetched data is in the workspace; this "
@@ -1697,8 +1672,6 @@ def cmd_open_held_out(study: Study, a) -> None:
           + (f". The release after {rel['cut_off']}: {release['first']} to {release['last']}, sha256 {release['sha256']}" if release else ""))
     if prior:
         print(f"this data was already opened by {[x['dir'] for x in prior]}: this study is exploratory")
-    if registry_said:
-        print(registry_said["words"])
     print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
 
 
