@@ -55,17 +55,7 @@ The so what on a lead and the steward's acceptance of drafts steer the work and 
 
 **The request form.** `.github/ISSUE_TEMPLATE/request.yml` is the request as an issue form. The issue is the study's tracking issue: save its text as the study's `request.md` and start the study with `sf.py start --request`, which binds it by checksum. Post the log fingerprints there.
 
-**Milestones.** One milestone for the system trial and one for the first real study, each holding the issues it needs: the request, the holes a review raises (`hole`), what is owed (`owed`), and the decisions for the steward (`decision`, closed by the comment that decides).
-
-**A Project board.** One board for the repository, with one item for each study's tracking issue, and three fields:
-
-| Field | Kind | Values |
-|---|---|---|
-| Stage | single select | ask, plan, test, lock, open, review, signature, learn, closed |
-| Kind of study | single select | exploring, confirming, system trial |
-| Waiting on a person | single select | yes, no |
-
-Save a view "Waiting on a person", filtered to that field, so the requests to approve are in one place. The fields are kept by hand; the waiting label says what waits.
+**Milestones and a board, if you want them.** A milestone per study can hold its request, the holes a review raises (`hole`), what is owed (`owed`) and the steward's decisions (`decision`); a Project board can show each tracking issue's stage. Both are kept by hand; the waiting label and the waiting list say what waits.
 
 **What waits on a person.** `uv run tools/waiting.py` lists it for the repository, grouped by study and exploration, oldest first, each with its next step: a so what or a draft to tell the agent about, a request to approve, an act to verify, a release to wait for, a blocked or failed opening, a draft for the steward (`--json` for the shape its docstring gives). Copy `waiting.workflow.yml` to `.github/workflows/waiting.yml` and list each tracking issue in `tracking-issues.yaml` (`studies/STUDY-1: 12`); on a schedule and on push the workflow writes the list to its job summary and keeps the label `waiting-on-a-person` on each issue in step. It has never run on GitHub.
 
