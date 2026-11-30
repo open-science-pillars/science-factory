@@ -1,10 +1,12 @@
 # How it works
 
+*A reference for agents and maintainers, and for anyone who wants the reasons. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md).*
+
 **Exploring** is looking at data to find out what is there. **Confirming** is testing one claim, stated in advance, on data you have not looked at. Both are real science; the trouble starts when a result found the first way is reported as the second. The factory builds both, keeps a wall between them, and lets agents do the labor. What a tool enforces is in [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 
 ## Fresh data, and who chooses it
 
-Say what you have already looked at. An agent reads only descriptions of the data (dates, places, versions, counts, never values; by default a STAC catalog, the open standard for describing data in time and space) and proposes what could check your idea: why it suits, what would make it unfair, how large a test it allows. You change or approve it, and it is locked with the plan. The tools call it held-out data; nobody opens it before the lock.
+Say what you have already looked at. An agent reads only descriptions of the data (dates, places, versions, counts, never values; a STAC description, the open standard for describing data in time and space, as files on this machine) and proposes what could check your idea: why it suits, what would make it unfair, how large a test it allows. You change or approve it, and it is locked with the plan. The tools call it held-out data; nobody opens it before the lock.
 
 | You might say | Known as | Suits | Unfair when |
 |---|---|---|---|
@@ -18,7 +20,7 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 
 These seven are the kinds `tools/fresh_data.py propose --kind` knows (its `KINDS`, the one list every tool reads). An exploration sets aside a proposal of one of them and nothing else.
 
-A random set aside is drawn at the opening from the merge commit GitHub makes when a person merges the lock request, so nobody chooses the members; an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/openings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
+A random set aside is drawn at the opening, on GitHub from the merge commit of the lock request, so nobody chooses the members (in local mode from the lock's own record, which the study marks as a draw that could have been chosen); an exploration cannot set one aside. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/openings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
 
 ![The fresh data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the lock; only then is it opened, once, by steps that read only what the lock binds.](diagrams/fresh-data.svg)
 
@@ -30,11 +32,11 @@ Plot, compare, try a method, see where it breaks, look again: nothing here is sl
 
 1. **Read what is known**, never data: where the fresh data's boundary falls (a change of processing, a release) comes from a page.
 2. **Set the fresh data aside**, exactly as the agent proposed it from metadata (`tools/fresh_data.py`). The rest is working data.
-3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, given a copy of the working data it names, and logged by checksum with any figure it draws; one that reaches for what was set aside is refused. A notebook can also be worked in by hand inside the fence, then run once as a look before anything it showed is quoted.
+3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, given a copy of the working data it names, and logged by checksum with any figure it draws; one that reaches for what was set aside is refused.
 4. **Record choices and notes as you go**, each choice with its alternatives and how many looks had run when it was written.
-5. **Write up the lead, have it reviewed, ask a person so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it. Then a person who knows the field tells the agent, in plain words, worth confirming, try instead, not interesting, or needs an expert, and the agent records their words: a steer, which spends nothing. Only `worth-confirming` sends it on. A lead is never a finding.
+5. **Write up the lead, have it reviewed, and hear the person's so what.** The lead says what looks true, how many things were tried, and which choices would change it. A reviewer who did none of the work picks holes in it. Then a person who knows the field tells the agent, in plain words, worth confirming, try instead, not interesting, or needs an expert, and the agent records their words: a steer, which spends nothing. Only `worth-confirming` sends it on. A lead is never a finding.
 
-![The exploring loop: read what is known, set the fresh data aside, look, record choices, write up a lead and have it reviewed.](diagrams/exploring-loop.svg)
+![The exploring loop: read what is known, set the fresh data aside, look, record choices, write up a lead and have it reviewed, then the person tells the agent so what.](diagrams/exploring-loop.svg)
 
 ## Confirming: when a claim is to be signed
 
@@ -45,19 +47,19 @@ A lead that others will rely on is tested once on the fresh data, in five stages
 | 1. Ask | Your request in your words (`factory/templates/request.md`, or the issue form). The coordinating agent gives a fit note, as advice: how well it suits agents, what it needs from you. The analysis agent asks four questions back; the study starts with the request bound by checksum. |
 | 2. Plan | The analysis agent reads the wiki, reads only metadata, proposes the fresh data, and writes the plan: what is estimated, on which data, what counts for or against. |
 | 3. Test on known answers | The plan check, known-answer tests (synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and rehearsals of the opening, repeated freely. |
-| The lock | People approve plan, code and fresh data together by merging a pull request carrying the evidence in plain words and every figure. |
+| The lock | People approve plan, code and fresh data together, after reading the request: the evidence in plain words and every figure. On GitHub they approve its pull request; in local mode they run the lock in their own terminal. |
 | 4. Check once | At the coordinating agent's call, not the agent that ran the tests, the tool fetches the fresh data and runs the locked analysis on it, once. Each step is given only the files the lock binds. |
-| 5. Review, sign, learn | The finding is written from the run's records, with who did each step. A review agent that did none of the study checks every number. The steward signs, or declines, by a second pull request. Notes go to the wiki as drafts; what should change goes into the definition. |
+| 5. Review, sign, learn | The finding is written from the run's records, with who did each step. A review agent that did none of the study checks every number. The steward signs, or declines, the same way as the lock. Notes go to the wiki as drafts; what should change goes into the definition. |
 
 Every step goes into a **study log** that is only added to. Once committed, with its fingerprints posted outside the workspace, a later edit shows.
 
-![The confirming loop: the definition sets the stages; an agent does each stage's labor; people make the lock and the signature; the fresh data is opened once.](diagrams/confirming-loop.svg)
+![The confirming loop: the definition sets the stages; an agent does each stage's labor; people make the lock and the signature, on GitHub or in their own terminal; the fresh data is opened once.](diagrams/confirming-loop.svg)
 
 ## What is learned goes back
 
-Work raises notes (something missing or wrong, with evidence). The curating agent drafts pages from them into a queue, and a person decides what joins the wiki. A page is signed only by a person's own line in it.
+Work raises notes (something missing or wrong, with evidence). The curating agent drafts pages from them into a queue, and the steward tells the agent which join the wiki: accepted, not signed. A page is signed only by a person's own line in it.
 
-![The knowledge loop as built: the wiki is read before work, work raises notes, the curating agent drafts pages into a queue, and a person accepts them into the wiki.](diagrams/knowledge-loop.svg)
+![The knowledge loop as built: the wiki is read before work, work raises notes, the curating agent drafts pages into a queue, and the steward tells the agent which to accept.](diagrams/knowledge-loop.svg)
 
 ## The wall
 
@@ -82,7 +84,7 @@ A testbed is scarce because it is one machine; fresh data, because every opening
 - **Metadata is defined by a test:** anything that cannot move the answer whatever the fresh values are (pass times, flags, site lists, release dates).
 - **The opening is rehearsed** on working data, end to end, before the lock.
 - **One window, one opening.** A second study of the same subject and window is exploratory, whatever it finds. That makes inconclusive final.
-- **The acts are made where a person is a person.** On one machine a typed name cannot say who acted, so the lock, the void and the signature, which open or spend fresh data or sign a finding, are GitHub pull requests an agent opens and a person approves (auto-merge does the rest), verified only on GitHub's answer, asked where it is used. The steers, the so what and the acceptance of knowledge, are the person's word to the agent, recorded as told.
+- **The acts are made where the agent cannot make them.** The lock, the void and the signature open or spend fresh data or sign a finding, so each is made outside the agent's reach: on GitHub a pull request the agent opens and a person approves, verified on GitHub's answer; on one machine a command the person runs outside the agent's kernel sandbox, into a ledger the sandbox cannot write. The steers, the so what and the acceptance of knowledge, are the person's word to the agent, recorded as told.
 - **Set the fresh data aside first, then explore.** Most science starts with no hypothesis.
 
 None of this is new: preregistration fixes the plan before the outcomes, physics hides results, hydrology splits samples, Earth observation validates each product version independently, and machine learning learned that a reused test set stops being one. Formal locking is rare in Earth science, so the factory asks it only of claims to be signed.
@@ -101,5 +103,3 @@ Six pieces come from our reading of Schwartz's ["Claude-shaped science"](https:/
 - Dwork and others, "Generalization in adaptive data analysis and holdout reuse", 2015: https://arxiv.org/abs/1506.02629
 - "Registered Report for climate research", editorial, Nature Climate Change 2024: https://www.nature.com/articles/s41558-024-01932-4
 - Schwartz, "Claude-shaped science", Anthropic, October 2026: https://www.anthropic.com/research/claude-shaped-science
-- LangChain, "How to Build a Knowledge Factory for AI Agents": https://www.langchain.com/blog/knowledge-factory
-- Warp's documentation of factories: https://docs.warp.dev/factories/

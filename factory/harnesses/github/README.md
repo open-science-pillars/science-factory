@@ -6,7 +6,7 @@ The so what on a lead and the steward's acceptance of drafts steer the work and 
 
 ![An act by people: a tool writes the request, people approve and merge the pull request, it is recorded as a merge found, and only GitHub's answer makes it verified.](../../../docs/diagrams/acts-and-standings.svg)
 
-**What has run on GitHub** is the first study repository's set-up: the request check, the report workflow, the agent's route opening a pull request as the App's bot, and the so-what job on a comment (a route removed in 0.41.0). Auto-merge and the `action_required` check run have not run there. What those runs showed, and what became of each, is section G of `docs/reviews/README.md`. No act has yet been verified there: `verify_acts.py`'s questions and the shapes of their answers are written from GitHub's documentation, and the scripts are tested as programs, on a throwaway repository and on answers written by hand in GitHub's shapes (`fixtures/`).
+**What has run on GitHub** is the first study repository's set-up: the request check, the report workflow, the agent's route opening a pull request as the App's bot. Auto-merge and the `action_required` check run have not run there. What those runs showed, and what became of each, is section G of `docs/reviews/README.md`. No act has yet been verified there: `verify_acts.py`'s questions and the shapes of their answers are written from GitHub's documentation, and the scripts are tested as programs, on a throwaway repository and on answers written by hand in GitHub's shapes (`fixtures/`).
 
 ## What is in this folder
 
@@ -20,7 +20,7 @@ The so what on a lead and the steward's acceptance of drafts steer the work and 
 | `hub/` | the templates `tools/hub.py init` writes into a group's hub: its page workflow (every member's report and waiting list, gathered onto Pages), its check on pull requests, its CODEOWNERS and its README; never run on GitHub |
 | `factory-check.workflow.yml` | on a pull request touching `factory/`, validates it and posts the summary of the change; fails on invalid and on not validated |
 | `verify_request.py` | the check on a pull request that touches a request folder; the workflow posts its result as the required check run `request-check`: `success`, `failure`, or, before the approval with nothing else wrong, `action_required` titled "Waiting on your approval: nothing is wrong" |
-| `record_act.py` | the job after the merge: writes the act into the study log (the so what into the exploration's) as a merge found, then has GitHub asked |
+| `record_act.py` | the job after the merge: writes the act into the study log as a merge found, then has GitHub asked |
 | `verify_acts.py` | what `sf.py verify-acts` runs: asks GitHub about the pull request, its reviews and the branch; holds the one function that calls GitHub |
 | `CODEOWNERS.template` | who must approve a pull request that touches a request, the queue of drafts, the tools, the definition or the workflows |
 | `fixtures/` | answers in GitHub's shapes, with placeholder logins, for the self-tests |
@@ -39,7 +39,7 @@ The so what on a lead and the steward's acceptance of drafts steer the work and 
 ## The checklist, done once for a repository
 
 1. Put copies of `tools/`, `factory/` and, for the built-in method, `methods/` and `examples/stand-alone/system-trial/` in the repository where the studies live, by a pull request (`docs/CREATE-A-FACTORY.md`, "Start in five steps").
-2. Copy `acts.workflow.yml` to `.github/workflows/acts.yml`. If the protected branch is not `main`, change `branches:` in the workflow and `protected_branch:` in `factory/factory.yaml` (its `procedure.platform` block) to the same name. Put the repository's owner/name in `repository:` of that block, the one place the lock, the signature and the so what read it.
+2. Copy `acts.workflow.yml` to `.github/workflows/acts.yml`. If the protected branch is not `main`, change `branches:` in the workflow and `protected_branch:` in `factory/factory.yaml` (its `procedure.platform` block) to the same name. Put the repository's owner/name in `repository:` of that block, the one place the acts read it.
 3. Copy `CODEOWNERS.template` to `.github/CODEOWNERS` with real logins or teams. GitHub never counts the pull request's author: with the App opening the requests (step 4), one person can approve, and without it name two accounts or more on each act's line (in a group, the second reader comes from the hub's people; `docs/FIRST-STUDY.md`).
 4. Make the repository's GitHub App, once, in a browser: the Settings of the organization that owns the repository (or of your own account), Developer settings, GitHub Apps, New GitHub App. Any name and homepage; switch the webhook off; repository permissions Contents, Pull requests and Issues, each read and write; only this account may install it. Create it, note its App ID, generate a private key (a `.pem` file), and install the App on this one repository. In the repository's Settings, Secrets and variables, Actions, add `SF_AGENT_APP_ID` (the App ID) and `SF_AGENT_APP_KEY` (the whole `.pem`), then delete the downloaded key. Copy `agent-requests.workflow.yml` to `.github/workflows/agent-requests.yml`. Why: a session that acts through the person's own account makes the person the pull request's author, and GitHub never counts an author's approval, so the person could not approve their own lock or so what. The limit: the App is the author of the pull request, not of its commits, which are pushed through whatever account the agent's session uses.
 5. Protect the branch: require a pull request before merging; require at least as many approvals as `approvals:` says; require review from code owners; dismiss stale approvals on new commits; require the status check `request-check`; require branches to be up to date; do not let administrators bypass; restrict who can push; no force pushes. Allow merge commits, and switch squash and rebase merging off (a squash merge is taken only if `merge_methods` lists `squash`; a rebase merge never). Tick **Allow auto-merge** (Settings, General, Pull Requests), so approving is the one gesture.
@@ -55,17 +55,7 @@ The so what on a lead and the steward's acceptance of drafts steer the work and 
 
 **The request form.** `.github/ISSUE_TEMPLATE/request.yml` is the request as an issue form. The issue is the study's tracking issue: save its text as the study's `request.md` and start the study with `sf.py start --request`, which binds it by checksum. Post the log fingerprints there.
 
-**Milestones.** One milestone for the system trial and one for the first real study, each holding the issues it needs: the request, the holes a review raises (`hole`), what is owed (`owed`), and the decisions for the steward (`decision`, closed by the comment that decides).
-
-**A Project board.** One board for the repository, with one item for each study's tracking issue, and three fields:
-
-| Field | Kind | Values |
-|---|---|---|
-| Stage | single select | ask, plan, test, lock, open, review, signature, learn, closed |
-| Kind of study | single select | exploring, confirming, system trial |
-| Waiting on a person | single select | yes, no |
-
-Save a view "Waiting on a person", filtered to that field, so the requests to approve are in one place. The fields are kept by hand; the waiting label says what waits.
+**Milestones and a board, if you want them.** A milestone per study can hold its request, the holes a review raises (`hole`), what is owed (`owed`) and the steward's decisions (`decision`); a Project board can show each tracking issue's stage. Both are kept by hand; the waiting label and the waiting list say what waits.
 
 **What waits on a person.** `uv run tools/waiting.py` lists it for the repository, grouped by study and exploration, oldest first, each with its next step: a so what or a draft to tell the agent about, a request to approve, an act to verify, a release to wait for, a blocked or failed opening, a draft for the steward (`--json` for the shape its docstring gives). Copy `waiting.workflow.yml` to `.github/workflows/waiting.yml` and list each tracking issue in `tracking-issues.yaml` (`studies/STUDY-1: 12`); on a schedule and on push the workflow writes the list to its job summary and keeps the label `waiting-on-a-person` on each issue in step. It has never run on GitHub.
 
