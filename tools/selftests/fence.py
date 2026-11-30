@@ -74,6 +74,9 @@ def selftest() -> int:
     p = seatbelt_profile(["/usr", "/opt/py"], ["/s/work"], ["/m/code"])
     check("the look's Seatbelt profile, for given lists, is exactly this text", p == (
         '(version 1)\n(deny default)\n'
+        "; Apple's base profile for a process to start at all (dyld, the system libraries, a few system services);\n"
+        "; without it the interpreter is killed before its first line (seen on macOS 26, 2026-11-30). It opens no user file.\n"
+        '(import "system.sb")\n'
         "; the science factory's fence around one script (tools/fence.py): what is not allowed here is denied\n"
         '(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
         '(allow sysctl-read)\n(allow file-read-metadata)\n(allow ipc-posix-sem)\n'

@@ -717,6 +717,9 @@ def seatbelt_profile(read: list, write: list, listed: list = (), network: bool =
         return [f"(allow {ops}", *[f"  ({filt} {_sbpl(q)})" for q in paths], ")"] if paths else []
     lines = ["(version 1)",
              "(deny default)",
+             "; Apple's base profile for a process to start at all (dyld, the system libraries, a few system services);",
+             "; without it the interpreter is killed before its first line (seen on macOS 26, 2026-11-30). It opens no user file.",
+             '(import "system.sb")',
              "; the science factory's fence around one script (tools/fence.py): what is not allowed here is denied",
              "(allow process-fork)",
              "(allow signal (target same-sandbox))",
