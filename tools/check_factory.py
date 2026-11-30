@@ -491,7 +491,7 @@ HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("o
            "ledger": {"path!": TEXT, "claude_code_settings!": ANY},
            # a harness that carries the acts by people says where its platform answers and what a verification asks it
            "platform": {"name!": TEXT, "api!": TEXT, "token_from!": STRINGS, "token_needs!": STRINGS, "asks!": STRINGS, "proves!": STRINGS,
-                        "does_not_prove!": STRINGS, "proxy": TEXT}}
+                        "does_not_prove!": STRINGS}}
 RUNNER = {"description!": TEXT, "platform": {"os!": TEXT, "arch!": TEXT, "linux": {"dockerImage!": TEXT}},
           "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "contract!": ("map", TEXT), "open_questions!": STRINGS}
 SCORER = {"description!": TEXT, "type!": ("one", ("deterministic", "judge")), "check": TEXT, "reads!": STRINGS, "selfImprovement!": FLAG,

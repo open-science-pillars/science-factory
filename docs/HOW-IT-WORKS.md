@@ -102,4 +102,4 @@ Six pieces come from our reading of Schwartz's ["Claude-shaped science"](https:/
 - "Registered Report for climate research", editorial, Nature Climate Change 2024: https://www.nature.com/articles/s41558-024-01932-4
 - Schwartz, "Claude-shaped science", Anthropic, October 2026: https://www.anthropic.com/research/claude-shaped-science
 - LangChain, "How to Build a Knowledge Factory for AI Agents": https://www.langchain.com/blog/knowledge-factory
-- Warp's documentation of factories, as compared in [WARP-COMPARISON.md](WARP-COMPARISON.md)
+- Warp's documentation of factories: https://docs.warp.dev/factories/

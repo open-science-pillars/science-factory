@@ -158,4 +158,4 @@ An MCP server is declared once under `mcp_servers` in `factory.yaml` (a `command
 
 An update of the factory never moves a reference; `bump` moves one in a pull request of its own, refused while a study is locked and not closed unless you carry that study on its old version, as for an update.
 
-The layout follows [Warp Factories](https://docs.warp.dev/factories/) where the meaning is the same; it is our own schema, differing where science differs from software ([WARP-COMPARISON.md](WARP-COMPARISON.md)).
+The layout follows [Warp Factories](https://docs.warp.dev/factories/) where the meaning is the same; it is our own schema, differing where science differs from software.

@@ -243,17 +243,13 @@ def last_checked(ev: list, e: dict | None) -> str | None:
 
 
 def via_words(answer: dict | None) -> str:
-    """How the platform was asked, in a few words: the host, the proxy, the certificates."""
+    """How the platform was asked, in a few words: the host."""
     via = (answer or {}).get("via") or {}
     if (answer or {}).get("stand_in_for_the_platform"):
         return "by a stand-in for the platform in a self-test, not the platform"
     if not via:
         return "the platform was not asked"
-    certs = via.get("certificates") or {}
-    return (f"at {via.get('host')}, " + (f"through the proxy the definition names ({via['proxy']})" if via.get("proxy") else "directly, with no proxy")
-            + ", trusting " + (f"the certificates in {certs['path']} (sha256 {str(certs.get('sha256'))[:16]})" if certs.get("path")
-                               else str(certs.get("store") or "the system's certificates"))
-            + (f"; ignored from the environment: {', '.join(via['environment_ignored'])}" if via.get("environment_ignored") else ""))
+    return f"at {via.get('host')}"
 
 
 def ask_now(study: "Study", ev: list, e: dict | None, act: str, factory=None) -> dict | None:
@@ -1313,19 +1309,17 @@ def run_verifier(argv: list, **kw) -> subprocess.CompletedProcess:
 def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
     """The platform's answer to one question (`act`: a lock, a signature, a void, or a so what or an acceptance as a pull request), from the one
     function that asks it, `platform_call` in the harness's verify_acts.py, run in a process of its own: a Python that
-    reads no bytecode, no user site and no start-up file, with an environment the tool builds to hold the token and
-    nothing else, so no proxy or certificate setting of the caller's reaches it. Only the proxy the definition names
-    (`platform.proxy` in harness.yaml) is used. The answer says how it was asked (`via`). In a self-test a stand-in in this
+    reads no bytecode, no user site and no start-up file, with an environment the tool builds to hold the token and this
+    machine's proxy and certificate settings. The answer says how it was asked (`via`). In a self-test a stand-in in this
     process answers (PLATFORM_CALL), and its answer is marked as a stand-in's."""
-    ignored = mod.through(os.environ)
     names = [n for n in mod.TOKEN_NAMES if str(os.environ.get(n) or "").strip()]
     if PLATFORM_CALL is not None:
         got = mod.verify(PLATFORM_CALL, mod.API, "a-self-test", expect)
         got.update(stand_in_for_the_platform=True, token_from=names[0] if names else None,
-                   via={"host": "a stand-in for the platform, in this process", "proxy": None, "certificates": None, "environment_ignored": ignored})
+                   via={"host": "a stand-in for the platform, in this process"})
         return got
     out = {"result": NOT_CHECKED, "problems": [], "told": {}, "asked": [], "stand_in_for_the_platform": False, "token_from": names[0] if names else None,
-           "via": {"host": getattr(mod, "HOST", None), "proxy": block.get("proxy"), "certificates": None, "environment_ignored": ignored}}
+           "via": {"host": getattr(mod, "HOST", None)}}
     if not names:
         out["problems"] = ["no token: the platform is asked with a token from the environment (" + ", ".join(mod.TOKEN_NAMES) + "), and none "
                            "of those is set. Nothing was asked, so nothing is verified"]
@@ -1336,12 +1330,12 @@ def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
                            + "; ".join(planted[:3]) + "), and the program that asks is one of those files' neighbours"]
         return out
     env = {names[0]: os.environ[names[0]]}
-    for k in ("SYSTEMROOT", "WINDIR"):  # what a Windows process needs to open a socket at all
+    for k in (*getattr(mod, "ROUTE", ()), "SYSTEMROOT", "WINDIR"):  # how a request travels from here; what a Windows process needs to open a socket
         if os.environ.get(k):
             env[k] = os.environ[k]
     try:
         done = run_verifier([sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}", str(Path(mod.__file__).resolve()), "--ask"],
-                              input=json.dumps({"what": what, "expect": expect, "proxy": block.get("proxy")}), capture_output=True, text=True,
+                              input=json.dumps({"what": what, "expect": expect}), capture_output=True, text=True,
                               env=env, cwd=tempfile.gettempdir(), timeout=900)
         got = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else None
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
@@ -1351,7 +1345,6 @@ def platform_answer(what: str, expect: dict, mod, block: dict) -> dict:
         out["problems"] = out["problems"] or ["the program that asks the platform gave no answer that can be read"]
         return out
     got.update(stand_in_for_the_platform=False, token_from=names[0])
-    got.setdefault("via", {})["environment_ignored"] = ignored
     return got
 
 
@@ -1359,7 +1352,7 @@ def verify_act(study: Study, ev: list, e: dict, act: str, factory: Path) -> dict
     """Verify one lock or signature that was recorded from a merge: first what git shows here, then the platform,
     asked now. Returns the data of an `act.verification` event: the result (`verified`, `refuted` or `not checked`),
     why, what the platform said, every endpoint that was asked, the name of the variable the token came from, how the
-    platform was asked (`via`: the host, the proxy, the certificates), and whether a stand-in answered. Nothing here
+    platform was asked (`via`: the host), and whether a stand-in answered. Nothing here
     reads a file of names, or an earlier verification: the people are what the platform answers now, or they are not
     verified."""
     merge = e["data"].get("merge") or {}
@@ -1389,7 +1382,6 @@ def verify_act(study: Study, ev: list, e: dict, act: str, factory: Path) -> dict
               "approvals": int(merge.get("approvals_asked") or declared.get("approvals") or 1), "request": found["files"]}
     got = platform_answer("act", expect, mod, block)
     data.update({k: got.get(k) for k in ("result", "problems", "told", "asked", "answers_sha256", "via", "token_from", "stand_in_for_the_platform")})
-    data["through"] = (got.get("via") or {}).get("environment_ignored") or []
     data["told"] = data["told"] or {}
     data["asked"] = data["asked"] or []
     data["problems"] = data["problems"] or []

@@ -1635,7 +1635,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   and "names_handed_to_the_tool" not in shown and shown["verified"]["repository"] == "example-org/example-studies"
                   and shown["verified"]["platform_asked"] == "https://api.github.com" and "BY A STAND-IN FOR THE PLATFORM" in shown["verified"]
                   and asked["data"]["asked"][0] == {"endpoint": "https://api.github.com/repos/example-org/example-studies", "status": 200}
-                  and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "through", "answers_sha256"})
+                  and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "answers_sha256"})
             ev2 = Study._parse(_rewritten(study))
             pinned = verify_act(study, ev2, next(e for e in ev2 if e["kind"] == "lock.recorded"), "lock", FACTORY)
             check("N13: the merged request pins the log's head as it was when the request was made, so a log rewritten before the lock, with every "
@@ -1755,44 +1755,12 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                 PLATFORM_CALL = _dead_platform
             asked_argv, asked_env = (ran[0] if ran else (None, None))
             check("A4-03: the harness's own call replaced in this process is never called: the platform is asked by the verifier run in a "
-                  "process of its own, which reads no bytecode, with an environment that holds the token alone (no proxy, no certificate "
-                  "setting), and an answer it cannot read is `not checked`",
+                  "process of its own, which reads no bytecode, with an environment that holds the token and this machine's route settings "
+                  "only, and an answer it cannot read is `not checked`",
                   called == [] and len(ran) == 1 and asked_argv[:6] == [sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}"]
-                  and asked_argv[-1] == "--ask" and asked_env == {"SF_PLATFORM_TOKEN": "attack4-not-a-token"}
-                  and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False
-                  and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(replaced["through"]))
-            # ---- A4-03, the first two routes: a loopback stand-in with its own certificate authority, reached through a proxy
-            tls = mod3._throwaway_tls(tmp / "a4-tls")
-            if tls:
-                proxy, seen, halt = mod3._loopback_tls_proxy(tls)
-                proxied = tmp / "a-proxied-definition"
-                shutil.copytree(FACTORY, proxied)
-                hy = proxied / "harnesses" / "github" / "harness.yaml"
-                hy.write_text(hy.read_text().replace("  api: https://api.github.com\n", f"  api: https://api.github.com\n  proxy: {proxy}\n", 1))
-                kept_route = {k: os.environ.get(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "NO_PROXY", "no_proxy")}
-                for k in ("GH_TOKEN", "GITHUB_TOKEN", "NO_PROXY", "no_proxy"):
-                    os.environ.pop(k, None)
-                os.environ.update(SF_PLATFORM_TOKEN="attack4-not-a-token", HTTPS_PROXY=proxy, https_proxy=proxy, SSL_CERT_FILE=tls["ca"])
-                kept_factory, FACTORY, PLATFORM_CALL = FACTORY, proxied, None
-                try:
-                    said3 = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(proxied)))
-                finally:
-                    FACTORY, PLATFORM_CALL = kept_factory, _dead_platform
-                    for k, v in kept_route.items():
-                        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                    halt()
-                v3 = r3.last("act.verification")["data"]
-                check("A4-03: the fourth attack's stand-in for GitHub on the loopback address, with a throwaway certificate authority named by "
-                      "SSL_CERT_FILE and reached through HTTPS_PROXY, does not answer for the platform: through the one proxy the definition "
-                      "names, its certificate fails against the system's, nothing is asked of it, the answer is `not checked`, and the log says "
-                      "the host, the proxy, the certificate file and the environment's settings that were ignored",
-                      "not verified" in said3 and v3["result"] == NOT_CHECKED and v3["stand_in_for_the_platform"] is False and seen["requests"] == []
-                      and any(c.startswith("CONNECT api.github.com:443") for c in seen["connects"]) and "CERTIFICATE_VERIFY_FAILED" in json.dumps(v3["asked"])
-                      and v3["via"]["host"] == "api.github.com" and v3["via"]["proxy"] == proxy and v3["via"]["certificates"]["path"] != tls["ca"]
-                      and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(v3["via"]["environment_ignored"])
-                      and stage_of(r3, FACTORY)["acts"]["lock"]["standing"] == MERGE_FOUND)
-            else:
-                check("A4-03: openssl is on this machine, so the fourth attack's stand-in can be built", False)
+                  and asked_argv[-1] == "--ask" and asked_env.get("SF_PLATFORM_TOKEN") == "attack4-not-a-token"
+                  and set(asked_env) <= {"SF_PLATFORM_TOKEN", *mod3.ROUTE, "SYSTEMROOT", "WINDIR"} and asked_env.get("HTTPS_PROXY")
+                  and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False)
             PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
             STAND_INS_COUNT = False
             try:

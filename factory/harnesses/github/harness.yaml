@@ -8,9 +8,7 @@ models: any                         # no model runs here; the two scripts call n
 status: "built"                     # partly exercised: the scripts test themselves on recorded payloads and a throwaway repository; the workflows have run in one study repository (docs/reviews/README.md, G), and no act has been verified there yet
 # The platform a verification asks (`sf.py verify-acts`, and every command where an act's standing decides or is shown).
 # The address is here, in the definition and under its checksum, and verify_acts.py asks that one host and no other. It
-# runs in a process of its own, with an environment that holds the token alone: no proxy or certificate setting of the
-# environment is read, and the system's certificates are trusted. A proxy is used only when this block names one, as
-# `proxy: http://host:port` (a tunnel; none is named here), and the answer records it.
+# runs in a process of its own, with an environment that holds the token and this machine's proxy and certificate settings.
 platform:
   name: github
   api: https://api.github.com

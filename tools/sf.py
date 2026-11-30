@@ -949,7 +949,6 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
                                   "verified": {"asked_now_at": now_.get("asked_now_at"), "platform_asked": now_.get("api"),
                                                "repository": now_.get("repository"), "rules_not_shown": told.get("not_shown") or [],
                                                "how": via_words(now_), "host": (now_.get("via") or {}).get("host"),
-                                               "proxy": (now_.get("via") or {}).get("proxy"), "certificates": (now_.get("via") or {}).get("certificates"),
                                                **({"BY A STAND-IN FOR THE PLATFORM": "a self-test's recorded answers, not the platform"}
                                                   if now_.get("stand_in_for_the_platform") else {})},
                                   "note": "VERIFIED: the platform, asked now, said this commit is the merge of a pull request into the protected "
