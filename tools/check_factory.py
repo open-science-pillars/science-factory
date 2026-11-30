@@ -14,10 +14,7 @@ three results. It runs no language model and it edits nothing.
   invalid        exit 1   at least one rule is broken; each is printed
   not validated  exit 2   the tool could not tell: the folder or a file in
                           it cannot be read, the schema version is one this
-                          tool does not know, a git ref a benchmark names
-                          cannot be looked up here, a vendored copy's source
-                          cannot be reached to re-check it. This is never a
-                          pass.
+                          tool does not know. This is never a pass.
 
 The tree it reads (the path is the name: a resource is called what its
 folder or file is called, and nothing inside a file can rename it):
@@ -28,9 +25,7 @@ folder or file is called, and nothing inside a file can rename it):
   skills/<skill>/SKILL.md             a skill two or more agents use
   harnesses/<name>/harness.yaml       what starts an agent, and the models it can start
   runners/<name>.yaml                 where a job computes
-  scorers/<name>/scorer.md            one check: deterministic (the tool works it out) or a judge (a rubric for a model)
-  benchmarks/<suite>/suite.yaml       a blind test suite; its cases in cases/<case>.yaml
-  automations/<name>/automation.md    what would start work without a person (declared; no trigger is built)
+  scorers/<name>/scorer.md            one check the study tool works out from a study's log
   templates/, checkers.yaml, change-log.jsonl
 
 The rules, by name (the name is printed with each broken rule):
@@ -42,11 +37,8 @@ The rules, by name (the name is printed with each broken rule):
   references  everything named resolves to a file: an agent's harness,
               model (one the harness lists; a concrete model, never a
               router and never `auto`) and runner; the coordinator; who
-              does each stage; each stage's checks and each deterministic
-              scorer's check (names the study tool can evaluate); a
-              scorer's agents and a judge's model; a benchmark's
-              configurations and cases; a runner's contract (the twelve
-              keys factory.yaml lists); a pinned checker's checksum
+              does each stage; each stage's checks and each scorer's check
+              (names the study tool can evaluate); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
               skills say the same thing (every rule of check_roles.py, which has no command line of its own)
   acts        the acts by people are exactly the stages people do, and no
@@ -54,18 +46,6 @@ The rules, by name (the name is printed with each broken rule):
   skills      a skill's name is used once; a skill in an agent's own
               folder is named by that agent; a shared skill is named by
               two agents or more
-  firewall    every scorer declares what it reads, from a fixed list of
-              kinds of material; a judge reads nothing written after an
-              opening of held-out data; no scorer that reads such material
-              may carry `selfImprovement: true`; a benchmark case is a
-              planted truth on synthetic data or on observation metadata,
-              never real held-out data
-  acceptance  an acceptance suite keeps no case and no seed in the
-              definition, shares no case with a design suite, and every
-              agent's `must_never_see` lists what the suite says must
-              never be seen
-  automations an automation is marked not wired and starts only a stage
-              that agents do before the lock
   mcp         every MCP server an agent names is declared once in factory.yaml
               (`mcp_servers`): a command or an https address, not both; a
               package its launcher runs names an exact version (an image, its
@@ -76,19 +56,8 @@ The rules, by name (the name is printed with each broken rule):
               `uv run [--no-config] --script tools/<tool>.py` and its options;
               no agent names a server for people, and a command that runs the
               factory server is for people whatever its name
-  extensions  every reference (skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml,
-              knowledge/<base>.yaml, methods/<ref>.yaml) is of the known form,
-              pinned to a full commit (a branch or a tag is refused), with an
-              address that carries no credentials; its vendored copy under
-              vendor/ is there, was fetched for this pin, and is the bytes it
-              records, file by file, with nothing added; fetched again from its
-              source at that commit, it is the same bytes (a source that cannot
-              be reached here leaves the definition not validated); no copy is
-              left that no reference names; a referenced skill's name is used
-              once, unless the reference says it `replaces` a local skill, which
-              the summary names; a skill's front-matter `name` is its folder's;
-              the own knowledge base is a folder of pages of its own
-              (tools/extensions.py)
+  knowledge   a skill's front-matter `name` is its folder's; the own
+              knowledge base is a folder of pages of its own
 
 What it cannot check is printed with every result: who really merged a
 lock, which model really answered (a model is declared, by the definition
@@ -145,33 +114,10 @@ STAGE_CHECKS = ("started", "plan-complete", "tests-pass", "rehearsals-pass", "lo
                 "reviewed", "steward-decided", "notes-resolved", "closed")
 SCORER_CHECKS = ("log-checks-out", "not-exploratory", "openings-within-allowed", "no-failed-opening", "lock-committed-before-opening",
                  "review-recorded", "acts-recorded-by-people", "notes-on-curation-list", "overclaiming")
-BEFORE_THE_LOCK = ("started", "plan-complete", "tests-pass", "rehearsals-pass")  # the checks of the stages an automation may start
 
-# The firewall's fixed list: the kinds of material a scorer may say it reads. The line between the two halves is
-# the first opening of held-out data in a study: what was written before it, and what was written from it on.
-MATERIAL = {
-    "request": "the scientist's request, as bound when the study or exploration started",
-    "plan": "the analysis plan, as the lock bound it (or as it stands, in a study nothing has been opened in)",
-    "known-answer-tests": "the receipts of the known-answer tests, the working data and the rehearsals, as run before any opening",
-    "code": "the code the plan binds (the method, its scripts and what they import), each file by the checksum a test, a rehearsal or the lock bound before any opening",
-    "pre-lock-log": "the study log up to the first opening of held-out data: the start, the tests, the rehearsals, the lock",
-    "exploration-log": "an exploration's log: what was set aside, every look, every choice",
-    "lead": "an exploration's lead, as recorded",
-    "review-before-opening": "a review recorded before any opening: of a lead, or of a plan",
-    "transcript-before-opening": "what an agent was asked and answered, kept by a harness, finished before any opening",
-}
-POST_OPENING = {
-    "opening-outcome": "what an opening of held-out data produced: its receipt and how each rule came out",
-    "finding": "the written finding",
-    "post-opening-log": "the study log from the first opening on: openings, the finding, reviews, the signature, the close",
-    "review-after-opening": "a review recorded after an opening",
-    "transcript-after-opening": "what an agent was asked and answered after an opening",
-}
 CANNOT_CHECK = (
     "who really merged a lock or signed: a clone cannot show it, so an act is `verified` only on the platform's answer to `sf.py verify-acts`",
     "which model really answered: a model is declared by the definition and by whoever calls the tools, never proven",
-    "whether a person or an agent read a finding and then changed a prompt by hand: the firewall covers scorers, judges and what feeds a proposal",
-    "whether an agent can reach the acceptance set by another road: `must_never_see` is instruction, and a harness's per-call check when a platform calls it",
     "whether the files a harness rendered are up to date: run that harness's own check (factory/harnesses/claude-code/render.py --check)",
     "what an MCP server from outside this package does with the calls and credentials it is given: the definition declares it, pins it and names who may call it, and nothing here reads its code",
     "whether the protected branch an act names is protected, who may approve there, and whether the workflow that records a merge is installed: the repository's settings on the platform say that (factory/harnesses/github/README.md is the checklist), and `sf.py verify-acts` asks the platform about one act at a time",
@@ -209,8 +155,8 @@ def files_of(root: Path) -> list:
 # The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
 # opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "benchmark.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "extensions.py", "factory_server.py", "factory_update.py", "fence.py",
-              "fresh_data.py", "hub.py", "knowledge.py", "openings.py", "report.py", "scorers.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
+TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "fence.py",
+              "fresh_data.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "fence.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
@@ -250,41 +196,9 @@ def unbound_files(factory: Path, tools: Path) -> list:
     return out
 
 
-# A definition, or a repository's tools, that a command is pointed at may sit in a workspace nobody vouches for. The tools
-# load code from there (a definition's harness verifier, the parsers of a repository's tools), so they compare it first with
-# their own, byte for byte, as the factory server does, and refuse code that differs unless told to run it (USE_ITS_CODE).
 # The words of the stub's comment, in every tool and harness script (the self-test's A6-09 check reads them)
 STUB_WORDS = ("The clean start, the uv configuration guard and the source-only loader, held once in tools/_start.py and run from its",
               "source text before anything is imported (docs/WHAT-IS-ENFORCED.md, rows 1.19 and 1.34).")
-USE_ITS_CODE = "--use-workspace-code"
-USE_ITS_CODE_HELP = ("run the code of a definition or of tools that are not this package's own (refused without it): for a workspace "
-                     "you trust; the output then says so in capitals")
-
-
-code_of = common.code_of  # every file a tool could run or load, by path, with its checksum; a link as a link
-
-
-def foreign_code(definition: Path | None, repository: Path | None = None) -> list:
-    """The files of code, in a definition tree that is not this package's own factory/ and in the tools/ of a repository that
-    is not this package's own, that differ from this package's own, by path. Empty when there are none."""
-    out = []
-    if definition is not None and Path(definition).resolve() != (REPO / "factory").resolve():
-        out += [f"factory/{k}" for k in common.code_differing((REPO / "factory").resolve(), Path(definition).resolve())]
-        if Path(definition).is_symlink():
-            out.append("factory/: a link")
-    if repository is not None and Path(repository).resolve() != REPO.resolve() and (Path(repository) / "tools").exists():
-        out += [f"tools/{k}" for k in common.code_differing(HERE, (Path(repository) / "tools").resolve())]
-    return out
-
-
-def foreign_code_words(found: list, where: str, allowed: bool) -> str:
-    """What a tool says about code that is not its own: a refusal, or, when told to run it, a warning in capitals."""
-    listed = ", ".join(found[:4]) + (f" and {len(found) - 4} more" if len(found) > 4 else "")
-    if allowed:
-        return (f"USING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S: {where} carries code that differs from the tools that are running "
-                f"({listed}), and {USE_ITS_CODE} says to run it. Nothing here vouches for that code")
-    return (f"{where} carries code that is not this package's own ({listed}): this tool would load it and run it in its own name. Run "
-            f"that workspace's own tools on it, or pass {USE_ITS_CODE} if you trust it")
 
 
 def acts_change_problems(root: Path, spec: dict | None = None) -> list:
@@ -355,16 +269,37 @@ def links_in(root: Path) -> list:
     return [rel for rel in files_of(root) if (root / rel).is_symlink()]
 
 
-def extensions_module():
-    """tools/extensions.py, from beside this file: how references and their vendored copies are read."""
-    return neighbour("extensions")
-
-
 def skill_dirs(root: Path) -> dict:
-    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. The skills references include
-    are among them, from their vendored copies (factory/vendor/), a referenced skill that `replaces` a local one in that
-    one's place. A name used twice otherwise keeps the local one and is reported by the validator."""
-    return extensions_module().skill_dirs(Path(root))
+    """{skill name: (scope, folder)}; scope is `shared` or the agent whose own skill it is. A name used twice keeps the first
+    and is reported by the validator."""
+    root, out = Path(root), {}
+    for scope, base in [("shared", root / "skills")] + [(a.name, a / "skills") for a in sorted((root / "agents").glob("*")) if a.is_dir()]:
+        for d in sorted(q for q in base.iterdir() if q.is_dir()) if base.is_dir() else []:
+            out.setdefault(d.name, (scope, d))
+    return out
+
+
+def skill_name_problems(root: Path) -> list:
+    """A skill is known by its folder here and by the `name` in its SKILL.md's front matter to Claude Code, which keeps every
+    skill in one flat folder: the two must be the same, or one skill could take another's name (A6-04)."""
+    out = []
+    for name, (_scope, d) in skill_dirs(root).items():
+        try:
+            text = (d / "SKILL.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if not text.startswith("---\n") or text.find("\n---", 4) < 0:
+            continue
+        where = d.relative_to(Path(root)).as_posix()
+        try:
+            fm = yaml.safe_load(text[4:text.find("\n---", 4)])
+        except yaml.YAMLError:
+            out.append(f"{where}/SKILL.md: its front matter does not parse")
+            continue
+        if isinstance(fm, dict) and "name" in fm and str(fm["name"]) != name:
+            out.append(f"{where}/SKILL.md says `name: {fm['name']}`, and its folder is `{name}`: a skill is known by one name, its folder's, "
+                       "so its front matter names the folder or nothing (Claude Code would take it as the skill `" + str(fm["name"])[:60] + "`)")
+    return out
 
 
 def skill_checksums(root: Path) -> dict:
@@ -420,9 +355,7 @@ def stamp(root: Path) -> dict:
     return {"sha256": tree["sha256"], "files": tree["files"], "name": spec.get("name"), "version": spec.get("version"),
             "schemaVersion": spec.get("schemaVersion"),
             "models": {a: {k: m[k] for k in ("harness", "model")} for a, m in models.items()},
-            "skills": {s: sums[s]["sha256"] for s in used if s in sums},
-            "extensions": {rel: {k: v for k, v in pin.items() if k in ("kind", "source", "commit", "include", "replaces", "vendored_sha256")}
-                           for rel, pin in extensions_module().pins(root).items()}}
+            "skills": {s: sums[s]["sha256"] for s in used if s in sums}}
 
 
 # ---------------------------------------------------------------- the schema
@@ -436,7 +369,7 @@ ACT_ROUTES = ("pull-request", "practice", "local")  # local: made on this machin
 # The so what and the knowledge acceptance: the person's word to the agent (the default), a pull request carried as the lock is
 # (for a group that wants one), or typed. The lock, the signature and the void stay pull requests: nothing irreversible rests on
 # what a person told an agent.
-STEER_ROUTES = ("told-the-agent", "pull-request", "practice")
+STEER_ROUTES = ("told-the-agent", "practice")
 SO_WHAT_ANSWERS = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # the answers explore.py takes, and no others
 # How the platform may bring an approved pull request onto the protected branch, and what the study tool accepts.
 # `merge`: a merge commit with two parents, the request reachable from the second parent only; git shows that shape.
@@ -445,19 +378,15 @@ SO_WHAT_ANSWERS = ("worth-confirming", "try-instead", "not-interesting", "needs-
 # accepted: it rewrites the approved commits, and nothing in the history says where the pull request began.
 MERGE_METHODS = ("merge", "squash")
 # What the opening of held-out data needs of the lock's standing: `verified` (the default: the platform is asked at
-# the opening), and nothing weaker can be declared. A place with no network says so at the opening, by an option
-# that is logged; it is not a setting of the definition.
+# the opening), and nothing weaker can be declared.
 OPENING_NEEDS = ("verified", "confirmed-on-this-machine")  # the second for a local lock only
-# Whether a person may open held-out data on a lock nobody verified (`open-held-out --people-not-verified REASON`).
-# Left out, it is refused: the exception is something people approve in the definition, not something typed.
-UNVERIFIED_OPENING = ("refused", "allowed-with-a-reason")
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")  # owner/name on the platform
 ACT_REQUESTS = {"lock": "tools/sf.py request-lock", "signature": "tools/sf.py request-signature"}  # what an agent may call instead
 STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
     "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "stewards": TEXT, "holds": ("map", TEXT),
-                   "shared_across_factories": STRINGS, "registry": TEXT, "audience": ("one", ("one-scientist", "group"))},
+                   "shared_across_factories": STRINGS, "audience": ("one", ("one-scientist", "group"))},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
         "coordinator!": TEXT, "study_kinds": ("map", TEXT),
@@ -468,7 +397,7 @@ FACTORY = {
         "stages!": [{"id!": TEXT, "done_by!": ANY, "done_when!": STRINGS, "does!": TEXT, "ends_early_when": STRINGS}],
         "platform": {"harness": TEXT, "repository": TEXT, "protected_branch": TEXT, "merge_methods": [("one", MERGE_METHODS)], "approvals": WHOLE},
         "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "opening_needs": ("one", OPENING_NEEDS),
-                                    "opening_without_verification": ("one", UNVERIFIED_OPENING), "shows": STRINGS, "evidence!": TEXT,
+                                    "shows": STRINGS, "evidence!": TEXT,
                                     "not_held_by_the_tool": TEXT}),
         "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", STEER_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
                     "not_held_by_the_tool": TEXT},
@@ -479,9 +408,7 @@ FACTORY = {
     "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
                             "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
-    "runner_contract!": {"keys!": ("map", TEXT), "rules_for_every_runner": STRINGS},
-    "measure": {"scorecard": TEXT, "judges": TEXT, "blind_test_of_the_system": TEXT,
-                "improving_the_procedure": {"rule": TEXT, "change_log": TEXT, "firewall": TEXT, "later": TEXT}},
+    "measure": {"scorecard": TEXT, "blind_test_of_the_system": TEXT, "improving_the_procedure": {"rule": TEXT, "change_log": TEXT}},
 }
 AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "may_call!": STRINGS, "must_never_see!": STRINGS,
          "reads!": STRINGS, "writes!": STRINGS, "hands_on!": [{"what!": TEXT, "to!": TEXT}]}
@@ -491,35 +418,12 @@ HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("o
            "ledger": {"path!": TEXT, "claude_code_settings!": ANY},
            # a harness that carries the acts by people says where its platform answers and what a verification asks it
            "platform": {"name!": TEXT, "api!": TEXT, "token_from!": STRINGS, "token_needs!": STRINGS, "asks!": STRINGS, "proves!": STRINGS,
-                        "does_not_prove!": STRINGS, "proxy": TEXT}}
+                        "does_not_prove!": STRINGS}}
 RUNNER = {"description!": TEXT, "platform": {"os!": TEXT, "arch!": TEXT, "linux": {"dockerImage!": TEXT}},
-          "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "contract!": ("map", TEXT), "open_questions!": STRINGS}
-SCORER = {"description!": TEXT, "type!": ("one", ("deterministic", "judge")), "check": TEXT, "reads!": STRINGS, "selfImprovement!": FLAG,
-          "agents": STRINGS, "labels": [{"value!": TEXT, "score!": NUMBER, "description": TEXT}], "passingScore": NUMBER,
-          "samplingRate": NUMBER, "model": TEXT, "harness": TEXT, "applies_to": ("one", ("study", "exploration")), "phrases": TEXT}
+          "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "open_questions": STRINGS}
+SCORER = {"description!": TEXT, "type!": ("one", ("deterministic",)), "check!": TEXT, "applies_to": ("one", ("study", "exploration")), "phrases": TEXT}
 PHRASES = {"phrases!": [{"pattern!": TEXT, "why!": TEXT, "when": ("one", ("not-supported",)), "unless": TEXT}],
            "precision": {"digits_beyond_uncertainty!": WHOLE}}
-DEFINITION_REF = {"path": TEXT, "ref": TEXT}
-SUITE = {
-    "name!": TEXT, "description!": TEXT, "set!": ("one", ("design", "acceptance")),
-    "target!": {"procedure!": ("one", ("confirming",)), "method!": TEXT, "plan!": TEXT},
-    "configurations!": [{"name!": TEXT, "definition!": DEFINITION_REF}], "repetitions!": WHOLE, "known_answer_cases": WHOLE,
-    "cases": STRINGS,
-    "generated": {"count!": WHOLE, "truths!": [NUMBER], "seed!": {"env!": TEXT}, "kept": TEXT},
-    "must_never_see": STRINGS,
-    "comparison!": {"stated!": TEXT, "baseline!": TEXT, "candidate!": TEXT, "primary!": ("one", ("wrong_verdicts", "false_support_rate", "missed_true_rate")),
-                    "margin!": NUMBER, "alpha!": NUMBER, "must_not_be_worse!": [("one", ("wrong_verdicts", "false_support_rate", "missed_true_rate"))],
-                    "noise": TEXT},
-}
-CASE = {"title!": TEXT,
-        "sampling!": {"kind!": TEXT, "generator!": TEXT, "seed!": WHOLE, "from": TEXT},
-        "truth!": {"quantity!": TEXT, "planted!": NUMBER, "planted_by!": TEXT, "the_idea_is_true!": FLAG},
-        "seal!": {"where!": TEXT, "opened_by!": TEXT},
-        "tags": STRINGS}
-AUTOMATION = {"description!": TEXT, "wired!": FLAG, "stage!": TEXT, "agent": TEXT,
-              "triggers!": [{"provider!": ("one", ("schedule", "github", "webhook", "factory")), "event!": TEXT, "filter": ("map", ANY),
-                             "schedule": {"name!": TEXT, "cron!": TEXT}}],
-              "idempotency": STRINGS}
 CHECKERS = {"checkers!": [{"name!": TEXT, "what!": TEXT, "from": TEXT, "path": TEXT, "sha256!": TEXT}]}
 
 
@@ -581,10 +485,6 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "skills" and len(parts) >= 3:
         return True
-    if top == "vendor" and len(parts) >= 3:      # a vendored copy: the files a reference names, as fetched (tools/extensions.py)
-        return True
-    if extensions_module().is_reference_path(rel):  # a reference: skills/<ref>.yaml, agents/<a>/skills/<ref>.yaml, knowledge/, methods/
-        return True
     if top == "agents" and len(parts) == 3 and parts[2] == "agent.md":
         return True
     if top == "agents" and len(parts) >= 5 and parts[2] == "skills":
@@ -595,29 +495,19 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "scorers" and len(parts) == 3 and parts[2] in ("scorer.md", "phrases.yaml"):
         return True
-    if top == "automations" and len(parts) == 3 and parts[2] == "automation.md":
-        return True
-    if top == "benchmarks" and len(parts) == 3 and parts[2] in ("suite.yaml", "README.md"):
-        return True
-    if top == "benchmarks" and len(parts) == 4 and parts[2] == "cases" and rel.endswith(".yaml"):
-        return True
     return False
 
 
 def names_in(rel: str) -> list:
     """The names a path gives its resources: the folder or file each is called by."""
     parts = rel.split("/")
-    if parts[0] in ("agents", "harnesses", "scorers", "automations", "benchmarks") and len(parts) >= 3:
+    if parts[0] in ("agents", "harnesses", "scorers") and len(parts) >= 3:
         out = [parts[1]]
         if parts[0] == "agents" and len(parts) >= 4 and parts[2] == "skills":
-            out.append(parts[3].removesuffix(".yaml") if len(parts) == 4 else parts[3])
-        if parts[0] == "benchmarks" and len(parts) == 4:
-            out.append(parts[3].removesuffix(".yaml"))
+            out.append(parts[3])
         return out
     if parts[0] == "skills" and len(parts) >= 2:
-        return [parts[1].removesuffix(".yaml") if len(parts) == 2 else parts[1]]
-    if parts[0] in ("knowledge", "methods") and len(parts) == 2:
-        return [parts[1].removesuffix(".yaml")]
+        return [parts[1]]
     if parts[0] == "runners" and len(parts) == 2:
         return [parts[1].removesuffix(".yaml")]
     return []
@@ -628,18 +518,6 @@ def check_roles_module():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
-
-def git_has(ref: str, cwd: Path) -> bool | None:
-    """Does this commit exist? None when git cannot say here."""
-    try:
-        done = common.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", policy="inherited", cwd=cwd, text=True)
-    except OSError:
-        return None
-    if done.returncode == 0:
-        return True
-    inside = common.git("rev-parse", "--is-inside-work-tree", policy="inherited", cwd=cwd, text=True)
-    return False if inside.returncode == 0 and inside.stdout.strip() == "true" else None
 
 
 def validate(root: Path, repository: Path | None = None) -> tuple:
@@ -704,7 +582,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         except (ValueError, yaml.YAMLError) as e:
             bad("form", f"{rel}: {' '.join(str(e).split())[:200]}")
             return None
-        if "name" in (obj if isinstance(obj, dict) else {}) and schema is not SUITE:
+        if "name" in (obj if isinstance(obj, dict) else {}):
             bad("form", f"{rel}: carries a `name`; the name of this resource is its path, and nothing in the file can change it")
             obj = {k: v for k, v in obj.items() if k != "name"}
         found = conforms(obj, schema, "")
@@ -716,14 +594,8 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     harnesses = {rel.split("/")[1]: read(rel, HARNESS, False) for rel in rels if re.fullmatch(r"harnesses/[^/]+/harness\.yaml", rel)}
     runners = {rel.split("/")[1].removesuffix(".yaml"): read(rel, RUNNER, False) for rel in rels if re.fullmatch(r"runners/[^/]+\.yaml", rel)}
     scorers = {rel.split("/")[1]: read(rel, SCORER, True) for rel in rels if re.fullmatch(r"scorers/[^/]+/scorer\.md", rel)}
-    automations = {rel.split("/")[1]: read(rel, AUTOMATION, True) for rel in rels if re.fullmatch(r"automations/[^/]+/automation\.md", rel)}
-    suites = {rel.split("/")[1]: read(rel, SUITE, False) for rel in rels if re.fullmatch(r"benchmarks/[^/]+/suite\.yaml", rel)}
-    cases = {(rel.split("/")[1], rel.split("/")[3].removesuffix(".yaml")): read(rel, CASE, False)
-             for rel in rels if re.fullmatch(r"benchmarks/[^/]+/cases/[^/]+\.yaml", rel)}
     for h in sorted({rel.split("/")[1] for rel in rels if rel.startswith("harnesses/") and rel.count("/") >= 2} - set(harnesses)):
         bad("form", f"harnesses/{h}/ has no harness.yaml: a harness says what it starts and which models it can start")
-    for s in sorted({rel.split("/")[1] for rel in rels if rel.startswith("benchmarks/") and rel.count("/") >= 2} - set(suites)):
-        bad("form", f"benchmarks/{s}/ has no suite.yaml")
     if not agents:
         bad("form", "the definition has no agent (agents/<name>/agent.md)")
 
@@ -790,12 +662,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     for k in ("default", "tests"):
         if k in where and where[k] not in runners:
             bad("references", f"factory.yaml: where_it_runs.{k} names `{where[k]}`, which is not a file in runners/")
-    contract = (spec.get("runner_contract") or {}).get("keys") if isinstance(spec.get("runner_contract"), dict) else None
-    for name, r in runners.items():
-        if r is not None and isinstance(contract, dict) and isinstance(r.get("contract"), dict) and set(r["contract"]) != set(contract):
-            odd = sorted(set(r["contract"]) ^ set(contract))
-            bad("references", f"runners/{name}.yaml: its contract table does not have exactly the keys factory.yaml lists under "
-                              f"runner_contract.keys (differs in: {', '.join(odd)})")
     ck = root / "checkers.yaml"
     if ck.is_file():
         try:
@@ -842,14 +708,13 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                 bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {act}: an act of people, and no agent may call it")
         if isinstance(a, dict) and a.get("route") == "pull-request" and not a.get("shows"):
             bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
-        if isinstance(a, dict) and a.get("route") == "practice" and any(k in a for k in ("opening_needs", "opening_without_verification")):
+        if isinstance(a, dict) and a.get("route") == "practice" and "opening_needs" in a:
             bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still says what the opening needs of "
                         "a lock on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
     # ---- the platform: where the acts are carried and asked about, written once (`procedure.platform`); every act that is a
     # pull request reads all of it, so no two acts can name different repositories, branches or numbers of approvals
     platform = proc.get("platform") if isinstance(proc.get("platform"), dict) else None
     routes = {a.get("route") for a in acts.values() if isinstance(a, dict)}
-    so_route = (proc.get("so_what") or {}).get("route") if isinstance(proc.get("so_what"), dict) else None
     told = sorted(act for act, a in acts.items() if isinstance(a, dict) and a.get("route") == "told-the-agent")
     if told:  # the schema refuses it too; said here in words, because this is the line the tiers draw
         bad("acts", f"factory.yaml: the {', '.join(told)} is declared `told-the-agent`: a lock, a signature or a void is a person's approval of a "
@@ -891,24 +756,15 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             if isinstance(a, dict) and a.get("opening_needs") not in (None, "confirmed-on-this-machine"):
                 bad("acts", f"factory.yaml: the {act} is local, and a local lock opens fresh data on `confirmed-on-this-machine`, not "
                             f"`{a.get('opening_needs')}`")
-            if isinstance(a, dict) and "opening_without_verification" in a:
-                bad("acts", f"factory.yaml: the {act} is local and says `opening_without_verification`, which is about a platform nobody asks here")
     elif platform is not None:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
             bad("acts", "factory.yaml: the acts are declared as practice (typed at a command line) and the platform still names a branch, "
                         "approvals or merge methods: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
-        if so_route == "pull-request":
-            bad("acts", "factory.yaml: the so what is a pull request and the acts are declared as practice (typed): the so what is carried "
-                        "on the platform as the lock is, so declare the acts as pull requests too, or the so what as told the agent or practice")
-        else:
-            bad("acts", "factory.yaml: the acts and the so what are declared as practice (typed) and `procedure.platform` still names a "
-                        "harness or a repository nobody asks: say one or the other")
+        bad("acts", "factory.yaml: the acts are declared as practice (typed) and `procedure.platform` still names a "
+                    "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
         if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("opening_needs") not in (None, "verified"):
             bad("acts", f"factory.yaml: the {act} is a pull request, and a lock on the platform opens fresh data only when `verified`")
-        if act != "lock" and isinstance(a, dict) and "opening_without_verification" in a:
-            bad("acts", f"factory.yaml: the {act} says `opening_without_verification`, which belongs to the lock: only the lock opens "
-                        "held-out data")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")
@@ -931,10 +787,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", "factory.yaml: `so_what.command` is `tools/explore.py so-what`, the one command that records it")
         if list(so.get("answers") or []) != list(SO_WHAT_ANSWERS):
             bad("acts", f"factory.yaml: `so_what.answers` are the four the exploring tool takes, in order: {', '.join(SO_WHAT_ANSWERS)}")
-    for name, block in (("so_what", so), ("knowledge_acceptance", proc.get("knowledge_acceptance"))):
-        if isinstance(block, dict) and block.get("route") == "pull-request" and "pull-request" not in routes:
-            bad("acts", f"factory.yaml: `{name}` is a pull request and the acts by people are not: it is carried on the platform as the lock "
-                        "is, so the acts are pull requests too, with their `procedure.platform`")
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):
@@ -946,26 +798,11 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         m = re.fullmatch(r"(skills|agents/([^/]+)/skills)/([^/]+)/SKILL\.md", rel)
         if m:
             seen.setdefault(m.group(3), []).append(m.group(2) or "shared")
-    ext = extensions_module()
-    for name, places in ext.referenced_skills(root).items():  # a skill a reference includes is held to the same rules
-        scope, _folder, _ref, replaces = places[0]
-        if name not in seen or replaces:
-            seen[name] = [scope]
-    ext_problems = ext.problems(root)
-    for q in ext_problems:
-        bad("extensions", q)
-    # A6-02: a vendored copy is checked against its source, not only against its own record, which can be edited with it.
-    # Each reference whose copy matches its record is fetched again at its pinned commit, by the same safe route, and compared;
-    # a source that cannot be reached here leaves the definition not validated, never valid.
-    for r in ext.references(root):
-        if r["spec"] and not r["problems"] and not ext.vendored_problems(root, r["rel"], r["spec"]):
-            got = ext.verify_one(root, r["rel"])
-            if got["state"] == "differs":
-                bad("extensions", f"{ext.vendored_rel(r['rel'])} is not its source's bytes at commit {str(got['commit'])[:12]} (fetched again "
-                                  f"from {got['source']} at {got['at']}): " + "; ".join(got["why"][:5]))
-            elif got["state"] != "matches":
-                nv.append(f"extensions: vendored copy not re-checked against its source: {r['rel']} ({'; '.join(got['why'])[:300]}); "
-                          "nothing here says its bytes are the source's at the commit it names")
+    for q in skill_name_problems(root):
+        bad("knowledge", q)
+    spec_k = spec.get("knowledge") if isinstance(spec.get("knowledge"), dict) else {}
+    if "own" in spec_k and common.own_base_problem(spec_k.get("own"), root.resolve().parent):
+        bad("knowledge", f"factory.yaml: knowledge.own `{spec_k.get('own')}`: {common.own_base_problem(spec_k.get('own'), root.resolve().parent)}")
     for d in sorted({"/".join(rel.split("/")[:2]) for rel in rels if rel.startswith("skills/") and rel.count("/") >= 2}
                     | {"/".join(rel.split("/")[:4]) for rel in rels if re.match(r"agents/[^/]+/skills/[^/]+/", rel)}):
         if d.split("/")[-1] not in seen:
@@ -988,22 +825,11 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("skills", f"agents/{scope}/skills/{skill}/ is that agent's own skill, and may_call names it for: "
                           f"{', '.join(sorted(by)) or 'no agent'}")
 
-    # ---- the firewall: scorers
-    kinds = {**MATERIAL, **POST_OPENING}
+    # ---- scorers: each a check the study tool works out
     for name, s in scorers.items():
         if s is None:
             continue
         where = f"scorers/{name}/scorer.md"
-        reads = [str(x) for x in s.get("reads") or []] if isinstance(s.get("reads"), list) else []
-        if not reads:
-            bad("firewall", f"{where}: `reads` is empty; every scorer declares what it reads")
-        for r in reads:
-            if r not in kinds:
-                bad("firewall", f"{where}: `reads` names `{r}`, which is not a kind of material (the kinds: {', '.join(kinds)})")
-        after = [r for r in reads if r in POST_OPENING]
-        if s.get("selfImprovement") is True and after:
-            bad("firewall", f"{where}: `selfImprovement: true` on a scorer that reads {', '.join(after)}: what was written after an "
-                            "opening of held-out data never feeds a proposal to change the factory")
         if s.get("type") == "deterministic":
             if s.get("check") not in SCORER_CHECKS:
                 bad("references", f"{where}: the check `{s.get('check')}` is not one the study tool evaluates ({', '.join(SCORER_CHECKS)})")
@@ -1028,148 +854,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                                     re.compile(str((ph or {}).get(key) or "x"))
                                 except re.error:
                                     bad("form", f"scorers/{s['phrases']}: phrases[{i}].{key} is not a pattern that compiles")
-            extra = [k for k in ("labels", "passingScore", "samplingRate", "model", "agents", "harness") if k in s]
-            if extra:
-                bad("form", f"{where}: a deterministic scorer has no {', '.join(extra)}: the tool works it out and no model is asked")
-        elif s.get("type") == "judge":
-            if after:
-                bad("firewall", f"{where}: a judge that reads {', '.join(after)}: a model judge never reads anything written after an "
-                                "opening of held-out data, so that what an opening showed cannot colour what is judged sound")
-            if "check" in s:
-                bad("form", f"{where}: a judge has no `check`; its rubric is the body of the file")
-            missing = [k for k in ("agents", "labels", "passingScore", "samplingRate", "model") if k not in s]
-            if missing:
-                bad("form", f"{where}: a judge needs {', '.join(missing)}")
-                continue
-            for a in s.get("agents") or []:
-                if a not in agents:
-                    bad("references", f"{where}: it scores the agent `{a}`, which is not an agent")
-            harness = s.get("harness", defaults.get("harness"))
-            if harness not in harnesses:
-                bad("references", f"{where}: the harness `{harness}` is not a folder in harnesses/")
-            why = model_problem(s.get("model"))
-            if why:
-                bad("references", f"{where}: the model `{s.get('model')}`: {why}")
-            elif harness in harnesses and models_of(harness) != "any" and s.get("model") not in (models_of(harness) or []):
-                bad("references", f"{where}: the model `{s.get('model')}` is not one the harness `{harness}` lists")
-            labels = [x for x in s.get("labels") or [] if isinstance(x, dict)]
-            scores = [x.get("score") for x in labels if isinstance(x.get("score"), (int, float))]
-            passing = s.get("passingScore")
-            if not 1 <= len(labels) <= 20 or len({x.get("value") for x in labels}) != len(labels):
-                bad("form", f"{where}: `labels` is one to twenty labels, each value used once")
-            if any(not 0 <= x <= 1 for x in scores) or not isinstance(passing, (int, float)) or not 0 <= passing <= 1:
-                bad("form", f"{where}: every score, and the passing score, lies between 0 and 1")
-            elif scores and (all(x >= passing for x in scores) or all(x < passing for x in scores)):
-                bad("form", f"{where}: at least one label passes and at least one fails; here every label falls on one side of {passing}")
-            rate = s.get("samplingRate")
-            if not isinstance(rate, (int, float)) or isinstance(rate, bool) or not 0 <= rate <= 100:
-                bad("form", f"{where}: `samplingRate` is a percentage between 0 and 100")
-            try:
-                body = front_matter((root / where).read_text(encoding="utf-8"))[1]
-            except (ValueError, yaml.YAMLError, OSError):
-                body = ""
-            if len(body.split()) < 20:
-                bad("form", f"{where}: a judge's rubric is the body of the file, and this one has next to none")
-
-    # ---- benchmarks, and the firewall's rule for cases
-    sets = {}
-    for name, s in suites.items():
-        if s is None:
-            continue
-        where = f"benchmarks/{name}/suite.yaml"
-        configs = [c for c in s.get("configurations") or [] if isinstance(c, dict)]
-        names = [c.get("name") for c in configs]
-        if len(set(names)) != len(names) or not 1 <= len(configs) <= 6:
-            bad("form", f"{where}: one to six configurations, each name used once")
-        for c in configs:
-            d = c.get("definition") if isinstance(c.get("definition"), dict) else {}
-            if ("path" in d) == ("ref" in d):
-                bad("form", f"{where}: configuration `{c.get('name')}`: its definition is a `path` or a git `ref`, one of the two")
-            elif "path" in d:
-                target = (root / str(d["path"])).resolve()
-                if not (target / "factory.yaml").is_file():
-                    bad("references", f"{where}: configuration `{c.get('name')}` names the definition at `{d['path']}` (read from this "
-                                      "definition's own folder), and no factory.yaml is there")
-            else:
-                has = git_has(str(d["ref"]), root)
-                if has is None:
-                    nv.append(f"references: {where}: configuration `{c.get('name')}` names the git ref `{d['ref']}`, and git cannot be asked here")
-                elif not has:
-                    nv.append(f"references: {where}: configuration `{c.get('name')}` names the git ref `{d['ref']}`, which this checkout "
-                              "does not have (a shallow clone has only its own commit); whether it resolves cannot be told here")
-        comp = s.get("comparison") if isinstance(s.get("comparison"), dict) else {}
-        for k in ("baseline", "candidate"):
-            if comp.get(k) not in names:
-                bad("references", f"{where}: the comparison's {k} `{comp.get(k)}` is not one of its configurations")
-        if isinstance(comp.get("alpha"), (int, float)) and not 0 < comp["alpha"] < 1:
-            bad("form", f"{where}: comparison.alpha lies between 0 and 1")
-        target = s.get("target") if isinstance(s.get("target"), dict) else {}
-        if target.get("plan") and not (repository / str(target["plan"]) / "analysis-plan.yaml").is_file():
-            bad("references", f"{where}: target.plan names `{target.get('plan')}` (read from the repository that holds the definition), "
-                              "and no analysis-plan.yaml is there")
-        on_disk = sorted(c for (suite, c) in cases if suite == name)
-        if s.get("set") == "design":
-            listed = [str(c) for c in s.get("cases") or []]
-            if "generated" in s or not listed:
-                bad("form", f"{where}: a design suite lists its cases, which are files in cases/")
-            for c in listed:
-                if c not in on_disk:
-                    bad("references", f"{where}: it lists the case `{c}`, and cases/{c}.yaml does not exist")
-            for c in on_disk:
-                if c not in listed:
-                    bad("references", f"benchmarks/{name}/cases/{c}.yaml is a case the suite does not list")
-            sets.setdefault("design", set()).update(listed)
-        elif s.get("set") == "acceptance":
-            if "cases" in s or on_disk:
-                bad("acceptance", f"{where}: an acceptance suite keeps no case in the definition (found: {', '.join(on_disk) or 'a `cases` list'}): "
-                                  "its cases are generated from a seed kept outside, so that no agent proposing changes can read them")
-            if "generated" not in s:
-                bad("acceptance", f"{where}: an acceptance suite says how its cases are generated (`generated`: count, truths, and the "
-                                  "environment variable the seed is read from)")
-            never = [str(x) for x in s.get("must_never_see") or []]
-            if not any(x.startswith("path:") for x in never):
-                bad("acceptance", f"{where}: an acceptance suite lists, under `must_never_see`, the places no agent may read "
-                                  "(at least one `path:<pattern>`)")
-            for a, fm in agents.items():
-                have = [str(x) for x in (fm or {}).get("must_never_see") or []]
-                for x in never:
-                    if x not in have:
-                        bad("acceptance", f"agents/{a}/agent.md: `must_never_see` does not list `{x}`, which the acceptance suite "
-                                          f"`{name}` says no agent may see; every agent lists it, with no exception")
-            sets.setdefault("acceptance", set()).update(on_disk)
-    both = sets.get("design", set()) & sets.get("acceptance", set())
-    if both:
-        bad("acceptance", f"the cases {', '.join(sorted(both))} are in a design suite and in an acceptance suite; the two sets share no case")
-    for (suite, case), c in cases.items():
-        if c is None:
-            continue
-        where = f"benchmarks/{suite}/cases/{case}.yaml"
-        kind = (c.get("sampling") or {}).get("kind") if isinstance(c.get("sampling"), dict) else None
-        if kind not in ("synthetic", "observation-metadata"):
-            bad("firewall", f"{where}: sampling.kind is `{kind}`. A benchmark case is a truth planted by hand on synthetic data, or "
-                            "on the observation metadata of a real record (its times, places and flags, never its values): real "
-                            "held-out data is never a benchmark case, because a factory tuned on opened data has been fitted to the answer")
-        if isinstance(c.get("truth"), dict) and str(c["truth"].get("planted_by", "")).strip().casefold() in ("", "nobody", "the data", "nature"):
-            bad("firewall", f"{where}: truth.planted_by says nobody planted it; a benchmark case has a planted truth, sealed until the opening is over")
-
-    # ---- automations: declared, not wired, and only before the lock
-    startable = {st.get("id") for st in stages if st.get("done_by") != "people"
-                 and isinstance(st.get("done_when"), list) and set(st["done_when"]) <= set(BEFORE_THE_LOCK)}
-    for name, a in automations.items():
-        if a is None:
-            continue
-        where = f"automations/{name}/automation.md"
-        if a.get("wired") is not False:
-            bad("automations", f"{where}: `wired` is not false. No trigger is built: an automation here is a declaration, and says so")
-        if a.get("stage") not in startable:
-            bad("automations", f"{where}: it would start the stage `{a.get('stage')}`. An automation may start only a stage that agents "
-                               f"do before the lock ({', '.join(sorted(startable))}); it never locks, opens or signs")
-        if "agent" in a and a["agent"] not in agents:
-            bad("references", f"{where}: the agent `{a['agent']}` is not an agent")
-        for t in a.get("triggers") or []:
-            if isinstance(t, dict) and t.get("provider") == "schedule" and "schedule" not in t:
-                bad("form", f"{where}: a schedule trigger carries `schedule` (a name and a cron line)")
-
     # ---- methods: a method promoted from a look is whole, unchanged, and recorded as a change with a prediction
     changes = []
     with contextlib.suppress(OSError, UnicodeDecodeError):
@@ -1459,11 +1143,11 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
             elif isinstance(servers[n], dict) and (servers[n].get("for_people") is True or runs_tool_file(
                     [str(w) for w in servers[n].get("command") or []] if isinstance(servers[n].get("command"), list) else [], "factory_server.py")):
                 out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which is for a person's own session (`for_people`), never an agent's")
-    # a value for a declared secret, anywhere in the definition's own text (the vendored copies apart: they are another's words)
+    # a value for a declared secret, anywhere in the definition's own text
     if secrets:
         pattern = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(sorted(map(re.escape, secrets))) + r")[\"']?\s*[:=]\s*[\"']?([^\s\"',}\]]+)")
         for rel in files_of(root):
-            if rel.startswith("vendor/") or rel == "change-log.jsonl":
+            if rel == "change-log.jsonl":
                 continue
             try:
                 text = (root / rel).read_text(encoding="utf-8")
@@ -1524,18 +1208,6 @@ def describe(root: Path) -> dict:
             scorers[f.parent.name] = front_matter(f.read_text(encoding="utf-8"))[0]
         except (ValueError, yaml.YAMLError, OSError):
             scorers[f.parent.name] = {}
-    automations = {}
-    for f in sorted((root / "automations").glob("*/automation.md")):
-        try:
-            automations[f.parent.name] = front_matter(f.read_text(encoding="utf-8"))[0]
-        except (ValueError, yaml.YAMLError, OSError):
-            automations[f.parent.name] = {}
-    suites = {}
-    for f in sorted((root / "benchmarks").glob("*/suite.yaml")):
-        try:
-            suites[f.parent.name] = load_yaml(f.read_text(encoding="utf-8")) or {}
-        except (yaml.YAMLError, OSError):
-            suites[f.parent.name] = {}
     return {"version": spec.get("version"), "schemaVersion": spec.get("schemaVersion"),
             "stages": {s.get("id"): s for s in proc.get("stages") or [] if isinstance(s, dict)},
             "stage_order": [s.get("id") for s in proc.get("stages") or [] if isinstance(s, dict)],
@@ -1543,11 +1215,9 @@ def describe(root: Path) -> dict:
             "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")},
                            **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes", "mcp_servers")}}
                        for a, fm in agents_of(root).items()},
-            "scorers": scorers, "automations": automations, "suites": suites,
+            "scorers": scorers,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
             "mcp_servers": spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {},
-            "extensions": extensions_module().pins(root), "overrides": extensions_module().overrides(root),
-            "titles": {rel: extensions_module().titles(root, rel) for rel in extensions_module().pins(root)},
             "checksum": tree_checksum(root)["sha256"]}
 
 
@@ -1558,7 +1228,7 @@ def summary(old: Path | None, new: Path) -> list:
     if old is None or not (Path(old) / "factory.yaml").is_file():
         return ["The earlier tree has no definition this tool can read (no factory.yaml), so everything is new.",
                 f"The new definition: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
-                f"{len(b['scorers'])} scorers, {len(b['suites'])} benchmark suites, {len(b['automations'])} automations, {len(b['files'])} files."]
+                f"{len(b['scorers'])} scorers, {len(b['files'])} files."]
     a = describe(old)
     first, rest = [], []
 
@@ -1582,15 +1252,12 @@ def summary(old: Path | None, new: Path) -> list:
                      + ("" if set(a["acts"]) != set(b["acts"]) else " (the same acts, with who, the command or the evidence reworded)") + ".")
         for act in sorted(set(a["acts"]) & set(b["acts"])):
             was, is_ = (a["acts"][act] if isinstance(a["acts"][act], dict) else {}), (b["acts"][act] if isinstance(b["acts"][act], dict) else {})
-            for key in ("route", "approvals", "protected_branch", "repository", "merge_methods", "opening_without_verification", "harness", "who", "shows"):
+            for key in ("route", "approvals", "protected_branch", "repository", "merge_methods", "harness", "who", "shows"):
                 if was.get(key) != is_.get(key):
                     first.append(f"TAKE NOTE: the {act}: `{key}` was {json.dumps(was.get(key))} and is {json.dumps(is_.get(key))}"
                                  + (". A practice act is typed at a command line and proves nothing about who acted" if key == "route" and is_.get(key) == "practice" else "")
                                  + (". The verification asks the platform about another repository from now on" if key == "repository" else "")
                                  + (". A squash merge is one commit with one parent: git alone cannot tell it from an ordinary commit" if key == "merge_methods" and "squash" in (is_.get(key) or []) and "squash" not in (was.get(key) or []) else "")
-                                 + (". From now on a person may open the held-out data on a lock nobody verified with the platform, "
-                                    "giving a reason (`open-held-out --people-not-verified`); it is logged, and the study is not signed until "
-                                    "the lock is verified" if key == "opening_without_verification" and is_.get(key) == "allowed-with-a-reason" else "")
                                  + (". Fewer people now have to approve" if key == "approvals" and isinstance(was.get(key), int) and isinstance(is_.get(key), int) and is_.get(key) < was.get(key) else "") + ".")
     added_removed("The stage", a["stages"], b["stages"], first)
     if a["stage_order"] != b["stage_order"] and set(a["stage_order"]) == set(b["stage_order"]):
@@ -1623,27 +1290,9 @@ def summary(old: Path | None, new: Path) -> list:
     added_removed("The scorer", a["scorers"], b["scorers"], first)
     for name in sorted(set(a["scorers"]) & set(b["scorers"])):
         x, y = a["scorers"][name], b["scorers"][name]
-        for key in ("reads", "selfImprovement", "type", "check", "model", "samplingRate", "passingScore", "labels", "agents"):
+        for key in ("type", "check", "applies_to", "phrases"):
             if x.get(key) != y.get(key):
                 first.append(f"TAKE NOTE: the scorer `{name}`: `{key}` was {x.get(key)} and is {y.get(key)}.")
-    for name in sorted(set(b["scorers"])):
-        y = b["scorers"][name]
-        if y.get("selfImprovement") is True and (name not in a["scorers"] or a["scorers"][name].get("selfImprovement") is not True):
-            first.append(f"TAKE NOTE: the scorer `{name}` may now feed proposals to change the factory (it reads: {y.get('reads')}).")
-    added_removed("The automation", a["automations"], b["automations"], first)
-    for name in sorted(set(a["automations"]) & set(b["automations"])):
-        if a["automations"][name] != b["automations"][name]:
-            first.append(f"TAKE NOTE: the automation `{name}` changed (its stage is `{b['automations'][name].get('stage')}`, wired: "
-                         f"{b['automations'][name].get('wired')}).")
-    added_removed("The benchmark suite", a["suites"], b["suites"], rest)
-    for name in sorted(set(a["suites"]) & set(b["suites"])):
-        if a["suites"][name].get("comparison") != b["suites"][name].get("comparison"):
-            first.append(f"TAKE NOTE: the benchmark suite `{name}` compares by another rule than before; a comparison is stated in "
-                         "advance, and changing it after a run is choosing the answer.")
-        elif a["suites"][name] != b["suites"][name]:
-            rest.append(f"The benchmark suite `{name}` changed (its cases, configurations or repetitions).")
-    for line in extension_changes(a, b):
-        (first if line.startswith("TAKE NOTE") else rest).append(line)
     new_files = sorted(set(b["files"]) - set(a["files"]))
     gone = sorted(set(a["files"]) - set(b["files"]))
     changed = sorted(k for k in set(a["files"]) & set(b["files"]) if a["files"][k] != b["files"][k])
@@ -1652,45 +1301,6 @@ def summary(old: Path | None, new: Path) -> list:
         if names:
             rest.append(f"  {label}: {', '.join(names[:40])}" + (f", and {len(names) - 40} more" if len(names) > 40 else ""))
     return first + rest
-
-
-def extension_changes(a: dict, b: dict) -> list:
-    """What a change does to the references and their vendored copies, in plain words: a reference added, removed or
-    moved to another commit, an override of a local skill, and, in each vendored copy, the files added, removed and
-    changed with the titles of the skills or pages they are."""
-    out = []
-    x, y = a.get("extensions") or {}, b.get("extensions") or {}
-    for rel in sorted(set(y) - set(x)):
-        r = y[rel]
-        out.append(f"TAKE NOTE: the reference `{rel}` is added: {r['source']} at commit {str(r['commit'])[:12]}"
-                   + (f", taking {', '.join(r['include'])}" if r.get("include") else ", a knowledge base taken whole") + ".")
-    for rel in sorted(set(x) - set(y)):
-        out.append(f"TAKE NOTE: the reference `{rel}` is removed (it was {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]}).")
-    for rel in sorted(set(x) & set(y)):
-        if x[rel]["commit"] != y[rel]["commit"] or x[rel]["source"] != y[rel]["source"]:
-            out.append(f"TAKE NOTE: the reference `{rel}` moves from {x[rel]['source']} at commit {str(x[rel]['commit'])[:12]} to "
-                       f"{y[rel]['source']} at commit {str(y[rel]['commit'])[:12]}.")
-        if x[rel].get("include") != y[rel].get("include"):
-            out.append(f"TAKE NOTE: the reference `{rel}` takes {y[rel].get('include')} (it took {x[rel].get('include')}).")
-    was = {(s, r) for s, r, _ in a.get("overrides") or []}
-    for s, r, scope in b.get("overrides") or []:
-        line = f"the skill `{s}` of the reference `{r}` replaces the local skill `{s}` ({scope}), as the reference says (`replaces`)."
-        out.append(("TAKE NOTE: " + line) if (s, r) not in was else line[0].upper() + line[1:])
-    for rel in sorted(set(x) | set(y)):
-        ta, tb = (a.get("titles") or {}).get(rel) or {}, (b.get("titles") or {}).get(rel) or {}
-        prefix = "vendor/" + rel.removesuffix(".yaml") + "/"
-        fa = {k[len(prefix):]: v for k, v in a["files"].items() if k.startswith(prefix)}
-        fb = {k[len(prefix):]: v for k, v in b["files"].items() if k.startswith(prefix)}
-        if fa == fb:
-            continue
-        added, removed = sorted(set(fb) - set(fa)), sorted(set(fa) - set(fb))
-        changed = sorted(k for k in set(fa) & set(fb) if fa[k] != fb[k] and k != "VENDORED.json")
-        out.append(f"In the vendored copy of `{rel}`: {len(added)} file(s) added, {len(removed)} removed, {len(changed)} changed.")
-        for label, names, titles in (("added", added, tb), ("removed", removed, ta), ("changed", changed, tb)):
-            named = [f"{k} ({titles[k]})" if titles.get(k) else k for k in names if k != "VENDORED.json"]
-            if named:
-                out.append(f"  {label} in `{rel}`: " + "; ".join(named[:20]) + (f"; and {len(named) - 20} more" if len(named) > 20 else ""))
-    return out
 
 
 def selftest(*args, **kwargs) -> int:
@@ -1704,7 +1314,6 @@ def main() -> int:
     ap.add_argument("--repository", type=Path, default=None, help="the repository the tools are in (default: the folder the tree is in)")
     ap.add_argument("--summary", nargs=2, metavar=("OLD", "NEW"), default=None, help="what changed between two trees; a tree is a folder or git:<ref>:<path>")
     ap.add_argument("--checksum", action="store_true", help="print the tree's checksum, as the lock binds it")
-    ap.add_argument(USE_ITS_CODE, dest="use_workspace_code", action="store_true", help=USE_ITS_CODE_HELP)
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -1726,12 +1335,6 @@ def main() -> int:
             print(f"check-factory: NOT VALIDATED: {e}")
             return 2
         return 0
-    foreign = foreign_code(a.root, a.repository or Path(a.root).resolve().parent)
-    if foreign and not a.use_workspace_code:
-        print(f"check-factory: NOT VALIDATED: {foreign_code_words(foreign, f'the definition at {a.root} or the tools beside it', False)}")
-        return 2
-    if foreign:
-        print("check-factory: " + foreign_code_words(foreign, f"the definition at {a.root} or the tools beside it", True))
     word, code, problems, nv = result(a.root, a.repository)
     for q in problems:
         print("check-factory:", q)
@@ -1747,8 +1350,6 @@ def main() -> int:
         print(f"check-factory: INVALID ({len(problems)} broken rule(s))")
     else:
         print(f"check-factory: NOT VALIDATED ({len(nv)} thing(s) could not be told; this is never a pass)")
-    if foreign:
-        print("check-factory: THE RESULT ABOVE CAME FROM RUNNING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S")
     return code
 
 

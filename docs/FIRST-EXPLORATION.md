@@ -93,20 +93,14 @@ print(con.execute(f"SELECT regr_slope(stage, epoch(day) / 86400) FROM read_parqu
 
 ## Working in a notebook
 
-A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link. marimo runs an export's cells, and a session's, in a child process, where DuckDB cannot start inside the fence; and the page draws itself with marimo's frontend from the web, so it shows nothing offline.
+A marimo notebook (a plain `.py` file whose `# /// script` header names marimo) is a look like any script, run top to bottom in the order its cells depend on each other. Only what it prints is the look's output, so print each number you will quote. `--export html` keeps its page as a figure, which the so-what question and the lock request link. marimo runs an export's cells in a child process, where DuckDB cannot start inside the fence; and the page draws itself with marimo's frontend from the web, so it shows nothing offline.
 
 ```
 uv run tools/explore.py look --exploration $X --by $ME --why "the gain, in a notebook" --export html \
   -- uv run looks/gain_nb.py $W/data/record-2024.json
 ```
 
-To work in it by hand, open a session: marimo's editor inside the fence, given only the working data you name, at an address only this machine can reach. Each save is kept as a version; a cell run is not logged. End it with Ctrl-C, then run the notebook once as a look: a number seen only in a session is never quotable.
-
-```
-uv run tools/explore.py session --exploration $X --by $ME --notebook looks/gain_nb.py --data $W/data/record-2024.json
-```
-
-A Jupyter notebook is given as `-- uv run looks/NAME.ipynb`: its outputs are stripped in place, it is converted beside itself to `looks/NAME.py`, and that runs. Add the packages its cells import to the new file's header and run it as a look from then on.
+A Jupyter notebook is not a look: convert it with `marimo convert` to a `.py` file, add the packages its cells import to the new file's header, and run that as a look.
 
 ## 6. Record the choice you made
 
@@ -175,7 +169,7 @@ uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --mode
   --in-words "Yes, that is worth a proper test on next year's data." --read-lead $SHA
 ```
 
-Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. Where the definition says `route: pull-request`, the coordinator writes it up instead (`explore.py request-so-what ... --recommend merge --why "..."`), the person approves the pull request, and it is recorded and verified as the lock is. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's lock is still the person's approval on GitHub. The answers: `worth-confirming`, `try-instead --direction "..."` (explore that way, review, ask again), `not-interesting --reason "..."` (it ends as a lead noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py so-what --exploration $X --by $ME --answer worth-confirming --read-lead $SHA --local-practice

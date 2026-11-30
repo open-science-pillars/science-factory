@@ -29,8 +29,6 @@ jobs:
       # validator has three results, and `not validated` (exit 2) fails this step like `invalid` does.
       - name: The factory's definition is valid
         run: uv run --no-config tools/check_factory.py
-      - name: Each vendored copy is its source's bytes at the commit its reference names (fetched again and compared)
-        run: uv run --no-config tools/extensions.py verify
       - name: The validator tests itself, each rule with a definition that breaks it
         run: uv run --no-config tools/check_factory.py --selftest
       - name: What this change does to the definition, in plain words
@@ -42,10 +40,6 @@ jobs:
           else
             echo "no earlier commit in this checkout to compare with"
           fi
-      # The judges: everything up to the point where a model is asked, and back from it. The self-test builds a
-      # study that has been opened and checks that a judging packet holds nothing written after the opening.
-      - name: The scorers tool tests itself, the outcome firewall and the judges' packets included
-        run: uv run --no-config tools/scorers.py selftest
       - name: The study tool tests itself
         run: uv run --no-config tools/sf.py selftest
       - name: The pairing step of this repository's own tests itself
@@ -54,28 +48,15 @@ jobs:
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
-      # The blind test as a benchmark: the shipped design suite, six sealed cases twice each under two configurations
-      # of the definition (the current one, and the current one again), compared by the rule the suite states. The
-      # expected answer is `no difference beyond noise`; `not comparable` (exit 2) fails the step. The acceptance
-      # suite is not run here: its cases come from a seed that is not in the repository.
-      - name: The benchmark tool tests itself (the arithmetic, the acceptance cases, the refusals)
-        run: uv run --no-config tools/benchmark.py selftest
-      - name: The small benchmark suite, the definition against itself
-        run: uv run --no-config tools/benchmark.py run --suite factory/benchmarks/built-in-gain
-      - name: The local runner passes the compute contract
-        run: uv run --no-config compute/adapter.py conformance
-      - name: The conformance test fails every deliberately wrong runner
-        run: uv run --no-config compute/adapter.py conformance --self-check
-      # The self-tests below include every attack an independent reviewer made on these tools (docs/reviews/README.md, R1 to
-      # R6). The GitHub harness's verification asks no platform here: it runs on answers written by hand, and its one call on
-      # this machine's loopback address, where verify_acts.py --selftest also builds the fourth attack's stand-in for GitHub
-      # (a throwaway certificate authority made with openssl) and checks that the verifier, in its own process, refuses it. The exploring tool's tests of the kernel fence run with it where the runner's kernel
+      # The self-tests below keep the checks named after the reviews' findings (A4- to A7-, docs/reviews/README.md) for what
+      # still stands after definition 0.42.0. The GitHub harness's verification asks no platform here: it runs on answers
+      # written by hand. The exploring tool's tests of the kernel fence run with it where the runner's kernel
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
       # factory/checkers.yaml parses; the one checker pinned there belongs to another repository and is run only by the
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The exploring tool, the fresh-data tool, STAC and the registry of openings, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, extensions by reference, the report, the settings check, and the checks
+      - name: The exploring tool, the fresh-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
         run: |
           uv run --no-config tools/explore.py selftest
           uv run --no-config tools/knowledge.py selftest
@@ -83,58 +64,36 @@ jobs:
           uv run --no-config tools/factory_server.py --selftest
           uv run --no-config tools/fresh_data.py selftest
           uv run --no-config tools/stac.py selftest
-          uv run --no-config tools/openings.py selftest
           uv run --no-config tools/hub.py selftest
           uv run --no-config tools/waiting.py --selftest
           uv run --no-config tools/factory_update.py selftest
-          uv run --no-config tools/extensions.py selftest
           uv run --no-config tools/report.py --selftest
           uv run --no-config tools/doctor.py --selftest
           uv run --no-config tools/check_roles.py --selftest
           uv run --no-config factory/harnesses/claude-code/render.py --check
           uv run --no-config factory/harnesses/claude-code/render.py --selftest
-          uv run --no-config factory/harnesses/claude-code/allow.py --selftest
           uv run --no-config factory/harnesses/claude-code/run_role.py --selftest
-          uv run --no-config factory/harnesses/by-hand/as_role.py --selftest
           uv run --no-config factory/harnesses/github/verify_request.py --selftest
           uv run --no-config factory/harnesses/github/record_act.py --selftest
           uv run --no-config factory/harnesses/github/verify_acts.py --selftest
           uv run --no-config factory/harnesses/local/sandboxed.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/describe_record.py --selftest
           uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/plot_xy.py --selftest
-      # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0): a release set aside
-      # binding the data as it stands, a long series described from its date column, and the rest.
-      # From definition 0.15.0 they also carry that release into the confirming study (WHAT-IS-ENFORCED row 1.31): sf.py's checks
-      # on a monthly series to a cut-off, explore.py's on a release handed over, fresh_data.py's on the cadence a proposal keeps.
-      # From definition 0.16.0 (R4): the checks named "A4-" in sf.py, explore.py, fresh_data.py, check_factory.py, scorers.py and
-      # verify_acts.py: a standing asked of GitHub where it is used, no bytecode read or bound, the random draw at the lock, the
-      # so what for every study from an exploration, and dates read row by row.
-      # From definition 0.23.0 (R5): the checks named "A5-" in explore.py, sf.py, stac.py, openings.py, hub.py and check_factory.py: the
-      # interpreter of every script chosen by the tool from the definition's pin, never by its header or folder; uv run --no-config with --no-config
-      # and a configuration the tool writes; Parquet read as strictly as text; the registry matching files by checksum across
-      # collections; the catalog asked again at the opening; and the minor fixes. On a runner without Python 3.13, uv installs it.
-      # From definition 0.25.0 (R6): the checks named "A6-" in stac.py, explore.py, extensions.py, check_factory.py, allow.py, wiki_server.py,
-      # knowledge.py, openings.py, hub.py and factory_update.py: the fence's Parquet reading by position, vendored copies fetched again and
-      # compared, the own knowledge base a folder of pages and the wiki server under the per-call check, credentials and uv in MCP commands,
-      # the tools refusing a uv configuration uv read for them (every uv here runs with --no-config), signatures outside code only, the
-      # registry's own openings by factory, the hub's public page, and the minor fixes. No new self-test command: each is in a tool's own.
-      # From definition 0.21.0: explore.py's notebook checks (a marimo notebook as a look and its exported page, a Jupyter notebook
-      # stripped and converted, a notebook session driven over the loopback address as a browser drives it, a cell in it kept out of
-      # set-aside data by the kernel fence), sf.py's notebook page at the lock, factory_server.py's page as a figure and check_roles's
-      # **Notebooks.** paragraph. They fetch marimo 0.26.0 through uv. The example also opens a short notebook session.
+      # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0), the release fence
+      # carried into the confirming study (row 1.31), and the checks named "A4-" to "A7-" that still stand: a standing asked
+      # of GitHub where it is used, no bytecode read or bound, the random draw at the lock, dates read row by row, the
+      # interpreter of every script chosen from the definition's pin, Parquet read by position and as strictly as text, a uv
+      # configuration refused (every uv here runs with --no-config), credentials and uv in MCP commands, and a hub's public
+      # page. explore.py's notebook checks (a marimo notebook as a look and its exported page), sf.py's notebook page at the
+      # lock and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
+      # installs it.
       # The example also shows, in practice mode, a fit note, the overclaiming check, a person's so what, figures at the lock, a
       # look promoted to a method in a scratch copy of the definition, and a contribution statement.
       - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder
         run: uv run --no-config examples/stand-alone/run.py
       # The hub (definition 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
-      # the loopback address, and builds a finding verified by a stand-in inside its own process; the hub example runs the members' own
+      # the loopback address, and checks what a public page withholds of a private member; the hub example runs the members' own
       # workflow steps with bash against local bare repositories, and asks GitHub nothing.
-      - name: The extensions example (a skill and a knowledge base by reference, a bump, the opening blocked, in a scratch folder)
-        run: uv run --no-config examples/extensions/run.py --remove
-      - name: The extensions example again, with the setting that makes the launcher warn on standard error
-        env:
-          UV_NATIVE_TLS: "true"
-        run: uv run --no-config examples/extensions/run.py --remove
       - name: The hub example (two members and a hub, in a scratch folder)
         run: uv run --no-config examples/hub/run.py --remove
       - name: The hub example again, with the setting that makes the launcher warn on standard error

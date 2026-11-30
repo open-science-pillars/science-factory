@@ -158,9 +158,7 @@ def subject_and_window(where: str, spec: dict, required: bool) -> list:
 
 def promoted_method_of(f: Path) -> Path | None:
     """The folder of a promoted method a file belongs to: the nearest folder above it, up to five levels, that holds a method.json
-    (explore.py promote writes it). A method.json that cannot be read counts as a promotion, so a broken one is not a way round.
-    A method taken by reference counts the same: a folder a vendored copy of methods records (factory/vendor/methods/<ref>/<name>/,
-    tools/extensions.py), whose known-answer tests a study runs before it may use it."""
+    (explore.py promote writes it). A method.json that cannot be read counts as a promotion, so a broken one is not a way round."""
     for d in [f.parent, *f.parents][:6]:
         m = d / "method.json"
         if m.is_file():
@@ -168,22 +166,7 @@ def promoted_method_of(f: Path) -> Path | None:
                 return d if json.loads(m.read_text()).get("promoted") is not False else None
             except (OSError, ValueError, AttributeError):
                 return d
-        if referenced_method(d):
-            return d
     return None
-
-
-def referenced_method(d: Path) -> bool:
-    """Is this folder a method a vendored copy records? A record that cannot be read beside a folder counts, as a broken
-    method.json does."""
-    rec = d.parent / "VENDORED.json"
-    if not rec.is_file():
-        return False
-    try:
-        m = json.loads(rec.read_text())
-        return m.get("kind") == "methods" and d.name in ((m.get("pin") or {}).get("include") or [])
-    except (OSError, ValueError, AttributeError):
-        return True
 
 
 def promoted_in(study: Study, plan: dict) -> dict:
@@ -209,8 +192,8 @@ def promoted_in(study: Study, plan: dict) -> dict:
 
 def promoted_problems(study: Study, plan: dict) -> list:
     """A plan that uses a promoted method runs that method's own known-answer tests as a rehearsal, in this study."""
-    return [f"the plan uses the {'referenced' if referenced_method(m) else 'promoted'} method `{m.name}` ({m}); a "
-            f"{'referenced' if referenced_method(m) else 'promoted'} method is used only once its own known-answer tests pass in "
+    return [f"the plan uses the promoted method `{m.name}` ({m}); a "
+            f"promoted method is used only once its own known-answer tests pass in "
             f"this study: add a rehearsal whose step runs `{m / 'known_answer_tests.py'}`" for m, rehs in promoted_in(study, plan).items() if not rehs]
 
 

@@ -1,6 +1,6 @@
 # The words
 
-Today's words, one line each, in groups. What a word used to be is in [history/RENAMES.md](history/RENAMES.md).
+Today's words, one line each, in groups. What a word used to be is in git history (`docs/history/RENAMES.md` at definition 0.41.0).
 
 ## People and agents
 
@@ -18,8 +18,7 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **exploring**: looking at data to find out what is there; it ends in a lead, a note, a method or a stop.
 - **confirming**: testing one claim, stated in advance, once, on fresh data.
 - **lead**: what an exploration found that looks true and is worth testing; never a finding.
-- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, which records it in their words (`told-the-agent`), or, where the definition says `route: pull-request`, writes it up for them to approve. No agent chooses it.
-- **so-what request**: what `explore.py request-so-what` writes from the person's words: their answer and words first, the lead, its figures and the review, and a manifest of checksums.
+- **so what**: a person's answer to a reviewed lead: `worth-confirming`, `try-instead`, `not-interesting` or `needs-an-expert`; the person tells the agent, which records it in their words (`told-the-agent`). No agent chooses it.
 - **lead noted**: how an exploration ends when a person says its lead is not interesting; not a failure.
 - **finding**: the signed result of a confirming study, and nothing else.
 - **the wall**: data used to explore is never used to confirm what the exploring found.
@@ -37,18 +36,14 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **STAC**: the SpatioTemporal Asset Catalog, an open standard that describes data as Items grouped in Collections; the default description of data here.
 - **Item**: one STAC record of data: its time, its place, and its files with their checksums and sizes.
 - **Collection**: a STAC record of a dataset, which its Items belong to.
-- **stac-geoparquet**: STAC Items stored as one GeoParquet file; here only a generated, checksummed index, never the record.
-- **registry of openings**: a static STAC catalog in a repository of its own or a hub, one Item for each opening, shared by every factory (`tools/openings.py`).
 - **spent**: data once opened; working data for every later question.
-- **timeline**: the view of one dataset's periods, each working, fresh, set aside, held out or spent, and by whom (`openings.py timeline`); never the record.
 - **subject** (`pair` in a plan): what the data is about, as key and value; the records match on it.
 - **window**: the period a study holds out, from one date to another.
 
 ## A group
 
-- **hub**: a repository a group keeps when it shares one factory across several study repositories: `hub.yaml`, the group's knowledge base, registry of openings and catalog of findings, and one combined page (`tools/hub.py`); it keeps no studies.
+- **hub**: a repository a group keeps when it shares one factory across several study repositories: `hub.yaml`, the group's knowledge base, and one combined page of what each member is doing and what waits on whom (`tools/hub.py`); it keeps no studies and no record of openings.
 - **member**: a study repository a hub lists, public or private, with the GitHub logins of the people who work in it; it puts its report and waiting list on its branch `factory-status` for the hub to read.
-- **catalog of findings**: a static STAC catalog in a hub, one Item for each signed finding whose lock and signature GitHub confirmed, with its provenance and the finding by checksum; nothing practice or unverified enters it.
 
 ## A study
 
@@ -66,7 +61,7 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **the lock**: people approve the plan, the code and the fresh data together, by merging a pull request.
 - **lock request**: what `sf.py request-lock` writes: an evidence summary in plain words and a manifest of checksums.
 - **layered summary**: the top of every request's evidence summary and pull request (`tools/common.py`): what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to and what being wrong would cost, readable in thirty seconds wherever it is read first; then what you told the agent, the five-minute version and the full record.
-- **void request**, **acceptance request**: what `sf.py request-void` and `knowledge.py request-acceptance` write, for a person to approve and merge: the void of an opening whose fetch failed and read nothing, and drafted pages entering the wiki signed by the steward.
+- **void request**: what `sf.py request-void` writes, for a person to approve and merge: the void of an opening whose fetch failed and read nothing.
 - **settings check**: `tools/doctor.py`, which says what of the repository's GitHub set-up is missing and where to fix it.
 - **opening**: the one run of the locked analysis on the fresh data.
 - **access gate**: the step of the study tool that fetches the fresh data at the opening, and nothing else does.
@@ -99,8 +94,7 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 
 - **exploration**: one folder with its own log, made by `tools/explore.py`.
 - **look**: one script run through the exploring tool, logged with its inputs and output.
-- **notebook look**: a marimo notebook run as a look, top to bottom in the order its cells depend on each other; a Jupyter notebook is converted to one first.
-- **notebook session**: marimo's editor opened inside the fence on declared working data, logged by each saved version; nothing it shows is quotable until the notebook runs as a look.
+- **notebook look**: a marimo notebook run as a look, top to bottom in the order its cells depend on each other.
 - **choice**: a decision recorded with its alternatives and what it rests on.
 - **fence**: what keeps set-aside data out of a look (`tools/fence.py`): the scratch folder, the reading of what goes in and out, the kernel fence.
 - **kernel fence**: Landlock on Linux, which keeps a script from opening anything outside its scratch folder.
@@ -115,26 +109,21 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **stage**: ask, plan, test, the lock, check once on fresh data, review, the signature, learn, close.
 - **skill**: a procedure an agent follows, with any script beside it, and no facts about a dataset.
 - **runner**: where a job computes (`factory/runners/`); only `local` is built.
-- **driver**: the script that drives the blind test (`methods/gain/system_trial.py blind-test`, `tools/benchmark.py`).
+- **driver**: the script that drives the blind test (`methods/gain/system_trial.py blind-test`).
 - **validator**: `tools/check_factory.py`: valid, invalid, or not validated, which is never a pass.
 - **change log**: `factory/change-log.jsonl`, every change to the definition with its prediction and what it did.
 - **factory pin**: `factory-pin.yaml` in a study repository: where its factory came from, by version, commit and checksum; `tools/factory_update.py` moves it.
 - **waiting on a person**: what `tools/waiting.py` lists: everything in a workspace that wants a person, or is stuck, with its next step.
 - **factory server**: `tools/factory_server.py`, the factory's read and intake tools for a person's own Claude session; it makes no person's act.
 - **reference**: a small file in the definition naming a source, a full commit and what to take from it (skills, a knowledge base, methods).
-- **vendored copy**: the files a reference names, fetched into `factory/vendor/` with each file's checksum and committed, so the lock binds them.
 
 ## Measuring
 
 - **check**: one item of a study's scorecard, worked out by the tool from the log (the files are in `scorers/`).
-- **judge**: a rubric for a model, reading only what was written before any opening.
 - **scorer**: a file in `scorers/`, of either kind.
 - **scorecard**: the nine checks for one study (`sf.py scorecard`).
 - **report**: `tools/report.py`, what a workspace's studies and explorations did, counted by stage, outcome and time; it scores no factory by findings supported.
 - **overclaiming check**: flags words that claim more than the work shows ("good agreement", "clearly", "proves", a number finer than its uncertainty) in leads, reviews and findings; it warns, never blocks.
-- **firewall**: what an opening showed never reaches a judge or a proposal to change the factory.
-- **benchmark**: a suite of sealed cases run under two versions of the definition and compared.
-- **design set** and **acceptance set**: cases anyone may read, and cases made from a seed nobody proposing a change may read.
 - **self-test**: a tool's test of itself, attacks included.
 - **hole**: an item a review or an attack raised.
 

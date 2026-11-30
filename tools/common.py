@@ -111,28 +111,6 @@ def json_lines(path, keep_unreadable: bool = True) -> list:
     return out
 
 
-# ---------------------------------------------------------------- code, by checksum
-def code_of(tree) -> dict:
-    """Every file of a tree that a tool could run or load (a .py file, a shell script, bytecode, anything executable), by
-    path, with its checksum; a link counts, as a link."""
-    out, tree = {}, Path(tree)
-    if not tree.is_dir():
-        return out
-    for f in sorted(tree.rglob("*")):
-        rel = f.relative_to(tree).as_posix()
-        if f.is_symlink():
-            out[rel] = "a link"
-        elif f.is_file() and (f.suffix in (".py", ".sh", ".pyc", ".pyo") or "__pycache__" in f.parts or os.access(f, os.X_OK)):
-            out[rel] = sha_bytes(f.read_bytes())
-    return out
-
-
-def code_differing(mine, theirs) -> list:
-    """The paths, sorted, whose code (as `code_of` reads it) differs between two trees, or is in one of them only."""
-    a, b = code_of(mine), code_of(theirs)
-    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
-
-
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
 # is a pull request reads all five, the so what and the knowledge acceptance as pull requests included. A copy made before
@@ -168,20 +146,15 @@ def _steer(block) -> dict:
 
 
 def so_what_declared(spec) -> dict:
-    """The so what (`procedure.so_what`) as every tool reads it: as a pull request, with all five fields of the platform in
-    it, as the lock reads them; told to the agent or typed, as it is written; {} where the definition has none."""
-    so = _steer(_procedure(spec).get("so_what"))
-    return {**so, **_platform(spec, PLATFORM_FOR_ACTS)} if so.get("route") == "pull-request" else so
+    """The so what (`procedure.so_what`) as every tool reads it: told to the agent or typed, as it is written; {} where the
+    definition has none."""
+    return _steer(_procedure(spec).get("so_what"))
 
 
 def acceptance_declared(spec) -> dict:
     """The steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
-    so what is. A definition before 0.41.0 has no such block, and its acceptance is a pull request carried as the signature is."""
-    block = _procedure(spec).get("knowledge_acceptance")
-    if not isinstance(block, dict):
-        sig = acts_declared(spec).get("signature")
-        return dict(sig) if isinstance(sig, dict) else {}
-    return {**block, **_platform(spec, PLATFORM_FOR_ACTS)} if block.get("route") == "pull-request" else dict(block)
+    so what is."""
+    return dict(_steer(_procedure(spec).get("knowledge_acceptance")))
 
 
 def agent_route(folder: str, title: str, branch: str, evidence: str, protected_branch: str | None = None) -> list:
@@ -215,104 +188,131 @@ def inside_a_look(fence, then: str = "", start: str = "this command was", why: b
 #   inherited        the caller's environment as it stands: for a git that reads a repository given to it by path
 #   names            only the names listed at the call (`names`), where they are set, and what the call sets (`set_env`)
 #   no-git-variables everything but a GIT_ variable and a PYTHON variable the caller does not keep (`keep_python`)
-#   no-credentials   the stricter policy of extensions.py fetch (docs/WHAT-IS-ENFORCED.md, row 1.42): no token, no helper
+#   no-credentials   the stricter policy: no token, no helper
 #                    that asks for one, no prompt, no GIT_ variable but the certificate's, and the options below
 NO_CREDENTIALS_DROPPED = ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS")
 NO_CREDENTIALS_OPTIONS = ["-c", "credential.helper=", "-c", "core.askPass=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
                           "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
 GIT_POLICIES = ("inherited", "names", "no-git-variables", "no-credentials")
-# Under every policy, git reads a repository's own objects and its own history, and nothing that stands in for them (A7-09,
-# A7-01): a replace object (refs/replace/*) answers a blob's or a commit's name with other bytes, a graft (info/grafts, or
-# the file GIT_GRAFT_FILE names) gives a commit other parents, and an alternate object store (objects/info/alternates,
-# GIT_ALTERNATE_OBJECT_DIRECTORIES) brings objects from elsewhere. None of them is part of the work tree, bound by a
-# checksum or pushed. So replace objects are off at every call (the option and the variable), the graft file is one that
-# cannot exist, and the variables that name another store, another graft file or another place for replace refs are never
-# passed. What git cannot be told to ignore (an alternates file, a shallow clone) the tools refuse where they verify, lock,
-# open, sign or check a vendored copy: `history_indirection` says what is there and what to remove.
-NO_GRAFTS = "/dev/null/sf-no-grafts" if os.name == "posix" else os.devnull
-GIT_INDIRECTION_SET = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": NO_GRAFTS}
-GIT_INDIRECTION_DROPPED = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE", "GIT_NO_REPLACE_OBJECTS")
-GIT_INDIRECTION_OPTIONS = ["--no-replace-objects", "-c", "advice.graftFileDeprecated=false"]
-
-
-def _no_indirection(env: dict) -> dict:
-    return {k: v for k, v in env.items() if k not in GIT_INDIRECTION_DROPPED} | GIT_INDIRECTION_SET
-
-
 def git_environment(policy: str, names=(), keep_python=(), set_env: dict | None = None) -> tuple:
-    """(the environment, the options before the command) that a policy gives git. Every policy turns off replace objects
-    and grafts and passes no variable that borrows another object store or names another graft file or place for replace refs
-    (GIT_INDIRECTION_SET, GIT_INDIRECTION_DROPPED)."""
+    """(the environment, the options before the command) that a policy gives git."""
     if policy == "inherited" and not set_env:
-        return _no_indirection(dict(os.environ)), list(GIT_INDIRECTION_OPTIONS)
+        return dict(os.environ), []
     if policy == "names":
         env = {k: os.environ[k] for k in names if k in os.environ}
-        return _no_indirection(env | dict(set_env or {})), list(GIT_INDIRECTION_OPTIONS)
+        return env | dict(set_env or {}), []
     if policy == "no-git-variables" and not set_env:
-        return _no_indirection({k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not (k.startswith("PYTHON") and k not in keep_python)}), \
-            list(GIT_INDIRECTION_OPTIONS)
+        return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and not (k.startswith("PYTHON") and k not in keep_python)}, []
     if policy == "no-credentials" and not set_env:
         env = {k: v for k, v in os.environ.items() if k not in NO_CREDENTIALS_DROPPED and not (k.startswith("GIT_") and k != "GIT_SSL_CAINFO")}
         env["GIT_TERMINAL_PROMPT"] = "0"
-        return _no_indirection(env), [*GIT_INDIRECTION_OPTIONS, *NO_CREDENTIALS_OPTIONS]
+        return env, list(NO_CREDENTIALS_OPTIONS)
     raise ValueError(f"git: no policy {policy!r} (one of {', '.join(GIT_POLICIES)}; only `names` takes set_env)")
 
 
 def git(*args, policy: str, names=(), keep_python=(), set_env: dict | None = None, **run) -> subprocess.CompletedProcess:
     """git with `args`, its output captured, under the named policy; `run` is passed to subprocess.run (cwd, text, input,
-    stdin, timeout). An OSError (no git) is the caller's to handle. Every call reads the repository's own objects: no
-    replace object, no graft (see GIT_INDIRECTION_SET)."""
+    stdin, timeout). An OSError (no git) is the caller's to handle."""
     env, options = git_environment(policy, names, keep_python, set_env)
     return subprocess.run(["git", *options, *args], capture_output=True, env=env, **run)
 
 
 def blob_id(data: bytes, object_format: str = "sha1") -> str:
-    """git's name for a blob holding these bytes (`git hash-object`), worked out here from the bytes themselves: a name
-    compared with the platform's is the name of what the tool read, whatever stands between git and its objects."""
+    """git's name for a blob holding these bytes (`git hash-object`), worked out here from the bytes themselves."""
     h = hashlib.new("sha256" if object_format == "sha256" else "sha1")
     h.update(b"blob %d\0" % len(data))
     h.update(data)
     return h.hexdigest()
 
 
-def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LANG", "LC_ALL"), shallow: bool = True) -> list:
-    """What, in the clone that holds `repo` (or in this process's environment), would make what git reads here differ from
-    the repository's own objects and history, each in words that say what to remove; empty when there is none. Read: replace
-    refs (refs/replace/*), a graft file (info/grafts), an alternates file (objects/info/alternates, http-alternates), a
-    shallow clone (unless `shallow` is false: a commit's own tree is whole in a shallow clone, its history is not), and the
-    variables GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_GRAFT_FILE and GIT_REPLACE_REF_BASE. The tools
-    turn the first two off at every call (`git`) and refuse all of them where an act or a vendored copy is checked, so
-    that the refusal is plain and nothing rests on the switch alone."""
-    out = [f"the variable {k} is set ({str(os.environ[k])[:120]}): it points git at other objects or another history; unset it"
-           for k in ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_REPLACE_REF_BASE") if os.environ.get(k)]
+# ---------------------------------------------------------------- this repository's own knowledge base
+# A knowledge base is a folder in the OpenWiki layout and nothing else (A6-03): Markdown pages, the figures they show, and
+# hidden folders another tool keeps (never served). It is not the repository's top, and it holds none of these: the
+# definition, the tools, a study, an exploration, a role's account, a log. The wiki server serves it to every agent, so a base
+# that held the analysis agent's account would hand it to the review agent.
+NOT_IN_A_BASE = ("factory", "tools", "studies", "explorations", "record", ".git")
+NOT_A_PAGE_FILES = ("factory.yaml", "study-log.jsonl", "exploration-log.jsonl", "set-aside.json", "plan.yaml", "lead.json")
+FIGURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
+
+
+def own_base_problem(own, repo) -> str | None:
+    """Why `knowledge.own` is not a folder of its own in the OpenWiki layout, or None. `repo` is the repository's top."""
+    p = str(own)
+    if p == ".":
+        return ("it is the repository's top: the own knowledge base is a folder of its own (such as `openwiki`), never the whole "
+                "repository, whose studies and records a wiki server would then serve")
+    if not p or p.startswith("/") or "\\" in p or any(part in ("", ".", "..") or part.startswith(".") for part in p.split("/")):
+        return "it is a folder below the repository's top, with no `..`, no hidden part and no leading slash"
+    hit = next((q for q in p.split("/") if q.casefold() in NOT_IN_A_BASE), None)
+    if hit:
+        return f"it lies in `{hit}/`, which is the definition, the tools, studies, explorations or records, never a wiki"
+    repo = Path(repo).resolve()
+    d = Path(os.path.normpath(repo / p))
+    if d == repo or not d.is_relative_to(repo) or (d.exists() and not Path(os.path.realpath(d)).is_relative_to(repo)):
+        return "it is not a folder below the repository's top"
+    if d.is_symlink():
+        return "it is a link: the own knowledge base is a folder"
+    for q in sorted(d.rglob("*")) if d.is_dir() else []:
+        rel = q.relative_to(d)
+        hidden = any(x.startswith(".") for x in rel.parts)
+        name = q.name.casefold()
+        if q.is_symlink():
+            return f"it holds a link ({rel.as_posix()}): a knowledge base is files"
+        if q.is_dir() and name in NOT_IN_A_BASE:
+            return (f"it holds `{rel.as_posix()}/`, a folder of the definition, the tools, a study, an exploration or a record: a "
+                    "knowledge base is pages, nothing else")
+        if q.is_file() and (q.name in NOT_A_PAGE_FILES or name.endswith(".jsonl")):
+            return f"it holds `{rel.as_posix()}`, which is a definition, a log or a plan, never a page"
+        if q.is_file() and not hidden and q.suffix.lower() not in (".md", *FIGURE_SUFFIXES):
+            return (f"it holds `{rel.as_posix()}`, which is neither a Markdown page nor a figure: a knowledge base in the OpenWiki layout "
+                    "holds pages and the figures they show")
+    return None
+
+
+def own_base(factory) -> str | None:
+    """The folder of this repository's own knowledge base, as factory.yaml names it (`knowledge.own`), or None when it names
+    none or one that is not a folder of its own in the OpenWiki layout (the validator says why)."""
+    import yaml
     try:
-        replaced = git("for-each-ref", "--format=%(refname)", "refs/replace/", policy=policy, names=names, cwd=str(repo), text=True,
-                       stdin=subprocess.DEVNULL)
-        where = git("rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "objects", "--is-shallow-repository",
-                    policy=policy, names=names, cwd=str(repo), text=True, stdin=subprocess.DEVNULL)
-    except OSError:
-        return out
-    refs = replaced.stdout.split() if replaced.returncode == 0 else []
-    if refs:
-        out.append(f"this clone has {len(refs)} replace ref(s) ({', '.join(r.removeprefix('refs/replace/')[:12] for r in refs[:4])}"
-                   f"{', ...' if len(refs) > 4 else ''}): a replace object answers an object's name with other bytes. Remove them with "
-                   "`git replace -d <name>` for each (`git replace -l` lists them)")
-    if where.returncode == 0:
-        lines = where.stdout.splitlines()
-        if len(lines) >= 3:
-            common_dir, objects, is_shallow = lines[:3]
-            grafts = os.path.join(common_dir, "info", "grafts")
-            alternates, http_alternates = (os.path.join(objects, "info", n) for n in ("alternates", "http-alternates"))
-            if os.path.exists(grafts):
-                out.append(f"this clone has a graft file ({grafts}): it gives commits other parents than their own. Remove that file")
-            for f in (alternates, http_alternates):
-                if os.path.exists(f):
-                    out.append(f"this clone borrows objects from another store ({f}): what it names is not this repository's own. Run "
-                               "`git repack -a -d`, then remove that file")
-            if shallow and is_shallow.strip() == "true":
-                out.append("this clone is shallow: its oldest commits are shown without their parents. Fetch the whole history "
-                           "(`git fetch --unshallow`), which removes the file shallow")
-    return out
+        spec = load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    k = spec.get("knowledge") if isinstance(spec, dict) else None
+    own = k.get("own") if isinstance(k, dict) else None
+    return str(own) if isinstance(own, str) and not own_base_problem(own, Path(factory).resolve().parent) else None
+
+
+def tree_sha(d) -> str | None:
+    """The checksum of a folder's files by path, a link as a link, as a knowledge base is bound."""
+    d = Path(d)
+    if not d.is_dir():
+        return None
+    listed = sorted((q.relative_to(d).as_posix(), "a link" if q.is_symlink() else sha_bytes(q.read_bytes()))
+                    for q in d.rglob("*") if q.is_symlink() or q.is_file())
+    return sha_bytes(json.dumps(listed, separators=(",", ":")).encode())
+
+
+def base_info(root, name: str | None = None) -> dict:
+    """Where a knowledge base is: a folder read in place, at the commit checked out, its files by checksum."""
+    root = Path(root).resolve()
+    head = None
+    with contextlib.suppress(OSError):
+        done = git("rev-parse", "HEAD", policy="no-credentials", cwd=str(root), stdin=subprocess.DEVNULL) if root.is_dir() else None
+        head = done.stdout.decode().strip() or None if done is not None and done.returncode == 0 else None
+    return {"name": name or root.name, "kind": "in place", "source": "read in place, from the folder as it stands",
+            "commit": head, "path": str(root), "sha256": tree_sha(root)}
+
+
+def knowledge_bases(factory) -> list:
+    """The knowledge base a definition declares: this repository's own (`knowledge.own` in factory.yaml), read in place."""
+    factory = Path(factory).resolve()
+    own = own_base(factory)
+    if not own:
+        return []
+    d = factory.parent / own
+    info = base_info(d, Path(own).name)
+    info.update(kind="own", source="this repository, read in place", absent=not d.is_dir())
+    return [info]
 
 
 # ---------------------------------------------------------------- the layered summary at the top of every request

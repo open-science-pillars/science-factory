@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
 """fresh_data: the fresh data for a confirming study, proposed from metadata only.
 
@@ -111,14 +111,14 @@ def _fence():
 
 
 def _stac():
-    """tools/stac.py, by its path: STAC descriptions read, written, validated and queried."""
+    """tools/stac.py, by its path: STAC descriptions read, written and queried."""
     return neighbour("stac")
 
 
 def is_stac(path) -> bool:
-    """Is this file a STAC description (a Collection, a Catalog, a FeatureCollection of Items, NDJSON of Items, stac-geoparquet)?"""
+    """Is this file a STAC description (a Collection, a Catalog, a FeatureCollection of Items, NDJSON of Items)?"""
     f = Path(path)
-    if f.suffix.lower() in (".ndjson", ".jsonl", ".parquet"):
+    if f.suffix.lower() in (".ndjson", ".jsonl"):
         return True
     if f.suffix.lower() != ".json" or not f.is_file():
         return False
@@ -201,7 +201,7 @@ def read_metadata(path, drop=()) -> dict:
         raise Refused(f"`--metadata {path}` names no file")
     if not is_stac(f):
         raise Refused(f"`--metadata {path}` is not a STAC description (a Collection's or Catalog's JSON, a FeatureCollection or NDJSON "
-                      "of Items, or stac-geoparquet): this looks like data, not a description of data. A proposal is made from metadata "
+                      "of Items): this looks like data, not a description of data. A proposal is made from metadata "
                       "only: identifiers, sites, regions, dates, releases and counts, never a measured value. Describe the data first "
                       "(`fresh_data.py describe --stac DIR`)")
     st = _stac()
@@ -516,7 +516,7 @@ def stac_block(a, got: dict, rule: dict, fresh: list, working: list, box) -> dic
                 or not sx["items"][it["id"]]["assets"]]
     return {"collection": cid, "description": {"file": os.path.basename(got["path"]), "kind": sx["kind"], "sha256": got["sha256"],
                                                "files_read": len(got.get("read") or [])},
-            "catalog": getattr(a, "catalog", None) or got["path"], "query": q,
+            "catalog": got["path"], "query": q,
             "items": [bound(it) for it in fresh] if a.kind != "random" else [],
             "published": bool(fresh) if a.kind != "random" else None,
             "working_items": [bound(it) for it in working], "without_checksums": unsummed, "dropped_unread": sx["dropped"]}
@@ -544,12 +544,10 @@ def span_of_cell(text: str) -> tuple | None:
 
 
 def catalog_of(p: dict, proposal_path) -> str | None:
-    """Where the catalog of a STAC proposal is: an address as written, or a local path from the proposal's own folder."""
+    """Where the STAC description of a proposal is: a local path from the proposal's own folder."""
     c = (p.get("stac") or {}).get("catalog")
     if not c:
         return None
-    if re.match(r"^https?://", str(c), re.I):
-        return str(c)
     return os.path.normpath(Path(os.path.abspath(proposal_path)).parent / str(c))
 
 
@@ -697,7 +695,7 @@ def cmd_describe(a) -> None:
     read_metadata(done["collection"])  # what it wrote is a description the proposing step accepts
     print(f"STAC description written: {done['collection']}: the collection `{cid}`, {done['items']} Item(s)"
           + (f" for {len(names)} series ({', '.join(sorted(names))})" if names else "") + f", {first} to {last}"
-          + (" as one NDJSON file" if done["ndjson"] else " as one file each") + f", each asset by sha256 and size; validated with {done['validated']}"
+          + (" as one NDJSON file" if done["ndjson"] else " as one file each") + f", each asset by sha256 and size"
           + (f"; release `{a.release}` declared, {a.cadence}, after {last}" if a.release else ""))
 
 
@@ -718,14 +716,7 @@ def cmd_propose(a) -> None:
     studies = Path(os.path.abspath(a.studies))
     got = propose(a)
     p, seed = got["proposal"], got["seed"]
-    reg = getattr(a, "registry", None) or neighbour("openings").registry_of_definition()
-    if reg:  # the shared registry of openings (given, or the one the definition names): data another study opened is not fresh
-        said = neighbour("openings").check(reg, p)
-        if said["before"]:
-            raise Refused("nothing was proposed: " + said["words"])
-        p["registry"] = {"asked": said["registry"], "openings_read": said["openings_read"], "words": said["words"], "at": now()}
-    if not re.match(r"^https?://", str(p["stac"]["catalog"]), re.I):  # a local catalog, from where the proposal is
-        p["stac"]["catalog"] = os.path.relpath(os.path.abspath(p["stac"]["catalog"]), out.parent)
+    p["stac"]["catalog"] = os.path.relpath(os.path.abspath(p["stac"]["catalog"]), out.parent)  # from where the proposal is
     out.parent.mkdir(parents=True, exist_ok=True)
     body = ("# A proposal of the fresh data for a confirming study, written by tools/fresh_data.py from metadata only.\n"
             "# Do not edit it: the record beside the studies holds its checksum, and the study tool and the exploring tool\n"
@@ -840,11 +831,11 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
         bound = stx.get("items") or []
         lines += [f"**As a STAC query.** The fresh data is the collection `{stx.get('collection')}`"
                   + (f", {q['datetime']}" if q.get("datetime") else "") + (f", within the box {q['bbox']} (west, south, east, north)" if q.get("bbox") else "")
-                  + f", asked of {stx.get('catalog')}. "
+                  + f", described in {stx.get('catalog')}. "
                   + (f"{len(bound)} Item(s) are published and the lock binds each by ID and the checksum of its files: "
                      + ", ".join(f"{i['id']} ({', '.join(str(v.get('sha256') or 'NO CHECKSUM')[:12] for v in i['assets'].values()) or 'NO FILE'})" for i in bound[:6])
                      + (f", and {len(bound) - 6} more" if len(bound) > 6 else "") + "."
-                     if bound else "No Item of it is published yet: the lock binds the query itself, and the opening asks the catalog.")
+                     if bound else "No Item of it is published yet: the lock binds the query itself, and the release is fetched at the opening once the dates allow.")
                   + f" The working data is {len(stx.get('working_items') or [])} Item(s), each bound by checksum: a look is given their files and no others."
                   + (f" ITEMS WITH NO CHECKSUM, which nothing can bind: {', '.join(stx['without_checksums'][:6])}." if stx.get("without_checksums") else "")
                   + (f" Fields of the description left unread: {', '.join(stx['dropped_unread'])}." if stx.get("dropped_unread") else ""), ""]
@@ -933,14 +924,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("propose", allow_abbrev=False, help="write a proposal from a STAC description")
     p.add_argument("--metadata", required=True, help="the description of the data, as STAC: a Collection's or Catalog's JSON, NDJSON of "
-                   "Items or stac-geoparquet; no values")
+                   "Items; no values")
     p.add_argument("--drop-properties", dest="drop_properties", default=None,
                    help="properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
     p.add_argument("--bbox", default=None, help="a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
-    p.add_argument("--registry", default=None, help="an override (by default the registry the definition names, `home.registry`, if any): a clone of the shared registry of openings, asked whether these Items or this query "
-                   "were opened before; a proposal of opened data is refused")
-    p.add_argument("--catalog", default=None, help="where the catalog is asked at the opening and by `waiting` (a path, or a STAC API's "
-                   "https address); default: the description itself")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
     p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
     p.add_argument("--until", default=None, help="the last date of that period, if it ends (contrasting-conditions: it does)")

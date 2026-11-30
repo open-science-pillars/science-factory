@@ -6,8 +6,7 @@ def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
     """The self-tests' way to write a STAC description from the shape the fresh-data tool reads one into (subject, items with
     id, start and end or time or date, site, region, series, release, count, lat and lon; files by name and sha256; releases):
     a Collection and one Item file each. Each Item's assets are the files `assets` gives for its id (`"*"` for every Item), by
-    checksum, and the `files` the shape lists, by the sha256 written there. Not validated: what `fresh_data.py describe`
-    writes is validated where it is written, and a self-test run without pystac reads STAC all the same. Not part of the tool;
+    checksum, and the `files` the shape lists, by the sha256 written there. Not part of the tool;
     returns the Collection's path."""
     out_dir = Path(out_dir)
     item_dir = out_dir / "items"
@@ -36,7 +35,7 @@ def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
            "sf:subject": meta.get("subject") or {}}
     if meta.get("releases"):
         col["sf:releases"] = meta["releases"]
-    return write_description(out_dir, col, items, ndjson=False, validate=False)["collection"]
+    return write_description(out_dir, col, items, ndjson=False)["collection"]
 
 
 PYARROW_TYPES = """# /// script
@@ -106,20 +105,12 @@ def selftest() -> int:
         items = [make_item(f"toy-2025-{m:02d}", "toy-gauges", dt.date(2025, m, 1), dt.date(2025, m, 10), files[m - 1], tmp / "cat" / "items",
                            [-90.0 - m, 30.0 + m, -90.0 - m, 30.0 + m], "none", {"sf:count": 10}) for m in range(1, 4)]
         got = write_description(tmp / "cat", col, items)
-        check("a Collection and its Items, one for each file, with File Info checksums and sizes, are written as static JSON and "
-              "validate against the STAC schemas shipped in pystac, nothing fetched", got["items"] == 3 and not got["ndjson"]
-              and "no schema was fetched" in str(got["validated"]) and (tmp / "cat" / "items" / "toy-2025-02.json").is_file())
+        check("a Collection and its Items, one for each file, with File Info checksums and sizes, are written as static JSON",
+              got["items"] == 3 and not got["ndjson"] and (tmp / "cat" / "items" / "toy-2025-02.json").is_file())
         desc = read_description(tmp / "cat" / "collection.json")
         a0 = assets_of(desc["items"][0])["data"]
         check("an asset's checksum is the sha256 of its file, as a sha2-256 multihash, and its href is relative",
               a0["sha256"] == sha_file(files[0]) and not str(a0["href"]).startswith("/") and a0["size"] == files[0].stat().st_size)
-        bad = json.loads(json.dumps(items[0]))
-        bad["properties"].pop("start_datetime")
-        check("an Item with no datetime and no start is refused by the schema", validate_objects([bad])["problems"])
-        unknown = json.loads(json.dumps(items[0]))
-        unknown["stac_extensions"] = ["https://example.invalid/schema.json"]
-        check("an extension whose schema is not shipped is said to be not validated, and nothing is fetched",
-              any("not validated" in q for q in validate_objects([unknown])["problems"]))
         check("writing over a folder that holds files is refused", "already holds files" in refused(write_description, tmp / "cat", col, items))
         many = write_description(tmp / "nd", col, json.loads(json.dumps(items)), ndjson=True)
         nd = read_description(tmp / "nd" / "collection.json")
@@ -140,20 +131,12 @@ def selftest() -> int:
         box = search(str(tmp / "cat" / "collection.json"), query_of("toy-gauges", None, None, [-92.5, 31.5, -91.5, 32.5]))
         check("a query with a bounding box keeps only the Items that meet it", coverage(box["items"])["ids"] == ["toy-2025-02"])
         ndq = search(str(tmp / "nd" / "items.ndjson"), q)
-        check("the same query over NDJSON runs in DuckDB and finds the same Items", coverage(ndq["items"])["ids"] == ["toy-2025-02", "toy-2025-03"]
-              and "DuckDB" in ndq["how"])
-        side = write_index(tmp / "cat" / "collection.json", tmp / "index.parquet")
-        back = read_description(tmp / "index.parquet")
-        check("the stac-geoparquet index is generated from the JSON with DuckDB, read back with its geometry and checksums, and its "
-              "checksums sit beside it", side["items"] == 3 and [i["id"] for i in back["items"]] == ["toy-2025-01", "toy-2025-02", "toy-2025-03"]
-              and back["items"][0]["geometry"]["type"] == "Point" and assets_of(back["items"][0])["data"]["sha256"] == sha_file(files[0])
-              and index_problems(tmp / "index.parquet") == [])
-        (tmp / "cat" / "items" / "toy-2025-03.json").write_text((tmp / "cat" / "items" / "toy-2025-03.json").read_text().replace('"sf:count": 10', '"sf:count": 9'))
-        check("an index whose description changed is stale and said so: it is rebuilt, never trusted", any("has changed since" in q for q in index_problems(tmp / "index.parquet")))
+        check("the same query over NDJSON finds the same Items", coverage(ndq["items"])["ids"] == ["toy-2025-02", "toy-2025-03"])
+        check("an address is not asked: no STAC API is queried from here", "no STAC API is asked" in refused(search, "https://stac.example.invalid", q))
         con = duck([data])
         tries = {}
         for name, sql in (("remote", "SELECT * FROM read_csv('https://example.invalid/x.csv')"), ("install", "INSTALL httpfs"),
-                          ("load", "LOAD httpfs"), ("unlock", "SET enable_external_access = true"), ("outside", f"SELECT * FROM read_csv({sql_text(str(tmp / 'index.parquet.json'))})")):
+                          ("load", "LOAD httpfs"), ("unlock", "SET enable_external_access = true"), ("outside", f"SELECT * FROM read_csv({sql_text(str(tmp / 'cat' / 'collection.json'))})")):
             try:
                 con.execute(sql)
                 tries[name] = "ran"
@@ -172,38 +155,6 @@ def selftest() -> int:
               is_parquet(pq) and tab["rows"] == 40 and tab["date_columns"] == ["day"] and tab["row_groups"] and tab["undated"] == 0
               and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 2, 9) and sorted(tab["text"]["site"]) == ["S0", "S1", "S2"])
 
-        class Fake:
-            def __init__(self, pages):
-                self.pages, self.asked = pages, []
-
-            def open(self, req, timeout=None):
-                self.asked.append((req.get_method(), req.full_url, json.loads(req.data) if req.data else None))
-                return io.BytesIO(json.dumps(self.pages.pop(0)).encode())
-        page2 = {"features": [desc["items"][2]], "links": []}
-        fake = Fake([{"features": [desc["items"][1]], "links": [{"rel": "next", "href": "https://stac.example.invalid/search?page=2", "method": "GET"}]}, page2])
-        api = api_search("https://stac.example.invalid", q, opener=fake)
-        check("a STAC API is asked by its item search, with the query in the body, and its next link followed",
-              coverage(api["items"])["ids"] == ["toy-2025-02", "toy-2025-03"] and fake.asked[0][0] == "POST"
-              and fake.asked[0][2]["collections"] == ["toy-gauges"] and fake.asked[1][0] == "GET")
-        away = Fake([{"features": [], "links": [{"rel": "next", "href": "https://elsewhere.invalid/search"}]}])
-        check("a next link that leaves the API's host is not followed", "leaves its own" in refused(api_search, "https://stac.example.invalid", q, away))
-        hops = {"another scheme": "http://stac.example.invalid/search?page=2", "another port": "https://stac.example.invalid:8443/search?page=2"}
-        check("A5-10: a next link to the same host by another scheme or port is not followed either (" + ", ".join(hops) + ")",
-              all("leaves its own scheme, host or port" in refused(api_search, "https://stac.example.invalid", q,
-                                                                 Fake([{"features": [], "links": [{"rel": "next", "href": h}]}, {"features": [], "links": []}])) for h in hops.values()))
-        same = SameOrigin(("https", "stac.example.invalid", None))
-        asked_at = urllib.request.Request("https://stac.example.invalid/search")
-        moved = {}
-        for label, where in (("another host", "https://elsewhere.invalid/x"), ("another scheme", "http://stac.example.invalid/x"),
-                             ("another port", "https://stac.example.invalid:9/x")):
-            try:
-                same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {}, where)
-                moved[label] = "followed"
-            except urllib.error.HTTPError as e:
-                moved[label] = "refused" if "is not followed" in str(e.msg) else "other"
-        check("A5-10: an HTTP redirect from the catalog to another host, scheme or port is not followed; one on its own origin is",
-              set(moved.values()) == {"refused"} and same.redirect_request(asked_at, io.BytesIO(b""), 302, "Found", {},
-                                                                          "https://stac.example.invalid/search?b=1") is not None)
         nest = tmp / "nested.parquet"  # A5-02: what the attack hid in a Parquet file, each where the top-level date column did not see it
         con = duck([tmp])
         con.execute(f"COPY (SELECT DATE '2024-06-01' AS day, [DATE '2025-03-01'] AS obs_list, {{'t': DATE '2025-05-01', 'v': 4242.4242}} AS reading, "
@@ -322,7 +273,7 @@ def selftest() -> int:
               + (f": wrong for {wrong7}" if wrong7 else ""), not wrong7 and seen7.get("INTERVAL") == "read" and seen7.get("VARIANT") in ("refused", "not written by this DuckDB"))
         geo7 = tmp / "geo7.parquet"
         con = duck([tmp])
-        con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, from_hex('{geojson_to_wkb({'type': 'Point', 'coordinates': [1.0, 2.0]}).hex()}') AS geometry) "
+        con.execute(f"COPY (SELECT DATE '2024-01-01' AS date, from_hex('{struct.pack('<BIdd', 1, 1, 1.0, 2.0).hex()}') AS geometry) "
                     f"TO {sql_text(str(geo7))} (FORMAT parquet, KV_METADATA {{geo: '{{\"version\": \"1.1.0\", \"primary_column\": \"geometry\", \"columns\": {{\"geometry\": {{\"encoding\": \"WKB\", \"geometry_types\": [\"Point\"]}}}}}}'}})")
         con.close()
         check("A7-07: bytes are let in only as a geometry the file's GeoParquet metadata names, each value a point or polygon in well-known binary",

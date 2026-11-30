@@ -9,9 +9,7 @@
 # because a newer definition is valid only under the tools it comes with; when the pull request changes tools/, the
 # comment says so in capitals, and CODEOWNERS makes that change one people review. Every tool runs with uv's --no-config, so a
 # uv.toml, a pyproject.toml's [tool.uv] or a .python-version the pull request adds chooses neither the validator's interpreter
-# nor its packages (A6-09); the comment names such a file in capitals. The validator fetches each vendored copy again from its
-# source at its pinned commit and compares it (A6-02): a copy that differs is invalid, and one whose source cannot be reached
-# leaves the definition not validated, which fails this check.
+# nor its packages (A6-09); the comment names such a file in capitals.
 name: factory check
 
 on:
@@ -62,10 +60,6 @@ jobs:
               fi
             done
             (cd head && uv run --no-config tools/check_factory.py --summary ../base/factory factory)
-            echo
-            echo "Each vendored copy, fetched again from its source at the commit its reference names and compared file by file (tools/extensions.py verify):"
-            echo
-            (cd head && uv run --no-config tools/extensions.py verify) | sed 's/^/    /'
             echo
             echo
             echo '```'

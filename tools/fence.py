@@ -100,7 +100,7 @@ KERNEL = "kernel"             # Landlock was applied and tried: the script could
 SCRATCH_ONLY = "scratch-only"  # no kernel fence on this machine: a scratch folder and a built environment, and no more
 MARKS = ("SF_INSIDE_A_LOOK", "SF_INSIDE_A_STEP")  # what the tools put in the environment of a script they run
 # a process above this one that is one of these is a script's keeper or the tool that runs one
-STARTERS = {"explore.py": ("look", "recheck", "session"), "sf.py": ("test", "rehearse", "open-held-out"), "fence.py": ("--inside",)}
+STARTERS = {"explore.py": ("look", "recheck"), "sf.py": ("test", "rehearse", "open-held-out"), "fence.py": ("--inside",)}
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/nix", "/sys/devices/system/cpu", "/sys/fs/cgroup",
                   "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/filesystems", "/proc/sys/kernel", "/proc/sys/vm",
                   "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/run/systemd/resolve")
@@ -892,7 +892,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     what the script could read and write. `kernel=None` uses the kernel fence when the machine has one; then a fence
     that cannot be applied or does not hold is an exit code of 120 to 123, `not_run` is true and the script did not
     run. With `inherit` the script prints straight to the caller's own output and nothing is captured. `on_start`, when
-    given, is called with the keeper's process id as soon as it is started (a notebook session uses it to end the server)."""
+    given, is called with the keeper's process id as soon as it is started."""
     use_kernel = bool(landlock()) if kernel is None else kernel
     for q in write:  # a script never gets to write where the tools run from
         for mine in (own_environment(), TOOLS):
@@ -992,8 +992,8 @@ SCRATCH_WRITES = ("work", "tmp", "cache", "home")  # what a script may write: th
 
 
 class Prepared:
-    """A script made ready to run in the fence, the one way the tools run one (a look and its recheck, a Jupyter notebook's
-    conversion, a notebook session, a plan's step): its interpreter prepared (`prepare_interpreter`, which raises Cannot),
+    """A script made ready to run in the fence, the one way the tools run one (a look and its recheck, a notebook's
+    export, a plan's step): its interpreter prepared (`prepare_interpreter`, which raises Cannot),
     its environment built (`minimal_environment`), what it may read and write listed; `run` starts it, as often as asked, in
     the same folder, fence and interpreter. Each place keeps its own checks before, its own inputs, and its own words after."""
 

@@ -34,9 +34,6 @@ must_never_see:
   - "path:record/*"
   - "path:!record/review/*"
   - "path:!record/*review*"
-  - "the acceptance set of blind cases, its seed, and anything a run of it wrote"
-  - "path:acceptance-cases/*"
-  - "path:*acceptance-seed*"
 reads:
   - "the request"
   - "the exploration or the study as files: the log, the receipts, the lead or the plan and the finding"

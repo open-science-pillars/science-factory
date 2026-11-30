@@ -1,7 +1,7 @@
 # The root of this factory's definition: a science factory, as code.
 #
 # The definition is this folder: this file, agents/, skills/, harnesses/,
-# runners/, scorers/, benchmarks/, automations/, templates/, checkers.yaml and
+# runners/, scorers/, templates/, checkers.yaml and
 # change-log.jsonl. `tools/check_factory.py` validates all of it (every key is
 # known, every name is a path, every reference resolves) and gives one of three
 # results: valid, invalid, or not validated, which is never a pass.
@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.41.0                           # the content of this definition; every change to it is in the change log
+version: 0.42.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -48,7 +48,6 @@ home:
   holds: {studies: "studies/", record_of_openings: "studies/openings.jsonl", change_log: "factory/change-log.jsonl"}
   shared_across_factories: ["the tools", "the curating agent's reading across factories", "where jobs run", "knowledge about data providers"]
   # audience: one-scientist                    # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when one person is named
-  # registry: the registry of openings this factory shares with others (tools/openings.py), a path from the repository's top; when it is named, the lock request, the opening and a proposal ask it without --registry
 
 # What an agent gets when its own file does not say otherwise. The model is a
 # concrete name, never a router and never `auto`: which model wrote a plan or a
@@ -80,7 +79,7 @@ procedure:
   people:        # for people
     scientist: asks in a request, in their own words; approves the plan at the lock with the steward (the difference that matters is theirs, and they approve the fresh data an agent proposed); receives the result first
     steward: locks the plan and the code with the scientist; signs knowledge; the only one who can sign a finding
-    every_act: "tiered by consequence. What opens or spends fresh data or signs a finding (the lock, the signature, the void of a failed opening) is a person's approval of a pull request an agent opened, verified with the platform below; with auto-merge the approval is the one gesture. The steers (the so what and its other answers) and the acceptance of drafts into the wiki are the person's word to the agent, which records it in their words, standing `told the agent`; a group that wants them as pull requests says `route: pull-request`. Everything before an act is the agent helping the person understand. Each request begins with the same layered summary (tools/common.py): what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, what you told the agent, a five-minute version, then the record. Typed, each act is practice"
+    every_act: "tiered by consequence. What opens or spends fresh data or signs a finding (the lock, the signature, the void of a failed opening) is a person's approval of a pull request an agent opened, verified with the platform below; with auto-merge the approval is the one gesture. The steers (the so what and its other answers) and the acceptance of drafts into the wiki are the person's word to the agent, which records it in their words, standing `told the agent`. Everything before an act is the agent helping the person understand. Each request begins with the same layered summary (tools/common.py): what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, what you told the agent, a five-minute version, then the record. Typed, each act is practice"
     maintainer: reviews and merges method changes
 
   agents:        # what each agent does, in a sentence. Each agent's file quotes its line word for word, and the validator fails when they differ.
@@ -93,7 +92,7 @@ procedure:
     held_out_data:
       rule: "nobody reads held-out measurements before the opening; only the access gate fetches them"
       held_by: "sf.py open-held-out (refuses data that arrived early; the run receipt must name the fetched data by checksum)"
-      not_held_by_the_tool: "public data can be read elsewhere, and where the opening runs does not change that (the opening workflow runs it on a fresh runner from a clean checkout of the merged lock, which keeps the machine the method was built on out of the opening, not the public data out of the agent's reach); until the analysis agent works where it has no route to the withheld values, the barrier is instruction and evidence"
+      not_held_by_the_tool: "public data can be read elsewhere, and where the opening runs does not change that (a fresh clone of the merged lock keeps the machine the method was built on out of the opening, not the public data out of the agent's reach); until the analysis agent works where it has no route to the withheld values, the barrier is instruction and evidence"
     fresh_data_chosen_from_metadata:
       rule: "the fresh data is proposed from metadata only, with its reasons in words, before any look; a random set aside is drawn by the tool, never chosen; people approve the choice at the lock"
       held_by: "tools/fresh_data.py (reads one STAC description of the data, and nothing that is not STAC, and refuses any field that is not metadata; a random set aside draws nothing when proposed, and the opening draws it once from the lock request's merge commit and the proposal's checksum; keeps a record of every proposal beside the studies); explore.py start (sets aside a proposal, all of it, and nothing typed beside it, and never a random one); sf.py request-lock (refuses a proposal not on the record byte for byte, a random set aside drawn when proposed, or a window outside a proposed period, and shows the proposal in words). docs/WHAT-IS-ENFORCED.md rows 1.8 and 1.9 are the statement"
@@ -104,10 +103,6 @@ procedure:
     shared_knowledge:
       rule: "agents write notes and may draft; the curating agent reads across studies; a steward signs"
       held_by: "note, curation-list and resolve, written once for sf.py and explore.py (a note is never deleted, and is drafted, linked or declined once); knowledge check-drafts (a draft carries no signature); a page is signed only by a person: a `verified` event in its front matter or a `Signed-by:` line in plain text, outside every code block, code span, comment and HTML element shown as code (docs/WHAT-IS-ENFORCED.md row 1.43)"
-    outcomes_and_improvement:
-      rule: "what a real opening showed never reaches a model judge or a proposal to change the factory: every scorer declares what it reads, and only scorers that read nothing written after an opening may feed improvement"
-      held_by: "tools/check_factory.py (refuses a judge that reads post-opening material, and the self-improvement flag on any scorer that does); tools/scorers.py (a judging packet holds the declared material and nothing else, each file by a checksum recorded before the opening)"
-      not_held_by_the_tool: "a person or an agent who reads a finding and then edits a prompt has crossed the same line by hand; nothing sees that"
 
   stages:        # the five stages, with the two acts by people, the learning and the close as steps of their own: nine in all
     - id: ask
@@ -166,8 +161,7 @@ procedure:
   # Held-out data opens on a lock verified at the opening only. A fourth standing, `told the agent`, belongs to the steers
   # and the knowledge acceptance below, and to nothing here.
   # Where the acts are carried and asked about, written once: the lock and the signature read all five fields when they
-  # are pull requests, and so do the so what and the knowledge acceptance when they are, and none of them names these
-  # fields itself. The acts' checksum in the change log is taken over the acts with these fields in them.
+  # are pull requests, and neither names these fields itself. The acts' checksum in the change log is taken over the acts with these fields in them.
   platform:
     harness: github                          # a folder in harnesses/: what carries the acts and records them afterwards; `local`, alone in this block, is local mode (harnesses/local/README.md)
     repository: example-org/example-studies  # a placeholder: owner/name of the repository on the platform where the studies live; the verification asks about it and no other
@@ -180,7 +174,6 @@ procedure:
       command: "tools/sf.py lock"
       route: pull-request                      # how a real study makes this act, on the platform above; `--local-practice` is the named exception
       opening_needs: verified                  # the held-out data is opened only on a lock the platform has confirmed
-      opening_without_verification: refused    # or allowed-with-a-reason: then, with no network, a person may type `open-held-out --people-not-verified REASON`, which is logged
       shows: [the question, the plan's rules and each criterion with its measured rate, "the proposal of the fresh data in words, the held-out block in words, and every change to it",
               "every figure the exploration's looks and the plan's tests and rehearsals drew, as a picture with its caption, bound by checksum",
               the known-answer tests and the receipts, the bound code by checksum, the definition by checksum and the models it declares,
@@ -200,24 +193,22 @@ procedure:
   # until someone who knows the field says why they matter, so no lead goes to a confirming study without a person's
   # answer. It steers the work and spends nothing: the person tells the agent in plain words, and the agent records their
   # words with the name it was given (`explore.py told-the-agent`), standing `told the agent`, which claims nothing more.
-  # It starts a confirming study's plan; the lock of that study is still the person's approval, verified. A group that
-  # wants it as a pull request says `route: pull-request`: the agent writes it up (`explore.py request-so-what`), the
-  # person approves, and only the platform's answer makes it verified. Typed, it is practice.
+  # It starts a confirming study's plan; the lock of that study is still the person's approval, verified. Typed, it is practice.
   so_what:
     who: [scientist]
     command: "tools/explore.py so-what"
-    route: told-the-agent                      # told-the-agent (the default); pull-request, on the platform above as the lock; or practice
+    route: told-the-agent                      # told-the-agent (the default), or practice
     answers: [worth-confirming, try-instead, not-interesting, needs-an-expert]
-    evidence: "told the agent: the person's words as the agent recorded them, with the name it was given and the lead by checksum. As a pull request: the merge commit of the approved pull request that carries the so-what request, and the approving reviews as the platform records them"
-    not_held_by_the_tool: "told the agent: who spoke, and that the words are theirs; the record says what the agent was told and by whom it says, and nothing checks it. As a pull request: that the approver is the right person to judge the lead; the platform says who approved, and whoever reads the name judges that"
+    evidence: "the person's words as the agent recorded them, with the name it was given and the lead by checksum"
+    not_held_by_the_tool: "who spoke, and that the words are theirs; the record says what the agent was told and by whom it says, and nothing checks it"
 
   # The steward's acceptance of drafted pages into the wiki: the steward's word to the agent (`knowledge.py told-the-agent`), as the
   # so what is, standing `told the agent`. Such a page is accepted, not signed: only a person's verified approval signs one, and
-  # nothing that opens data or signs a finding reads an accepted page as signed. `route: pull-request` makes it a pull request,
-  # carried as the signature is, whose verified approval signs the pages.
+  # nothing that opens data or signs a finding reads an accepted page as signed. A person signs a page by a pull request that
+  # adds their own `Signed-by:` line or `verified` event.
   knowledge_acceptance:
     who: [steward]
-    route: told-the-agent                      # told-the-agent (the default); pull-request; or practice
+    route: told-the-agent                      # told-the-agent (the default), or practice
 
   rules_for_people:      # for people: not checked by the tool here; each says what does hold it
     - "Tests are repeated freely. Held-out data is never reopened until it agrees (held by the openings allowed and the record of what has been opened)."
@@ -226,7 +217,7 @@ procedure:
     - "Nothing about a named data provider's product reaches a public place before the provider has seen it, where the provider asks for that (held by review and by the steward; no tool holds it)."
     - "Inconclusive is a result and is final for that data; the next chance is the next data held out."
 
-# What every script the tools run (a look, a notebook, a session's kernels, a plan's test, rehearsal or opening step, a recheck)
+# What every script the tools run (a look, a notebook, a plan's test, rehearsal or opening step, a recheck)
 # is started with, chosen here and never by the script, its header or its folder (tools/fence.py). uv finds this Python
 # among its own installs or the system's, the receipt records the interpreter by path and checksum, and a header asking
 # for another (`requires-python` it does not meet, a path, `[tool.uv]`) is refused. A script's packages come from this
@@ -235,10 +226,9 @@ scripts:
   python: "3.13"
   package_index: https://pypi.org/simple
 
-# The knowledge bases agents read before work (tools/knowledge.py, tools/wiki_server.py): this repository's own, read in place,
-# and any other base in the Open Knowledge Format, each by a reference in knowledge/<name>.yaml pinned to a commit and vendored
-# under vendor/knowledge/<name>/ (tools/extensions.py fetch), read-only. Every page is shown with the base it came from, its
-# commit and who signed it in that base. The lock binds the referenced bases with the definition and records the own one.
+# The knowledge base agents read before work (tools/knowledge.py, tools/wiki_server.py): this repository's own, read in place.
+# Every page is shown with the commit and who signed it. The lock records the base's checksum. Pages from another base come in
+# by a reviewed pull request that copies them.
 knowledge:
   own: openwiki
 
@@ -246,7 +236,7 @@ knowledge:
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`
 # names the environment variables it needs for credentials, never their values, which come from the environment only and
 # never sit in the definition. `tools`, where given, are the only tools of the server an agent may call. The Claude Code
-# harness renders each agent with its own servers only, and its per-call check refuses a tool of any other. The factory
+# harness renders each agent with its own servers only and denies it the factory server. The factory
 # checks the declaration; it cannot check what an outside server does with what it is given.
 mcp_servers:
   openwiki:
@@ -259,43 +249,14 @@ mcp_servers:
     for_people: true
 
 where_it_runs:   # for people: the study tool does not read this block. The tool runs every command on the machine it is
-                 # called on; the runners a job could be sent to are the files in runners/ and the job contract is compute/adapter.py.
+                 # called on; runners/local.yaml says so.
   default: local
   tests: local
-  opening_held_out_data: "by the opening workflow (harnesses/github/opening.workflow.yml): on a schedule and by hand, for each study whose lock was a merged pull request GitHub confirms now and whose fresh data has arrived (sf.py opening-ready: the new-data-release check, by dates and the release's catalog), it runs sf.py open-held-out once in a clean checkout of the protected branch under the platform's name, with the job's own token, commits the result and opens an issue that tells the person what came out (sf.py opening-report). It is a new caller of open-held-out, not a new opener: every check and refusal of that command holds. By hand, as before, from a fresh clone of the merged lock, and a system trial's in the workspace. Other runners an opening could be sent to (a cluster scheduler, MAAP beside the data) are a proposal, docs/proposals/runners-not-built.md"
-
-# The contract every runner keeps (compute/adapter.py is the contract and its
-# proof). Each file in runners/ fills in one table with exactly these twelve
-# keys; a cell is a mapping (how this runner does it) or the words "open
-# question". The validator fails a runner file whose table has other keys.
-runner_contract:
-  keys:
-    submit: "how a job spec becomes a job at this runner"
-    idempotency: "how the same key is the same job, how a different spec under a used key is refused, and what happens when a submit worked and its answer was lost"
-    status: "how queued, running, done, failed and cancelled are told apart, a job that died included"
-    exit: "where the job's own exit code comes from"
-    markers: "who writes `fetch.started`, and when; how the job's own markers come back"
-    collect: "how the declared outputs and the run log come back, and nothing else"
-    cancel: "how a job is stopped, and how the runner knows it is gone"
-    argv: "how the spec's argv, with its tokens, becomes the command that runs"
-    manifest: "who hashes the files the inputs manifest names, and what holds a job back when one differs"
-    resources: "which resources are honoured; any other is refused at submit"
-    clean_interpreter: "whether the interpreter and libraries are ones the method builder could not have changed"
-    blinds_the_method_builder: "whether running here keeps the withheld values from whoever built the method"
-  rules_for_every_runner:
-    - "A job is named by its idempotency key and its id is derived from the key, so the id is known before submit. The same key with the same spec is the same job and nothing runs twice; the same key with a different spec is refused."
-    - "A runner knows only its own jobs. The study log, not the runner, is what limits openings to one: it is to record the opening, with the job id, before the job is submitted, and close it when the job is collected. That wiring is not built."
-    - "The marker that decides whether an opening is used up is `fetch.started`, written by the runner before the job can reach the data, never by the method after it. A job that has the marker has used the opening up, however it ended. A job without it never started, and a person may void it."
-    - "The run log is evidence, not proof. It says what the runner observed and names what it only carried as declared. The receipt still names its inputs by hash, and the study tool still checks the locked plan and code."
-    - "Credentials live in the runner's own secret store and are given to the job that is the opening and to no other: never in a repository, a prompt, or an environment an agent works in. A job's environment is built from a short list plus the names its spec asks for, and those names are in the run log."
-    - "What a job wrote stays at the runner until a person removes it: the contract has no verb to delete a job. Where a data provider asks to see results first, each runner has to say how long that is before an opening is sent to it."
+  opening_held_out_data: "by hand, from a fresh clone of the merged lock (sf.py open-held-out, then sf.py opening-report to tell the person what came out), and a system trial's in the workspace."
 
 measure:         # how this factory is measured and changed
   scorecard: "the checks in scorers/ (the scorers of the deterministic kind), worked out from one study's log by `sf.py scorecard`; a check that cannot be judged yet says `pending`, and the overclaiming check says `warn` and never fails. The overclaiming check of leads is worked out by `explore.py`"
-  judges: "the judge scorers in scorers/: a model reads a packet of exactly the material the scorer declares, never anything written after an opening, and returns one label (tools/scorers.py). A first trial ran them as agents reading packets by hand; the Claude Code path has not run"
-  blind_test_of_the_system: "the suites in benchmarks/: sealed cases through every stage under two versions of the definition, compared by a rule stated in advance (tools/benchmark.py); `system_trial.py blind-test` is the same driver on one definition"
+  blind_test_of_the_system: "`methods/gain/system_trial.py blind-test`: sealed blind cases through every stage of the confirming way, unattended, counting wrong verdicts"
   improving_the_procedure:
     rule: "failed process checks and notes are grouped into proposals; every proposal is a pull request with its evidence linked; nothing is adopted automatically"
     change_log: "every adopted change is recorded with the problem it addresses, why, what it was predicted to do, what it did, and the setting it was tried in (sf.py log-change), so a later model or platform change can tell which changes to keep"
-    firewall: "only a scorer whose file says `selfImprovement: true` may feed a proposal, and the validator refuses that flag on any scorer that reads material written after an opening. Outcomes of real openings are counted and shown to people and feed the knowledge loop; they feed no judge and no proposal. The loop that would make proposals is not built"
-    later: "adopt a change only when what it gains outweighs what it breaks on a fixed set of studies and blind test cases that already pass: a pass on the acceptance set (benchmarks/acceptance), which no agent proposing changes may read"

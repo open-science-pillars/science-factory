@@ -30,12 +30,9 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 from pathlib import Path
 
 import yaml
@@ -284,10 +281,6 @@ def main() -> int:
              "What would make it unremarkable" in (x / "so-what" / "QUESTION-001.md").read_text()
              and "a person's answer" in tool("explore.py", "so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--read-lead", lead_read(),
                                               "--local-practice", expect=2))
-        step("this factory takes the so what as the person's word to the agent, so no pull request is written for it",
-             "told-the-agent" in tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "worth-confirming", "--in-words",
-                                      "Yes, test it.", "--read-lead", lead_read(), "--recommend", "merge", "--why", "They said so.", expect=2)
-             and not (x / "so-what-request").exists())
         person = "human:throwaway-placeholder"  # nobody: a name for a scratch folder, typed here and nowhere that is kept
         step("typed at a command line, a person's so what is refused unless it says it is practice: it is their word to the agent",
              "--local-practice" in tool("explore.py", "so-what", *E, "--by", person, "--answer", "worth-confirming", "--read-lead", lead_read(), expect=2))
@@ -403,20 +396,6 @@ def main() -> int:
              json.loads(tool("sf.py", "status", "--study", study, answer=True))["stage"] in ("plan", "test")
              and not any(json.loads(ln)["kind"] in ("lock.recorded", "signature.recorded") for ln in (study / "study-log.jsonl").read_text().splitlines()))
 
-        # measuring the work: a judge reads a packet of exactly what its scorer declares, and no model is asked here
-        packet = work / "judging" / "review-finds-holes"
-        said = tool("scorers.py", "packet", "--scorer", "review-finds-holes", "--exploration", x, "--out", packet)
-        listed = json.loads((packet / "packet.json").read_text())
-        step("a judging packet for the review of the lead holds the exploration's log up to the hand-over, the lead and the review, and says what it left out",
-             {m["kind"] for m in listed["material"]} == {"exploration-log", "lead", "review-before-opening"} and (packet / "JUDGE.md").is_file()
-             and any("after the hand-over" in q["why"] for q in listed["left_out"]) and "note.resolved" not in (packet / "material" / "exploration-log" / "exploration-log.jsonl").read_text())
-        verdict = work / "judging" / "verdict.yaml"
-        verdict.write_text("label: checked\nreasoning: Written by the example's script to show the refusal; no judge read the packet.\n")
-        step("a verdict under a model the scorer does not declare is refused, so nothing is recorded: no judge has judged this run",
-             "is not this scorer's" in tool("scorers.py", "record", "--packet", packet, "--verdict", verdict, "--by", "agent:judge-a", expect=2)
-             and not (x / "judgements.jsonl").exists() and not (packet.parent / "judgements.jsonl").exists()
-             and "`verdict.yaml`" in (packet / "JUDGE.md").read_text())
-
         # the confirming loop, as far as a tool can take it: a study through its tests, stopping before the lock
         trial = studies / "STUDY-B"
         trial.mkdir()
@@ -451,16 +430,6 @@ def main() -> int:
              and set(trial_status["models"]["declared_by_the_definition"]) == {"analysis", "coordinating", "curating", "review"}
              and trial_status["models"]["recorded_in_the_log"] == {coordinator: [MODEL], me: [MODEL]}
              and len(trial_status["models"]["remarks"]) == 2)
-        plan_packet = work / "judging" / "plan-is-clear"
-        tool("scorers.py", "packet", "--scorer", "plan-is-clear", "--study", trial, "--out", plan_packet)
-        step("a judging packet for the plan holds the plan, the receipts of its tests and the method's code, names no place outside itself, "
-             "and nothing was opened to make it",
-             {m["kind"] for m in json.loads((plan_packet / "packet.json").read_text())["material"]} == {"plan", "known-answer-tests", "code"}
-             and str(work) not in (plan_packet / "packet.json").read_text() and str(ROOT) not in (plan_packet / "packet.json").read_text()
-             and not json.loads((plan_packet / "packet.json").read_text())["run"]["held_out_data_opened"])
-        step("the design set of blind cases can be listed, and the acceptance set gives nothing without its keeper's seed",
-             "the idea is false" in tool("benchmark.py", "cases", "--suite", ROOT / "factory" / "benchmarks" / "built-in-gain")
-             and "never invents one" in tool("benchmark.py", "cases", "--suite", ROOT / "factory" / "benchmarks" / "acceptance", expect=2))
         step("with its tests and its rehearsal passed the study stands at the lock, which is a person's act: no tool and no agent takes it further",
              trial_status["stage"] == "lock" and "PASS" not in tool("sf.py", "lock", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
              and not any(json.loads(ln)["kind"] in ("lock.recorded", "held-out.opened", "signature.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
@@ -578,7 +547,7 @@ def main() -> int:
              and "Definition 99.0.0: the review agent reads the request first." in body.read_text() and "**valid**" in body.read_text()
              and "check-factory: VALID" in ran(["uv", "run", str(here_tools / "check_factory.py")], answer=True))
 
-        # Data described as STAC, a Parquet look inside the fence, and the shared registry of openings: a synthetic gauge
+        # Data described as STAC, and a Parquet look inside the fence: a synthetic gauge
         # record in two Parquet files, 2024 to explore and 2025 kept unopened, in a folder the exploration is not given
         gauge, held = work / "gauge-data", work / "gauge-held"
         gauge.mkdir()
@@ -590,18 +559,17 @@ def main() -> int:
                     "--stac", work / "gauge-stac")
         item = json.loads((work / "gauge-stac" / "items" / "2025.json").read_text())
         step("the data is described as STAC from its date and position columns only: a Collection, one Item for each file with its start "
-             "and end, its place, and its file by checksum and size, validated against the schemas shipped with pystac",
-             "STAC description written" in said and "no schema was fetched" in said and item["geometry"]["type"] == "Point"
+             "and end, its place, and its file by checksum and size",
+             "STAC description written" in said and item["geometry"]["type"] == "Point"
              and item["properties"]["start_datetime"] == "2025-01-01T00:00:00Z"
              and item["assets"]["data"]["file:checksum"] == "1220" + hashlib.sha256((held / "2025.parquet").read_bytes()).hexdigest()
              and "stage" not in (work / "gauge-stac" / "items" / "2025.json").read_text())
-        tool("openings.py", "init", "--registry", work / "registry")
         xg = work / "explorations" / "EXPLORATION-G"
         said = tool("fresh_data.py", "propose", "--metadata", work / "gauge-stac" / "collection.json", "--kind", "later-period", "--from", "2025-01-01",
                     "--what", "the whole of 2025 at the gauge", "--why", "only 2024 has been looked at", "--unfair", "a new gauge datum in 2025",
-                    "--by", me, "--studies", studies, "--registry", work / "registry", "--out", xg / "fresh-data.yaml")
-        step("the fresh data is proposed as a STAC query, its Item bound by ID and checksum, after asking the shared registry of openings",
-             "As a STAC query" in said and "2025 (" in said and "records no opening" in (xg / "fresh-data.yaml").read_text())
+                    "--by", me, "--studies", studies, "--out", xg / "fresh-data.yaml")
+        step("the fresh data is proposed as a STAC query, its Item bound by ID and checksum",
+             "As a STAC query" in said and "2025 (" in said)
         tool("explore.py", "start", "--exploration", xg, "--id", "EXPLORATION-G", "--by", me, "--question", "How fast does the gauge rise?",
              "--request", request, "--working", "2024 at the gauge", "--working-data", gauge,
              "--fresh-data", xg / "fresh-data.yaml")
@@ -618,7 +586,7 @@ def main() -> int:
              "the file of the set-aside Item 2025" in tool("explore.py", "look", "--exploration", xg, "--by", me, "--why", "2025",
                                                            "--", "uv", "run", "looks/duck_slope.py", "looks/copy.parquet", expect=2))
         (xg / "looks" / "copy.parquet").unlink()
-        # A marimo notebook as a look; then a short session on it, ended as a person would end it. (Its page is not exported here:
+        # A marimo notebook as a look. (Its page is not exported here:
         # marimo runs an export's cells in a child process, where DuckDB cannot start inside the kernel fence. The self-test
         # of tools/explore.py exports the page of a notebook that does not use DuckDB.)
         shutil.copyfile(HERE / "looks" / "gauge_nb.py", xg / "looks" / "gauge_nb.py")
@@ -627,41 +595,6 @@ def main() -> int:
         receipt = json.loads((xg / "receipts" / "LOOK-002.json").read_text())
         step("a marimo notebook is a look: it runs in the fence top to bottom as a script, with DuckDB over the Parquet working data, and "
              "prints the slope", "slope of the stage per day: 0.0100" in said and receipt["ran_in"]["notebook"]["kind"] == "marimo")
-        session = subprocess.Popen(["uv", "run", str(ROOT / "tools" / "explore.py"), "session", "--exploration", str(xg), "--by", person,
-                                    "--notebook", "looks/gauge_nb.py", "--data", str(gauge / "2024.parquet"), "--idle-minutes", "5"],
-                                   cwd=ROOT, env=QUIET_ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        told = []
-        threading.Thread(target=lambda: [told.append(line) for line in session.stdout], daemon=True).start()
-        try:
-            for _ in range(600):
-                folder = re.search(r"Its folder is (\S+)\.\n", "".join(told))
-                if folder or session.poll() is not None:
-                    break
-                time.sleep(0.25)
-            if folder:  # an editor saves the notebook once, as a person working in the browser would
-                nb = Path(folder.group(1)) / "looks" / "gauge_nb.py"
-                nb.write_text(nb.read_text().replace('print(f"slope of the stage per day: {slope:.4f} from {n} days")',
-                                                      'print(f"slope of the stage per day: {slope:.4f} from {n} days, in metres")'))
-                for _ in range(80):
-                    if '"session.saved"' in (xg / "exploration-log.jsonl").read_text():
-                        break
-                    time.sleep(0.25)
-            session.send_signal(signal.SIGTERM)  # Ctrl-C, for a script
-            session.wait(90)
-        finally:
-            if session.poll() is None:
-                session.kill()
-        kinds = [json.loads(line)["kind"] for line in (xg / "exploration-log.jsonl").read_text().splitlines()]
-        step("a notebook session opens marimo's editor inside the fence on the declared Parquet file, and the log holds its start, the "
-             "one saved version and its end", session.returncode == 0 and kinds[-3:] == ["session.started", "session.saved", "session.ended"]
-             and (xg / "sessions" / "SESSION-001" / "v001.py").is_file() and "in metres" in (xg / "looks" / "gauge_nb.py").read_text())
-        said = tool("explore.py", "look", "--exploration", xg, "--by", me, "--why", "the session's final notebook, run once as a look",
-                    "--", "uv", "run", "looks/gauge_nb.py", gauge / "2024.parquet")
-        status = json.loads(tool("explore.py", "status", "--exploration", xg, answer=True))
-        step("nothing a session showed is quotable until its final notebook runs as a look; status says which look did",
-             "from 365 days, in metres" in said and status["sessions"][0]["run_as_a_look"] == "LOOK-003" and "never a cell run" in status["sessions_say"])
-        step("the registry answers in plain words, as the lock request and the opening will ask it",
-             "records no opening of these Items" in tool("openings.py", "check", "--registry", work / "registry", "--proposal", xg / "fresh-data.yaml"))
 
         # What the workspace did, counted: a report in Markdown and as one page of HTML
         tool("report.py", "--workspace", work, "--out", work / "report.md", "--html", work / "report.html")
@@ -697,14 +630,12 @@ def main() -> int:
   studies/openings.jsonl        the record of what has been set aside and opened, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice lock (tools/waiting.py), in plain words
-  judging/                      two judging packets (JUDGE.md, packet.json, material/): what a model judge would be given
-                                to judge the review of the lead and the clarity of the plan; no model was asked
   report.md, report.html        what the workspace did, counted by tools/report.py: by stage and outcome, time, models
   update-pair/                  a throwaway science factory and a study repository copied from it, pinned, then updated on
                                 a branch by tools/factory_update.py; PULL_REQUEST.md is the description it wrote
-  gauge-stac/, registry/        a STAC description of a synthetic gauge record (Parquet), and a shared registry of openings
+  gauge-stac/                   a STAC description of a synthetic gauge record (Parquet)
   explorations/EXPLORATION-G/   an exploration set aside from that description, with a DuckDB look over Parquet, a marimo
-                                notebook look with its page in figures/, and a notebook session's saved version in sessions/
+                                notebook look with its page in figures/
   data/, request.md             the synthetic record and the request the exploration began with""")
     print(f"stand-alone example: PASS ({len(steps)} of {len(steps)} steps)")
     return 0

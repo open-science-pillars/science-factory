@@ -5,7 +5,7 @@
 # checksum listed here, and it runs those bytes and no others. A file that is not listed is refused and not run.
 #
 # To take a new version of a checker: read it, then add its checksum here in a change that is reviewed like any
-# other change to the factory's files. No role may write this file (the per-call check keeps every role out of
+# other change to the factory's files. No role may write this file (every rendered agent is denied an Edit of
 # factory/), and an entry is never added to make a failing queue pass.
 #
 # The one entry below is an example and is used only by the optional demo (examples/baton-rouge): the checker

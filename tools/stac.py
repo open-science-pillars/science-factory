@@ -1,30 +1,27 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml", "pystac[validation]", "duckdb"]
+# dependencies = ["pyyaml", "duckdb"]
 # ///
-"""stac: data described as STAC, for the fresh-data tool, the fence and the registry of openings.
+"""stac: data described as STAC, for the fresh-data tool and the fence.
 
 STAC (the SpatioTemporal Asset Catalog, an OGC Community Standard, core
 1.1.0) describes data as Items grouped in Collections. Here a description is
 static: JSON files (a Collection, and its Items as files or as one NDJSON
-file) that live in git and read in a pull request's diff, or a
-stac-geoparquet file. Each asset of an Item carries its checksum and size
+file) that live in git and read in a pull request's diff. Each asset of an Item carries its checksum and size
 (the File Info extension, `file:checksum` as a sha2-256 multihash, and
-`file:size`). This file reads such descriptions, writes them, validates
-them against the STAC JSON schemas that ship inside the pystac package (no
-schema is fetched: one that is not there is said to be not validated),
+`file:size`). This file reads such descriptions, writes them, checks that
+what it wrote reads back as a description the proposing step accepts,
 queries them (a collection, a time after a cut-off or inside a window, a
-bounding box), asks a STAC API's item search where one is named, and reads
-the date column of a Parquet file for the fence. It runs no language model.
+bounding box), and reads the date column of a Parquet file for the fence.
+Nothing here goes to the network: a live STAC API and the stac-geoparquet
+index were removed at definition 0.42.0. It runs no language model.
 
 DuckDB is the engine, never a store: it runs in this process, with its
 extensions neither loaded nor installed on demand and with no file outside
 the folders a query names (`enable_external_access` off, the folders
-allowed one by one, the configuration locked). It reads stac-geoparquet,
-NDJSON and Parquet working data, and writes a stac-geoparquet index that is
-generated from the JSON, checksummed beside it, rebuilt at will and never
-the record.
+allowed one by one, the configuration locked). It reads Parquet working
+data for the fence.
 
 Fields of this factory, beside the STAC fields: on a Collection,
 `sf:subject` (what the data is about, as key and value) and `sf:releases`
@@ -33,10 +30,9 @@ Fields of this factory, beside the STAC fields: on a Collection,
 `sf:release`. They are plain additional fields, not a STAC extension with a
 schema of its own.
 
-A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. Validation runs inside
-`fresh_data.py describe` and `hub.py findings check`, a search inside a proposal and the opening, and the two indexes
-that matter have their own commands (`openings.py index`, `hub.py findings index`). Its commands `validate`, `search`
-and `index`, which nothing used, were removed at definition 0.27.0.
+A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. A description is written
+by `fresh_data.py describe`, and searched inside a proposal. Validation against the STAC JSON schemas shipped in
+pystac was removed at definition 0.42.0.
 
 Usage: stac.py selftest
 """
@@ -52,16 +48,13 @@ import argparse  # noqa: E402
 import contextlib  # noqa: E402
 import datetime as dt  # noqa: E402
 import hashlib  # noqa: E402
-import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
 import struct  # noqa: E402
 import tempfile  # noqa: E402
-import urllib.error  # noqa: E402
 import urllib.parse  # noqa: E402
-import urllib.request  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 if "sf" in sys.modules and hasattr(sys.modules["sf"], "Refused"):
@@ -128,7 +121,7 @@ def duck(allowed: list):
     try:
         import duckdb
     except ImportError:
-        raise Refused("DuckDB is not installed in this tool's environment, so a Parquet file or a stac-geoparquet description cannot "
+        raise Refused("DuckDB is not installed in this tool's environment, so a Parquet file cannot "
                       "be read here; nothing was read")
     con = duckdb.connect(config={"autoload_known_extensions": False, "autoinstall_known_extensions": False,
                                  "allow_community_extensions": False, "allow_unsigned_extensions": False})
@@ -164,16 +157,15 @@ def _local(base: Path, href: str) -> Path:
     if re.match(r"^[a-z][a-z0-9+.-]*://", h, re.I):
         if h.lower().startswith("file://"):
             return Path(urllib.parse.urlparse(h).path)
-        raise Refused(f"the catalog links to {h}: a static description read here is local, and an address on the network is asked only "
-                      "as a STAC API (`--catalog https://...`), never followed from a file")
+        raise Refused(f"the catalog links to {h}: a static description read here is local, and an address on the network is never "
+                      "followed from a file")
     return Path(os.path.normpath(base.parent / urllib.parse.unquote(h)))
 
 
 def read_description(path, collection: str | None = None) -> dict:
     """A static STAC description: {"collection": the Collection or None, "items": [Item], "kind", "sha256", "files"}.
     `path` is a Collection's JSON (its Items linked as files with rel `item`, or as one NDJSON file with rel `items`), a
-    Catalog's JSON (its one Collection, or the one named), a file of Items as NDJSON, a FeatureCollection, or a
-    stac-geoparquet file. The checksum is of every byte read, in the order read."""
+    Catalog's JSON (its one Collection, or the one named), a file of Items as NDJSON, or a FeatureCollection. The checksum is of every byte read, in the order read."""
     p = Path(os.path.abspath(path))
     if not p.is_file():
         raise Refused(f"{path} names no file of a STAC description")
@@ -182,10 +174,6 @@ def read_description(path, collection: str | None = None) -> dict:
     def took(f: Path, raw: bytes) -> None:
         digest.update(f.name.encode() + b"\0" + raw + b"\0")
         files.append(str(f))
-    if p.suffix.lower() == ".parquet":
-        items = read_geoparquet(p)
-        took(p, p.read_bytes())
-        return {"collection": None, "items": items, "kind": "geoparquet", "sha256": digest.hexdigest(), "files": files}
     if p.suffix.lower() in (".ndjson", ".jsonl"):
         raw = p.read_bytes()
         took(p, raw)
@@ -207,7 +195,7 @@ def read_description(path, collection: str | None = None) -> dict:
         p, obj, raw = found[0]
         took(p, raw)
     if not isinstance(obj, dict) or obj.get("type") != "Collection":
-        raise Refused(f"{p.name} is not a STAC Collection, Catalog, FeatureCollection, NDJSON of Items or stac-geoparquet file")
+        raise Refused(f"{p.name} is not a STAC Collection, Catalog, FeatureCollection, or NDJSON of Items")
     items = []
     for ln in obj.get("links") or []:
         if not isinstance(ln, dict):
@@ -236,46 +224,6 @@ def ndjson_items(raw: bytes, where: Path) -> list:
             except ValueError:
                 raise Refused(f"line {n} of {where.name} is not JSON: an NDJSON file of Items holds one Item on each line")
     return out
-
-
-def read_geoparquet(p: Path) -> list:
-    """The Items of a stac-geoparquet file, read with DuckDB in this process: the STAC columns are put back as an Item
-    (`properties` from the other columns, the geometry from its well-known binary)."""
-    con = duck([p])
-    try:
-        cur = con.execute("SELECT * FROM read_parquet(?)", [str(p.resolve())])
-        names = [d[0] for d in cur.description]
-        rows = cur.fetchall()
-    except Exception as e:  # noqa: BLE001  DuckDB's own errors are many kinds
-        raise Refused(f"{p.name} could not be read as stac-geoparquet ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
-    finally:
-        con.close()
-    top = {"type", "stac_version", "stac_extensions", "id", "geometry", "bbox", "links", "assets", "collection"}
-    items = []
-    for row in rows:
-        r = dict(zip(names, row))
-        it = {k: r[k] for k in top if k in r and r[k] is not None}
-        geom = r.get("geometry")
-        it["geometry"] = wkb_to_geojson(geom) if isinstance(geom, (bytes, bytearray, memoryview)) else geom
-        b = r.get("bbox")
-        if isinstance(b, dict):
-            it["bbox"] = [b.get("xmin"), b.get("ymin"), b.get("xmax"), b.get("ymax")]
-        props = {k: v for k, v in r.items() if k not in top and v is not None}
-        for k, v in list(props.items()):
-            if isinstance(v, (dt.datetime, dt.date)):
-                props[k] = (v.astimezone(dt.timezone.utc) if isinstance(v, dt.datetime) and v.tzinfo else v).strftime("%Y-%m-%dT%H:%M:%SZ") \
-                    if isinstance(v, dt.datetime) else v.isoformat()
-        props.setdefault("datetime", None)
-        it["properties"] = props
-        if isinstance(it.get("assets"), str):
-            it["assets"] = json.loads(it["assets"])
-        if isinstance(it.get("links"), str):
-            it["links"] = json.loads(it["links"])
-        it["assets"] = {k: {kk: vv for kk, vv in (v or {}).items() if vv is not None} for k, v in (it.get("assets") or {}).items() if v}
-        it["links"] = [{kk: vv for kk, vv in ln.items() if vv is not None} for ln in it.get("links") or [] if isinstance(ln, dict)]
-        it.setdefault("type", "Feature")
-        items.append(it)
-    return items
 
 
 # ---- what an Item says ----------------------------------------------------------------------------------------
@@ -423,102 +371,15 @@ def matches(it: dict, q: dict) -> bool:
     return bbox_meets(item_bbox(it), q.get("bbox")) if q.get("bbox") else True
 
 
-def search(catalog: str, q: dict, opener=None) -> dict:
-    """The Items a catalog lists that match a query: {"items", "asked", "how"}. A local catalog (a static description, NDJSON or
-    stac-geoparquet) is read here; NDJSON and stac-geoparquet are filtered with DuckDB. An address (http or https) is a STAC
-    API, asked by its item search (POST /search, following `next` links) and nothing else."""
-    if re.match(r"^https?://", str(catalog), re.I):
-        return api_search(str(catalog), q, opener)
+def search(catalog: str, q: dict) -> dict:
+    """The Items a static description on this machine lists that match a query: {"items", "asked", "how"}."""
+    if re.match(r"^[a-z][a-z0-9+.-]*://", str(catalog), re.I) and not str(catalog).lower().startswith("file://"):
+        raise Refused(f"{catalog} is an address: a STAC description is read here from files on this machine, and no STAC API is asked")
     p = Path(os.path.abspath(catalog))
-    if p.suffix.lower() in (".ndjson", ".jsonl", ".parquet") and p.is_file():
-        return {"items": duck_search(p, q), "asked": str(p), "how": f"the {p.suffix[1:]} description, filtered with DuckDB in this process"}
     desc = read_description(p, (q.get("collections") or [None])[0])
     cid = (desc.get("collection") or {}).get("id")
     got = [it for it in desc["items"] if matches(it, {**q, "_collection": it.get("collection") or cid})]
     return {"items": got, "asked": str(p), "how": "the static description, read file by file"}
-
-
-def duck_search(p: Path, q: dict) -> list:
-    """Filter a large description with DuckDB: the time and the collection in SQL, the box in Python on what is left."""
-    a, b = interval_of(q)
-    if p.suffix.lower() == ".parquet":
-        rows = [it for it in read_geoparquet(p)]
-        return [it for it in rows if matches(it, q)]
-    con = duck([p])
-    try:  # the path, the dates and the collections are parameters: nothing from a query or a file enters the query's text
-        src = "read_json(?, format='newline_delimited', records=false, columns={'json': 'JSON'})"
-        where, params = [], [str(p.resolve())]
-        start = "coalesce(json->>'$.properties.start_datetime', json->>'$.properties.datetime')"
-        end = "coalesce(json->>'$.properties.end_datetime', json->>'$.properties.datetime')"
-        if a:
-            where.append(f"substr({end}, 1, 10) >= ?")
-            params.append(a.isoformat())
-        if b:
-            where.append(f"substr({start}, 1, 10) <= ?")
-            params.append(b.isoformat())
-        if q.get("collections"):
-            where.append("json->>'$.collection' IN (" + ", ".join("?" for _c in q["collections"]) + ")")
-            params += [str(c) for c in q["collections"]]
-        sql = f"SELECT json FROM {src}" + (" WHERE " + " AND ".join(where) if where else "")
-        rows = [json.loads(r[0]) for r in con.execute(sql, params).fetchall()]
-    except Exception as e:  # noqa: BLE001
-        raise Refused(f"{p.name} could not be queried as NDJSON of Items ({type(e).__name__}: {str(e).splitlines()[0][:200]})")
-    finally:
-        con.close()
-    return [it for it in rows if matches(it, q)]
-
-
-class SameOrigin(urllib.request.HTTPRedirectHandler):
-    """A redirect is followed only to the same scheme, host and port the catalog was asked at (A5-10)."""
-
-    def __init__(self, origin: tuple):
-        super().__init__()
-        self.origin = origin
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        there = urllib.parse.urlparse(urllib.parse.urljoin(req.full_url, newurl))
-        if (there.scheme.lower(), (there.hostname or "").lower(), there.port) != self.origin:
-            raise urllib.error.HTTPError(req.full_url, code, f"a redirect to {there.scheme}://{there.hostname} is not followed: it leaves "
-                                         "the catalog's own scheme, host and port", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def api_search(url: str, q: dict, opener=None, pages: int = 50) -> dict:
-    """A STAC API's item search, asked with POST and its `next` links followed (at most `pages`). Only the search is asked;
-    nothing it returns is run or followed elsewhere."""
-    base = url.rstrip("/")
-    target = base if base.endswith("/search") else base + "/search"
-    body = {"collections": q.get("collections"), "datetime": q.get("datetime"), "limit": 100}
-    if q.get("bbox"):
-        body["bbox"] = q["bbox"]
-    home = urllib.parse.urlparse(target)
-    host = home.hostname or ""
-    origin = (home.scheme.lower(), host.lower(), home.port)
-    if opener is None:
-        opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if host in ("127.0.0.1", "localhost", "::1") else []),
-                                             SameOrigin(origin))
-    items, asked = [], []
-    method, data = "POST", body
-    for _ in range(pages):
-        req = urllib.request.Request(target, data=json.dumps(data).encode() if method == "POST" else None, method=method,
-                                     headers={"Content-Type": "application/json", "Accept": "application/geo+json"})
-        asked.append(f"{method} {target}")
-        try:
-            with opener.open(req, timeout=60) as r:
-                page = json.loads(r.read().decode())
-        except (OSError, ValueError) as e:
-            raise Refused(f"the STAC API at {url} could not be asked ({type(e).__name__}: {str(e)[:200]}): nothing is known about what it "
-                          "holds, so nothing is said to be published")
-        items += [f for f in page.get("features") or [] if isinstance(f, dict)]
-        nxt = next((ln for ln in page.get("links") or [] if isinstance(ln, dict) and ln.get("rel") == "next"), None)
-        if not nxt:
-            break
-        there = urllib.parse.urlparse(str(nxt.get("href")))
-        if (there.scheme.lower(), (there.hostname or "").lower(), there.port) != origin:
-            raise Refused("the STAC API's `next` link leaves its own scheme, host or port; it is not followed")
-        target, method = str(nxt["href"]), str(nxt.get("method") or "GET").upper()
-        data = nxt.get("body") if nxt.get("merge") is False else {**data, **(nxt.get("body") or {})}
-    return {"items": [it for it in items if matches(it, q)], "asked": asked, "how": "a STAC API's item search"}
 
 
 def coverage(items: list) -> dict:
@@ -557,10 +418,10 @@ def make_item(item_id: str, collection: str, first: dt.date, last: dt.date, asse
     return it
 
 
-def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool | None = None, validate: bool = True) -> dict:
+def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool | None = None) -> dict:
     """Write a static description: collection.json, and the Items as items/<id>.json or as items.ndjson. Each Item links to its
-    collection and the root; the Collection links to each Item file, or to the NDJSON file with rel `items`. Validated before
-    anything is written. Returns {"collection", "items", "ndjson", "validated"}."""
+    collection and the root; the Collection links to each Item file, or to the NDJSON file with rel `items`. Returns
+    {"collection", "items", "ndjson", "sha256"}."""
     out_dir = Path(os.path.abspath(out_dir))
     if out_dir.exists() and any(out_dir.iterdir()):
         raise Refused(f"{out_dir} already holds files: a description is written into a new folder and never over one")
@@ -576,9 +437,6 @@ def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool
                              "title": "the Items, one on each line (NDJSON is not a form of STAC core)"})
     else:
         col["links"] += [{"rel": "item", "href": f"./items/{it['id']}.json", "type": "application/geo+json"} for it in items]
-    found = validate_objects([col] + items) if validate else {"problems": [], "how": "not validated (asked not to, by a self-test that only reads)"}
-    if found["problems"]:
-        raise Refused("the description is not valid STAC, and nothing was written: " + "; ".join(found["problems"][:4]))
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "collection.json").write_text(json.dumps(col, indent=1) + "\n")
     if many:
@@ -590,7 +448,7 @@ def write_description(out_dir: Path, collection: dict, items: list, ndjson: bool
         for it in items:
             (out_dir / "items" / f"{it['id']}.json").write_text(json.dumps(it, indent=1) + "\n")
     back = read_description(out_dir / "collection.json")
-    return {"collection": out_dir / "collection.json", "items": len(back["items"]), "ndjson": many, "validated": found["how"],
+    return {"collection": out_dir / "collection.json", "items": len(back["items"]), "ndjson": many,
             "sha256": back["sha256"]}
 
 
@@ -601,71 +459,7 @@ def rebase_assets(items: list, from_dir: Path, to_dir: Path) -> None:
             a["href"] = os.path.relpath(Path(os.path.normpath(from_dir / a["href"])), to_dir)
 
 
-# ---- validation, with the schemas pystac ships and nothing fetched -------------------------------------------------------
-def validate_objects(objs: list) -> dict:
-    """Validate STAC objects (Catalogs, Collections, Items as dicts) against the STAC 1.1.0 JSON schemas and the File Info
-    v2.1.0 schema shipped inside the pystac package, and read each with pystac. No schema is fetched: one that is not shipped
-    there makes the object `not validated`, and that is said. {"problems", "how"}."""
-    try:
-        import importlib.resources
-        import jsonschema
-        import pystac
-        import referencing
-        from pystac.validation.local_validator import get_local_schema_cache
-    except ImportError as e:
-        return {"problems": [f"not validated: the validation packages are not installed here ({e.name})"], "how": None}
-    store = dict(get_local_schema_cache())
-    ext = importlib.resources.files("pystac.extensions") / "json-schema" / "file" / "v2.1.0.json"
-    store[FILE_EXT] = json.loads(ext.read_text())
-
-    def retrieve(uri):
-        key = uri.rstrip("#")
-        if key in store:
-            return referencing.Resource.from_contents(store[key], default_specification=referencing.jsonschema.DRAFT7)
-        raise referencing.exceptions.NoSuchResource(ref=uri)
-    registry = referencing.Registry(retrieve=retrieve)
-    problems = []
-    for o in objs:
-        kind = {"Feature": "item", "Collection": "collection", "Catalog": "catalog"}.get(o.get("type"))
-        if kind is None:
-            problems.append(f"`{o.get('id')}` is not a STAC Item, Collection or Catalog")
-            continue
-        core = f"https://schemas.stacspec.org/v{STAC_VERSION}/{kind}-spec/json-schema/{kind}.json"
-        for uri in [core] + list(o.get("stac_extensions") or []):
-            if uri.rstrip("#") not in store:
-                problems.append(f"not validated: `{o.get('id')}` names the schema {uri}, which pystac does not ship and is not fetched here")
-                continue
-            v = jsonschema.Draft7Validator(store[uri.rstrip("#")], registry=registry)
-            try:
-                errs = sorted(v.iter_errors(o), key=lambda e: list(e.path))
-            except referencing.exceptions.Unresolvable as e:
-                problems.append(f"not validated: `{o.get('id')}`: a schema refers to {e}, which is not shipped and is not fetched")
-                continue
-            problems += [f"`{o.get('id')}` against {uri.rsplit('/', 3)[-3]}: {e.message[:200]}" for e in errs[:3]]
-        try:
-            {"item": pystac.Item, "collection": pystac.Collection, "catalog": pystac.Catalog}[kind].from_dict(json.loads(json.dumps(o)), migrate=False)
-        except Exception as e:  # noqa: BLE001  pystac's errors are many kinds
-            problems.append(f"`{o.get('id')}` is not read by pystac: {type(e).__name__}: {str(e)[:200]}")
-    return {"problems": problems, "how": f"the STAC {STAC_VERSION} and File Info v2.1.0 JSON schemas shipped in pystac {pystac.__version__}, "
-                                         "and pystac's own reading; no schema was fetched"}
-
-
-# ---- well-known binary, for the generated stac-geoparquet index -------------------------------------------------------
-def geojson_to_wkb(g) -> bytes | None:
-    if not g:
-        return None
-    t = g.get("type")
-    if t == "Point":
-        return struct.pack("<BIdd", 1, 1, *map(float, g["coordinates"][:2]))
-    if t == "Polygon":
-        rings = g["coordinates"]
-        out = struct.pack("<BII", 1, 3, len(rings))
-        for ring in rings:
-            out += struct.pack("<I", len(ring)) + b"".join(struct.pack("<dd", float(x), float(y)) for x, y, *_ in ring)
-        return out
-    raise Refused(f"a geometry of type {t} is not written into the index here (a point or a polygon is)")
-
-
+# ---- well-known binary, for the fence's reading of a geometry column ------------------------------------------------
 def wkb_to_geojson(b) -> dict | None:
     b = bytes(b)
     if not b:
@@ -684,76 +478,6 @@ def wkb_to_geojson(b) -> dict | None:
             at += 16 * k
         return {"type": "Polygon", "coordinates": rings}
     return {"type": "Unknown", "wkb_type": t}
-
-
-def write_index(desc_path, out) -> dict:
-    """The stac-geoparquet index of a description: generated from the JSON with DuckDB, never edited, never the record. Its
-    checksum, and the checksum of the description it was made from, go beside it (`<out>.json`), so a reader can tell when
-    it is stale and rebuild it."""
-    desc = read_description(desc_path)
-    out = Path(os.path.abspath(out))
-    if out.suffix.lower() != ".parquet":
-        raise Refused("the index is a .parquet file")
-    col = desc.get("collection") or {}
-    tmp = Path(tempfile.mkdtemp(prefix="sf-stac-index-"))
-    try:
-        rows = tmp / "rows.ndjson"
-        with rows.open("w") as f:
-            for it in desc["items"]:
-                pr = it.get("properties") or {}
-                b = item_bbox(it)
-                f.write(json.dumps({
-                    "type": "Feature", "stac_version": it.get("stac_version", STAC_VERSION), "stac_extensions": it.get("stac_extensions") or [],
-                    "id": it["id"], "collection": it.get("collection") or col.get("id"),
-                    "geometry": (geojson_to_wkb(it.get("geometry")) or b"").hex(),
-                    "bbox": {"xmin": b[0], "ymin": b[1], "xmax": b[2], "ymax": b[3]} if b else None,
-                    "datetime": pr.get("datetime"), "start_datetime": pr.get("start_datetime"), "end_datetime": pr.get("end_datetime"),
-                    "sf:count": pr.get("sf:count"), "sf:series": pr.get("sf:series"), "sf:site": pr.get("sf:site"),
-                    "assets": it.get("assets") or {}, "links": it.get("links") or []}) + "\n")
-        geo = {"version": "1.1.0", "primary_column": "geometry",
-               "columns": {"geometry": {"encoding": "WKB", "geometry_types": ["Point", "Polygon"], "crs": None}}}
-        con = duck([tmp, out.parent])
-        try:
-            con.execute(f"""COPY (SELECT type, stac_version, stac_extensions, id, collection, from_hex(NULLIF(geometry, '')) AS geometry,
-                bbox::STRUCT(xmin DOUBLE, ymin DOUBLE, xmax DOUBLE, ymax DOUBLE) AS bbox,
-                datetime::VARCHAR::TIMESTAMPTZ AS datetime, start_datetime::VARCHAR::TIMESTAMPTZ AS start_datetime,
-                end_datetime::VARCHAR::TIMESTAMPTZ AS end_datetime, "sf:count"::BIGINT AS "sf:count", "sf:series"::VARCHAR AS "sf:series",
-                "sf:site"::VARCHAR AS "sf:site", assets, links
-                FROM read_json(?, format='newline_delimited', sample_size=-1)
-                ORDER BY id) TO ? (FORMAT parquet, KV_METADATA {{geo: {sql_text(json.dumps(geo))},
-                "stac-geoparquet": {sql_text(json.dumps({"version": "1.0.0"}))}}})""", [str(rows), str(out)])  # the two paths as parameters
-        finally:
-            con.close()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    side = {"says": "generated by tools/stac.py from the description named here; never edited by hand and never the record: "
-                    "the record is the STAC JSON in git. Rebuild it with the command that wrote it (`openings.py index`, `hub.py findings "
-                    "index`) when the description changes",
-            "generated_from": {"path": os.path.relpath(os.path.abspath(desc_path), out.parent), "sha256": desc["sha256"]},
-            "index_sha256": sha_file(out), "items": len(desc["items"])}
-    Path(str(out) + ".json").write_text(json.dumps(side, indent=1) + "\n")
-    return side
-
-
-def index_problems(index) -> list:
-    """Why an index cannot stand for its description: no checksums beside it, its own bytes changed, or the description it
-    was made from has changed since (a stale index is rebuilt, never trusted)."""
-    p = Path(os.path.abspath(index))
-    side = Path(str(p) + ".json")
-    if not side.is_file():
-        return [f"{p.name} has no checksums beside it ({side.name}): it is not an index this tool generated"]
-    s = json.loads(side.read_text())
-    out = []
-    if sha_file(p) != s.get("index_sha256"):
-        out.append(f"{p.name} is not the file that was generated (its sha256 differs): an index is never edited")
-    src = Path(os.path.normpath(p.parent / str((s.get("generated_from") or {}).get("path"))))
-    try:
-        now = read_description(src)["sha256"]
-    except Refused as r:
-        return out + [f"the description it was made from cannot be read: {r}"]
-    if now != (s.get("generated_from") or {}).get("sha256"):
-        out.append(f"the description it was made from ({src.name}) has changed since: rebuild the index (with `openings.py index` or `hub.py findings index`, whichever wrote it)")
-    return out
 
 
 # ---- the fence's reading of a Parquet file ------------------------------------------------------------------------

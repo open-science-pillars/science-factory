@@ -17,11 +17,9 @@ There is no tool that writes, and the server opens no file outside the
 wiki directories it was started on. The search is knowledge.py's `about`,
 so the server and the command line give the same answer.
 
-Several bases (`--factory DIR`): every knowledge base the definition declares,
-this repository's own and each referenced one from its vendored copy
-(tools/extensions.py). Every result names the base it came from and its
-commit, and who signed the page in that base; `openwiki_read` takes the base
-by name (`base`), and says the same of the page it returns.
+With `--factory DIR` it serves the knowledge base the definition declares
+(`knowledge.own`). Every result names the base it came from and its commit,
+and who signed the page in that base.
 
 Why it exists. The OpenWiki tool is described (its repository's README,
 as relayed to this project) as serving a wiki through two read-only tools
@@ -109,7 +107,7 @@ def provenance(wikis, path: str, base: str | None = None) -> str:
     if root is None:
         return f"no base named {base}"
     k = knowledge()
-    info = k.extensions_module().base_info(root)
+    info = k.base_info(root)
     f = (root / str(path)).resolve()
     signed, people = (False, [])
     if f.is_file() and f.is_relative_to(root):
@@ -124,7 +122,7 @@ def pick(wikis, base: str | None):
     if not base:
         return bases[0]
     k = knowledge()
-    return next((b for b in bases if k.extensions_module().base_info(b)["name"] == str(base)), None)
+    return next((b for b in bases if k.base_info(b)["name"] == str(base)), None)
 
 
 def read(wikis, path: str, section: str | None = None, base: str | None = None) -> str:

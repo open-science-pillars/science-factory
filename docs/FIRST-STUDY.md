@@ -40,7 +40,7 @@ uv run tools/check_factory.py
 uv run tools/factory_update.py pin --repo . --source ../science-factory
 ```
 
-Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID`. The trial's plan is copied because the shipped benchmarks name it. Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`. The pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
+Put your repository's owner/name for `OWNER/REPO` in all three places, and your id for `YOUR-ID`. The trial's plan is copied because the system trial runs it. Naming the repository changes the acts by people, so the validator wants a new version and a change-log record that names the acts; `log-change` writes it. Expect `check-factory: VALID`. The pin (`factory-pin.yaml`) names the commit you copied, so the copy can be updated later. Commit these, `studies/SETUP/` and the pin included, by a pull request before the first study.
 
 In every shell you use for the study:
 
@@ -178,6 +178,4 @@ The plan names it under `data.held_out` as `fresh_data: ../STUDY-1-fresh-data.ya
 
 A next release is proposed before the start, and given to it with the data as it stands: `sf start ... --fresh-data studies/STUDY-1-fresh-data.yaml --working-data <the file>` binds the cut-off and the file's checksum from the first event (a hand-over brings both from the exploration's start). The opening then refuses a working file changed since the lock. Until the release can be out it says `waiting`, with the cut-off and the periods the plan needs. It does not analyse data dated on or before the cut-off, and an opening refused for an old date is used up, so rehearse the fetch to keep only the release's own rows.
 
-The evidence summary shows the proposal under "The fresh data that will check the idea, and why it was chosen" (a random draw is said to be made at the opening). The review agent checks it is fair first, and approving the pull request approves it. At any point, `openings.py timeline` shows what each period of the dataset is, and why ([WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md), row 1.47):
-
-![openings.py timeline of a gauge record described as STAC, two Items: 2024 working, explored by EXPLORATION-G; 2025 set aside by that exploration and by its proposal of the fresh data. It says it is a view, never the record, and which registry it asked.](screenshots/terminal-timeline.png)
+The evidence summary shows the proposal under "The fresh data that will check the idea, and why it was chosen" (a random draw is said to be made at the opening). The review agent checks it is fair first, and approving the pull request approves it.

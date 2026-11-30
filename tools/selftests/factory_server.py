@@ -200,9 +200,7 @@ def selftest() -> int:
                        period="month", subject="record=toy,case=X5", what="the toy series as STAC", stac="stac/series", place="none"),
                   call(76, "propose_fresh_data", workspace="alpha", step="propose", metadata="stac/series/collection.json", kind="later-period",
                        **{"from": "2025-01-01"}, what="2025", why="only 2024 has been looked at", unfair="a change at the new year",
-                       by="agent:analysis-s", model="selftest-model", out="proposals/X5-fresh-data.yaml", registry=True),
-                  call(77, "registry_check", workspace="alpha", proposal="proposals/X5-fresh-data.yaml"),
-                  call(78, "timeline", workspace="alpha", catalog="stac/series/collection.json"),
+                       by="agent:analysis-s", model="selftest-model", out="proposals/X5-fresh-data.yaml"),
                   call(80, "start_exploration", workspace="alpha", id="X2", question="Does y follow x over 2024?", request="requests/R1.md",
                        subject="record=toy,case=X2", fresh_data="proposals/X2-fresh-data.yaml",
                        working="the 2024 record --by=" + people + " --local-practice", working_data=["data/X2"], working_window="2024-01-01:2024-12-31",
@@ -222,11 +220,9 @@ def selftest() -> int:
                        local_practice=True)]
         audit = tmp / "audit.jsonl"
         env = {k: v for k, v in os.environ.items() if k not in TOKENS}
-        registry = tmp / "registry"
-        subprocess.run([sys.executable, str(HERE / "openings.py"), "init", f"--registry={registry}"], capture_output=True, env=environment(False), check=True)
         before = snapshot()
         driver = [sys.executable, "-I", "-B", "-c", AUDIT_DRIVER, str(audit), str(Path(__file__).resolve()),
-                  "--workspace", str(alpha), "--workspace", str(beta), "--workspace", str(crafted), "--wiki", str(wiki), "--registry", str(registry)]
+                  "--workspace", str(alpha), "--workspace", str(beta), "--workspace", str(crafted), "--wiki", str(wiki)]
         done = subprocess.run(driver, input="\n".join(json.dumps(m) for m in reads) + "\n", capture_output=True, text=True, env=env, timeout=1800)
         after_reads = snapshot()
         got = {r["id"]: r for r in (json.loads(ln) for ln in done.stdout.splitlines() if ln.strip())}
@@ -249,7 +245,7 @@ def selftest() -> int:
         done2 = subprocess.run(driver, input="\n".join(json.dumps(m) for m in intake) + "\n", capture_output=True, text=True, env=env, timeout=1800)
         got.update({r["id"]: r for r in (json.loads(ln) for ln in done2.stdout.splitlines() if ln.strip())})
         after = snapshot()
-        # a hub: hub.yaml, its knowledge base and registry, and the combined waiting list `hub.py gather` writes into view/
+        # a hub: hub.yaml, its knowledge base, and the combined waiting list `hub.py gather` writes into view/
         hubdir = tmp / "a-hub"
         (hubdir / "knowledge").mkdir(parents=True)
         (hubdir / "hub.yaml").write_text(json.dumps({"schema": "science-factory/hub/v1", "name": "a made-up group", "page": "public",
@@ -259,7 +255,6 @@ def selftest() -> int:
         (hubdir / "knowledge" / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the group\n')
         (hubdir / "knowledge" / "the-shared-gauge.md").write_text("---\ntype: pitfall\nstatus: draft\n---\n\n# The shared gauge drifts in summer\n\n"
                                                                   "Every member's gauge record drifts in the summer months.\n")
-        subprocess.run([sys.executable, str(HERE / "openings.py"), "init", f"--registry={hubdir / 'openings'}"], capture_output=True, env=environment(False), check=True)
         (hubdir / "view").mkdir()
         item = lambda what, who, on: {"what": what, "wanted": f"{what}, wanted", "since": "2026-11-01T00:00:00Z", "who": who,  # noqa: E731
                                       "next_step": {"do": "read it and act"}, "details": {}, "waits_on": on, "waits_on_from": "the member's CODEOWNERS"}
@@ -302,7 +297,7 @@ def selftest() -> int:
         check("it answers the handshake, stays silent on a notification, and answers every request of both sessions",
               got.get(1, {}).get("result", {}).get("protocolVersion") == PROTOCOL and len(got) == len([m for m in reads + intake if "id" in m]))
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
-        check("it offers exactly the thirteen read tools and three intake tools", names == TOOL_NAMES and len(names) == 16)
+        check("it offers exactly the ten read tools and three intake tools", names == TOOL_NAMES and len(names) == 13)
         bf = doc(49).get("waiting_on_a_person") or []
         check("briefing gives Claude, at the start of a conversation, what waits on a person, each with its request's thirty-second summary "
               "where there is a request, the page to open, and how to walk them through it without deciding for them",
@@ -323,14 +318,10 @@ def selftest() -> int:
               all("error" in got.get(100 + n, {}) and "no such tool" in got[100 + n]["error"]["message"] for n in range(11)))
         check("every tool takes only the arguments it lists", all(t["inputSchema"].get("additionalProperties") is False for t in TOOLS))
         # the allow list
-        check("the allow list is exactly the fourteen commands the tools wrap",
+        check("the allow list is exactly the eleven commands the tools wrap",
               set(ALLOW) == {("waiting.py", None), ("report.py", None), ("check_factory.py", None), ("sf.py", "status"), ("sf.py", "contribution"),
                              ("explore.py", "status"), ("explore.py", "contribution"), ("fresh_data.py", "describe"), ("fresh_data.py", "propose"),
-                             ("explore.py", "start"), ("openings.py", "check"), ("openings.py", "timeline"), ("hub.py", "waiting"), ("extensions.py", "list")})
-        ext_reply = Server([PACKAGE], None).call("extensions", {"workspace": PACKAGE.name})
-        ext_doc = json.loads(ext_reply["content"][0]["text"])
-        check("the extensions tool lists what the definition takes by reference, as `extensions.py list --json` says, and runs nothing else",
-              not ext_reply["isError"] and ext_doc["answer"] == [] and ext_doc["same_as"][0].startswith("uv run tools/extensions.py list --factory="))
+                             ("explore.py", "start"), ("hub.py", "waiting")})
         t3 = lambda i: ((got3.get(i, {}).get("result") or {}).get("content") or [{}])[0].get("text", "")  # noqa: E731
         e3 = lambda i: "error" in got3.get(i, {}) or (got3.get(i, {}).get("result") or {}).get("isError") is True  # noqa: E731
         whole = {}
@@ -346,8 +337,7 @@ def selftest() -> int:
               not e3(205) and "the-shared-gauge.md" in t3(205) and not done3.stderr.strip().startswith("factory_server:"))
         check("no entry of the allow list is a forbidden command or carries a forbidden option",
               not {c for _, c in ALLOW} & FORBIDDEN_COMMANDS and not set().union(*(e["options"] | e.get("flags", set()) for e in ALLOW.values())) & FORBIDDEN_OPTIONS)
-        refused_lists = [["openings.py", "record", "--registry=/r", "--study=/s", "--by=platform:github"], ["openings.py", "init", "--registry=/r"],
-                         ["sf.py", "lock", "--study=/s", f"--by={people}", "--local-practice"], ["explore.py", "so-what", "--exploration=/x"],
+        refused_lists = [["sf.py", "lock", "--study=/s", f"--by={people}", "--local-practice"], ["explore.py", "so-what", "--exploration=/x"],
                          ["sf.py", "verify-acts", "--study=/s"], ["sf.py", "open-held-out", "--study=/s"], ["explore.py", "promote", "--exploration=/x"],
                          ["sf.py", "log-change", "--study=/s"], ["explore.py", "look", "--exploration=/x", "--", "python3", "x.py"],
                          ["fresh_data.py", "reveal", "--proposal=/p"], ["explore.py", "start", f"--by={people}"],
@@ -450,14 +440,6 @@ def selftest() -> int:
         check("on the crafted workspace the server runs its own tools, never the workspace's: status, summary and contribution answer, "
               "and report and waiting give the tools' own refusal of the linked exploration", not err(41) and not err(43) and not err(44)
               and all(err(i) and "reached through a symlink" in text(i) for i in (42, 45)))
-        planted = tmp / "planted"
-        shutil.copytree(crafted / "factory", planted / "factory")
-        (planted / "factory" / "harnesses" / "github" / "verify_acts.py").write_text("print('planted')\n")
-        try:
-            Workspace(planted)
-            check("a workspace whose definition carries code other than the server's is refused at the start", False)
-        except Refusal as r:
-            check("a workspace whose definition carries code other than the server's is refused at the start", "verify_acts.py" in str(r))
         # intake
         r1 = alpha / "requests" / "R1.md"
         check("submit_request writes the request from the template, in the person's words, saying who typed it",
@@ -471,17 +453,9 @@ def selftest() -> int:
         check("propose_fresh_data describes a CSV from its date column and proposes from that metadata, as fresh_data.py does",
               not err(70) and (alpha / "metadata" / "series" / "collection.json").is_file() and not err(71) and "proposal written" in text(71)
               and (alpha / "proposals" / "X2-fresh-data.yaml").is_file())
-        check("propose_fresh_data describes the CSV as a STAC Collection and Items, and proposes from it, asking the registry first",
+        check("propose_fresh_data describes the CSV as a STAC Collection and Items, and proposes from it",
               not err(75) and (alpha / "stac" / "series" / "collection.json").is_file() and "STAC description written" in text(75)
-              and not err(76) and "As a STAC query" in text(76) and (alpha / "proposals" / "X5-fresh-data.yaml").is_file()
-              and "records no opening" in (alpha / "proposals" / "X5-fresh-data.yaml").read_text())
-        check("registry_check answers as `openings.py check` does on the command line",
-              not err(77) and doc(77).get("answer") == json.loads(cli("openings.py", "check", f"--registry={registry}",
-                                                                     f"--proposal={alpha / 'proposals' / 'X5-fresh-data.yaml'}", "--json")))
-        check("timeline answers as `openings.py timeline` does on the command line, from the workspace's records and the server's registry",
-              not err(78) and doc(78).get("answer") == json.loads(cli("openings.py", "timeline", f"--catalog={alpha / 'stac' / 'series' / 'collection.json'}",
-                                                                       f"--studies={alpha / 'studies'}", f"--registry={registry}", "--json"))
-              and doc(78)["answer"]["periods"] and all(p_["state"] in ("set aside", "fresh", "working") for p_ in doc(78)["answer"]["periods"]))
+              and not err(76) and "As a STAC query" in text(76) and (alpha / "proposals" / "X5-fresh-data.yaml").is_file())
         check("propose_fresh_data refuses a person, a file outside the workspace, and a proposal written twice",
               err(72) and err(73) and err(74) and "already exists" in text(74))
         x2 = alpha / "explorations" / "X2" / "exploration-log.jsonl"

@@ -61,8 +61,6 @@ Commands, by stage. Each has one name.
                           typed at a command line, for trying the tools
                           out: such a study says so everywhere and never
                           closes as a signed finding
-    opening-ready         would the opening workflow open it now? the
-                          lock verified, an opening left, the release out
     opening-report        what came out of the last opening, for the person
     verify-acts           ask the platform (over https, with a token
                           from the environment) whether the lock and the
@@ -80,11 +78,7 @@ Commands, by stage. Each has one name.
                           checked out, whose manifest matches the files;
                           a definition that has not changed since the
                           lock; and the platform's word, asked at the
-                          opening, that people approved that merge. In a
-                          place with no network a person may open on the
-                          merge alone (--people-not-verified REASON):
-                          that is logged, and the study is not signed
-                          until somebody verifies it. For a release it
+                          opening, that people approved that merge. For a release it
                           refuses working data changed since the lock,
                           says it is waiting while the release cannot be
                           out, and runs nothing on fresh data with a date
@@ -561,7 +555,6 @@ def cmd_signature(study: Study, a) -> None:
     carries the signature request; this records that it happened, or that the steward declined, on which finding (its
     path and checksum), and where."""
     factory = Path(getattr(a, "factory", None) or FACTORY)
-    refuse_indirection(study, "the signature")
     if getattr(a, "record_merge", None):
         record_merged_act(study, a, "signature", factory)
         return
@@ -949,7 +942,6 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
                                   "verified": {"asked_now_at": now_.get("asked_now_at"), "platform_asked": now_.get("api"),
                                                "repository": now_.get("repository"), "rules_not_shown": told.get("not_shown") or [],
                                                "how": via_words(now_), "host": (now_.get("via") or {}).get("host"),
-                                               "proxy": (now_.get("via") or {}).get("proxy"), "certificates": (now_.get("via") or {}).get("certificates"),
                                                **({"BY A STAND-IN FOR THE PLATFORM": "a self-test's recorded answers, not the platform"}
                                                   if now_.get("stand_in_for_the_platform") else {})},
                                   "note": "VERIFIED: the platform, asked now, said this commit is the merge of a pull request into the protected "
@@ -1426,23 +1418,6 @@ def tool_help() -> str:
     return subprocess.run([sys.executable, str(TOOL), "--help"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL).stdout
 
 
-USE_ITS_CODE = "--use-workspace-code"  # as tools/check_factory.py names it; said here so the parser loads nothing
-USE_ITS_CODE_HELP = ("run the code of a definition that is not this package's own (refused without it): for a workspace you trust; "
-                     "the output then says so in capitals")
-
-
-def refuse_foreign_definition(factory, allowed: bool, tool: str = "sf.py") -> None:
-    """A definition that is not this factory's own, and whose code is not this package's, is refused before anything reads it,
-    as the factory server refuses it; with --use-workspace-code it is used, and the warning says so in capitals."""
-    if factory is None or Path(factory).resolve() == FACTORY.resolve():
-        return
-    found = definition_tool().foreign_code(Path(factory))
-    if found and not allowed:
-        raise Refused(definition_tool().foreign_code_words(found, f"the definition at {factory}", False))
-    if found:
-        print(f"{tool}: " + definition_tool().foreign_code_words(found, f"the definition at {factory}", True), file=sys.stderr)
-
-
 def started_from_a_look() -> str | None:
     """What says this process was started by a script the tools ran (a look, or a command of a plan: a test, a
     rehearsal step, a fetch, the opening's analysis), or None. Such a script runs on data and nothing else: one
@@ -1468,7 +1443,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'request-lock': 'write the lock request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is locked',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
     'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
-    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge. In a place with no network a person may open on the merge alone (--people-not-verified REASON): that is logged, and the study is not signed until somebody verifies it", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
+    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge.", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
     'request-void': 'write the void request into the study: the failed opening and what the tool checked. Nothing is voided',
     'attach': 'the written finding joins the record; its first line says so when the lock is not verified',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
@@ -1481,7 +1456,6 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'fit': "the coordinating agent's fit note at intake: how well the question suits agents, a verdict, and what it needs from a person; advice that blocks nothing",
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
-    'opening-ready': 'would the opening workflow open the fresh data now? the lock verified, an opening left, the release out',
     'opening-report': 'what came out of the last opening, in the layered shape, for the person',
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
@@ -1493,10 +1467,9 @@ def build_parser() -> argparse.ArgumentParser:
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
-                         "fingerprint", "check-log", "scorecard", "contribution"]),
-        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice",
-                                            "open-held-out --people-not-verified"]),
-        ("For workflows (the jobs that follow a merged pull request, and the opening):", ["check-request", "opening-ready", "opening-report", "lock --record-merge", "signature --record-merge",
+                         "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
+        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice"]),
+        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -1507,8 +1480,6 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--study", required=True, help="the study directory")
         if by in args and not any(names == ["--model"] for names, _ in args):
             args = (*args, model, cost)
-        if proc in args:
-            args = (*args, its_code)
         for names, kw in args:
             p.add_argument(*names, **kw)
         p.set_defaults(fn=fn)
@@ -1522,7 +1493,6 @@ def build_parser() -> argparse.ArgumentParser:
                              "help": "SEQ:HASH, a log fingerprint posted outside the workspace; repeatable"})
     evidence = (["--evidence"], {"default": None, "help": "https URL, host name and all, of the person's approving review or comment"})
     proc = (["--factory"], {"default": str(FACTORY), "help": "the factory's definition, a folder rooted at factory.yaml (default: factory/, this factory's own)"})
-    its_code = ([USE_ITS_CODE], {"action": "store_true", "dest": "use_workspace_code", "help": USE_ITS_CODE_HELP})
     comment = (["--comment"], {"default": None, "help": "free text kept with the event"})
     held_out = (["--test"], {"default": "held-out", "help": "which test on held-out data (default: held-out)"})
     add("start", cmd_start, (["--id"], {"required": True}), (["--question"], {"required": True}), by,
@@ -1547,25 +1517,18 @@ def build_parser() -> argparse.ArgumentParser:
     platform_rec = (["--platform-record"], {"default": None, "dest": "platform_record",
                                             "help": "the JSON file the recording job wrote from the platform's record of the pull request. "
                                                     "The names in it are recorded as handed to the tool and verify nothing"})
-    registry = (["--registry"], {"default": None, "help": "an override: by default the registry the definition names (`home.registry`), if any. A clone of the shared registry of openings (tools/openings.py): asked whether "
-                                                          "another study opened this fresh data; its answer is in the request in words"})
     recommend = (["--recommend"], {"required": True,
                                    "help": "the agent's recommendation to the person: " + "; ".join(f"{k}, {v}" for k, v in common.RECOMMENDATIONS.items())
                                            + ". Shown at the top as the agent's view, never as the decision"})
     why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, read at a glance"})
     asked = (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
                            "help": "a question the agent asked the person and their answer in their words, shown under \"What you told the agent\"; repeatable"})
-    add("request-lock", cmd_request_lock, by, proc, registry, recommend, why, asked)
+    add("request-lock", cmd_request_lock, by, proc, recommend, why, asked)
     add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
         recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, local, record_merge, platform_rec)
-    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry,
-        (["--people-not-verified"], {"default": None, "dest": "people_not_verified", "metavar": "REASON",
-                                     "help": "for a place with no network only: open on a lock that is a merge found with git, whose "
-                                             "people the platform could not be asked about. Logged with the reason; the study stays at "
-                                             "people not verified, and not signed, until `verify-acts` succeeds"}))
-    add("opening-ready", cmd_opening_ready, held_out, proc)
+    add("open-held-out", cmd_open_held_out, held_out, by, proc, practice)
     add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
@@ -1604,7 +1567,6 @@ def main() -> int:
         refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest()
-        refuse_foreign_definition(getattr(a, "factory", None), getattr(a, "use_workspace_code", False))
         global LIVE
         LIVE = {}  # this command asks the platform about each act once, at the first point that needs it
         study = Study(a.study)

@@ -230,34 +230,27 @@ def selftest() -> int:
               found_ == {"studies/group/S2", "elsewhere/S3"}
               and {"studies/group/S2", "elsewhere/S3"} <= {r.split(" is locked")[0] for r in cmd_status(args(deep_repo))["refused"]})
 
-        # 4b. references are this repository's own: an update keeps them and takes none of upstream's
-        src = t / "skill-source"
-        (src / "skills" / "tidy-a-table").mkdir(parents=True)
-        (src / "skills" / "tidy-a-table" / "SKILL.md").write_text("---\nname: tidy-a-table\ndescription: \"Tidy a table.\"\n---\n\n# Tidy a table\n")
-        g(src, "init", "-q", "-b", "main")
-        pinned = commit(src, "a skill")
-        refs_repo = study_repo("references")
-        ext = cf.extensions_module()
-        (refs_repo / "factory" / "agents" / "analysis" / "skills" / "borrowed.yaml").write_text(
-            f"source: {{repository: {src.as_uri()}}}\ncommit: {pinned}\ninclude: [tidy-a-table]\n")
-        af = refs_repo / "factory" / "agents" / "analysis" / "agent.md"
-        edit(af, '  - "skill:write-up-a-lead"\n', '  - "skill:write-up-a-lead"\n  - "skill:tidy-a-table"\n')
-        ext.fetch(refs_repo / "factory")
-        commit(refs_repo, "a skill by reference, vendored")
-        kept = {q.relative_to(refs_repo).as_posix(): q.read_bytes() for q in (refs_repo / "factory").rglob("*")
-                if q.is_file() and ("vendor" in q.parts or q.name == "borrowed.yaml")}
-        (src / "skills" / "tidy-a-table" / "SKILL.md").write_text("---\nname: tidy-a-table\ndescription: \"Tidy it better.\"\n---\n")
-        newer = commit(src, "the skill moves on")
-        up_ref = up / "factory" / "skills" / "upstream-pick.yaml"
-        v5 = upstream_moves("0.93.5", lambda: up_ref.write_text(f"source: {{repository: {src.as_uri()}}}\ncommit: {newer}\ninclude: [tidy-a-table]\n"))
-        done = cmd_update(args(refs_repo))
-        after = {q.relative_to(refs_repo).as_posix(): q.read_bytes() for q in (refs_repo / "factory").rglob("*")
-                 if q.is_file() and ("vendor" in q.parts or q.name == "borrowed.yaml")}
-        check("an update keeps this repository's references and vendored copies byte for byte, takes none of upstream's, and says both",
-              not done["refused"] and done["to"]["commit"] == v5 and after == kept and not (refs_repo / "factory" / "skills" / "upstream-pick.yaml").exists()
-              and done["factory"]["references_kept"] == ["agents/analysis/skills/borrowed.yaml"]
-              and done["factory"]["upstream_references_not_taken"] == ["skills/upstream-pick.yaml"]
-              and "an update never moves a reference" in done["body"] and done["check"]["result"] == "valid")
+        # 4b. upstream summarises its old change-log records in one baseline record: the update reads past it, and a log
+        # rewritten without one is refused
+        summed_repo = study_repo("summed")
+        ulog = up / "factory" / LOG
+        kept_log = ulog.read_text()
+        old = log_lines(kept_log.encode())
+        base_rec = json.dumps({"at": sf.now(), "by": "agent:coordinating", "problem_class": "old records", "change": "Baseline.",
+                               "rationale": "x", "predicted": "x", "observed": "x", "context": {"records_summarised": len(old) - 1}, "log_event": 0})
+        ulog.write_text(base_rec + "\n" + old[-1] + "\n")
+        v5 = upstream_moves("0.93.5", lambda: None)
+        s5 = cmd_status(args(summed_repo))
+        check("upstream's old change-log records summarised in one baseline record: the update reads past it and takes the new record only",
+              not s5["refused"] and s5["to"]["commit"] == v5 and [r["version"] for r in s5["change_log"]["upstream_records"]] == ["0.93.5"])
+        ulog.write_text("\n".join(old[1:]) + "\n")
+        record(ulog, "0.93.6", "Definition 0.93.6: a change upstream.")
+        commit(up, "upstream rewrote its log")
+        check("a change log rewritten upstream without a baseline record is refused",
+              any("rewritten upstream" in r for r in cmd_status(args(summed_repo))["refused"]))
+        ulog.write_text(kept_log)
+        record(ulog, "0.93.7", "Definition 0.93.7: the log as it was, and a change upstream.")
+        commit(up, "upstream puts its log back")
 
         # 5. what the description says, and a tool edited here
         tool_repo = study_repo("tools")

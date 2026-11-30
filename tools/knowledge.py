@@ -36,15 +36,9 @@ person signs.
                  factory/checkers.yaml; any other file is refused and not
                  run, and the bytes that were checked are the bytes that
                  run. Writes the queue's index for the steward.
-  request-acceptance  an agent writes the request to accept drafts into
-                 the wiki (acceptance-request/ beside the queue); nothing enters it
-  check-request  does that request still match the drafts? its required check
-  accept         the steward's act: the merge of that request, recorded by the
-                 job that follows it (--record-merge, as platform:github), which
-                 moves each page into the wiki with a `verified` event that stands
-                 `merge found, people not verified`; typed, it is practice
-  verify-acceptance  ask the platform who approved; on its `verified` each page
-                 is signed by those accounts, with the platform as the source
+  told-the-agent the steward's acceptance, told to the agent in plain words:
+                 the agent moves each page into the wiki, accepted, not signed
+  accept         the same, typed by a person for practice (--local-practice)
   selftest       the tool tests itself (with --checker, the parts that need
                  the format's checker too)
 
@@ -70,8 +64,7 @@ page with no front matter is still read, as working memory. What is this
 project's own, laid on top: the matching rules, the rule that only a page
 signed by a person is established, the queue of drafts outside the wiki
 (agents never write into the wiki), the `Signed-by` line for a page
-without front matter. (An `import` command, which copied another base's pages into a wiki, was removed at
-definition 0.27.0: nothing used it, and a base is now taken by reference, `tools/extensions.py`.)
+without front matter. Another base's pages come in by a reviewed pull request that copies them.
 
 What the overlap check is, and is not. It finds a draft that shares a name,
 a title, or several specific tags with a page in the wiki. It cannot read
@@ -272,27 +265,25 @@ def links_of(p: Path, fm: dict, body: str, root: Path) -> set:
     return out
 
 
-def extensions_module():
-    """tools/extensions.py, from beside this file: where a knowledge base came from (a vendored copy's record)."""
-    return neighbour("extensions")
+def base_info(root: Path) -> dict:
+    """Where a knowledge base is: its folder, read in place, at the commit checked out (tools/common.py)."""
+    return common.base_info(root)
 
 
 def bases_of(factory: Path) -> list:
-    """The folders of every knowledge base a definition declares, this repository's own first (tools/extensions.py)."""
-    ext = extensions_module()
+    """The folder of the knowledge base a definition declares: this repository's own (`knowledge.own`)."""
     try:
-        spec = ext.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
+        spec = common.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001  the validator says what is wrong with an unreadable definition
         spec = {}
     own = (spec.get("knowledge") or {}).get("own") if isinstance(spec, dict) and isinstance(spec.get("knowledge"), dict) else None
-    why = ext.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
+    why = common.own_base_problem(own, Path(factory).resolve().parent) if own is not None else None
     if why:  # A6-03: never served, never searched
         raise Refused(f"factory.yaml's knowledge.own `{own}` is not a knowledge base: {why}")
-    found = ext.knowledge_bases(Path(factory))
+    found = common.knowledge_bases(Path(factory))
     missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
     if missing:
-        raise Refused(f"the definition declares the knowledge base(s) {', '.join(missing)}, and there is no folder for them here: "
-                      "run `uv run tools/extensions.py fetch` for a referenced base")
+        raise Refused(f"the definition declares the knowledge base {', '.join(missing)}, and there is no folder for it here")
     return [Path(b["path"]) for b in found]
 
 
@@ -308,7 +299,7 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
         if not Path(root).is_dir():
             raise Refused(f"{root} is not a directory")
         entries = concepts(root)
-        base = extensions_module().base_info(root) if not queued else {"name": Path(root).name, "kind": "queue", "source": "a queue of drafts", "commit": None}
+        base = base_info(root) if not queued else {"name": Path(root).name, "kind": "queue", "source": "a queue of drafts", "commit": None}
         by_path = {p.resolve(): (p, fm, body) for p, fm, body in entries}
         fields = {p.resolve(): (("tags", tags_of(fm), 3), ("name", words(p.stem.replace("-", " ")), 2), ("title", words(title_of(p, fm, body)), 2),
                                 ("description", words(fm.get("description")), 1),
@@ -415,7 +406,7 @@ def draft_problems(draft: tuple, queue: Path, bundles: list, bundle_entries: dic
     if fm.get("status") != "draft":
         problems.append(f"{name}: status is `{fm.get('status')}`; a page in the queue is at status draft until a steward signs it")
     if any(re.search(r"verif|sign", str(k), re.I) for k in fm) or re.search(r"^Signed-by:", body, re.I | re.M):
-        problems.append(f"{name}: it carries a signature (a `verified` event or a `Signed-by` line). No agent signs: only a person adds one, after the merge")
+        problems.append(f"{name}: it carries a signature (a `verified` event or a `Signed-by` line). No agent signs: only a person adds one")
     gen = fm.get("generated")
     if not isinstance(gen, dict) or not str(gen.get("by") or "").strip() or not gen.get("at"):
         problems.append(f"{name}: `generated` says who drafted it and when ({{by: ..., at: ...}})")
@@ -626,12 +617,10 @@ def cmd_check_drafts(a) -> int:
     return 0
 
 
-# ---- a steward's acceptance of drafts into the wiki: a request an agent writes, a pull request the steward merges ----
+# ---- a steward's acceptance of drafts into the wiki: the steward's word to the agent, or typed for practice ----
 ACCEPT = "acceptance"
-ACCEPT_FOLDER = "acceptance-request"
-ACCEPT_LOG = "acceptances.jsonl"  # beside the queue: each request, each acceptance recorded, each verification asked
-PRACTICE, PULL_REQUEST = "practice", "pull-request"
-MERGE_FOUND, VERIFIED = "merge found, people not verified", "verified"
+ACCEPT_LOG = "acceptances.jsonl"  # beside the queue: each acceptance recorded
+PRACTICE = "practice"
 
 
 def study_tool():
@@ -690,92 +679,6 @@ def acceptance_manifest(queue: Path, wiki: Path, pages: list) -> dict:
     return {"schema": "science-factory/acceptance-request/v1", "act": ACCEPT, "queue": rel_to_repo(queue), "wiki": rel_to_repo(wiki), "pages": out}
 
 
-def acceptance_top(m: dict, recommend: str, why: str, asked: list, queue: Path) -> list:
-    titles = "; ".join(p["title"] for p in m["pages"][:3]) + (f"; and {len(m['pages']) - 3} more" if len(m["pages"]) > 3 else "")
-    sources = []
-    for p in m["pages"]:
-        fm, _ = front_matter(queue / p["draft"])
-        sources += [str(x) for x in (fm or {}).get("sources") or []][:3]
-    return common.layered_summary(
-        title=f"Knowledge acceptance: {len(m['pages'])} page(s) into the wiki", recommend=recommend, why=why,
-        deciding=f"Whether, as the steward, to accept into the wiki, signed by you: {titles}. Agents read signed pages as established.",
-        leads_to={"merge": ("The pages enter the wiki, signed by you." if study_tool().one_scientist(Queue(queue)) else
-                            "The pages enter the wiki, signed by you once GitHub confirms who approved."),
-                  "change": "Nothing enters; the agent revises the drafts and asks again.",
-                  "close": "Nothing enters; the drafts stay in the queue, unsigned."},
-        wrong="A wrong page signed is read as established by later work until corrected. A sound one held back goes unread.",
-        asked=asked, verdict="The queue's rules passed (check-drafts): each page is at status draft, has sources and says what it was drafted from.",
-        tried="Each page was drafted from notes and leads of the work named in its front matter.",
-        depends_on="Its sources: " + ("; ".join(sources[:5]) or "none listed") + ".",
-        record=[(f"The draft {p['draft']}", f"../{p['draft']}") for p in m["pages"]] + [("What merging binds, by checksum", "manifest.json")])
-
-
-def cmd_request_acceptance(a) -> int:
-    sf = study_tool()
-    queue, wiki = Path(a.queue).resolve(), Path(a.wiki).resolve()
-    _sf(sf.Study.check_actor, a.by)
-    if str(a.by).startswith("agent:") and not a.model:
-        raise Refused(sf.NO_MODEL)
-    recommend, why, asked = _sf(sf.recommendation_of, a)
-    problems, _q = check_drafts(queue, [wiki])
-    if problems:
-        raise Refused("the queue does not pass check-drafts: " + "; ".join(problems[:4]) + ". Nothing was written")
-    m = acceptance_manifest(queue, wiki, a.page)
-    placed = [p["to"] for p in m["pages"] if p["there_now"]]
-    if placed:
-        raise Refused("the wiki already holds " + ", ".join(placed) + ": an acceptance adds a page, never writes over one")
-    rules = acceptance_rules(a)
-    if rules.get("route") != PULL_REQUEST:
-        raise Refused(f"this factory takes the acceptance as {rules.get('route')}, not as a pull request: the agent records the steward's word "
-                      "with `knowledge.py told-the-agent`. A group that wants the pull request says `route: pull-request` under "
-                      "`procedure.knowledge_acceptance` in factory.yaml")
-    m.update(prepared={"by": a.by, "model": a.model, "at": common.now()}, protected_branch=rules.get("protected_branch"),
-             repository=rules.get("repository"), recommendation={"recommend": recommend, "why": why},
-             asked=[{"question": q, "answer": x} for q, x in asked])
-    details = ["This is a request to accept drafted pages into the wiki. Nothing enters it by this file: the acceptance is the steward's "
-               "act, approving and merging the pull request that carries this folder on the protected branch. The job that follows the "
-               "merge moves each page into the wiki, and the platform's answer about who approved signs it.", ""]
-    for p in m["pages"]:
-        details += [f"## {p['title']}", "", f"From `{p['draft']}` to `{p['to']}`.", "", "```markdown", *(queue / p["draft"]).read_text().rstrip().splitlines(), "```", ""]
-    msha, ssha = _sf(sf.write_request, Queue(queue), ACCEPT_FOLDER, _sf(sf.readable_top, acceptance_top(m, recommend, why, asked, queue)) + details, m)
-    Queue(queue).add("acceptance.requested", {"manifest_sha": msha, "summary_sha": ssha, "pages": [p["draft"] for p in m["pages"]], "by": a.by})
-    print(f"acceptance request written: {rel_to_repo(queue)}/{ACCEPT_FOLDER}/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing "
-          "enters the wiki: the steward's approval and merge of the pull request that carries it is the acceptance")
-    for line in common.agent_route(rel_to_repo(queue), f"Knowledge acceptance: {len(m['pages'])} page(s)", f"agent/acceptance-{queue.name}",
-                                   f"{rel_to_repo(queue)}/{ACCEPT_FOLDER}/EVIDENCE.md", m.get("protected_branch")):
-        print(line)
-    return 0
-
-
-def acceptance_problems(queue: Path, wiki: Path, merged: dict | None = None) -> list:
-    if merged is None:
-        try:
-            asked = json.loads((queue / ACCEPT_FOLDER / "manifest.json").read_text())
-            text = (queue / ACCEPT_FOLDER / "EVIDENCE.md").read_text()
-        except (OSError, ValueError):
-            return [f"the queue holds no readable {ACCEPT_FOLDER}/manifest.json and EVIDENCE.md: run `knowledge.py request-acceptance`"]
-        if asked.get("evidence_summary_sha") != common.sha_text(text):
-            return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was written"]
-    else:
-        asked = merged
-    try:
-        here = acceptance_manifest(queue, wiki, [p["draft"] for p in asked.get("pages") or []])
-    except Refused as r:
-        return [str(r)]
-    return [f"{p['draft']}: " + ("changed since the request" if p["sha"] != q["sha"] else "the wiki holds a page there now")
-            for p, q in zip(asked.get("pages") or [], here["pages"]) if p["sha"] != q["sha"] or q["there_now"]] + (
-        ["the request names another queue or wiki"] if (asked.get("queue"), asked.get("wiki")) != (here["queue"], here["wiki"]) else [])
-
-
-def cmd_check_request(a) -> int:
-    problems = acceptance_problems(Path(a.queue).resolve(), Path(a.wiki).resolve())
-    if problems:
-        raise Refused("the acceptance request does not match the files as they stand: " + "; ".join(problems[:6])
-                      + ". Write it again (`knowledge.py request-acceptance`), and have it approved as it then stands")
-    print("acceptance request: the manifest matches the files as they stand")
-    return 0
-
-
 def add_verified(page: Path, event: dict) -> None:
     """Write `event` into the page's `verified` list, and its status from draft to accepted."""
     fm, body = front_matter(page)
@@ -786,48 +689,22 @@ def add_verified(page: Path, event: dict) -> None:
 
 
 def cmd_accept(a) -> int:
-    """The steward's acceptance: from the merge of the request (`--record-merge`, by the job that follows it, under the platform's
-    name), or typed for practice (`--local-practice`). Each page moves from the queue into the wiki with a `verified` event."""
+    """The steward's acceptance typed for practice (`--local-practice`). Each page moves from the queue into the wiki with a
+    `verified` event that says practice. The steward's real word is told to the agent (`told-the-agent`)."""
     sf = study_tool()
     queue, wiki = Path(a.queue).resolve(), Path(a.wiki).resolve()
     q = Queue(queue)
-    if a.record_merge:
-        if not sf.PLATFORM_ACTOR.fullmatch(str(a.by)):
-            raise Refused("a merged acceptance is recorded under the platform's name (`--by platform:github`), by the job that follows the merge")
-        rules = acceptance_rules(a)
-        if rules.get("route") != PULL_REQUEST:
-            raise Refused(f"this factory's acceptance is not a pull request (its route is {rules.get('route')}): nothing merged is recorded as one")
-        rec = _sf(sf.platform_record, a.platform_record, ACCEPT, {ACCEPT: rules})
-        if rec["merge_commit"] != a.record_merge or rec["branch"] != rules.get("protected_branch"):
-            raise Refused("the platform's record is not of a merge of this commit into the protected branch")
-        problems, found = sf.merge_problems(q, {"commit": rec["merge_commit"], "branch": rec["branch"]}, ACCEPT_FOLDER,
-                                            [str(x) for x in rules.get("merge_methods") or ["merge"]])
-        if problems:
-            raise Refused("the merge does not check out, so nothing is accepted: " + "; ".join(problems))
-        manifest = found["manifest"]
-        wrong = acceptance_problems(queue, wiki) or acceptance_problems(queue, wiki, merged=manifest)
-        if wrong:
-            raise Refused("the drafts here are not the ones the merged request binds: " + "; ".join(wrong[:6]))
-        merge = {"commit": rec["merge_commit"], "branch": rec["branch"], "pull_request": rec["pull_request"], "url": rec["url"],
-                 "platform": rec["platform"], "people": rec["people"], "manifest_sha": found["sha"], "method": found["method"],
-                 "parents": found["parents"], "approvals_asked": int(rules.get("approvals") or 1),
-                 "repository": manifest.get("repository") or rules.get("repository")}
-        event = {"by": a.by, "at": common.now(), "route": PULL_REQUEST, "merge_commit": rec["merge_commit"], "pull_request": rec["url"],
-                 "approved_as_handed": rec["people"]["approved"], "standing": MERGE_FOUND}
-        route = PULL_REQUEST
-    else:
-        _sf(sf.need_person, a, "accepting a page into the wiki")
-        if not a.local_practice:
-            raise Refused("in a real repository the acceptance is a pull request: `knowledge.py request-acceptance` writes it, the steward "
-                          "approves and merges it, and the job that follows the merge records it. Typed, it is practice: `--local-practice`")
-        manifest = acceptance_manifest(queue, wiki, a.page or [])
-        merge, route = None, PRACTICE
-        event = {"by": a.by, "at": common.now(), "route": PRACTICE, "evidence": a.evidence, "standing": PRACTICE}
+    _sf(sf.need_person, a, "accepting a page into the wiki")
+    if not a.local_practice:
+        raise Refused("the steward's acceptance is their word to the agent, which records it (`knowledge.py told-the-agent`). Typed, it is "
+                      "practice: `--local-practice`")
+    manifest = acceptance_manifest(queue, wiki, a.page or [])
+    merge, route = None, PRACTICE
+    event = {"by": a.by, "at": common.now(), "route": PRACTICE, "evidence": a.evidence, "standing": PRACTICE}
     move_into_wiki(queue, wiki, manifest, event)
     e = q.add("acceptance.recorded", {"route": route, "merge": merge, "pages": [{"draft": p["draft"], "to": p["to"]} for p in manifest["pages"]],
                                       "by": a.by})
-    print(f"accepted into {rel_to_repo(wiki)}: " + ", ".join(p["to"] for p in manifest["pages"]) + f" ({route}"
-          + (f"; standing `{MERGE_FOUND}` until `knowledge.py verify-acceptance` asks the platform)" if merge else "; typed at a command line)")
+    print(f"accepted into {rel_to_repo(wiki)}: " + ", ".join(p["to"] for p in manifest["pages"]) + f" ({route}; typed at a command line)"
           + f". Log {e['seq']}:{e['hash'][:16]}")
     return 0
 
@@ -860,8 +737,7 @@ def cmd_told_the_agent(a) -> int:
         raise Refused(sf.NO_MODEL)
     rules = acceptance_rules(a)
     if rules.get("route") != sf.TOLD_ROUTE:
-        raise Refused(f"this factory takes the acceptance as {rules.get('route') or 'nothing it names'}, not as the steward's word to the agent"
-                      + (": write the request with `request-acceptance` for the steward to approve" if rules.get("route") == PULL_REQUEST else ""))
+        raise Refused(f"this factory takes the acceptance as {rules.get('route') or 'nothing it names'}, not as the steward's word to the agent")
     told_by = " ".join(str(a.told_by or "").split())
     if not told_by or re.match(r"(?i)(human|agent|platform):", told_by):
         raise Refused("`--told-by` is the steward's name or login in words, as they gave it: it is shown as given and checked by nothing, so "
@@ -882,35 +758,6 @@ def cmd_told_the_agent(a) -> int:
                                                  "pages": [{"draft": p["draft"], "to": p["to"]} for p in manifest["pages"]], "by": a.by, "model": a.model})
     print(f"accepted into {rel_to_repo(wiki)}: " + ", ".join(p["to"] for p in manifest["pages"]) + f" (told the agent by {told_by}; standing "
           f"`{sf.TOLD}`: accepted, not signed). Log {e['seq']}:{e['hash'][:16]}")
-    return 0
-
-
-def cmd_verify_acceptance(a) -> int:
-    """Ask the platform about the last acceptance recorded from a merge; on its `verified`, each page is signed by the accounts it
-    names as approving, with the platform as the source. Only that answer signs a page accepted by pull request."""
-    sf = study_tool()
-    queue, wiki = Path(a.queue).resolve(), Path(a.wiki).resolve()
-    q = Queue(queue)
-    e = next((x for x in reversed(q.events()) if x["kind"] == "acceptance.recorded" and x["data"].get("route") == PULL_REQUEST), None)
-    if e is None:
-        raise Refused("no acceptance recorded from a merge in this queue's log")
-    said = _sf(sf.verify_act, q, [], e, ACCEPT, Path(getattr(a, "factory", None) or sf.FACTORY))
-    people = [p["login"] for p in (said.get("told") or {}).get("approved_by") or []]
-    good = said.get("result") == VERIFIED and not (said.get("stand_in_for_the_platform") and not sf.STAND_INS_COUNT)
-    if not a.report_only:
-        q.add("acceptance.verification", {"of": {"seq": e["seq"], "hash": e["hash"]}, "result": said.get("result"), "problems": said.get("problems"),
-                                          "approved_by": people, "stand_in_for_the_platform": said.get("stand_in_for_the_platform")})
-        if good:
-            for p in e["data"]["pages"]:
-                page = wiki / p["draft"]
-                if page.is_file():
-                    for login in people:
-                        add_verified(page, {"by": f"human:{login}", "at": common.now(), "route": PULL_REQUEST, "via": "platform:github",
-                                            "merge_commit": e["data"]["merge"]["commit"], "standing": VERIFIED})
-    print(json.dumps({"acceptance": e["data"]["pages"], "standing": VERIFIED if good else MERGE_FOUND, "result": said.get("result"),
-                      "problems": said.get("problems"), "approved_by": people, "recorded": not a.report_only}, indent=1))
-    if not good:
-        raise Refused("not verified: " + " | ".join((said.get("problems") or [])[:3]))
     return 0
 
 
@@ -943,7 +790,7 @@ def build_parser() -> argparse.ArgumentParser:
     def acts(p, by_required=True):
         p.add_argument("--queue", required=True, help="the queue of drafts")
         p.add_argument("--wiki", required=True, help="the wiki the pages join")
-        p.add_argument("--by", required=by_required, default=None, help="who acts: agent:<id>, human:<id> (practice) or platform:<host>")
+        p.add_argument("--by", required=by_required, default=None, help="who acts: agent:<id> or human:<id> (practice)")
         p.add_argument("--model", default=None, help="the model that acts, when an agent does")
         p.add_argument("--factory", default=None, help="the definition whose acceptance this follows (default: factory/ beside the tools); "
                                                        "its code must be this package's own")
@@ -954,29 +801,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--told-by", dest="told_by", required=True, help="the steward's name or login in words, as they gave it; checked by nothing")
     p.add_argument("--in-words", dest="in_words", required=True, help="what the steward said, in their own words")
     p.set_defaults(fn=cmd_told_the_agent)
-    p = sub.add_parser("request-acceptance", allow_abbrev=False,
-                       description="an agent writes the request to accept drafts into the wiki; nothing enters it until the steward merges")
-    acts(p)
-    p.add_argument("--page", action="append", required=True, help="a draft in the queue, by its path there; repeatable")
-    p.add_argument("--recommend", required=True, help="the agent's recommendation: merge, change or close")
-    p.add_argument("--why", required=True, help="why, in a sentence or two")
-    p.add_argument("--asked", action="append", default=None, metavar="QUESTION=ANSWER", help="a question asked of the steward and their answer")
-    p.set_defaults(fn=cmd_request_acceptance)
-    p = sub.add_parser("check-request", allow_abbrev=False, description="does the acceptance request still match the drafts? the required check")
-    acts(p, by_required=False)
-    p.set_defaults(fn=cmd_check_request)
-    p = sub.add_parser("accept", allow_abbrev=False, description="the steward's acceptance: the merge of the request (--record-merge), or typed for practice")
+    p = sub.add_parser("accept", allow_abbrev=False, description="the steward's acceptance typed for practice (--local-practice)")
     acts(p)
     p.add_argument("--page", action="append", default=None, help="with --local-practice: a draft to accept; repeatable")
     p.add_argument("--evidence", default=None, help="with --local-practice: an https link")
     p.add_argument("--local-practice", dest="local_practice", action="store_true")
-    p.add_argument("--record-merge", dest="record_merge", default=None, metavar="COMMIT")
-    p.add_argument("--platform-record", dest="platform_record", default=None)
     p.set_defaults(fn=cmd_accept)
-    p = sub.add_parser("verify-acceptance", allow_abbrev=False, description="ask the platform who approved the last acceptance, and sign the pages on its answer")
-    acts(p, by_required=False)
-    p.add_argument("--report-only", dest="report_only", action="store_true")
-    p.set_defaults(fn=cmd_verify_acceptance)
     p = sub.add_parser("selftest", allow_abbrev=False)
     p.add_argument("--checker", default=None)
     return ap
@@ -1002,8 +832,6 @@ def main() -> int:
         refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest(Path(a.checker) if a.checker else None)
-        if getattr(a, "factory", None) and isinstance(a.factory, str):
-            _sf(study_tool().refuse_foreign_definition, a.factory, False, "knowledge.py")
         return a.fn(a)
     except Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)

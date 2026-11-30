@@ -227,8 +227,7 @@ def render_lead(lead: dict) -> str:
                  if tried.get("comparisons_declared") else "")
               + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence: on that "
                  "machine a script could open any file its user can, and the tool would not have seen it."
-                 if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
-              + sessions_in_words(lead.get("sessions") or []), "",
+                 if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else ""), "",
               f"**What was set aside, and never looked at.** {aside}. Why: {sa.get('why')}"
               + (f" Neither explored nor set aside, and so protected by nothing: {sa['in_neither']['start']} to {sa['in_neither']['end']}."
                  if sa.get("in_neither") else ""), "",
@@ -323,9 +322,7 @@ def cmd_lead(x: Exploration, a) -> None:
             "question": start["data"]["question"], "request_sha": start["data"]["request"]["sha"], **given,
             "tried": {"looks": count(ev, "look.run"), "failed": sum(1 for e in ev if e["kind"] == "look.run" and e["data"]["exit_code"] != 0),
                       "refused": count(ev, "look.refused"), "ids": [e["data"]["id"] for e in ev if e["kind"] == "look.run"],
-                      "comparisons_declared": sum(int(e["data"].get("comparisons_declared") or 0) for e in ev if e["kind"] == "look.run"),
-                      **({"sessions": count(ev, "session.started"), "session_versions": count(ev, "session.saved")} if count(ev, "session.started") else {})},
-            **({"sessions": sessions_of(ev)} if sessions_of(ev) else {}),
+                      "comparisons_declared": sum(int(e["data"].get("comparisons_declared") or 0) for e in ev if e["kind"] == "look.run")},
             "fenced": fence_counts(ev),
             "choices": [{k: e["data"][k] for k in ("id", "choice", "alternatives", "rests_on", "look")} for e in ev if e["kind"] == "choice.recorded"],
             "order": order_of(ev),

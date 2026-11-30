@@ -87,11 +87,10 @@ class Study:
     def append(self, actor: str, kind: str, data: dict, f=None) -> dict:
         self.check_actor(actor)
         if PLATFORM_ACTOR.fullmatch(actor or "") and kind != "act.verification" and not (
-                kind in ACTS_BY_PEOPLE + ("opening.voided",) and data.get("route") == "pull-request" and data.get("merge")) and not (
-                kind in ("opening.started", "opening.finished") and getattr(self, "opening_by_the_workflow", False)):
-            raise Refused("an actor `platform:<host>` records three things only: a lock, a signature or a void that was a merged pull "
-                          "request (`--record-merge`), the verification of one (`verify-acts`), and an opening the opening workflow ran on a "
-                          "lock that was a pull request. Everything else is written by human:<id> or agent:<id>")
+                kind in ACTS_BY_PEOPLE + ("opening.voided",) and data.get("route") == "pull-request" and data.get("merge")):
+            raise Refused("an actor `platform:<host>` records two things only: a lock, a signature or a void that was a merged pull "
+                          "request (`--record-merge`), and the verification of one (`verify-acts`). Everything else is written by "
+                          "human:<id> or agent:<id>")
         if f is None:
             with self.held() as g:
                 return self._append(g, actor, kind, data)

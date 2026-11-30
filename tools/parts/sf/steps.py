@@ -598,13 +598,11 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
     beside = root == FACTORY.resolve()
     whole = definition_tool().stamp(root)
     bases = [{k: b.get(k) for k in ("name", "kind", "reference", "source", "commit", "sha256")}
-             for b in definition_tool().extensions_module().knowledge_bases(root)]
+             for b in common.knowledge_bases(root)]
     out = {"path": "factory/ (this factory's own)" if beside else str(root), "sha256": tree["sha256"], "files": tree["files"],
            "version": str(spec.get("version")), "models": whole["models"], "skills": whole["skills"],
-           "extensions": whole["extensions"], "knowledge": bases,
+           "knowledge": bases,
            "tools": definition_tool().tools_checksum(TOOL.parent),
-           "opening_without_verification": ((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock", {}).get("opening_without_verification", "refused")
-           if isinstance(((spec.get("procedure") or {}).get("acts_by_people") or {}).get("lock"), dict) else "refused",
            "this_factorys_own": beside, "remarks": []}
     if not beside:
         out["remarks"].append("this is not this factory's own definition (factory/): what it calls done is its own claim")
@@ -624,13 +622,6 @@ def definition_stamp(root: Path, lock: dict | None = None) -> dict:
             for skill in sorted(set(locked.get("skills") or {}) | set(out["skills"])):
                 if (locked.get("skills") or {}).get(skill) != out["skills"].get(skill):
                     out["remarks"].append(f"the skill `{skill}` is not the skill the lock recorded (its checksum differs, or it was added or removed)")
-        out["remarks"] += [f"the reference {rel} " + (f"moved from commit {str(was.get('commit'))[:12]} to {str(now_.get('commit'))[:12]}"
-                                                         if was.get("commit") != now_.get("commit") else "has another vendored copy")
-                           + " since the lock" for rel, was in sorted((locked.get("extensions") or {}).items())
-                           for now_ in [out["extensions"].get(rel) or {}] if was != now_ and rel in out["extensions"]]
-        out["remarks"] += [f"the reference {rel} was removed since the lock" for rel in sorted(set(locked.get("extensions") or {}) - set(out["extensions"]))]
-        out["remarks"] += [f"the reference {rel} was added since the lock" for rel in sorted(set(out["extensions"]) - set(locked.get("extensions") or {}))
-                           if "extensions" in locked]
         was_bases = {b.get("name"): b for b in locked.get("knowledge") or [] if isinstance(b, dict)}
         for b in bases:
             w = was_bases.get(b["name"])

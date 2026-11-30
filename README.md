@@ -33,23 +33,22 @@ For agents and maintainers, the reference, in this order:
 3. [The first exploration](docs/FIRST-EXPLORATION.md): the commands, by hand or as an agent runs them.
 4. [The first confirming study](docs/FIRST-STUDY.md): the commands, with the fresh data proposed and a real lock.
 5. [Using it from Claude](docs/USING-IT-FROM-CLAUDE.md): the factory server Claude asks.
-6. [Running a hub for a group](docs/A-GROUP.md): one view, knowledge base, registry and catalog of findings across a group's study repositories.
+6. [Running a hub for a group](docs/A-GROUP.md): one page of what each study repository is doing and what waits on whom, and a shared knowledge base.
 
 To decide whether to trust it:
 
 1. [What is enforced](docs/WHAT-IS-ENFORCED.md), and by what.
 2. [The review and attack register](docs/reviews/README.md): every review and attack, what each found, and what is owed.
 
-Reference: [the words](docs/WORDS.md), [compared with Warp Factories](docs/WARP-COMPARISON.md), [proposals](docs/proposals/), [the rename history](docs/history/RENAMES.md), [screenshots](docs/screenshots/README.md).
+Reference: [the words](docs/WORDS.md), [proposals](docs/proposals/), [screenshots](docs/screenshots/README.md).
 
 ## The layout
 
 | Folder | What is in it |
 |---|---|
-| `factory/` | the definition: `factory.yaml`, the agents, skills, harnesses, runners, checks, benchmarks, templates and change log |
-| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `openings.py` (the registry of openings), `knowledge.py`, `scorers.py`, `benchmark.py`, `check_roles.py`, `waiting.py`, `doctor.py` (the settings check), `factory_update.py`, `extensions.py` (references), `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
+| `factory/` | the definition: `factory.yaml`, the agents, skills, harnesses, runners, checks, templates and change log |
+| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `knowledge.py`, `check_roles.py`, `waiting.py`, `doctor.py` (the settings check), `factory_update.py`, `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
 | `methods/` | the built-in method the trials and examples use |
-| `compute/` | the contract any runner keeps, and its test |
 | `openwiki/` | this repository's knowledge base, a wiki |
 | `examples/` | inputs and recipes that make their runs fresh |
 | `docs/` | the pages linked above |

@@ -705,31 +705,5 @@ def order_of(ev: list) -> dict:
 def breached(ev: list) -> list:
     return [e for e in ev if e["kind"] == "fence.breached"]
 
-
-def sessions_of(ev: list) -> list:
-    """Each notebook session in the log: its id, its saved versions, its final notebook by checksum, and the look that ran that
-    notebook afterwards, if one did (only a look's printed output is quotable)."""
-    out = []
-    for e in ev:
-        if e["kind"] == "session.started":
-            sid = e["data"]["session"]
-            end = next((g for g in ev if g["kind"] == "session.ended" and g["data"]["session"] == sid), None)
-            final = (end or {}).get("data", {}).get("final_sha256")
-            run = next((g["data"]["id"] for g in ev if g["kind"] == "look.run" and end and g["seq"] > end["seq"] and g["data"]["script_sha"] == final), None)
-            out.append({"id": sid, "notebook": e["data"]["notebook"], "versions": sum(1 for g in ev if g["kind"] == "session.saved" and g["data"]["session"] == sid),
-                        "ended": bool(end), "final_sha256": final, "run_as_a_look": run})
-    return out
-
-
-def sessions_in_words(sessions: list) -> str:
-    if not sessions:
-        return ""
-    not_run = [q["id"] for q in sessions if not q["run_as_a_look"]]
-    return (f" {len(sessions)} notebook session(s) were held, with {sum(q['versions'] for q in sessions)} saved version(s) of their notebooks "
-            "in all: a session logs each saved version and never a cell run, so more was tried in a session than this counts. A number "
-            "from a session is quoted only from the look that ran its final notebook"
-            + (f"; the final notebook of {', '.join(not_run)} has not run as a look, so nothing it showed stands here." if not_run else "."))
-
-
 def count(ev: list, kind: str) -> int:
     return sum(1 for e in ev if e["kind"] == kind)

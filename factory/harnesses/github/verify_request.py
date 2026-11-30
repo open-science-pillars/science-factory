@@ -3,13 +3,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""verify_request: the required check on a pull request that carries a lock request, a signature request or a so-what request.
+"""verify_request: the required check on a pull request that carries a lock, signature or void request.
 
 The lock and the steward's signature are acts by people. In a real study each is a pull request, approved and
 merged on a protected branch of the repository where the study lives, so that who acted is the platform's
-record and not a name typed on a machine that agents share. A person's so what on a lead goes the same way: an agent
-writes it up from the person's words (`explore.py request-so-what`, the folder so-what-request/ of an exploration), and
-the person approves and merges it. This program is the check that pull request must pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by hand:
+record and not a name typed on a machine that agents share. This program is the check that pull request must pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by hand:
 
   verify_request.py --repo CHECKOUT --event EVENT.json --reviews REVIEWS.json
                     [--tools DIR] [--factory DIR] [--summary-out FILE] [--image-base URL]
@@ -68,7 +66,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
-REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|so-what|void|acceptance)-request/(?:manifest\.json|EVIDENCE\.md)$")
+REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|void)-request/(?:manifest\.json|EVIDENCE\.md)$")
 NOT_WITH_A_REQUEST = ("tools/", "factory/", ".github/")
 
 
@@ -116,29 +114,15 @@ def requests_touched(repo: Path, base: str, head: str) -> tuple:
 
 
 def declared(factory: Path) -> dict:
-    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform), the
-    so what among them (procedure.so_what)."""
+    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform)."""
     spec = yaml.safe_load((factory / "factory.yaml").read_text())
     common = neighbour("common")
     acts = common.acts_declared(spec)
-    # a void is carried as the lock is, and a knowledge acceptance as the signature is (the steward's act)
-    return {**acts, "so-what": common.so_what_declared(spec), "void": acts.get("lock") or {}, "acceptance": common.acceptance_declared(spec)}
-
-
-def own_wiki(repo: Path, factory: Path) -> Path:
-    """The repository's own knowledge base, as the definition names it (`knowledge.own`, default openwiki)."""
-    spec = yaml.safe_load((factory / "factory.yaml").read_text()) or {}
-    return repo / str((spec.get("knowledge") or {}).get("own") or "openwiki")
+    return {**acts, "void": acts.get("lock") or {}}  # a void is carried as the lock is
 
 
 def check_argv(tools: Path, factory: Path, folder: Path, act: str) -> list:
-    """The study tool's check of a lock, signature or void request, the exploring tool's of a so-what request, or the knowledge
-    tool's of an acceptance request, from the given tools."""
-    if act == "acceptance":
-        return ["uv", "run", "--no-config", "--quiet", str(tools / "knowledge.py"), "check-request", "--queue", str(folder),
-                "--wiki", str(own_wiki(folder.parent, factory))]
-    if act == "so-what":
-        return ["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "check-request", "--exploration", str(folder)]
+    """The study tool's check of a lock, signature or void request, from the given tools."""
     return ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(folder), "--act", act,
             "--factory", str(factory)]
 
@@ -178,10 +162,6 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         rules = acts.get(act) or {}
         need, branch = int(rules.get("approvals") or 1), rules.get("protected_branch")
         checks = []
-        if act in ("so-what", "acceptance"):
-            checks.append((f"the definition carries the {act} as a pull request", rules.get("route") == "pull-request",
-                           f"its route is {rules.get('route')}: such a request is merged only where the definition takes the {act} as a pull "
-                           "request (`route: pull-request`); otherwise the person tells the agent"))
         checks.append((f"the pull request targets `{branch}`, the protected branch the definition names for the {act}",
                        base_ref == branch, f"it targets `{base_ref}`"))
         beside = [p for p in paths if p.startswith(NOT_WITH_A_REQUEST)]

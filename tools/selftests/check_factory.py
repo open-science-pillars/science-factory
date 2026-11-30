@@ -3,7 +3,7 @@
 # its source text in check_factory.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 # ---------------------------------------------------------------- the self-test
-SO_LINE = "    route: told-the-agent                      # told-the-agent (the default); pull-request, on the platform above as the lock; or practice"
+SO_LINE = "    route: told-the-agent                      # told-the-agent (the default), or practice"
 
 
 def selftest() -> int:
@@ -55,9 +55,6 @@ def selftest() -> int:
              "carries no `schemaVersion`")
         case("a file that cannot be read as text is not validated", lambda d: (d / "runners/local.yaml").write_bytes(b"\xff\xfe\x00bad"),
              "cannot be read", "not validated")
-        case("a git ref a benchmark names that cannot be looked up is not validated",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", 'definition: {path: "."}', 'definition: {ref: "no-such-ref-anywhere"}'),
-             "names the git ref", "not validated")
         # form
         case("an unknown key in factory.yaml is refused", lambda d: edit(d, "factory.yaml", "alias: built-in-example", "alias: built-in-example\nnickname: x"),
              "the key `nickname` is not one this schema has")
@@ -90,25 +87,10 @@ def selftest() -> int:
              "is done by `librarian`, which is not an agent")
         case("a stage finished by a check the tool does not have", lambda d: edit(d, "factory.yaml", "done_when: [plan-complete]", "done_when: [looks-fine]"),
              "which the study tool cannot check")
+        case("a scorer that is a judge, which this factory no longer has",
+             lambda d: edit(d, "scorers/notes-curated/scorer.md", "type: deterministic", "type: judge"), "type")
         case("a deterministic scorer naming a check the tool does not have",
              lambda d: edit(d, "scorers/notes-curated/scorer.md", "check: notes-on-curation-list", "check: notes-look-tidy"), "is not one the study tool evaluates")
-        case("a judge that scores an agent that does not exist",
-             lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "agents: [analysis]", "agents: [planner]"), "which is not an agent")
-        case("a judge whose model is not concrete", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "model: claude-opus-5-5", "model: auto"),
-             "a router or a stand-in")
-        case("a benchmark configuration that points at no definition",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", 'definition: {path: "."}', 'definition: {path: "../elsewhere"}'), "no factory.yaml is there")
-        case("a benchmark that lists a case with no file",
-             lambda d: (d / "benchmarks/built-in-gain/cases/no-gain.yaml").unlink(), "cases/no-gain.yaml does not exist")
-        case("a case file the suite does not list",
-             lambda d: shutil.copyfile(d / "benchmarks/built-in-gain/cases/no-gain.yaml", d / "benchmarks/built-in-gain/cases/stray.yaml"),
-             "is a case the suite does not list")
-        case("a comparison that names a configuration the suite does not have",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "candidate: same-again", "candidate: the-new-one"), "is not one of its configurations")
-        case("a benchmark whose plan is not there",
-             lambda d: edit(d, "benchmarks/built-in-gain/suite.yaml", "plan: examples/stand-alone/system-trial", "plan: examples/nowhere"), "no analysis-plan.yaml is there")
-        case("a runner whose contract has other keys than the twelve", lambda d: edit(d, "runners/local.yaml", "  cancel:", "  stop:"),
-             "does not have exactly the keys")
         case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
              lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "/tmp/planted/python3"'), "scripts.python is `/tmp/planted/python3`")
         case("A5-01: the definition pins the scripts' interpreter by a program's name", lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "pypy"'),
@@ -166,10 +148,9 @@ def selftest() -> int:
                         "merge methods or its approvals, one at a time, or with no platform at all, are refused, each naming what is missing",
                         sorted(lacking) == sorted(words) and all(got[0] == "invalid" and any(words[k] in q for q in got[2]) for k, got in lacking.items())
                         and (lambda got: got[0] == "invalid" and any("has no `procedure.platform`" in q for q in got[2]))(result(no_block))))
-        case("an act or the so what that names a field of the platform itself, so that one could name another repository, is refused",
-             lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
-                             "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
-                        edit(d, "factory.yaml", SO_LINE, "    harness: github\n" + SO_LINE.replace("told-the-agent ", "pull-request   ", 1))),
+        case("an act that names a field of the platform itself, so that one could name another repository, is refused",
+             lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
+                            "      repository: example-org/another-place\n      route: pull-request                      # how a real study makes this act"),
              "the key `repository` is not one this schema has")
         case("an act with a route this tool does not know",
              lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act", "      route: by-word-of-mouth      #"),
@@ -186,7 +167,7 @@ def selftest() -> int:
                  "      route: practice\n      shows: [the question, what the opening showed")
             text = (d / "factory.yaml").read_text()
             (d / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
-                                                    if not ln.startswith(("      opening_needs: ", "      opening_without_verification: "))))
+                                                    if not ln.startswith("      opening_needs: ")))
         case("an act declared as practice that still names a branch and approvals",
              lambda d: practice_acts(d), "declared as practice (typed at a command line) and the platform still names a branch")
         clean = tmp / "clean" / "factory"
@@ -209,8 +190,6 @@ def selftest() -> int:
              lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", '{pattern: "clearly",', '{pattern: "clearly(",'), "not a pattern that compiles")
         case("a list of phrases with a key of its own",
              lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", 'why: "if it is clear', 'severity: high, why: "if it is clear'), "the key `severity` is not one")
-        case("the overclaiming check of findings marked as feeding a proposal",
-             lambda d: edit(d, "scorers/overclaiming-in-findings/scorer.md", "selfImprovement: false", "selfImprovement: true"), "`selfImprovement: true` on a scorer that reads finding")
         def promoted(d: Path, recorded: bool = True) -> None:
             """A method promoted from a look, made by hand in the shape `explore.py promote` writes, beside the definition."""
             m = d.parent / "methods" / "rows-counted"
@@ -261,9 +240,8 @@ def selftest() -> int:
         case("a so what declared as practice, under acts declared as practice, that still names a platform",
              lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "practice       ", 1))),
              "declared as practice (typed) and `procedure.platform` still names")
-        case("a so what as a pull request under acts declared as practice",
-             lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1))),
-             "the so what is a pull request and the acts are declared as practice")
+        case("a so what as a pull request, a route the exploring tool no longer takes (before 0.42.0)",
+             lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1)), "route")
         case("local mode: acts made on this machine under a platform block that still names a repository and a branch are refused",
              lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                              "      route: local                             # how a real study makes this act"),
@@ -273,29 +251,22 @@ def selftest() -> int:
         case("a so what with a route the exploring tool no longer takes (a comment, before 0.41.0)",
              lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "comment        ", 1)), "route")
         case("a knowledge acceptance with a route this tool does not know",
-             lambda d: edit(d, "factory.yaml", "    route: told-the-agent                      # told-the-agent (the default); pull-request; or practice",
-                            "    route: by-word-of-mouth"), "route")
+             lambda d: edit(d, "factory.yaml", "    route: told-the-agent                      # told-the-agent (the default), or practice\n\n",
+                            "    route: by-word-of-mouth\n\n"), "route")
         case("an act whose merge methods include a rebase merge, which the study tool does not accept",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: [merge, rebase]"), "merge_methods")
         case("an act that is a pull request with no merge method at all",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: []"), "`merge_methods` is empty")
         case("an opening that is declared to need less than a verified lock",
              lambda d: edit(d, "factory.yaml", "      opening_needs: verified", "      opening_needs: a merge found with git"), "opening_needs")
-        case("an opening without verification that is neither refused nor allowed with a reason",
-             lambda d: edit(d, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed"),
-             "opening_without_verification")
-        case("the signature claims to say whether held-out data may be opened without verification",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                            "      route: pull-request\n      opening_without_verification: refused\n      shows: [the question, what the opening showed"),
-             "which belongs to the lock")
-        allows = copy("allows-an-unverified-opening")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
+        allows = copy("two-approvals")
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         one_word = result(allows)
         recorded_change(allows, "99.0.0-the-acts-as-shipped")
-        edit(allows, "factory.yaml", "      opening_without_verification: allowed-with-a-reason", "      opening_without_verification: refused")
+        edit(allows, "factory.yaml", "    approvals: 2 ", "    approvals: 1 ")
         recorded_change(allows, "99.0.0-the-acts-as-shipped")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
-        results.append(("A4-11: the exception allowed by a one-word edit, with the version unchanged and no record in the change log, is invalid, "
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
+        results.append(("A4-11: the acts by people changed by a one-word edit, with the version unchanged and no record in the change log, is invalid, "
                         "and says that a change to the acts by people is recorded under a new version",
                         one_word[0] == "invalid" and any("not the block any record of the change log names" in q and "new version" in q for q in one_word[2])))
         with (allows / "change-log.jsonl").open("a") as f:
@@ -306,12 +277,12 @@ def selftest() -> int:
         results.append(("A4-11: a record of the change made under the version the earlier acts were recorded under is not enough: a change to "
                         "the acts by people changes the version",
                         same_version[0] == "invalid" and any("a change to the acts by people changes the version" in q for q in same_version[2])))
-        allows = copy("allows-an-unverified-opening-recorded")
-        edit(allows, "factory.yaml", "      opening_without_verification: refused", "      opening_without_verification: allowed-with-a-reason")
+        allows = copy("two-approvals-recorded")
+        edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         recorded_change(allows)
-        results.append(("a definition that allows an opening on an unverified lock, under a new version with a record of the change, is valid, "
+        results.append(("a definition whose acts ask for two approvals, under a new version with a record of the change, is valid, "
                         "and the summary of that change says so in words",
-                        result(allows)[0] == "valid" and "From now on a person may open the held-out data on a lock nobody verified"
+                        result(allows)[0] == "valid" and "`approvals` was 1 and is 2"
                         in "\n".join(summary(clean, allows))))
         # A4-02: bytecode is part of what the checksum binds, the validator refuses it, and the lock refuses what nothing binds
         planted = copy("bytecode-planted")
@@ -444,72 +415,18 @@ def selftest() -> int:
                         result(d1 / "factory")[0] == "valid" and data_in_repository(d1) == []
                         and "ignored/kept-out.parquet" not in repository_files(d1)))
         # A6-03: the own knowledge base is a folder of pages of its own
-        for own_ in ('"."', "explorations", "tools", "factory/vendor/knowledge/x"):
+        for own_ in ('"."', "explorations", "tools", "factory/x"):
             case(f"A6-03: knowledge.own {own_} is refused", lambda d, o=own_: edit(d, "factory.yaml", "  own: openwiki", f"  own: {o}"), "knowledge.own")
-        case("A6-03: an own knowledge base holding a role's account or acceptance cases is refused",
+        case("A6-03: an own knowledge base holding a role's account is refused",
              lambda d: (write(d.parent, "openwiki/record/analysis/account.md", "# x\n")), "knowledge.own")
         case("A6-03: an own knowledge base holding a file that is no page is refused",
              lambda d: (write(d.parent, "openwiki/data.csv", "day,v\n")), "knowledge.own")
         # A6-04: a skill's front-matter name is its folder's
         case("A6-04: a local skill whose front matter names another skill is refused",
              lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "name: read-what-is-known", "name: review-work"), "a skill is known by one name")
-        # extensions by reference (tools/extensions.py tests the fetch, the copies and the overrides)
-        case("a skill reference pinned to a branch is refused",
+        case("a file where the definition has no place for one, such as a reference to a skill elsewhere, is refused",
              lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),
-             "is not a full commit")
-        case("a vendored copy that no reference names is refused", lambda d: write(d, "vendor/skills/left-behind/VENDORED.json", "{}\n"),
-             "no reference names")
-        case("a reference whose address carries a token is refused",
-             lambda d: write(d, "knowledge/a-base.yaml", "source: {repository: 'https://x:ghp_secret@github.com/o/r'}\npath: openwiki\ncommit: " + "a" * 40 + "\n"),
-             "carries a user name or a token")
-        # the firewall
-        case("a scorer that does not say what it reads", lambda d: edit(d, "scorers/notes-curated/scorer.md", "reads: [pre-lock-log, post-opening-log]", "reads: []"),
-             "every scorer declares what it reads")
-        case("a scorer that reads a kind of material that is not on the list",
-             lambda d: edit(d, "scorers/notes-curated/scorer.md", "reads: [pre-lock-log, post-opening-log]", "reads: [everything]"), "is not a kind of material")
-        case("a judge that reads the finding", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "reads: [request, plan, known-answer-tests, code]", "reads: [request, plan, finding]"),
-             "a judge that reads finding")
-        case("a judge that reads the opening's outcome",
-             lambda d: edit(d, "scorers/review-finds-holes/scorer.md", "reads: [exploration-log, lead, review-before-opening]", "reads: [lead, review-before-opening, opening-outcome]"),
-             "a model judge never reads anything written after an opening")
-        case("a judge that reads the log after the opening",
-             lambda d: edit(d, "scorers/exploration-owns-its-count/scorer.md", "reads: [exploration-log, lead]", "reads: [exploration-log, lead, post-opening-log]"),
-             "a judge that reads post-opening-log")
-        case("selfImprovement on a deterministic scorer that reads post-opening material",
-             lambda d: edit(d, "scorers/independent-review/scorer.md", "selfImprovement: false", "selfImprovement: true"),
-             "never feeds a proposal to change the factory")
-        case("selfImprovement on a scorer that reads the opening's outcome",
-             lambda d: edit(d, "scorers/no-failed-opening/scorer.md", "selfImprovement: false", "selfImprovement: true"), "`selfImprovement: true` on a scorer that reads opening-outcome")
-        case("a judge with no rubric", lambda d: write(d, "scorers/plan-is-clear/scorer.md", (d / "scorers/plan-is-clear/scorer.md").read_text().split("\n---\n")[0] + "\n---\n\nJudge it.\n"),
-             "has next to none")
-        case("a judge whose labels all pass", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "passingScore: 1", "passingScore: 0"),
-             "at least one label passes and at least one fails")
-        case("a judge with a sampling rate that is no percentage", lambda d: edit(d, "scorers/plan-is-clear/scorer.md", "samplingRate: 100", "samplingRate: 250"),
-             "a percentage between 0 and 100")
-        case("a deterministic scorer dressed as a judge", lambda d: edit(d, "scorers/notes-curated/scorer.md", "selfImprovement: false", "selfImprovement: false\nmodel: claude-opus-5-5"),
-             "a deterministic scorer has no model")
-        case("a benchmark case that is real held-out data",
-             lambda d: edit(d, "benchmarks/built-in-gain/cases/no-gain.yaml", "kind: synthetic", "kind: held-out-data"), "real held-out data is never a benchmark case")
-        case("a benchmark case nobody planted a truth in",
-             lambda d: edit(d, "benchmarks/built-in-gain/cases/no-gain.yaml", "planted_by: the benchmark harness", "planted_by: nature"), "a benchmark case has a planted truth")
-        # the acceptance set
-        case("an agent whose must_never_see does not list the acceptance set",
-             lambda d: edit(d, "agents/curating/agent.md", '  - "path:acceptance-cases/*"\n', ""), "which the acceptance suite `acceptance` says no agent may see")
-        case("an acceptance suite that keeps a case in the definition",
-             lambda d: write(d, "benchmarks/acceptance/cases/leaked.yaml", (d / "benchmarks/built-in-gain/cases/no-gain.yaml").read_text()),
-             "keeps no case in the definition")
-        case("an acceptance suite that names no place agents must not read",
-             lambda d: write(d, "benchmarks/acceptance/suite.yaml", re.sub(r"must_never_see:.*\n(  - .*\n)+", "must_never_see: []\n", (d / "benchmarks/acceptance/suite.yaml").read_text())),
-             "the places no agent may read")
-        # automations
-        case("an automation that would start the lock", lambda d: edit(d, "automations/new-data-release/automation.md", "stage: ask", "stage: lock"),
-             "it never locks, opens or signs")
-        case("an automation that would start the opening", lambda d: edit(d, "automations/new-data-release/automation.md", "stage: ask", "stage: open"),
-             "An automation may start only a stage that agents do before the lock")
-        case("an automation marked wired, when no trigger is built", lambda d: edit(d, "automations/finding-expires/automation.md", "wired: false", "wired: true"),
-             "No trigger is built")
-        case("an automation with a provider this schema does not have",
-             lambda d: edit(d, "automations/new-data-release/automation.md", "provider: github", "provider: carrier-pigeon"), "is one of schedule, github, webhook, factory")
+             "skills/borrowed.yaml")
         # the checksum and the summary
         a, b = copy("sum-a"), copy("sum-b")
         results.append(("two copies of one definition have one checksum, and the summary says nothing changed",
@@ -519,23 +436,20 @@ def selftest() -> int:
         edit(b, "agents/review/agent.md", '  - "tools/sf.py note"', '  - "tools/sf.py note"\n  - "tools/sf.py attach"')
         edit(b, "agents/review/agent.md", '  - "path:record/analysis/*"\n', "")
         edit(b, "agents/analysis/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
-        edit(b, "scorers/plan-is-clear/scorer.md", "samplingRate: 100", "samplingRate: 10")
+        edit(b, "scorers/plan-adherence/scorer.md", "type: deterministic\n", "type: deterministic\napplies_to: study\n")
         edit(b, "factory.yaml", "      done_when: [tests-pass, rehearsals-pass]", "      done_when: [tests-pass]")
-        (b / "automations/finding-expires/automation.md").unlink()
+        (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
         said = "\n".join(summary(a, b))
         results.append(("a change to the tree changes its checksum", tree_checksum(a) != tree_checksum(b)))
         results.append(("the summary names, first and marked, what an agent may newly call and no longer must never see",
                         "TAKE NOTE: the agent `review` may now call: tools/sf.py attach." in said
                         and "no longer has, under `must_never_see`: path:record/analysis/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
-        results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed automation",
+        results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed scorer",
                         "the agent `analysis` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
-                        and "the scorer `plan-is-clear`: `samplingRate` was 100 and is 10" in said
+                        and "the scorer `plan-adherence`: `applies_to` was None and is study" in said
                         and "the stage `test` was finished by ['tests-pass', 'rehearsals-pass'] and is now finished by ['tests-pass']" in said
-                        and "The automation `finding-expires` is removed." in said))
+                        and "The scorer `notes-curated` is removed." in said))
         results.append(("the summary says so when the definition changed and its version did not", "its version did not" in said))
-        edit(b, "scorers/exploration-owns-its-count/scorer.md", "selfImprovement: true", "selfImprovement: false")
-        results.append(("the summary names a scorer that may newly feed improvement",
-                        "the scorer `exploration-owns-its-count` may now feed proposals" in "\n".join(summary(b, a))))
         results.append(("the summary of a tree against nothing says everything is new", "everything is new" in summary(tmp / "nowhere", a)[0]))
         st = stamp(a)
         results.append(("the stamp of a definition carries its checksum, the model each agent declares and each skill used by checksum",
@@ -544,35 +458,6 @@ def selftest() -> int:
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to
-        same = copy("identical").parent
-        crafted = copy("crafted").parent
-        marker = tmp / "MARKER"
-        plant = f"import pathlib as _p; _p.Path({str(marker)!r}).write_text('ran')\n"
-        for rel in ("tools/sf.py", "tools/explore.py", "factory/harnesses/github/verify_acts.py"):
-            f = crafted / rel
-            f.write_text(f.read_text().replace("import sys\n", "import sys\n" + plant, 1))
-        (crafted / "studies" / "S1").mkdir(parents=True)
-
-        def cli(tool: str, *args) -> subprocess.CompletedProcess:
-            env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON") and k not in ("SF_INSIDE_A_LOOK", "SF_INSIDE_A_STEP")}
-            return subprocess.run([sys.executable, str(HERE / tool), *map(str, args)], capture_output=True, text=True, env=env,
-                                  cwd=str(tmp), stdin=subprocess.DEVNULL, timeout=600)
-        got = cli("check_factory.py", crafted / "factory")
-        results.append(("the command line refuses to validate a definition whose tools or harness code are not its own, runs none of "
-                        "that code, and says it is not validated", got.returncode == 2 and "NOT VALIDATED" in got.stdout
-                        and "not this package's own" in got.stdout and "tools/sf.py" in got.stdout and not marker.exists()))
-        got = cli("sf.py", "status", "--study", crafted / "studies" / "S1", "--factory", crafted / "factory")
-        got2 = cli("waiting.py", "--workspace", crafted, "--factory", crafted / "factory")
-        got3 = cli("report.py", "--workspace", crafted, "--factory", crafted / "factory")
-        results.append(("sf.py, waiting.py and report.py refuse a definition whose code is not their own, before reading anything",
-                        all(g.returncode == 2 and "not this package's own" in g.stderr for g in (got, got2, got3)) and not marker.exists()))
-        got = cli("check_factory.py", same / "factory")
-        results.append(("a definition and tools whose code is this package's own, byte for byte, are validated as before",
-                        got.returncode == 0 and "check-factory: VALID" in got.stdout and "WORKSPACE'S OWN CODE" not in got.stdout))
-        got = cli("check_factory.py", crafted / "factory", USE_ITS_CODE)
-        results.append((f"told with {USE_ITS_CODE}, the validator runs the workspace's own code and says so in capitals, first and last",
-                        "USING THE WORKSPACE'S OWN CODE, NOT THIS PACKAGE'S" in got.stdout.splitlines()[0]
-                        and "CAME FROM RUNNING THE WORKSPACE'S OWN CODE" in got.stdout.splitlines()[-1] and marker.exists()))
         # A6-09: a uv configuration at the repository's top chose the tools' own packages. Now a tool started by uv without
         # --no-config refuses, in capitals, when one is there; with --no-config it runs as before.
         a69 = tmp / "a6-09"
@@ -670,7 +555,7 @@ def selftest() -> int:
             return len(body) == 2 and body[1].startswith(stub) and not re.search(r"(?m)^\s*(import|from)\s", body[0].split('"""')[-1])
         results.append(("A6-09: every tool and harness script that starts itself again runs tools/_start.py first, which holds the guard before the "
                         f"restart and before any package is imported ({len(every)} files)",
-                        len(every) >= 24 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
+                        len(every) >= 12 and all(stubbed(f) for f in every) and start_.count("def _uv_config_refusal") == 1
                         and -1 < start_.find("_SF_OS.execv(sys.executable, _again)") < start_.find("_uv_set = _uv_choosing(os.environ)")
                         < start_.find("_cfg = _uv_config_refusal()") < start_.find("import importlib")))
         results.append(("the self-test leaves no bytecode folder beside the tools", not (HERE / "__pycache__").exists()))

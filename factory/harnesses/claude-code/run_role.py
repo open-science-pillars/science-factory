@@ -62,8 +62,7 @@ def never_seen(role: str, root: Path) -> list:
 
 def names_place(posix: str, pat: str) -> bool:
     """Does a path lie at, or below, a place a pattern names? Matched piece by piece against every run of folders in
-    the path, in any case: the same reading the per-call check makes (allow.py), kept here so this script needs
-    nothing beside it."""
+    the path, in any case."""
     parts = [q for q in posix.casefold().split("/") if q]
     for want in {pat.casefold(), pat.casefold().removesuffix("/*")}:
         pieces = [q for q in want.split("/") if q]

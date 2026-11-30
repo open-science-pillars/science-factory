@@ -70,10 +70,6 @@ Commands.
                  refused until this has run
   read           say which concepts were read and what each changes
   look           run one script on working data; logged with checksums
-  session        a notebook session: marimo's editor inside the fence on declared
-                 working data; logs the start, each saved version and the end.
-                 Nothing a session shows is quotable until the notebook runs
-                 as a look
   recheck        run a logged look again, on the same files by checksum, and
                  compare the output; adds nothing to the log (for the
                  review agent), and says what was pinned
@@ -92,20 +88,12 @@ Commands.
   ask-so-what    an agent drafts the question a person is asked about a
                  reviewed lead: what it shows, why it might matter, what would
                  make it unremarkable
-  request-so-what an agent writes up the person's so what, in their words,
-                 as a request (so-what-request/) for a pull request the
-                 person approves and merges; it records nothing as decided
-  check-request  does the so-what request still match the files? (the
-                 required check of its pull request)
   told-the-agent the person's so what, told to the agent in plain words:
                  worth-confirming, try-instead (a direction), not-interesting
                  (a reason; the exploration ends as a lead noted) or
                  needs-an-expert (which kind), recorded by that agent in the
                  person's words; standing `told the agent`
-  so-what        the same answer as the merge of the person's approved
-                 so-what request, recorded by the job that follows it
-                 (--record-merge, under platform:github), or typed (practice)
-  verify-so-what ask the platform about each so what that was a merge
+  so-what        the same answer, typed by a person (practice)
   end            ended as a lead, a note, a method or a stop; as a lead only
                  after a person said the reviewed lead is worth confirming
   hand-over      what `sf.py start` needs, for a confirming study
@@ -128,10 +116,7 @@ script file, or `uv run` followed by a script file), then the script's own
 arguments, exactly as in a plan. A marimo notebook is such a script: run
 with `uv run`, top to bottom in the order its cells depend on each other,
 its printed output the look's (`--export html` keeps its page as a figure,
-exported after the run in the same folder and fence). A Jupyter notebook
-(`uv run looks/NAME.ipynb`) is stripped of its outputs in place, converted
-beside itself with `marimo convert` inside the fence, and the conversion
-is the look. Paths in the command are read from the
+exported after the run in the same folder and fence). Paths in the command are read from the
 exploration directory. The script does not run there. It runs in a scratch
 folder made for that one look, which holds the script and the files the
 command names (a file from outside the exploration is put under `outside/`
@@ -267,10 +252,7 @@ import importlib.util  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
-import secrets  # noqa: E402
 import shutil  # noqa: E402
-import signal  # noqa: E402
-import socket  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import threading  # noqa: E402
@@ -327,21 +309,17 @@ OUTCOMES = ("lead", "note", "method", "stop", "lead-noted")  # lead-noted: a per
 SO_WHAT = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # a person's answer to a reviewed lead
 SO_WHAT_NEEDS = {"try-instead": "direction", "not-interesting": "reason", "needs-an-expert": "expertise"}  # what each answer says in words
 # The routes of a so what. Told to the agent (the default): the person tells the agent in plain words and the agent records them
-# (`told-the-agent`), standing `told the agent`. As a pull request, for a group that wants one: the agent writes it up
-# (`request-so-what`), the person approves, and it is recorded after the merge like the lock, `merge found, people not verified`
-# until GitHub answers. Typed: practice.
+# (`told-the-agent`), standing `told the agent`. Typed: practice. An older log may hold one recorded from a comment (before
+# 0.41.0) or a merged pull request (before 0.42.0): each is read as the steer it was, and nothing asks the platform about it.
 TOLD_ROUTE, TOLD = sf.TOLD_ROUTE, sf.TOLD
-SO_WHAT_PR = sf.PULL_REQUEST
-SO_WHAT_REQUEST = "so-what-request"
-SO_WHAT_STANDINGS = (sf.PRACTICE, TOLD, sf.MERGE_FOUND, sf.VERIFIED)
-COMMENT, COMMENT_FOUND = "comment", "comment recorded, person not verified"  # a route before definition 0.41.0, read in old logs only
+COMMENT, COMMENT_FOUND = "comment", "comment recorded, person not verified"
 QUESTION_KEYS = ("what_the_lead_shows", "why_it_might_matter", "what_would_make_it_unremarkable")
 QUESTION_OPTIONAL = ("options",)  # the ways on the lead sets out for the person, none chosen
 VERDICTS = ("holes-found", "no-holes-found")
 open_notes = sf.open_notes  # notes are held once, in the study tool (tools/parts/sf/shared.py), for both ways of working
 FIGURES = (".svg", ".png", ".pdf", ".jpg", ".jpeg")  # what a look may leave in figures/ as a picture
-# Notebooks. A marimo notebook is a Python file that runs as a script; the tool names this marimo when it converts a Jupyter
-# notebook and when it makes a new notebook for a session, so that what it writes is the same on every machine.
+# Notebooks. A marimo notebook is a Python file that runs as a script; the tool names this marimo when it exports a page, so
+# that what it writes is the same on every machine.
 MARIMO = "marimo==0.26.0"
 MARIMO_CACHE = "__marimo__"  # where marimo keeps a notebook's outputs beside it; never kept in an exploration
 PAGE = ".html"               # a notebook's exported page: a figure a person opens in a browser, kept by checksum
@@ -357,19 +335,19 @@ ID_PREFIX = re.compile(r"^[A-Za-z]{2,10}[-_:]")      # the agency in front of a 
 COMPARISONS = re.compile(r"^comparisons:\s*(\d+)\s*$", re.I | re.M)
 DEPTHS = ("whole", "skimmed")
 NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.requested", "so-what.recorded",
-                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring
+                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
 # A look runs in a scratch folder of its own, which holds its script and the files its command names and nothing else.
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
 KEPT_FILES = ("exploration-log.jsonl", "set-aside.json", "request.md", "lead.json", "lead.md", "curation-list.json", "contribution.md", "contribution.json")
-KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request", "sessions")  # where a look leaves nothing
+KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request")  # where a look leaves nothing
 PLACES_OF_THE_LAUNCHER = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_BIN_DIR",
                           "UV_CONFIG_FILE", "UV_PYTHON", "UV_INSTALL_DIR")  # variables whose whole purpose is to name a path
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/proc", "/sys",
                   "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/run/systemd/resolve")
 CONFINED_BY_THE_KERNEL = "kernel"   # Landlock was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
 SCRATCH_ONLY = "scratch-only"       # no kernel fence here: the script ran in a scratch folder and could still open a path it built itself
-AFTER_END = ("note.resolved", "handed.over", "review.verdict", "so-what.verification", "method.promoted")
+AFTER_END = ("note.resolved", "handed.over", "review.verdict", "method.promoted")
 LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
              "pitfalls", "proposed_plan")
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
@@ -414,11 +392,8 @@ class Exploration(sf.Study):
 
     def add(self, actor: str, kind: str, data: dict) -> dict:
         self.check_actor(actor)
-        if sf.PLATFORM_ACTOR.fullmatch(actor or "") and kind not in ("so-what.recorded", "so-what.verification") and not (
-                kind == "exploration.ended" and data.get("outcome") == "lead-noted"):
-            raise Refused("an actor `platform:<host>` writes one thing into an exploration: a person's so what that was a merged pull "
-                          "request, recorded by the job that follows it (`so-what --record-merge`), and the platform's answer about it "
-                          "(`verify-so-what`). Everything else is written by human:<id> or agent:<id>")
+        if sf.PLATFORM_ACTOR.fullmatch(actor or ""):
+            raise Refused("an actor `platform:<host>` writes nothing into an exploration: everything is written by human:<id> or agent:<id>")
         with self.held() as f:
             ev = self.read_held(f)
             if any(e["kind"] == "exploration.ended" for e in ev) and kind not in AFTER_END:
@@ -557,7 +532,7 @@ def past_cut_off(text: str, cut: str) -> list:
 _part("dates")  # tools/parts/explore/dates.py: the one reader of the dates of a data file's rows, and the fence's reading of text, JSON and Parquet
 
 
-_part("looks")  # tools/parts/explore/looks.py: a look run in a scratch folder of its own, and notebooks (marimo, Jupyter)
+_part("looks")  # tools/parts/explore/looks.py: a look run in a scratch folder of its own, and marimo notebooks
 
 
 # ---- commands -----------------------------------------------------------
@@ -803,7 +778,7 @@ def cmd_known(x: Exploration, a) -> None:
     x.add(a.by, "knowledge.listed", {
         "question": a.question or start["data"]["question"], "bundles": [os.path.relpath(b, x.d) for b in bundles],
         "bases": [{key: info.get(key) for key in ("name", "kind", "reference", "source", "commit", "sha256")}
-                  for info in (k.extensions_module().base_info(b) for b in bundles)],
+                  for info in (k.base_info(b) for b in bundles)],
         "drafts": [os.path.relpath(d, x.d) for d in a.drafts or []],
         "concepts": [{k_: c[k_] for k_ in ("path", "sha256", "type", "status", "signed", "signed_by", "why")} for c in found]})
     print(k.render(found))
@@ -850,7 +825,7 @@ def cmd_read(x: Exploration, a) -> None:
                  for e in x.events() if e["kind"] == "knowledge.listed" for c in e["data"].get("concepts") or [])
     roots = [Path(os.path.normpath(x.d / rel)).resolve() for e in x.events() if e["kind"] == "knowledge.listed" for rel in e["data"].get("bundles") or []]
     home = next((r for r in roots if f.resolve().is_relative_to(r)), None)
-    base = k.extensions_module().base_info(home) if home else {"name": None, "commit": None}
+    base = k.base_info(home) if home else {"name": None, "commit": None}
     x.add(a.by, "knowledge.read", {"path": os.path.relpath(f, x.d), "sha256": sha, "status": k.status_of(fm, _body),
                                    "signed": signed, "signed_by": by, "takes": a.takes, "depth": depth, "listed": listed,
                                    "base": base["name"], "base_commit": base.get("commit")})
@@ -874,19 +849,6 @@ def cmd_look(x: Exploration, a) -> None:
         raise Refused("a look is `look ... -- LAUNCHER SCRIPT [arguments]`")
     if not str(a.why or "").strip():
         raise Refused("`--why` says what this look is trying to find out; the count of things tried is the count of looks")
-    given_as, converted = None, None
-    jupyter = 1 if argv[0] == "{python}" else 2 if argv[:2] == ["uv", "run"] else None
-    while jupyter is not None and jupyter < len(argv) and argv[jupyter] in sf.UV_RUN_FLAGS:
-        jupyter += 1
-    if jupyter is not None and jupyter < len(argv) and argv[jupyter].lower().endswith(".ipynb"):
-        # a Jupyter notebook in the script's place: stripped of what it carries and converted to a marimo notebook first
-        if argv[0] != "uv":
-            raise Refused("a Jupyter notebook is given as a look as `uv run looks/NAME.ipynb`, then its own arguments: it is stripped of "
-                          "its outputs, converted beside itself to a marimo notebook, and the conversion is run")
-        if set_aside_present(sa):
-            raise Refused(f"set-aside data is in the workspace ({set_aside_present(sa)[0]}); nothing is converted or run")
-        given_as = list(argv)
-        argv, converted = convert_jupyter(x, a, sa, argv, jupyter)
     launcher, script = sf.launch(argv)
     if launcher is None:
         raise Refused(f"{script}. A look is {sf.LAUNCHERS}, then the script's own arguments")
@@ -986,15 +948,6 @@ def cmd_look(x: Exploration, a) -> None:
                 crossing += crossed
                 not_kept.append({"file": rel, "why": "it crosses the fence"})
                 continue
-            if rel.lower().endswith(".ipynb"):  # a Jupyter notebook is kept only stripped of its outputs, where data could hide
-                try:
-                    nb_ = read_ipynb(q, rel)
-                except Refused:
-                    not_kept.append({"file": rel, "why": "named like a Jupyter notebook and not one the tool can read and strip"})
-                    continue
-                if any(ipynb_left(nb_).values()):
-                    q.write_text(json.dumps(stripped_ipynb(nb_), indent=1, ensure_ascii=False) + "\n")
-                    not_kept.append({"file": rel, "why": "kept stripped: its outputs and execution counts were taken out", "stripped": ipynb_left(nb_)})
             wrote[rel] = sf.sha_file(q)
             (x.d / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(q, x.d / rel)
@@ -1029,9 +982,6 @@ def cmd_look(x: Exploration, a) -> None:
             how["notebook"]["page"] = ({"file": page, "sha256": wrote[page], "exported": SECOND_RUN, "quotable": False} if page in wrote
                                        else {"file": None, "not_exported": (f"the export ended {exported['code']}: " + (exported.get("why_not") or (exported["err"] or "").strip()[-300:]))
                                              if exported else "the look did not end well, so its page was not exported"})
-    if converted:
-        how["notebook"]["converted_from_jupyter"] = converted
-        how["given_as"] = given_as
     receipt = {"id": lid, "why": a.why, "argv": argv, "launcher": launcher, "script": {"word": script, "sha256": placed[0]["sha256"]},
                "inputs": inputs, "exit_code": code, "output": {"file": out_rel, "sha256": sf.sha_file(x.d / out_rel)},
                "standard_error": {"file": err_rel, "sha256": sf.sha_file(x.d / err_rel)} if err.strip() else None,
@@ -1057,218 +1007,6 @@ def cmd_look(x: Exploration, a) -> None:
     if crossing:
         raise Refused(f"{lid} crossed the fence ({crossing[0]}). The exploration is spoiled: no lead and "
                       "no hand-over can come from it, and the data it held out is no longer held out for this subject")
-
-
-def free_port() -> int:
-    with socket.socket() as so:
-        so.bind(("127.0.0.1", 0))
-        return so.getsockname()[1]
-
-
-def listening(port: int) -> bool:
-    with contextlib.suppress(OSError):
-        socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
-        return True
-    return False
-
-
-def processes_under(pid: int) -> list:
-    """The processes whose parent is `pid`, read from /proc; empty where there is none."""
-    out = []
-    with contextlib.suppress(OSError, ValueError):
-        for task in os.listdir(f"/proc/{pid}/task"):
-            out += [int(q) for q in Path(f"/proc/{pid}/task/{task}/children").read_text().split()]
-    return out
-
-
-def cmd_session(x: Exploration, a) -> None:
-    """A notebook session: marimo's editor inside the fence, in a scratch folder holding the notebook and the working data the
-    session declares, bound to this machine's loopback address. The log holds its start (with the notebook's checksum), each
-    saved version of the notebook (kept under sessions/) and its end. A cell run is not logged, and no number seen in a session
-    is quotable until the final notebook has run as a look."""
-    ev = x.events()
-    sa = x.started()["data"]["set_aside"]
-    if breached(ev):
-        raise Refused("this exploration is spoiled: set-aside data reached it (see fence.breached in the log). Nothing more is looked at here")
-    if not last(ev, "knowledge.listed"):
-        raise Refused("nothing has been looked up yet: run `known` first, so the exploring starts from what is already known")
-    if not last(ev, "knowledge.read") and any(e["data"]["concepts"] for e in ev if e["kind"] == "knowledge.listed"):
-        raise Refused("pages were listed and none is recorded as read: read what is known and record it with `read`, then open a session")
-    word = str(a.notebook)
-    f = Path(os.path.normpath(x.d / word))
-    if Path(word).is_absolute() or ".." in Path(word).parts or not f.is_relative_to(x.d) or f.suffix != ".py" or kept_place(Path(word).as_posix()):
-        raise Refused("`--notebook` is a marimo notebook in the exploration, such as looks/NAME.py; a new one is made there if it is missing")
-    if set_aside_present(sa):
-        raise Refused(f"set-aside data is in the workspace ({set_aside_present(sa)[0]}); no session is opened beside it")
-    new = not f.exists() and not f.is_symlink()
-    if not new and (f.is_symlink() or not f.is_file()):
-        raise Refused(f"`{word}` is not a plain file")
-    text = NEW_NOTEBOOK if new else f.read_text(errors="replace")
-    if not (marimo_notebook(text) and declares_marimo(text)):
-        raise Refused(f"`{word}` is not a marimo notebook whose inline dependencies name marimo (such as \"{MARIMO}\"); convert a Jupyter "
-                      "notebook first by giving it as a look, or name a new file and the tool makes an empty notebook there")
-    problems, files = text_problems(text, sa, f"the notebook `{word}`"), {}
-    for w in a.data or []:
-        why_not, named = word_problems(x, str(w))
-        problems += why_not
-        files.update({c: g for c, g in named})
-        if not named and not why_not:
-            problems.append(f"`--data {w}` names no existing file")
-    for tok, g in files.items():
-        problems += file_problems(g, sa, tok) + [q for q in [place_problem(x, tok, g)] if q]
-    problems += cut_off_problems(x, sa, files)
-    if problems:
-        x.add(a.by, "look.refused", {"argv": ["session", word, *map(str, a.data or [])], "why": "a notebook session", "session": True,
-                                     "refused_because": problems})
-        raise Refused("this session names what was set aside, or names it in a way the tool cannot confine, so it is not opened "
-                      "(the refusal is logged): " + "; ".join(problems[:4]))
-    if new:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
-    sid = f"SESSION-{count(ev, 'session.started') + 1:03d}"
-    scratch = fence.make_scratch("sf-session-")
-    work = scratch / "work"
-    taken, placed = {}, []
-    try:
-        nb_at = place(x, f, taken)
-        (work / nb_at).parent.mkdir(parents=True, exist_ok=True)
-        (work / nb_at).write_bytes(f.read_bytes())
-        for n, (tok, g) in enumerate(files.items(), 1):  # in the order given: the notebook gets them as its arguments, in that order
-            at = place(x, g, taken, f"{n:02d}-")
-            (work / at).parent.mkdir(parents=True, exist_ok=True)
-            sha_g = sf.sha_file(g)
-            try:
-                given = place_working(g, work / at, sha_g)  # a Parquet file: the copy the tool writes from its columns' values (A7-07)
-            except Refused as r:
-                raise Refused(f"`{tok}` could not be put into the session's folder as the fence read it ({r}); nothing is opened")
-            placed.append({"word": tok, "at": at, "sha256": sha_g, "bytes": g.stat().st_size, **({"given": given} if given else {})})
-        try:
-            ready = fence.Prepared(["uv", "run"], work / nb_at, scratch, pin=sf.scripts_pin(), untrusted=[x.d], mark=("SF_INSIDE_A_LOOK", x.d.name))
-        except fence.Cannot as why:
-            raise Refused(f"the session was not opened: {why}")
-        token, port = secrets.token_urlsafe(24), int(a.port) if a.port else free_port()
-        (scratch / "private" / "token").write_text(token)
-        words = ["-m", "marimo", "-q", "edit", nb_at, "--headless", "--host", "127.0.0.1", "--port", str(port),
-                "--token-password-file", str(scratch / "private" / "token"), "--skip-update-check", "--no-sandbox", "--timeout", str(a.idle_minutes),
-                *(["--", *(p_["at"] for p_ in placed)] if placed else [])]
-        never_read = [str(x.d), str(x.log), str(HERE / "explore.py")] + [str(q) for q in sa.get("paths") or []]
-        kernel = bool(landlock())
-        before = x.listing()
-        with x.held() as held:  # no other command writes to this exploration while the session is open
-
-            def put(kind: str, data: dict) -> dict:
-                if any(e["kind"] == "exploration.ended" for e in x.read_held(held)):
-                    raise Refused("this exploration has ended")
-                return x._append(held, a.by, kind, {"way": WAY, **data})
-            first = sf.sha_file(f)
-            put("session.started", {"session": sid, "notebook": word, "notebook_sha256": first, "new_notebook": new, "data": placed,
-                                    "folder": str(scratch), "address": f"127.0.0.1:{port}", "marimo": marimo_installed(ready.python),
-                                    "interpreter": ready.how, "interpreter_file": ready.interpreter,
-                                    "packages_from": ready.settings, "fence": "kernel" if kernel else SCRATCH_ONLY})
-            box, keeper, stop = {}, {}, {}
-
-            def serve() -> None:
-                try:
-                    box["ran"] = ready.run(words, work, never_read=never_read, never_write=[str(x.d)], kernel=kernel,
-                                           on_start=lambda pid: keeper.setdefault("pid", pid))
-                except fence.Cannot as why:
-                    box["cannot"] = str(why)
-            server = threading.Thread(target=serve, daemon=True)
-            versions, state = [], {"sha": first, "pending": None}
-
-            def poll() -> None:
-                q = work / nb_at
-                try:
-                    raw = q.read_bytes() if q.is_file() and not q.is_symlink() else None
-                except OSError:
-                    raw = None
-                if raw is None:
-                    return
-                h = hashlib.sha256(raw).hexdigest()
-                if h == state["sha"]:
-                    state["pending"] = None
-                    return
-                if state["pending"] != h:  # seen once: wait one more look for the file to settle
-                    state["pending"] = h
-                    return
-                n = len(versions) + 1
-                rel = f"sessions/{sid}/v{n:03d}.py"
-                (x.d / rel).parent.mkdir(parents=True, exist_ok=True)
-                (x.d / rel).write_bytes(raw)
-                names = text_problems(raw.decode("utf-8", "replace"), sa, f"version {n} of the notebook")
-                put("session.saved", {"session": sid, "version": n, "file": rel, "sha256": h, "names_set_aside": names[:3]})
-                versions.append({"version": n, "file": rel, "sha256": h})
-                state.update(sha=h, pending=None)
-                print(f"[{sid}: version {n} of {word} saved, kept as {rel}]", flush=True)
-
-            def asked(signum, _frame) -> None:
-                stop.setdefault("why", f"ended by {signal.Signals(signum).name}")
-            old = {sig: signal.signal(sig, asked) for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
-            how = None
-            try:
-                server.start()
-                shown = False
-                while server.is_alive():
-                    if not shown and listening(port):
-                        shown = True
-                        print(f"[{sid} is open in {word} at http://127.0.0.1:{port}/?access_token={token} on this machine only.\n"
-                              f" The notebook sees {len(placed)} file(s) of working data beside it: "
-                              + (", ".join(f"{p_['at']}" for p_ in placed) or "none") + f". Its folder is {work}.\n"
-                              " Each save is kept as a version (marimo also saves as you type); a cell run is not logged.\n"
-                              " End it with Ctrl-C here. Then run the notebook once as a look before quoting any number it showed.]", flush=True)
-                    poll()
-                    if stop.get("why"):
-                        how = stop["why"]
-                        for pid in processes_under(keeper.get("pid") or 0):  # the server, which ends its kernels as it stops
-                            with contextlib.suppress(ProcessLookupError, PermissionError):
-                                os.killpg(pid, signal.SIGTERM)
-                        server.join(20)
-                        if server.is_alive() and keeper.get("pid"):
-                            for pid in processes_under(keeper["pid"]):
-                                with contextlib.suppress(ProcessLookupError, PermissionError):
-                                    os.killpg(pid, signal.SIGKILL)
-                        break
-                    time.sleep(0.25)
-                server.join(60)
-            finally:
-                for sig, handler in old.items():
-                    signal.signal(sig, handler)
-            poll()
-            poll()  # a save made as it ended
-            ran = box.get("ran")
-            if ran is None or ran.get("not_run"):
-                why = box.get("cannot") or (ran or {}).get("fence", {}).get("why_not") or "the server did not start"
-                put("session.ended", {"session": sid, "versions": len(versions), "not_run": True, "why_not": why})
-                raise Refused(f"the session was not opened: this machine has a kernel fence and it could not be put up or did not hold, "
-                              f"or the server could not start ({why}). A session does not fall back to running without it")
-            final = state["sha"]
-            written = final != first
-            if written:
-                f.write_bytes((x.d / versions[-1]["file"]).read_bytes())
-            after = x.listing()
-            ours = {word, *(v["file"] for v in versions)}
-            meddled = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k) and k not in ours)
-            crossing = text_problems(ran["out"], sa, "what the session's server printed") + text_problems(ran["err"], sa, "what the session's server wrote to standard error")
-            wrong = fence.judged(ran, "the session")
-            crossing += [wrong[k] for k in ("left_alive", "tools_changed") if wrong[k]]
-            if meddled:
-                crossing.append("the session changed files in the exploration itself, outside its scratch folder (" + ", ".join(meddled[:5]) + ")")
-            ended = put("session.ended", {
-                "session": sid, "versions": len(versions), "final_sha256": final, "notebook": word, "written_back": written,
-                "how_it_ended": how or "the server stopped by itself (marimo's own shutdown, or no browser for the idle minutes)",
-                "exit_code": ran["code"], "processes_ended": ran["ended"], "left_alive": ran["left_alive"], "confined": ran["confined"],
-                "fence": ran["fence"], "cell_runs": "not logged: a session logs each saved version of its notebook, never a cell run",
-                "quotable": "nothing yet: a number this session showed is quotable once the final notebook has run as a look"})
-            if crossing:
-                put("fence.breached", {"look": sid, "session": sid, "what": crossing})
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    print(f"[{sid} ended ({WAY}): {len(versions)} saved version(s), the last kept in {word} (sha256 {final[:12]}); the log holds "
-          f"the start, each version and the end, event {ended['seq']}. " + ("Confined by the kernel" if ran["confined"] == CONFINED_BY_THE_KERNEL
-          else "NOT confined by the kernel on this machine: the notebook ran in a scratch folder only") + ". Nothing it showed is quotable "
-          f"yet: run it once as a look, `explore.py look ... -- uv run {word}`]")
-    if crossing:
-        raise Refused(f"{sid} crossed the fence ({crossing[0]}). The exploration is spoiled: no lead and no hand-over can come from it")
 
 
 def run_variant(x: Exploration, sa: dict, d: dict, receipt: dict, variant: str) -> None:
@@ -1533,17 +1271,10 @@ def cmd_hand_over(x: Exploration, a) -> None:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.study_id or "") or a.study_id == x.d.name:
         raise Refused("`--study-id` names the confirming study (for example STUDY-0002); it is not the exploration's name")
     said = so_what_now(ev)
-    asked = so_what_ask_now(x, said, getattr(a, "factory", None))
-    standing = so_what_standing(ev, said, asked)
+    standing = so_what_standing(ev, said)
     if standing == sf.PRACTICE and not practice_so_what(a):
         raise Refused("the person's so what on this lead was typed at a command line (practice). A hand-over from a practice so what "
                       "says so: add `--local-practice`, and the lock request will show it")
-    if standing in (COMMENT_FOUND, sf.MERGE_FOUND) and not practice_so_what(a):
-        raise Refused("the person's so what on this lead is " + ("a comment" if standing == COMMENT_FOUND else "a merged pull request")
-                      + " the platform did not confirm when asked now (" + "; ".join((asked or {}).get("problems") or ["no answer"])[:300]
-                      + "): what the job recorded from a file is a file anybody with the account can write. Hand over when the platform can "
-                      "be asked (a token and a network), or, to try the tools out, with `--local-practice`, which the hand-over and the lock "
-                      "request show")
     lead = json.loads((x.d / "lead.json").read_text())
     sa, stub = start["data"]["set_aside"], lead["proposed_plan"]
     verdict = [e for e in ev if e["kind"] == "review.verdict"][-1]
@@ -1558,7 +1289,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
         + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence."
            if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
-        + sessions_in_words(lead.get("sessions") or []), "",
+, "",
         f"**The question proposed for the confirming study.** {stub['question']}", "",
         f"**The difference that matters, as proposed.** {stub['difference_that_matters']}", "",
         "**Already looked at (working data from now on).** " + str(sa["working"].get("description") or "see the exploration log") + "", "",
@@ -1576,9 +1307,10 @@ def cmd_hand_over(x: Exploration, a) -> None:
         + (f". The lead's wording was corrected {len(lead['corrections'])} time(s) before that review, and not since" if lead.get("corrections") else "")
         + f"; the exploring was done under {', '.join(sorted({e['actor'] for e in ev if e['kind'] in ('look.run', 'lead.recorded')}))}. "
         "Names are typed, not proven: whether the reviewer was a separate agent with a fresh context is in the run's record, not in this line.", "",
-        f"**The so what.** {so_what_in_words(ev, said, asked)}" + ({sf.VERIFIED: "", TOLD: " (the person's word to the agent: it starts the "
-                                                                   "plan, and the lock is still the person's approval, verified with the platform)"}.get(
-            standing, " (handed over in practice: the so what was not confirmed by the platform)")) + ".", "",
+        f"**The so what.** {so_what_in_words(ev, said)}" + ({TOLD: " (the person's word to the agent: it starts the plan, and the lock is "
+                                                             "still the person's approval, verified with the platform)",
+                                                             sf.PRACTICE: " (handed over in practice: the so what was typed)"}.get(
+            standing, " (a so what an older log holds, read as the steer it was)")) + ".", "",
         f"**The fit note.** {' '.join(sf.fit_in_words(last(ev, 'fit.noted'))[:2])}", "",
         f"Lead checksum (lead.json): {sf.sha_file(x.d / 'lead.json')}. Exploration log fingerprint: {ev[-1]['seq']}:{ev[-1]['hash']}.", ""])
     (out / "request.md").write_text(request)
@@ -1632,7 +1364,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         "plan_stub": {"file": "hand-over/analysis-plan.stub.yaml", "sha256": sf.sha_file(out / "analysis-plan.stub.yaml")},
         "lead": {"version": lead["version"], "sha256": sf.sha_file(x.d / "lead.json"), "status": LEAD_STATUS},
         "review": verdict["data"], "so_what": {"seq": said["seq"], "hash": said["hash"], "answer": said["data"]["answer"], "by": said["actor"],
-                                              "standing_at_the_hand_over": standing, "asked_at_the_hand_over": (asked or {}).get("asked_now_at"),
+                                              "standing_at_the_hand_over": standing,
                                               "practice": standing != sf.VERIFIED,
                                               "note": "a standing shown here is what it was at the hand-over; the study asks the platform again"},
         "set_aside": sa, "record": start["data"]["record"], "start_command": command,
@@ -1813,24 +1545,14 @@ def stage_of(x: Exploration) -> dict:
         elif answer == "needs-an-expert":
             here = {"stage": "so-what", "who": "people", "waiting_for": said["data"]["expertise"],
                     "does": "the lead waits for a person with this expertise; their so what on the same lead decides"}
-        elif so_what_request_waiting(ev):
-            here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
-                    "so_what_request": f"{SO_WHAT_REQUEST}/EVIDENCE.md",
-                    "does": "a person reads the so-what request an agent wrote up from their words, and approves and merges the pull request "
-                            "that carries it: the merge is their so what",
-                    "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         else:
-            pr = so_what_declared(getattr(x, "factory", None)).get("route") == SO_WHAT_PR
             here = {"stage": "so-what", "who": "people", "last_review": verdict["data"]["verdict"],
                     "does": "a person says whether the reviewed lead is worth confirming, in their own words, to the coordinating agent, "
-                            + ("which writes it up (explore.py request-so-what) for them to approve" if pr else
-                               "which records them (explore.py told-the-agent)")
-                            + " (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
+                            "which records them (explore.py told-the-agent) (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
                     "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
         if said:
-            asked_now = so_what_ask_now(x, said)
-            here["so_what"] = so_what_in_words(ev, said, asked_now)
-            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said, asked_now),
+            here["so_what"] = so_what_in_words(ev, said)
+            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said),
                                                               sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
@@ -1839,13 +1561,8 @@ def stage_of(x: Exploration) -> dict:
     given = [e for e in ev if e["kind"] == "so-what.recorded"]
     if given:
         counts["so_whats"] = [{"seq": e["seq"], "answer": e["data"]["answer"], "by": e["actor"], "of_lead_version": e["data"]["of_lead_version"],
-                               "standing": so_what_standing(ev, e, so_what_ask_now(x, e)),
-                               **({"last_checked": so_what_last_checked(ev, e)} if so_what_last_checked(ev, e) else {})} for e in given]
+                               "standing": so_what_standing(ev, e)} for e in given]
     counts["looks_by_fence"] = fence_counts(ev)
-    if sessions_of(ev):
-        counts["sessions"] = sessions_of(ev)
-        counts["sessions_say"] = ("a session logs each saved version and never a cell run; nothing a session showed is quotable until "
-                                  "its final notebook has run as a look")
     counts["working_data_declared"] = (start["set_aside"].get("working") or {}).get("places") or []
     counts["fit"] = " ".join(sf.fit_in_words(last(ev, "fit.noted"))[:2])
     return {"way": WAY, "exploration": start["id"], "question": start["question"], **here, **counts,
@@ -1900,8 +1617,6 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
             p.append(f"{d['id']} is missing or was changed (the log keeps its words)")
         elif e["kind"] == "so-what.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
             p.append(f"the so-what question {d['file']} is missing or was changed")
-        elif e["kind"] == "session.saved" and sf.sha_file(x.d / d["file"]) != d["sha256"]:
-            p.append(f"version {d['version']} of {d['session']} ({d['file']}) is missing or was changed")
     for e in ev:
         if e["kind"] == "look.run":
             for fig in e["data"].get("figures") or []:
@@ -1918,7 +1633,6 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
     if over and sf.sha_file(x.d / "hand-over/request.md") != over["data"]["request_sha"]:
         p.append("hand-over/request.md is not what was handed over")
     p += [f"set-aside data is in the workspace ({q})" for q in set_aside_present(sa)]
-    p += ipynb_problems(x.d)
     p += [f"set-aside data reached the exploration at {e['data']['look']}: {'; '.join(e['data']['what'][:2])}" for e in breached(ev)]
     for mark in posted or []:
         seq, _, h = str(mark).partition(":")
@@ -1931,12 +1645,6 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
     return p
 
 
-def remarks(ev: list) -> list:
-    """What a reader of a log that checks out should know: a notebook session with a start and no end."""
-    return [f"{q['id']} has a start and no end in the log: the tool was stopped while the session was open, so its last saves may not "
-            "be logged. Nothing it showed is quotable unless its notebook ran as a look" for q in sessions_of(ev) if not q["ended"]]
-
-
 def cmd_check_log(x: Exploration, a) -> None:
     problems = check_log(x, a.anchor)
     for q in problems:
@@ -1944,8 +1652,6 @@ def cmd_check_log(x: Exploration, a) -> None:
     if problems:
         raise Refused(f"{len(problems)} problem(s): the exploration log or its files do not check out")
     ev = x.events()
-    for q in remarks(ev):
-        print("check-log: remark (the log is kept as it was written):", q)
     print(f"check-log: PASS ({WAY}; {len(ev)} events, fingerprint {ev[-1]['seq']}:{ev[-1]['hash']}). As with the study log, "
           "a rewritten log shows only against a fingerprint posted outside the workspace or, in git, against the last commit and no "
           "earlier one: a log rewritten and then committed again passes this check.")
@@ -2166,8 +1872,7 @@ def cmd_contribution(x: Exploration, a) -> None:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, yaml.YAMLError):
         model = yaml.safe_load(Path(fresh["file"]).read_text())["proposed"]["model"]
     extra = [{"kind": "fresh-data.proposed", "actor": fresh["proposed_by"], "model": model, "data": {}}] if fresh.get("proposed_by") else []
-    live = {e["hash"]: v for e in ev if e["kind"] == "so-what.recorded" for v in [so_what_ask_now(x, e)] if v}
-    c = sf.contribution([(f"the exploration {start['data']['id']}", ev)], sf.roles_of(sf.FACTORY), extra, live)
+    c = sf.contribution([(f"the exploration {start['data']['id']}", ev)], sf.roles_of(sf.FACTORY), extra, {})
     lines = sf.contribution_lines(c, f"{start['data']['id']} ({WAY}; a lead, not a finding)")
     if not getattr(a, "print_only", False):  # --print-only: the same statement, and no file written (the factory server's read tool)
         (x.d / "contribution.md").write_text("\n".join(lines))
@@ -2191,15 +1896,12 @@ def selftest(*args, **kwargs) -> int:
 def build_parser() -> argparse.ArgumentParser:
     said = {"start": "data is set aside first: a proposal of the fresh data, all of it, or nothing with a reason", "fit": "the coordinating agent's fit note at intake",
             "known": "what is known that bears on the question, listed", "read": "a page read, by checksum, and what it takes from it",
-            "look": "a script run on working data in a scratch folder, fenced and logged", "session": "a fenced marimo session on working data, each saved version logged",
+            "look": "a script run on working data in a scratch folder, fenced and logged",
             "recheck": "a logged look run again and compared, or a reviewer's variant, logged nowhere", "choice": "a choice made after looking, with its alternatives",
             "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
             "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
             "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
-            "request-so-what": "the person's so what, in their words, written up as a request for them to approve and merge",
-            "check-request": "does the so-what request still match the files? (the required check of its pull request)",
-            "told-the-agent": "the person's so what, told to the agent, in their words", "so-what": "the person's so what as a merge, or typed",
-            "verify-so-what": "ask GitHub whether the so what is a person's merge",
+            "told-the-agent": "the person's so what, told to the agent, in their words", "so-what": "the person's so what, typed (practice)",
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
@@ -2207,11 +1909,10 @@ def build_parser() -> argparse.ArgumentParser:
             "contribution": "who did each step, from the log", "selftest": "the tool tests itself, attacks included"}
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
-        ("For agents:", ["start", "fit", "known", "read", "look", "session", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "told-the-agent", "request-so-what", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+        ("For agents:", ["start", "fit", "known", "read", "look", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
+                         "ask-so-what", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
                          "check-log", "fingerprint", "contribution"]),
-        ("For people (an agent may not):", ["so-what --local-practice", "verify-so-what"]),
-        ("For workflows (the jobs that follow a person's merge):", ["check-request", "so-what --record-merge"]),
+        ("For people (an agent may not):", ["so-what --local-practice"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
 
@@ -2272,14 +1973,7 @@ def build_parser() -> argparse.ArgumentParser:
                                            "folder and pinned by checksum like a named file"}),
                (["--export"], {"default": None, "help": "html: for a marimo notebook, its page exported after the run, inside the fence, "
                                                         "kept as a figure by checksum"}))
-    look.add_argument("argv", nargs=argparse.REMAINDER, help="-- LAUNCHER SCRIPT [arguments], or -- uv run looks/NAME.ipynb [arguments]")
-    add("session", cmd_session, by, (["--notebook"], {"required": True, "help": "the marimo notebook in the exploration, such as looks/NAME.py; "
-                                                                              "made there, empty, if missing"}),
-        (["--data"], {"action": "append", "default": None, "help": "a file of declared working data the notebook reads; repeatable. "
-                                                                   "The notebook is given these and nothing else"}),
-        (["--port"], {"default": None, "help": "the port on 127.0.0.1 (default: a free one)"}),
-        (["--idle-minutes"], {"default": 60, "type": int, "dest": "idle_minutes",
-                              "help": "marimo stops the server after this many minutes with no browser (default 60)"}))
+    look.add_argument("argv", nargs=argparse.REMAINDER, help="-- LAUNCHER SCRIPT [arguments]")
     add("recheck", cmd_recheck, (["--look"], {"required": True, "help": "the look to run again, such as LOOK-003"}),
         (["--variant"], {"default": None, "help": "a script of the reviewer's own in review/, run in the look's place on the same files, "
                                                   "in its scratch folder; logged nowhere, and listed in the review"}))
@@ -2301,11 +1995,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "the sha256 of the lead.json you read; `status` prints it"}),
         (["--local-practice"], {"action": "store_true", "dest": "local_practice",
-                                "help": "typed at a command line, for trying the tools: the so what says it is practice"}),
-        (["--record-merge"], {"default": None, "dest": "record_merge",
-                              "help": "for the job that follows the merge of a so-what request (--by platform:github): the merge commit"}),
-        (["--platform-record"], {"default": None, "dest": "platform_record",
-                                 "help": "with --record-merge: the platform's record of the merged pull request, as record_act.py writes it"}), factory)
+                                "help": "typed at a command line, for trying the tools: the so what says it is practice"}), factory)
     add("told-the-agent", cmd_told_the_agent, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
         (["--told-by"], {"required": True, "dest": "told_by", "help": "the person's name or login in words, as they gave it; checked by nothing"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
@@ -2313,19 +2003,6 @@ def build_parser() -> argparse.ArgumentParser:
         (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}), factory)
-    add("request-so-what", cmd_request_so_what, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
-        (["--direction"], {"default": None, "help": "for try-instead: the direction, in the person's words"}),
-        (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
-        (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
-        (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
-        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}),
-        (["--recommend"], {"required": True,
-                           "help": "the agent's recommendation on merging: " + "; ".join(f"{k}, {v}" for k, v in sf.common.RECOMMENDATIONS.items())}),
-        (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, read at a glance"}),
-        (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
-                       "help": "a question the agent asked the person and their answer; repeatable"}), factory)
-    add("check-request", cmd_check_request)
-    add("verify-so-what", cmd_verify_so_what, by, (["--report-only"], {"action": "store_true", "dest": "report_only"}), factory)
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
         (["--file"], {"default": None}))
     add("hand-over", cmd_hand_over, by, (["--study-id"], {"required": True, "dest": "study_id"}),
@@ -2350,7 +2027,6 @@ def main() -> int:
         sf.refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest()
-        sf.refuse_foreign_definition(getattr(a, "factory", None), False, "explore.py")
         sf.LIVE = {}  # this command asks the platform about each so what once
         x = Exploration(a.exploration)
         x.model = getattr(a, "model", None)

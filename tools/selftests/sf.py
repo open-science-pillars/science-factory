@@ -194,7 +194,6 @@ def local_factory(tmp: Path) -> Path:
     end = text.index("\n  acts_by_people:\n")
     text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
     text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
-    text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("      opening_without_verification:"))
     text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
     (lf / "factory.yaml").write_text(text)
     spec = yaml.safe_load(text)
@@ -869,12 +868,9 @@ def _selftest_release(tmp: Path, check) -> None:
 
 
 def _selftest_stac_release(tmp: Path, check) -> None:
-    """A release proposed from a STAC description: the query is bound at the start and the lock, and the opening and `waiting`
-    ask the catalog whether its Items are out: a static catalog by its files, a STAC API by a stand-in on this machine's
-    loopback address (no real STAC API has been asked). Every number is made up."""
+    """A release proposed from a STAC description: the query is bound at the start and the lock, and `waiting` decides from
+    the dates alone, no catalog being asked. Every number is made up."""
     global TODAY
-    import http.server
-    import threading
     fd, person = fresh_tool(), "human:throwaway-placeholder"
     st = explore_tool().stac_tool()
     studies, source, cat = tmp / "studies", tmp / "source", tmp / "catalog"
@@ -886,7 +882,7 @@ def _selftest_stac_release(tmp: Path, check) -> None:
            "sf:subject": {"record": "toy-monthly"},
            "sf:releases": [{"name": "next-update", "cadence": "monthly", "after": "2026-07-31"}]}
     items = [st.make_item("toy-2026-h1", "toy-monthly", dt.date(2026, 1, 1), dt.date(2026, 7, 31), csv, cat / "items", None, "global", {"sf:count": 7})]
-    st.write_description(cat, col, items, validate=False)  # validated where it is written for real (fresh_data.py describe)
+    st.write_description(cat, col, items)
     prop = tmp / "proposals" / "stac-release.yaml"
     fd.cmd_propose(fd.A(metadata=str(cat / "collection.json"), kind="next-release", release="next-update", periods=3, what="the next three months",
                         why="they come after every month explored", unfair="a reprocessing of the old months", studies=str(studies), out=str(prop)))
@@ -910,50 +906,11 @@ def _selftest_stac_release(tmp: Path, check) -> None:
     window = {"start": "2026-08-01", "end": "2026-10-31"}
     TODAY = "2026-11-27"
     try:
-        said = release_waiting(rel, window)
-        check("once the dates say the release can be out, the static catalog is asked, and a catalog with no Item after the cut-off is waiting",
-              said is not None and "lists no Item of the collection `toy-monthly` after it" in said and "not used up" in said)
-        later = source / "update.csv"
-        later.write_text("time,Mean\n2026-08,0.8\n2026-09,0.9\n2026-10,1.0\n")
-        new = st.make_item("toy-2026-q3", "toy-monthly", dt.date(2026, 8, 1), dt.date(2026, 10, 31), later, cat / "items", None, "global", {"sf:count": 3})
-        (cat / "items" / "toy-2026-q3.json").write_text(json.dumps(new))
-        c = json.loads((cat / "collection.json").read_text())
-        c["links"].append({"rel": "item", "href": "./items/toy-2026-q3.json", "type": "application/geo+json"})
-        (cat / "collection.json").write_text(json.dumps(c))
-        check("when the catalog lists Items that reach the end of the window, the study is no longer waiting", release_waiting(rel, window) is None)
+        check("once the dates say the release can be out, the study is no longer waiting: no catalog is asked, and the opening checks "
+              "what it fetches", release_waiting(rel, window) is None)
         TODAY = "2026-10-15"
-        check("before the last period has ended the study waits on the dates alone, whatever the catalog says",
+        check("before the last period has ended the study waits on the dates alone",
               "has not ended" in str(release_waiting(rel, window)))
-        TODAY = "2026-11-27"
-        served = {"features": [], "asked": []}
-
-        class Stand(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):  # noqa: N802
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-                served["asked"].append((self.path, body))
-                out = json.dumps({"type": "FeatureCollection", "features": served["features"], "links": []}).encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/geo+json")
-                self.end_headers()
-                self.wfile.write(out)
-
-            def log_message(self, *a):
-                pass
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stand)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            api = {**rel, "stac": {**rel["stac"], "catalog": f"http://127.0.0.1:{srv.server_address[1]}"}}
-            empty = release_waiting(api, window)
-            served["features"] = [new]
-            full = release_waiting(api, window)
-            check("a STAC API, here a stand-in on the loopback address, is asked by its item search with the bound query: waiting while it "
-                  "lists nothing, not waiting once it lists the release (no real STAC API has been asked)",
-                  "lists no Item" in str(empty) and full is None and served["asked"][0][0] == "/search"
-                  and served["asked"][0][1]["collections"] == ["toy-monthly"] and served["asked"][0][1]["datetime"] == rel["stac"]["query"]["datetime"])
-        finally:
-            srv.shutdown()
-        gone = {**rel, "stac": {**rel["stac"], "catalog": "http://127.0.0.1:9/"}}
-        check("a catalog that cannot be asked is waiting, never an opening", "could not be asked" in str(release_waiting(gone, window)))
     finally:
         TODAY = None
 
@@ -1018,136 +975,6 @@ def _selftest_bytecode(tmp: Path, check) -> None:
     check("the lock binds the tools beside the definition by checksum, every file of tools/", lock_tools == here and here["files"] == len(definition_tool().TOOL_FILES))
     cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
     check("with the planted bytecode removed, the study opens", study.last("opening.finished") is not None)
-
-
-def _selftest_history_indirection(tmp: Path, check) -> None:
-    """A7-09 (and R3-01, R3-05 by that route): a lock people approved on the platform (plan A), and plan B put in its place in
-    this clone through replace objects, which answer the approved blobs' names with plan B's bytes. git as the tools run it
-    reads the repository's own objects, the names the platform is asked about are worked out from the bytes read, and a clone
-    with replace refs, a graft file, a borrowed object store or a shallow history is refused at the opening and the
-    verification, saying what to remove. The platform is the self-test's stand-in, filled from what git names here."""
-    global PLATFORM_CALL
-    if not shutil.which("git"):
-        return
-    repo = tmp / "approved"
-    (repo / "studies").mkdir(parents=True)
-
-    def g(*w, cwd=repo):  # git as a person types it in this clone: replace objects and grafts as git has them by default
-        return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=selftest", "-c", "user.email=s@example.invalid", "-c",
-                               "commit.gpgsign=false", *w], capture_output=True, text=True,
-                              env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
-    sha = lambda ref="HEAD", cwd=repo: g("rev-parse", ref, cwd=cwd).stdout.strip()  # noqa: E731
-    g("init", "-q", "-b", "main")
-    (repo / "README.md").write_text("throwaway\n")
-    g("add", "-A"), g("commit", "-q", "-m", "start")
-    g("checkout", "-q", "-b", "lock/R1")
-    start = A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating")
-    study = _fresh(repo / "studies", "R1", start=start)
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    g("add", "-A"), g("commit", "-q", "-m", "lock request (plan A)")
-    on_branch = sha()
-    g("checkout", "-q", "main")
-    g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/R1")
-    merge = sha()
-    rec = tmp / "platform-record.json"
-    rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
-                               "merged": True, "merge_commit": merge, "base": "main", "merged_by": "octo-steward",
-                               "approved": [{"login": "octo-steward", "commit_id": on_branch}]}))
-    recorded = A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None)
-    cmd_lock(study, recorded)
-    g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
-    approved = _stand_in_platform(study, "lock", merge, on_branch)  # the platform's answers, about plan A's blobs
-    # plan B: a looser rule nobody approved, made the same way in a scratch repository
-    other = tmp / "plan-b"
-    (other / "studies").mkdir(parents=True)
-    g("init", "-q", "-b", "main", cwd=other)
-    plan_b = json.loads(json.dumps(PLAN))
-    plan_b["rules"][0]["supported_if"] = [{"field": "gain.ci_low", "op": ">=", "value": 0.5}, {"field": "gain.ci_high", "op": "<=", "value": 1.5}]
-    plan_b["limitations"] = ["toy", "ATTACK7-MARKER: a looser rule nobody approved"]
-    sb = _fresh(other / "studies", "R1", plan=plan_b, start=start)
-    cmd_test(sb, A(what="known-answers", by="agent:analysis"))
-    cmd_test(sb, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(sb, A(by="agent:coordinating"))
-    for f in sorted(p for p in sb.d.rglob("*") if p.is_file()):
-        r = f.relative_to(sb.d).as_posix()
-        new = g("hash-object", "-w", str(f)).stdout.strip()
-        for c in (on_branch, merge):
-            old = g("rev-parse", "--verify", "--quiet", f"{c}:studies/R1/{r}").stdout.strip()
-            if old and old != new:
-                g("replace", "-f", old, new)
-        dst = study.d / r
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(f, dst)
-    swapped = Study(study.d)
-    relocked = _refusal(cmd_lock, swapped, recorded)
-    log_blob = g("rev-parse", "HEAD:studies/R1/study-log.jsonl").stdout.strip()
-    g("replace", "-f", log_blob, g("hash-object", "-w", str(swapped.log)).stdout.strip())
-    plain = g("show", f"{merge}:studies/R1/analysis-plan.yaml").stdout
-    as_the_tools = git("-C", str(repo), "show", f"{merge}:studies/R1/analysis-plan.yaml")
-    check("A7-09: in a clone whose replace objects answer every approved blob's name with another plan's bytes, plain git shows the other "
-          "plan at the merge, and git as the tools run it shows the merge's own plan",
-          "ATTACK7-MARKER" in plain and as_the_tools is not None and as_the_tools.returncode == 0 and "ATTACK7-MARKER" not in as_the_tools.stdout)
-    check("A7-09: the merge is not recorded on the other plan's log in that clone: the lock is refused, naming the replace refs",
-          "replace ref" in relocked and not swapped.last("lock.recorded"))
-    PLATFORM_CALL = approved
-    refused = _refusal(cmd_open_held_out, swapped, A(test="held-out", by="agent:coordinating"))
-    check("A7-09: the opening is refused on that clone, before anything is used up, and the words say to remove the replace refs",
-          "replace ref" in refused and "git replace -d" in refused and not swapped.last("opening.started"))
-    log_said = check_log(swapped)
-    check("R3-05 by a new route (A7-09): the log check of that clone does not pass, and names the replace refs",
-          log_said["status"] == INVALID and any("replace ref" in q for q in log_said["problems"]))
-    verified = _refusal(cmd_verify_acts, swapped, A(by="agent:coordinating"))
-    check("A7-09: verifying the acts on that clone is refused too, and nothing is recorded", "replace ref" in verified
-          and not swapped.last("act.verification"))
-    for line in g("replace", "-l").stdout.split():
-        g("replace", "-d", line)
-    again = _refusal(cmd_lock, swapped, recorded)
-    gone = _refusal(cmd_open_held_out, swapped, A(test="held-out", by="agent:coordinating"))
-    check("A7-09: with the replace refs removed, the files here are the other plan: the merge is not recorded on it (the merged request "
-          "binds plan A) and the opening is refused", "not the ones the merged request binds" in again and gone
-          and not swapped.last("lock.recorded") and not swapped.last("opening.started"))
-    g("checkout", "-q", "-f", "main", "--", "studies")
-    study = Study(study.d)
-    named = sha(f"{merge}:studies/R1/lock-request/manifest.json")
-    held = g("--no-replace-objects", "cat-file", "blob", named).stdout.encode()
-    g("replace", "-f", named, g("hash-object", "-w", str(sb.d / "lock-request" / "manifest.json")).stdout.strip())
-    kept_refusal = globals().get("clone_problems")
-    globals()["clone_problems"] = lambda _study: []  # the refusal set aside: what the reading itself does under a replace object
-    try:
-        found = merge_problems(study, {"commit": merge, "branch": "main"}, "lock-request")[1]
-    finally:
-        if kept_refusal is None:
-            globals().pop("clone_problems", None)
-        else:
-            globals()["clone_problems"] = kept_refusal
-    g("replace", "-d", named)
-    check("A7-09: with the refusal set aside and a replace object on the merged manifest, the manifest the tool parses is the merge's "
-          "own, and the name the platform is asked about is worked out from those very bytes", found is not None
-          and found["files"]["manifest"]["blob"] == hashlib.sha1(b"blob %d\0" % len(held) + held).hexdigest() == named
-          and found["sha"] == hashlib.sha256(held).hexdigest() and "ATTACK7-MARKER" not in json.dumps(found["manifest"]))
-    info = repo / ".git"
-    (info / "info").mkdir(exist_ok=True)
-    (info / "info" / "grafts").write_text(f"{merge} {on_branch}\n")
-    grafted = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-    (info / "info" / "grafts").unlink()
-    (info / "objects" / "info").mkdir(parents=True, exist_ok=True)
-    (info / "objects" / "info" / "alternates").write_text(str(other / ".git" / "objects") + "\n")
-    borrowed = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-    (info / "objects" / "info" / "alternates").unlink()
-    (info / "shallow").write_text(on_branch + "\n")
-    shallow = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-    (info / "shallow").unlink()
-    final = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-    check("A7-09: a graft file, a borrowed object store or a shallow history is refused at the opening too, each named with what to "
-          "remove, and nothing is opened", "graft file" in grafted and "Remove that file" in grafted and "borrows objects" in borrowed
-          and "git repack -a -d" in borrowed and "shallow" in shallow and "--unshallow" in shallow
-          and len([e for e in study.events() if e["kind"] == "opening.started"]) == (1 if not final else 0))
-    check("A7-09: with nothing between git and the repository's objects, the approved plan opens, verified", not final and study.last("opening.finished")
-          is not None and study.last("opening.started")["data"]["lock_standing"] == VERIFIED and "ATTACK7-MARKER" not in study.plan_path.read_text()
-          and (study.d / "receipts" / "held-out.json").is_file())
-    PLATFORM_CALL = _dead_platform
 
 
 def _selftest_step_reach(tmp: Path, check) -> None:
@@ -1478,7 +1305,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
               and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
                   cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
         cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
-        check("an actor `platform:<host>` writes nothing but a merged act, a verification and the opening workflow's opening", "records three things only" in _refusal(
+        check("an actor `platform:<host>` writes nothing but a merged act and a verification", "records two things only" in _refusal(
             cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
 
         # ---- the lock as a pull request, checked with git alone
@@ -1585,41 +1412,32 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             tried = study.last("act.verification")
             check("A3-1: the held-out data is not opened on a merge found with git. With no token the platform is not asked, the opening is "
                   "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
-                  "opened only on a verified lock" in no_token and "no token" in no_token and "--people-not-verified" in no_token
+                  "opened only on a verified lock" in no_token and "no token" in no_token
                   and not study.last("opening.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
                   and tried["data"]["asked_at"] == "the opening" and standing_of(study.events(), lock) == MERGE_FOUND)
-            refused_here = _refusal(cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder",
-                                                                people_not_verified="there is no network here"))
-            check("the exception for a place with no network is the definition's to allow, and the shipped definition does not: "
-                  "`--people-not-verified` with a reason is refused, the refusal names the setting, and nothing is opened or used up",
-                  not unverified_opening_allowed(FACTORY) and "does not allow an opening on a lock nobody verified" in refused_here
-                  and f"opening_without_verification: {UNVERIFIED_ALLOWED}" in refused_here and not study.last("opening.started"))
             loosened = tmp / "a-loosened-definition"
             shutil.copytree(FACTORY, loosened)
-            (loosened / "factory.yaml").write_text((loosened / "factory.yaml").read_text().replace(
-                "      opening_without_verification: refused", f"      opening_without_verification: {UNVERIFIED_ALLOWED}", 1))
+            (loosened / "factory.yaml").write_text(re.sub(r"(?m)^    approvals: 1 ", "    approvals: 2 ", (loosened / "factory.yaml").read_text(), count=1))
             unrecorded = definition_tool().acts_change_problems(loosened)
-            check("A4-11: the exception allowed by one word, with the version unchanged and nothing in the change log, is not a recorded "
+            check("A4-11: the acts by people changed by one word, with the version unchanged and nothing in the change log, is not a recorded "
                   "change: the validator calls the definition invalid and the lock is refused",
                   bool(unrecorded) and "not the block any record of the change log names" in unrecorded[0]
                   and "not a recorded change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", factory=str(loosened))))
             (loosened / "factory.yaml").write_text(re.sub(r"(?m)^version: (\S+)", "version: 99.0.0-selftest", (loosened / "factory.yaml").read_text(), count=1))
             scratch_log = _fresh(tmp, "a-loosening-recorded")
             cmd_log_change(scratch_log, A(by="agent:coordinating", model="selftest-model", log=str(loosened / "change-log.jsonl"), factory=str(loosened),
-                                          problem="a place with no network", change="allow the exception", rationale="a field station",
-                                          predicted="opened on the merge alone, loudly", observed=None))
-            check("A4-11: with a new version and a record of the change log that names the acts by people, the definition that allows the "
-                  "exception is a recorded change", not definition_tool().acts_change_problems(loosened))
-            check("a definition changed after the lock to allow the exception does not open the data: the lock binds the definition, "
-                  "so allowing it is a change people approve with a new lock, never something typed at the opening",
-                  unverified_opening_allowed(loosened) and "definition changed after the lock" in _refusal(
-                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened),
-                                                  people_not_verified="there is no network here"))
+                                          problem="a second reader", change="two approvals", rationale="a group of two scientists",
+                                          predicted="each act waits for two approvals", observed=None))
+            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed definition "
+                  "is a recorded change", not definition_tool().acts_change_problems(loosened))
+            check("a definition changed after the lock does not open the data: the lock binds the definition, so a change to the acts "
+                  "is a change people approve with a new lock, never something typed at the opening",
+                  "definition changed after the lock" in _refusal(
+                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
                   and not study.last("opening.started"))
             PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch, case="the only approval is the author's own")
-            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", people_not_verified="there is no network here"))
-            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused, "
-                  "and the option for a place with no network does not waive it",
+            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused",
                   "does not bear the lock out" in hostile and "an author's own approval does not count" in hostile and not study.last("opening.started")
                   and study.last("act.verification")["data"]["result"] == REFUTED)
             PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch)
@@ -1635,7 +1453,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   and "names_handed_to_the_tool" not in shown and shown["verified"]["repository"] == "example-org/example-studies"
                   and shown["verified"]["platform_asked"] == "https://api.github.com" and "BY A STAND-IN FOR THE PLATFORM" in shown["verified"]
                   and asked["data"]["asked"][0] == {"endpoint": "https://api.github.com/repos/example-org/example-studies", "status": 200}
-                  and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "through", "answers_sha256"})
+                  and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "answers_sha256"})
             ev2 = Study._parse(_rewritten(study))
             pinned = verify_act(study, ev2, next(e for e in ev2 if e["kind"] == "lock.recorded"), "lock", FACTORY)
             check("N13: the merged request pins the log's head as it was when the request was made, so a log rewritten before the lock, with every "
@@ -1644,11 +1462,9 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             PLATFORM_CALL = _dead_platform
             g("add", "-A"), g("commit", "-q", "-m", "after the first opening")
 
-            # ---- a place with no network: opened on the merge alone, loudly, and then not signed until somebody verifies.
-            # This needs a definition that allows the exception, so the whole of R3 runs under a copy of this factory's own
-            # definition that says so, put where the tool looks for its own; it is put back after R3.
+            # ---- a lock confirmed at the opening and a signature found with git: with the platform gone afterwards, neither stands
+            # as more than merge found, and the study is not signed until somebody verifies both.
             shipped = FACTORY
-            FACTORY = loosened
             g("checkout", "-q", "-b", "lock/R3")
             r3 = _fresh(repo / "studies", "R3", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
             cmd_test(r3, A(what="known-answers", by="agent:analysis"))
@@ -1662,19 +1478,16 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_lock(r3, platform(merge3))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge3)
             dead = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating"))
-            check("with no network the opening is refused, says the platform could not be asked, and names the one way on",
-                  "The platform could not be asked" in dead and "--people-not-verified" in dead and not r3.last("opening.started"))
-            by_agent = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating", people_not_verified="a field station with no network"))
-            check("A4-11: an agent's `--people-not-verified` is refused by the tool itself, also where the definition allows the exception, "
-                  "and nothing is opened or used up", "an agent never opens held-out data on a lock nobody verified" in by_agent
-                  and not r3.last("opening.started"))
-            cmd_open_held_out(r3, A(test="held-out", by=person, people_not_verified="a field station with no network"))
+            check("with no network the opening is refused, says the platform could not be asked, and nothing is opened or used up",
+                  "The platform could not be asked" in dead and "local mode" in dead and not r3.last("opening.started"))
+            PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
+            cmd_open_held_out(r3, A(test="held-out", by="agent:coordinating"))
+            PLATFORM_CALL = _dead_platform
             began = r3.last("opening.started")["data"]
-            check("with `--people-not-verified` and a reason the opening goes ahead on the merge alone: the reason, who gave it and why the "
-                  "platform could not be asked are in the opening's own event, and the lock stays at people not verified",
-                  r3.last("opening.finished") is not None and began["lock_standing"] == MERGE_FOUND
-                  and began["opened_without_verification"]["reason"] == "a field station with no network"
-                  and began["opened_without_verification"]["by"] == person and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
+            check("a lock the platform confirms at the opening opens the data; with the platform gone afterwards the lock stands as merge "
+                  "found again, since nothing in the log moves it further",
+                  r3.last("opening.finished") is not None and began["lock_standing"] == VERIFIED
+                  and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
             (tmp / "r3-bare.md").write_text("SUPPORTED, from the receipts\n")
             (tmp / "r3-buried.md").write_text("SUPPORTED, from the receipts\n\n" + UNVERIFIED_WORDS + "\n")
             (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\nSUPPORTED, from the receipts\n")
@@ -1755,44 +1568,12 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                 PLATFORM_CALL = _dead_platform
             asked_argv, asked_env = (ran[0] if ran else (None, None))
             check("A4-03: the harness's own call replaced in this process is never called: the platform is asked by the verifier run in a "
-                  "process of its own, which reads no bytecode, with an environment that holds the token alone (no proxy, no certificate "
-                  "setting), and an answer it cannot read is `not checked`",
+                  "process of its own, which reads no bytecode, with an environment that holds the token and this machine's route settings "
+                  "only, and an answer it cannot read is `not checked`",
                   called == [] and len(ran) == 1 and asked_argv[:6] == [sys.executable, "-I", "-S", "-B", "-X", f"pycache_prefix={NO_BYTECODE}"]
-                  and asked_argv[-1] == "--ask" and asked_env == {"SF_PLATFORM_TOKEN": "attack4-not-a-token"}
-                  and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False
-                  and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(replaced["through"]))
-            # ---- A4-03, the first two routes: a loopback stand-in with its own certificate authority, reached through a proxy
-            tls = mod3._throwaway_tls(tmp / "a4-tls")
-            if tls:
-                proxy, seen, halt = mod3._loopback_tls_proxy(tls)
-                proxied = tmp / "a-proxied-definition"
-                shutil.copytree(FACTORY, proxied)
-                hy = proxied / "harnesses" / "github" / "harness.yaml"
-                hy.write_text(hy.read_text().replace("  api: https://api.github.com\n", f"  api: https://api.github.com\n  proxy: {proxy}\n", 1))
-                kept_route = {k: os.environ.get(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "NO_PROXY", "no_proxy")}
-                for k in ("GH_TOKEN", "GITHUB_TOKEN", "NO_PROXY", "no_proxy"):
-                    os.environ.pop(k, None)
-                os.environ.update(SF_PLATFORM_TOKEN="attack4-not-a-token", HTTPS_PROXY=proxy, https_proxy=proxy, SSL_CERT_FILE=tls["ca"])
-                kept_factory, FACTORY, PLATFORM_CALL = FACTORY, proxied, None
-                try:
-                    said3 = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(proxied)))
-                finally:
-                    FACTORY, PLATFORM_CALL = kept_factory, _dead_platform
-                    for k, v in kept_route.items():
-                        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-                    halt()
-                v3 = r3.last("act.verification")["data"]
-                check("A4-03: the fourth attack's stand-in for GitHub on the loopback address, with a throwaway certificate authority named by "
-                      "SSL_CERT_FILE and reached through HTTPS_PROXY, does not answer for the platform: through the one proxy the definition "
-                      "names, its certificate fails against the system's, nothing is asked of it, the answer is `not checked`, and the log says "
-                      "the host, the proxy, the certificate file and the environment's settings that were ignored",
-                      "not verified" in said3 and v3["result"] == NOT_CHECKED and v3["stand_in_for_the_platform"] is False and seen["requests"] == []
-                      and any(c.startswith("CONNECT api.github.com:443") for c in seen["connects"]) and "CERTIFICATE_VERIFY_FAILED" in json.dumps(v3["asked"])
-                      and v3["via"]["host"] == "api.github.com" and v3["via"]["proxy"] == proxy and v3["via"]["certificates"]["path"] != tls["ca"]
-                      and {"HTTPS_PROXY", "SSL_CERT_FILE"} <= set(v3["via"]["environment_ignored"])
-                      and stage_of(r3, FACTORY)["acts"]["lock"]["standing"] == MERGE_FOUND)
-            else:
-                check("A4-03: openssl is on this machine, so the fourth attack's stand-in can be built", False)
+                  and asked_argv[-1] == "--ask" and asked_env.get("SF_PLATFORM_TOKEN") == "attack4-not-a-token"
+                  and set(asked_env) <= {"SF_PLATFORM_TOKEN", *mod3.ROUTE, "SYSTEMROOT", "WINDIR"} and asked_env.get("HTTPS_PROXY")
+                  and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False)
             PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
             STAND_INS_COUNT = False
             try:
@@ -3320,8 +3101,6 @@ def selftest() -> int:
         _selftest_stac_release(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_bytecode(Path(t).resolve(), check)
-    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
-        _selftest_history_indirection(Path(t).resolve(), check)
     chooses = ("UV_PYTHON_PREFERENCE", "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_PYTHON", "UV_PROJECT", "UV_OVERRIDE")
     kept_uv = {k: os.environ.get(k) for k in chooses}
     os.environ.update({k: "x" for k in chooses})
