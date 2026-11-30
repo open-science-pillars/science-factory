@@ -23,8 +23,9 @@ about the settings a clone cannot show:
   secrets          SF_AGENT_APP_ID and SF_AGENT_APP_KEY present, where the token may list secret names (never values)
 
 In local mode (`harness: local`) it asks no platform, and checks instead: the kernel backend that keeps the agent's sandbox from
-writing the acts ledger (Landlock; with none it says "the agent's sandbox is not enforced by the kernel here"), that the
-ledger's folder is the person's and nobody else may write it, and that the Claude Code settings denying it are rendered.
+writing the acts ledger (Landlock on Linux, Seatbelt on macOS; with none it says "the agent's sandbox is not enforced by the
+kernel here"), that the ledger's folder is the person's and nobody else may write it, and that the Claude Code settings denying
+it are rendered (render.py's, which hold the local harness's settings and deny the person's commands beside them).
 
 Each finding is one line: `ok:`, `MISSING:` with what to do in a browser, or `NOT CHECKED:` with why. Offline, or with a
 token that may not see a setting, it says what it could not check; it never says all is well when something went
@@ -109,6 +110,16 @@ LOOK_FENCES = {"landlock": "Landlock (Linux), which keeps them to their scratch 
 NO_LOOK_FENCE = "a look and a plan's command run `scratch-only` here: no kernel fence keeps them from what they should not open"
 
 
+def holds(have, want) -> bool:
+    """Whether the settings on disk hold every setting the local harness gives: each value the same, and each list (the deny
+    rules) with every entry of it. render.py writes more beside them (the person's commands denied), which is no drift."""
+    if isinstance(want, dict):
+        return isinstance(have, dict) and all(k in have and holds(have[k], v) for k, v in want.items())
+    if isinstance(want, list):
+        return isinstance(have, list) and all(x in have for x in want)
+    return have == want
+
+
 def local_mode(repo: Path, spec: dict, say, out: list) -> list:
     """Local mode (factory/harnesses/local/): no platform is asked. The ledger's folder is the person's alone, the kernel backend that
     keeps the agent's sandbox from writing it is here or not, and the Claude Code settings that deny it are rendered."""
@@ -148,7 +159,7 @@ def local_mode(repo: Path, spec: dict, say, out: list) -> list:
         have = json.loads((repo / ".claude" / "settings.json").read_text())
     except (OSError, ValueError):
         have = None
-    if have == want:
+    if holds(have, want):
         say("ok", "the Claude Code settings deny the agent writes to the ledger's folder (.claude/settings.json, rendered)")
     else:
         say("missing", "the Claude Code settings that deny the agent writes to the ledger are not rendered (.claude/settings.json)",

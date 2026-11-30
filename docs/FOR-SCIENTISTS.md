@@ -84,9 +84,9 @@ Working alone (`home.audience: one-scientist` in the definition, or a CODEOWNERS
 You need `git` and [`uv`](https://docs.astral.sh/uv/). Ask Claude to set the factory up in local mode in your repository: it copies the factory in, sets the definition's platform to `harness: local` (and `home.audience: one-scientist`), records the change, and renders the files Claude Code reads. Then, yourself:
 
 1. **Start Claude through the launcher**, every time: `uv run factory/harnesses/local/sandboxed.py -- claude`. It puts the agent's whole session in the sandbox. A session started any other way is not kept out of your record of acts.
-2. **Run the settings check**: `uv run tools/doctor.py --repo .`. It says whether the kernel sandbox is here, whether the record's folder is yours alone, and whether Claude Code's settings deny it. (At 0.43.0 it reports those settings missing even after they are rendered, because it compares them with the harness's list only; `.claude/settings.json` should deny `Edit(/acts/**)` and keep Claude Code's sandbox on.)
+2. **Run the settings check**: `uv run tools/doctor.py --repo .`. It says whether the kernel sandbox is here, whether the record's folder is yours alone, and whether Claude Code's settings deny it.
 
-![doctor.py on a repository in local mode: the kernel sandbox is here, the looks are fenced, the ledger's folder is not made yet, and the one line at 0.43.0 that reports the rendered settings as missing.](screenshots/terminal-doctor-local.png)
+![doctor.py on a repository in local mode: the kernel sandbox is here, the looks are fenced, the ledger's folder is not made yet, and the rendered settings deny the agent writes to it.](screenshots/terminal-doctor-local.png)
 
 
 On a Mac the sandbox is Seatbelt, macOS's own, which the launcher starts with `sandbox-exec`; on Linux it is Landlock. The same kernel fence keeps each of the agent's looks at the data to its scratch folder. Elsewhere (Windows) local acts still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
