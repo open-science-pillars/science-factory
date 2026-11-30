@@ -92,7 +92,7 @@ jobs:
       - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder
         run: uv run --no-config examples/stand-alone/run.py
       # The hub (definition 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
-      # the loopback address, and builds a finding verified by a stand-in inside its own process; the hub example runs the members' own
+      # the loopback address, and checks what a public page withholds of a private member; the hub example runs the members' own
       # workflow steps with bash against local bare repositories, and asks GitHub nothing.
       - name: The hub example (two members and a hub, in a scratch folder)
         run: uv run --no-config examples/hub/run.py --remove
