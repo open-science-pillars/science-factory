@@ -237,7 +237,7 @@ knowledge:
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`
 # names the environment variables it needs for credentials, never their values, which come from the environment only and
 # never sit in the definition. `tools`, where given, are the only tools of the server an agent may call. The Claude Code
-# harness renders each agent with its own servers only, and its per-call check refuses a tool of any other. The factory
+# harness renders each agent with its own servers only and denies it the factory server. The factory
 # checks the declaration; it cannot check what an outside server does with what it is given.
 mcp_servers:
   openwiki:

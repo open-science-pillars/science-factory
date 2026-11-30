@@ -73,7 +73,7 @@ The acts must be exactly the stages `done_by: people`, both declared the same wa
 
 **Promoted methods.** `explore.py promote` turns a look's script into `methods/<name>/` with the exploration's runs as known-answer cases, a README (what it computes, on what inputs, known limits), a generated `known_answer_tests.py` and `method.json` with every checksum. The validator refuses it until a change-log record names `methods/<name>` with a prediction. A plan binding it runs `known_answer_tests.py` as a rehearsal before its tests and lock.
 
-**Harnesses.** In `claude-code/`, `render.py` writes the files Claude Code reads and fails on drift (`--check`), `allow.py` is the per-call check, and `run_role.py` starts one agent in a fresh context, keeping its task and answer in `record/<role>/`. `github/` carries the two acts. None has run under its platform. **The model is declared, not proven:** an agent's event without `--model` is refused, and the lock records the declared models and those the log recorded.
+**Harnesses.** In `claude-code/`, `render.py` writes the files Claude Code reads and fails on drift (`--check`), each rendered agent carries the deny rules its file implies (`disallowedTools`), and `run_role.py` starts one agent in a fresh context, keeping its task and answer in `record/<role>/`. `github/` carries the two acts. None has run under its platform. **The model is declared, not proven:** an agent's event without `--model` is refused, and the lock records the declared models and those the log recorded.
 
 ## Runners
 

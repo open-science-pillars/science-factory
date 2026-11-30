@@ -28,8 +28,7 @@ What a rendered agent file carries:
   the factory  `.mcp.json` also names the server `factory`
             (tools/factory_server.py on this repository as its one workspace):
             the read and intake tools a scientist's own Claude session uses. No
-            rendered agent is given its tools, and the per-call check blocks
-            them for every agent
+            rendered agent is given its tools, and each is denied them
   disallowedTools  what Claude Code denies the agent, worked out from its file
             (`deny_rules`): a Read or an Edit of every place its
             `must_never_see` names by `path:` (the review agent is so kept out
@@ -194,7 +193,7 @@ def render_agent(name: str, fm: dict, body: str, default: dict | None = None, de
     skills = [c[6:] for c in calls if c.startswith("skill:")]
     model = fm.get("model") or (default or {}).get("model")
     head = {"name": name, "description": str(fm["description"]), "tools": ", ".join(tools_for(fm, declared))}
-    if declared is not None and fm.get("mcp_servers"):  # the agent's own servers, and no other: the per-call check holds the rest
+    if declared is not None and fm.get("mcp_servers"):  # the agent's own servers, and no other
         head["mcpServers"] = [str(n) for n in fm["mcp_servers"]]
     if model:  # the model the agent's file declares; Claude Code is asked for it, and nothing here proves which model answered
         head["model"] = str(model)

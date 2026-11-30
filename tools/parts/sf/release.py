@@ -4,7 +4,7 @@
 # ---- the held-out block, and every change to it ---------------------------------
 def held_out_block(plan: dict) -> dict:
     """What a plan holds out, as one block with a checksum: the window, the subject, the withheld values, where the
-    data lands, and the same for each test on held-out data. This is what the per-call check and the reviewers go
+    data lands, and the same for each test on held-out data. This is what the reviewers go
     by, so a change to it is an event of its own (`held-out-change`) and is shown at the lock."""
     held = (plan.get("data") or {}).get("held_out") or {}
     block = {"window": held.get("window"), "pair": held.get("pair"), "path": held.get("path"),
@@ -495,7 +495,7 @@ def held_out_history(study: Study, ev: list, plan: dict | None = None) -> list:
 
 def cmd_held_out_change(study: Study, a) -> None:
     """The coordinating step records that what is held out has changed, and why. The plan on disk already carries
-    the new block (a person edits the plan; the per-call check refuses the analysis role that edit)."""
+    the new block (a person edits the plan)."""
     plan = checked_plan(study)
     ev = study.events()
     if a.by.casefold() in ran_tests(ev):
