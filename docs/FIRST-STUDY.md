@@ -1,4 +1,6 @@
-# Your first confirming study
+# The first confirming study: a reference for agents and maintainers
+
+*This page is the reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead: there, the agent runs these commands, does the set-up (the copy of the factory, the workflows, the definition, by a pull request), and the person approves and merges the pull requests it opens. Where a person appears below, it is to approve and merge a pull request, or to type an act in practice.*
 
 A confirming study tests one claim, stated in advance, once, on fresh data. Make your first the **system trial**: every stage, both acts as real GitHub pull requests, on a blind test case the tool seals at the opening, so nobody knows the answer until the steward has decided. It tests the factory, not the world, and needs no data of your own; the last section says what changes in a study of your own.
 
@@ -78,7 +80,9 @@ sf note --study $W --by agent:analysis --model $M --kind method \
   --about "the system trial: the notes path" \
   --text "Raised on purpose, so that the trial takes one note from raising to resolution."
 sf curation-list --study $W
-sf request-lock --study $W --by agent:coordinating --model $M
+sf request-lock --study $W --by agent:coordinating --model $M --recommend merge \
+  --why "The tests and the rehearsal passed on this plan and code." \
+  --asked "What difference would matter to you?=The sealed answer, exactly: this is a system trial."
 git add -A
 git commit -m "TRIAL-1: tests passed, lock requested"
 git push -u origin agent/lock-TRIAL-1
@@ -116,7 +120,7 @@ sf attach --study $W --by agent:analysis --model $M --file $D/writeup.md
 sf review --study $W --by agent:review --model $M --verdict approve --file $D/verdict.md
 sf check-log --study $W --anchor $LOCK --anchor $OPEN --change-log $C
 sf request-signature --study $W --by agent:coordinating --model $M --decision signed \
-  --anchor $LOCK --anchor $OPEN
+  --anchor $LOCK --anchor $OPEN --recommend merge --why "The review approved, and every number in the write-up is in the receipt."
 git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "TRIAL-1: the write-up, the review, signature requested"
 git push -u origin agent/signature-TRIAL-1

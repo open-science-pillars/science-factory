@@ -65,6 +65,9 @@ Today's words, one line each, in groups. What a word used to be is in [history/R
 - **rehearsal**: a run of what the opening depends on, on working data, before the lock.
 - **the lock**: people approve the plan, the code and the fresh data together, by merging a pull request.
 - **lock request**: what `sf.py request-lock` writes: an evidence summary in plain words and a manifest of checksums.
+- **layered summary**: the top of every request's evidence summary and pull request (`tools/common.py`): what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to and what being wrong would cost, readable in thirty seconds on a phone; then what you told the agent, the five-minute version and the full record.
+- **void request**, **acceptance request**: what `sf.py request-void` and `knowledge.py request-acceptance` write, for a person to approve and merge: the void of an opening whose fetch failed and read nothing, and drafted pages entering the wiki signed by the steward.
+- **settings check**: `tools/doctor.py`, which says what of the repository's GitHub set-up is missing and where to fix it.
 - **opening**: the one run of the locked analysis on the fresh data.
 - **access gate**: the step of the study tool that fetches the fresh data at the opening, and nothing else does.
 - **signature**: the steward's decision on the finding, by merging a second pull request.

@@ -26,7 +26,9 @@ Add the server to Claude Desktop's configuration file (Settings, Developer, Edit
 
 If `uv` is not found, give its full path as `command`. A workspace is named by its folder. One with its own `factory/` is served with it only when every file there a tool could run is the server's own; otherwise the server does not start, and you start one from that workspace's own tools.
 
-## Six things you might type
+## What Claude does first, and six things you might type
+
+**At the start of a conversation**, before you type anything specific, Claude calls `briefing` (the server's instructions ask it to): what waits on you, each request with its thirty-second part (what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost) and the pull request to open, so it can walk you through each.
 
 **"What is waiting on me?"** The agent calls `waiting`: each item, since when, and the exact step or the GitHub page to open.
 
@@ -44,4 +46,4 @@ Standings come in the tools' words: with a read token in the server's environmen
 
 ## Why your acts are not tools
 
-The so what, the lock and the signature each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly, and you approve and merge it on GitHub), opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.
+The so what, the lock, the signature, a void and an acceptance into the wiki each say that a person decided, and they are worth something because GitHub, not a typed name, says who. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly, and you approve and merge it on GitHub), opens fresh data, promotes a method or changes the definition; where you must act, the answer gives you the page where you act yourself.

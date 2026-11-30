@@ -1,4 +1,6 @@
-# Code owners for the acts by people: the lock, the signature and the so what. A template: copy these lines into .github/CODEOWNERS of the repository
+# Code owners for the acts by people: the lock, the signature, the so what, the void and the knowledge acceptance. When the
+# repository's GitHub App opens a request, GitHub asks the code owners of its folder to review it: that request for review is
+# how a person learns that something waits on them (with the waiting list, waiting.py, and the factory server's briefing). A template: copy these lines into .github/CODEOWNERS of the repository
 # where the studies live, and put the platform logins or teams of the people who may make each act in place of
 # the names in capitals. With "Require review from Code Owners" switched on for the protected branch, a pull
 # request that touches one of these paths cannot be merged without an approval from one of the people named.
@@ -14,12 +16,15 @@
 #
 # A lock: the scientist who asked, the steward of the knowledge the study belongs to, and the group's second reader.
 studies/*/lock-request/          @THE-STEWARD @THE-SCIENTIST @THE-SECOND-READER
+# A void of an opening whose fetch failed: the same people as the lock.
+studies/*/void-request/          @THE-STEWARD @THE-SCIENTIST @THE-SECOND-READER
 # A signature: the steward, and the group's other stewards, never only the scientist who asked.
 studies/*/signature-request/     @THE-STEWARD @THE-OTHER-STEWARD
 # A person's so what on a lead: the scientists who may say whether a reviewed lead is worth confirming. The request is
 # opened by the repository's GitHub App (agent-requests.workflow.yml), so any one of them can approve it.
 explorations/*/so-what-request/  @THE-SCIENTIST @THE-OTHER-SCIENTIST
-# Drafted knowledge waiting in the queue: the stewards, who accept a page into the wiki (or the hub's) by a pull request.
+# Drafted knowledge waiting in the queue, and the acceptance request beside it: the stewards, who accept pages into the wiki by
+# approving and merging the request an agent opened (knowledge.py request-acceptance).
 knowledge-queue/                 @THE-STEWARD @THE-OTHER-STEWARD
 # What the acts rest on. A change to any of these is reviewed by the same people, in a pull request of its own:
 # the required check refuses a pull request that carries a request and also changes one of them.

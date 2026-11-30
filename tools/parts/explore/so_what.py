@@ -408,6 +408,41 @@ def so_what_manifest(x: Exploration, ev: list, answer: str, words: dict, in_word
             "question": {k: asked[-1]["data"][k] for k in ("n", "file", "sha")} if asked else None}
 
 
+SO_WHAT_WRONG = {
+    "worth-confirming": "If it is not worth it, a study spends fresh data and time on an unremarkable result.",
+    "try-instead": "If the lead was worth confirming as it stands, it waits while the agent looks elsewhere.",
+    "not-interesting": "If it mattered, the lead is dropped, and nobody else may pick it up.",
+    "needs-an-expert": "Little: the lead waits for the expert, and their answer decides."}
+ANSWER_LEADS_TO_SHORT = {
+    "worth-confirming": "The lead goes to a confirming study.",
+    "try-instead": "The agent explores your direction; a new lead is reviewed and asked again.",
+    "not-interesting": "The exploration ends on the lead, noted; nothing is handed over.",
+    "needs-an-expert": "The lead waits for that expert's so what."}
+
+
+def so_what_top(x: Exploration, ev: list, m: dict, recommend: str, why: str, asked: list) -> list:
+    """The layered top of a so-what request (common.layered_summary): the person's answer, what it leads to, what a wrong one costs."""
+    lead = json.loads((x.d / "lead.json").read_text())
+    summ, tried = lead.get("summary") or {}, lead.get("tried") or {}
+    rv = m["review"]
+    figs = [{"file": f, "caption": next((g["caption"] for g in figures_of_the_lead(lead, x) if g["file"] == f), f)} for f in m["figures"]]
+    return sf.common.layered_summary(
+        title=f"So what on {m['id']}: {m['answer']}",
+        deciding=(f"Whether **{m['answer']}** is your answer on this lead: {sf.words_of(summ.get('looks_true') or lead.get('what_looks_true'), 20)}"),
+        recommend=recommend, why=why,
+        leads_to={"merge": ANSWER_LEADS_TO_SHORT[m["answer"]],
+                  "change": "Nothing is decided; tell the agent what you meant.",
+                  "close": "Nothing is decided; the lead waits for you."},
+        wrong=SO_WHAT_WRONG[m["answer"]], asked=[("Your answer, in your words, as the agent took them down:", " ".join(m["in_words"].split()))] + list(asked),
+        figures=figs, up="../",
+        verdict=f"{rv['by']}, who did none of the exploring: {rv['verdict']}.",
+        tried=(f"{tried.get('looks', 0)} looks run and logged, {tried.get('failed', 0)} failed, {tried.get('refused', 0)} refused at the fence."),
+        depends_on=(f"{' '.join(str(summ.get('cannot_settle')).split())}" if summ.get("cannot_settle") else "What the lead rests on: "
+                    + (", ".join(lead.get("evidence") or []) or "no look") + "."),
+        record=[("The lead", "../lead.md"), (f"The review", f"../{rv['file']}"), ("What merging binds, by checksum", "manifest.json"),
+                ("The exploration log", "../exploration-log.jsonl")])
+
+
 def so_what_summary(x: Exploration, ev: list, m: dict) -> list:
     """The evidence summary of a so-what request: what a person is asked to approve, in plain words."""
     lead = json.loads((x.d / "lead.json").read_text())
@@ -471,11 +506,14 @@ def cmd_request_so_what(x: Exploration, a) -> None:
     if len(in_words.split()) < 3:
         raise Refused("`--in-words` is what the person said, in their own words, as they said it: the pull request shows it first, so "
                       "they can see that the answer is theirs")
+    recommend, why, asked = sf.recommendation_of(a)
     declared = so_what_declared()
     manifest = so_what_manifest(x, ev, a.answer, words, in_words)
     manifest.update(log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "model": getattr(a, "model", None), "at": sf.now()},
                     protected_branch=declared.get("protected_branch"), repository=declared.get("repository"))
-    msha, ssha = sf.write_request(x, SO_WHAT_REQUEST, so_what_summary(x, ev, manifest), manifest)
+    manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": w} for q, w in asked])
+    msha, ssha = sf.write_request(x, SO_WHAT_REQUEST, sf.readable_top(so_what_top(x, ev, manifest, recommend, why, asked)) + so_what_summary(x, ev, manifest)[2:],
+                                  manifest)
     x.add(a.by, "so-what.requested", {"manifest_sha": msha, "summary_sha": ssha, "answer": a.answer, "of_lead_version": on["data"]["version"],
                                       "of_lead_json_sha": on["data"]["json_sha"]})
     print(f"so-what request written ({WAY}): {repo_path(x)}/{SO_WHAT_REQUEST}/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "

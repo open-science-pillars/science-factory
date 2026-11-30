@@ -4,8 +4,8 @@
 # file is the checklist that goes with it. It has run on GitHub in one study repository (docs/reviews/README.md, G); the
 # two scripts it calls are tested as ordinary programs (their own --selftest).
 #
-# request-check: on a pull request that touches a study's lock-request/ or signature-request/, or an exploration's
-#   so-what-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
+# request-check: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, an exploration's
+#   so-what-request/, or a queue's acceptance-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
 #   that enough people other than its author have approved, and that nothing an approval covered changed afterwards;
 #   and shows the evidence summary on the pull request. Make it a required status check on the protected branch. On
 #   the pull request that sets the factory up, whose base has no factory yet, it passes with a note, and fails if that
@@ -79,7 +79,7 @@ jobs:
           if [ ! -f base/factory/harnesses/github/verify_request.py ]; then
             # The pull request that sets the factory up: its base has no factory to check with, and the check never takes
             # the pull request's own.
-            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|so-what)-request/(manifest\.json|EVIDENCE\.md)$' || true)
+            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|so-what|void|acceptance)-request/(manifest\.json|EVIDENCE\.md)$' || true)
             if [ -n "$touched" ]; then
               echo "the protected branch has no factory yet: a request is checked with the factory of the protected branch, so merge the factory first, in a pull request of its own. This one carries: $touched" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 1
@@ -133,7 +133,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*study-log.jsonl' '*exploration-log.jsonl'
+          # a knowledge acceptance moves its pages from the queue into the wiki, and keeps its log beside the queue
+          wiki=$(python3 -I -c 'import re, sys; m = re.search(r"^  own:[ \t]*([A-Za-z0-9][A-Za-z0-9_.-]*)[ \t]*$", open("factory/factory.yaml").read(), re.M); print(m.group(1) if m else "openwiki")')
+          git add -A -- '*study-log.jsonl' '*exploration-log.jsonl' '*acceptances.jsonl' "$wiki" '*knowledge-queue*'
           git diff --cached --quiet && exit 0
           git commit -m "Record the act merged in ${{ github.sha }}"
           git push

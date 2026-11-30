@@ -65,7 +65,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
-REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|so-what)-request/(?:manifest\.json|EVIDENCE\.md)$")
+REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|so-what|void|acceptance)-request/(?:manifest\.json|EVIDENCE\.md)$")
 NOT_WITH_A_REQUEST = ("tools/", "factory/", ".github/")
 
 
@@ -117,11 +117,23 @@ def declared(factory: Path) -> dict:
     so what among them (procedure.so_what)."""
     spec = yaml.safe_load((factory / "factory.yaml").read_text())
     common = neighbour("common")
-    return {**common.acts_declared(spec), "so-what": common.so_what_declared(spec)}
+    acts = common.acts_declared(spec)
+    # a void is carried as the lock is, and a knowledge acceptance as the signature is (the steward's act)
+    return {**acts, "so-what": common.so_what_declared(spec), "void": acts.get("lock") or {}, "acceptance": acts.get("signature") or {}}
+
+
+def own_wiki(repo: Path, factory: Path) -> Path:
+    """The repository's own knowledge base, as the definition names it (`knowledge.own`, default openwiki)."""
+    spec = yaml.safe_load((factory / "factory.yaml").read_text()) or {}
+    return repo / str((spec.get("knowledge") or {}).get("own") or "openwiki")
 
 
 def check_argv(tools: Path, factory: Path, folder: Path, act: str) -> list:
-    """The study tool's check of a lock or signature request, or the exploring tool's of a so-what request, from the given tools."""
+    """The study tool's check of a lock, signature or void request, the exploring tool's of a so-what request, or the knowledge
+    tool's of an acceptance request, from the given tools."""
+    if act == "acceptance":
+        return ["uv", "run", "--no-config", "--quiet", str(tools / "knowledge.py"), "check-request", "--queue", str(folder),
+                "--wiki", str(own_wiki(folder.parent, factory))]
     if act == "so-what":
         return ["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "check-request", "--exploration", str(folder)]
     return ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(folder), "--act", act,
@@ -198,9 +210,10 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         out += [("- passed: " if passed else "- FAILED: ") + what + ("" if passed else f" ({why})") for what, passed, why in checks]
         out += ["", "Approving now, by the platform's record: " + (", ".join(w["login"] for w in who) or "nobody but the author") + ".", ""]
         summary = repo / study / f"{act}-request" / "EVIDENCE.md"
-        out += ["<details><summary>The evidence summary a person reads before approving</summary>", "",
-                with_images(summary.read_text(), image_base, f"{study}/{act}-request") if summary.is_file() else "(the request has no EVIDENCE.md)",
-                "", "</details>", ""]
+        text = with_images(summary.read_text(), image_base, f"{study}/{act}-request") if summary.is_file() else ""
+        top = neighbour("common").five_minutes(text)
+        out += ([top, ""] if top else []) + ["<details><summary>The details a person reads before approving</summary>", "",
+                text or "(the request has no EVIDENCE.md)", "", "</details>", ""]
     head_line = ["# Acts by people: " + ("ready to merge" if not failed else "not ready to merge"), "",
                  "Merging this pull request is the act itself. It is made by the people who approve and merge it here, on the "
                  "protected branch; this check only says whether what they are shown still matches the files.", ""]

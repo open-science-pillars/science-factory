@@ -47,8 +47,10 @@ def selftest() -> int:
         check("a study whose tests pass and whose request is not written waits on no person", not [g for g in now_()["groups"] if g["path"] == "studies/LOCKING"])
         sf.cmd_request_lock(s, A(by="agent:coordinating"))
         got = items("lock-request-not-merged", "studies/LOCKING")
-        check("a lock request written and not merged appears once, for people, with the evidence to read and the pull requests to open",
+        check("a lock request written and not merged appears once, for people, with the evidence to read, the pull requests to open and "
+              "the request's thirty-second summary",
               len(got) == 1 and got[0]["who"] == "people" and "studies/LOCKING/lock-request/EVIDENCE.md" in got[0]["next_step"]["do"]
+              and got[0]["details"]["summary"].startswith("## What you are deciding") and "## What being wrong would cost" in got[0]["details"]["summary"]
               and got[0]["next_step"]["open"].startswith("https://github.com/example-org/example-studies/pulls?q=")
               and got[0]["since"] == s.last("lock.requested")["at"])
         (s.d / "toy.py").write_text((s.d / "toy.py").read_text() + "\n# changed after the request\n")
@@ -81,11 +83,17 @@ def selftest() -> int:
         with contextlib.suppress(Refused):
             sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
         got = items("opening-fetch-failed", "studies/LOCKING")
-        check("an opening whose fetch failed and left nothing appears once, for a person, with the command that voids it",
-              len(got) == 1 and got[0]["details"]["voidable"] and "void-unread --study studies/LOCKING --test held-out" in got[0]["next_step"]["command"])
+        check("an opening whose fetch failed and left nothing appears once, for the coordinating agent, with the command that writes the void request",
+              len(got) == 1 and got[0]["details"]["voidable"] and got[0]["who"] == "agent:coordinating"
+              and "request-void --study studies/LOCKING --test held-out" in got[0]["next_step"]["command"])
         (s.d / "fetch-is-down").unlink()
+        sf.cmd_request_void(s, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7"))
+        got = items("void-request-not-merged", "studies/LOCKING")
+        check("once the agent writes the void request it waits on a person, with its thirty-second summary, in place of the failed opening",
+              len(got) == 1 and got[0]["who"] == "people" and "Whether to void opening 1" in got[0]["details"]["summary"]
+              and not items("opening-fetch-failed", "studies/LOCKING"))
         sf.cmd_void_unread(s, A(test="held-out", by=person, evidence=sf.URL, reason="the provider was down"))
-        check("and leaves once a person voids it", not items("opening-fetch-failed", "studies/LOCKING"))
+        check("and leaves once a person voids it", not items("opening-fetch-failed", "studies/LOCKING") and not items("void-request-not-merged", "studies/LOCKING"))
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
         sf.cmd_attach(s, A(by="agent:analysis", file=str(_file(tmp, "finding.md", sf.PRACTICE_WORDS + "\n\na finding\n"))))
         sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(_file(tmp, "v.md", "APPROVE"))))
@@ -203,7 +211,15 @@ def selftest() -> int:
         check("with tracking-issues.yaml, the group names its issue, the step opens it, and the issue is listed as waiting",
               w["groups"][0]["tracking_issue"]["number"] == 14 and w["groups"][0]["items"][0]["next_step"]["open"].endswith("/issues/14")
               and w["tracking_issues"] == [{"workspace": str(xw.resolve()), "path": "explorations/X1", "number": 14,
-                                            "url": "https://github.com/example-org/example-studies/issues/14", "waiting": True}])
+                                            "url": "https://github.com/example-org/example-studies/issues/14", "waiting": True,
+                                            "kind": "exploration", "stage": "so-what"}])
+        names = [str(x_["name"]) for x_ in yaml.safe_load((HERE.parent / ".github" / "labels.yml").read_text())]
+        plan_ = label_plan(w, names)
+        check("the tracking workflow's plan gives each tracking issue the label of its stage, made from .github/labels.yml, and takes the other "
+              "stage labels off", plan_[0]["number"] == 14 and plan_[0]["add"] == ["stage: so what"] and "stage: lock" in plan_[0]["remove"]
+              and "stage: so what" not in plan_[0]["remove"] and stage_label("study", "close") == "stage: closed"
+              and stage_label("exploration", "revise-or-end") == "stage: explore" and stage_label("study", "cannot be read: x") is None
+              and label_plan(w, [n for n in names if n != "stage: so what"])[0]["add"] == [])
         lead = sf.sha_file(x.d / "lead.json")
         explore.cmd_so_what(x, XA(by=person, answer="try-instead", direction="look at the low end of the record", read_lead=lead, local_practice=True))
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"]]

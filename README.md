@@ -1,6 +1,6 @@
 # Science Factory
 
-A science factory tests a scientific claim the honest way: the plan is written and locked before anyone opens the fresh data that will check it. Agents do the labor (exploring, building the method, reviewing, drafting what was learned). A tool with no language model in it keeps the order of events. Two acts stay with people: locking the plan, and signing the finding.
+A science factory tests a scientific claim the honest way: the plan is written and locked before anyone opens the fresh data that will check it. Agents do the labor (exploring, building the method, reviewing, drafting what was learned). A tool with no language model in it keeps the order of events. Every act by a person is approving and merging a pull request an agent opened: locking the plan, signing the finding, and the few others.
 
 It is for an Earth scientist who wants a result that holds up, and for whoever must decide whether to trust it. It runs end to end on a synthetic record whose answer is known. No real study has been locked or signed with it yet.
 
@@ -24,13 +24,15 @@ You say what you want to know and what you have already looked at. An agent expl
 
 ## Where to go next
 
-To use it, in this order:
+**A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: you ask Claude, answer its questions, and approve and merge the pull requests its agents open; what each pull request asks you; the three standings; what you set up once; where to look when something waits.
+
+For agents and maintainers, the reference, in this order:
 
 1. [How it works](docs/HOW-IT-WORKS.md): the two ways of working, the stages, and why.
 2. [Define your own factory](docs/CREATE-A-FACTORY.md): copy the definition, name it, validate it.
-3. [Your first exploration](docs/FIRST-EXPLORATION.md), by hand or with an agent.
-4. [Your first confirming study](docs/FIRST-STUDY.md), with the fresh data proposed and a real lock.
-5. [Using it from Claude](docs/USING-IT-FROM-CLAUDE.md): ask the factory in plain words.
+3. [The first exploration](docs/FIRST-EXPLORATION.md): the commands, by hand or as an agent runs them.
+4. [The first confirming study](docs/FIRST-STUDY.md): the commands, with the fresh data proposed and a real lock.
+5. [Using it from Claude](docs/USING-IT-FROM-CLAUDE.md): the factory server Claude asks.
 6. [Running a hub for a group](docs/A-GROUP.md): one view, knowledge base, registry and catalog of findings across a group's study repositories.
 
 To decide whether to trust it:
@@ -45,7 +47,7 @@ Reference: [the words](docs/WORDS.md), [compared with Warp Factories](docs/WARP-
 | Folder | What is in it |
 |---|---|
 | `factory/` | the definition: `factory.yaml`, the agents, skills, harnesses, runners, checks, benchmarks, templates and change log |
-| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `openings.py` (the registry of openings), `knowledge.py`, `scorers.py`, `benchmark.py`, `check_roles.py`, `waiting.py`, `factory_update.py`, `extensions.py` (references), `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
+| `tools/` | the programs you run: `check_factory.py` (the validator), `sf.py` (a study), `explore.py` (an exploration), `fresh_data.py`, `stac.py`, `openings.py` (the registry of openings), `knowledge.py`, `scorers.py`, `benchmark.py`, `check_roles.py`, `waiting.py`, `doctor.py` (the settings check), `factory_update.py`, `extensions.py` (references), `report.py`, `factory_server.py` (the factory from Claude), `hub.py`; beside them `_start.py` (how each starts), `common.py` (what they share), `parts/` and `selftests/` |
 | `methods/` | the built-in method the trials and examples use |
 | `compute/` | the contract any runner keeps, and its test |
 | `openwiki/` | this repository's knowledge base, a wiki |

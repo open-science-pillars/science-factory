@@ -10,6 +10,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -301,6 +302,118 @@ def history_indirection(repo, policy: str = "names", names=("PATH", "HOME", "LAN
             if shallow and is_shallow.strip() == "true":
                 out.append("this clone is shallow: its oldest commits are shown without their parents. Fetch the whole history "
                            "(`git fetch --unshallow`), which removes the file shallow")
+    return out
+
+
+# ---------------------------------------------------------------- the layered summary at the top of every request
+# Every pull request a person approves (a lock, a signature, a so what, a void, a knowledge acceptance, the factory update)
+# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds on a
+# phone, what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
+# input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
+RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
+LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
+TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
+THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
+WHY_WORDS = 30              # the most words the agent's reason may take there
+PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: a phone shows about that on one screen
+FEW_LINES_WORDS = 80        # each part of the five-minute version, before it points to the details
+
+
+def recommendation_problem(recommend, why, words: int = WHY_WORDS) -> str | None:
+    """Why the agent's recommendation cannot stand at the top of a request, or None."""
+    if recommend not in RECOMMENDATIONS:
+        return ("a request carries the agent's recommendation: `--recommend` " + ", ".join(RECOMMENDATIONS) + " (" +
+                "; ".join(f"{k}: {v}" for k, v in RECOMMENDATIONS.items()) + "), and `--why`, in a sentence or two the person can read on a "
+                "phone. It is shown as the agent's view, never as the decision")
+    said = " ".join(str(why or "").split())
+    if len(said.split()) < 3:
+        return "`--why` says why the agent recommends that, in a sentence or two (three words or more)"
+    if len(said.split()) > words:
+        return (f"`--why` takes {len(said.split())} words, and the top of a request is read on a phone in thirty seconds: say it in {words} "
+                "or fewer; the full reasoning belongs in the record below it")
+    return None
+
+
+def parse_asked(pairs) -> tuple:
+    """([(question, answer)], problem or None) from `--asked "question=answer"`, as many as were given: what the agent asked the
+    person early, in conversation, and what they said, recorded in the request instead of a TBD."""
+    out = []
+    for p in pairs or []:
+        q, sep, ans = str(p).partition("=")
+        q, ans = " ".join(q.split()), " ".join(ans.split())
+        if not sep or not q or not ans:
+            return [], f"`--asked` is QUESTION=ANSWER, the question the agent asked and the person's answer in their words; `{str(p)[:60]}` is not"
+        out.append((q, ans))
+    return out, None
+
+
+def _clip(text: str, words: int) -> str:
+    w = " ".join(str(text or "").split()).split(" ")
+    return " ".join(w) if len(w) <= words else " ".join(w[:words]) + " (the rest is in the details below)."
+
+
+def layered_summary(*, title: str, deciding: str, recommend: str, why: str, leads_to: dict, wrong: str, asked=(), figures=(),
+                    verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "") -> list:
+    """The top of a request's EVIDENCE.md and of its pull request's body, as Markdown lines. `leads_to` maps each of
+    RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
+    them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
+    wrote the request), and it is said to be that one's view and not the decision."""
+    view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
+    out = [f"# {title}", "", f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
+           f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
+           f"**{RECOMMENDATIONS[recommend][0].upper() + RECOMMENDATIONS[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
+           f"## {LAYERS[2]}", ""]
+    out += [f"- **{RECOMMENDATIONS[k][0].upper() + RECOMMENDATIONS[k][1:]}:** {' '.join(str(leads_to[k]).split())}" for k in RECOMMENDATIONS]
+    out += ["", f"## {LAYERS[3]}", "", " ".join(str(wrong).split()), ""]
+    out += [f"## {TOLD}", ""]
+    out += [f"- *{q}* {a}" for q, a in asked] or ["The agent recorded no question asked of you for this request."]
+    out += ["", f"## {FIVE}", "", "**The figures that carry the claim.**", ""]
+    figs = list(figures)
+    for f in figs[:3]:
+        out += ([f"[Open: {f['caption']}]({up}{f['file']})"] if str(f["file"]).endswith(".html") else [f"![{f['caption']}]({up}{f['file']})"])
+        out += ["", f"*{' '.join(str(f['caption']).split())}*", ""]
+    if not figs:
+        out += ["None was drawn for this request.", ""]
+    elif len(figs) > 3:
+        out += [f"{len(figs) - 3} more figure(s) in the details below.", ""]
+    for label, text in (("What the reviewer said", verdict), ("What was tried", tried), ("What it depends on", depends_on)):
+        out += [f"**{label}.** " + (_clip(text, FEW_LINES_WORDS) if str(text or "").strip() else "Not known for this request."), ""]
+    out += [f"## {RECORD}", ""]
+    out += [f"- [{label}]({link})" for label, link in record] + [f"- [{DETAILS}, below](#the-details)", "", "---", "", f"# {DETAILS}", ""]
+    return out
+
+
+def thirty_seconds(text: str) -> str:
+    """The thirty-second part of a request's top: from its first part to the one that records what the person told the agent."""
+    start, end = text.find(f"## {LAYERS[0]}"), text.find(f"## {TOLD}")
+    return text[start:end].strip() if start >= 0 and end > start else ""
+
+
+def five_minutes(text: str) -> str:
+    """Everything above the details: the thirty-second part, what the person told the agent, the five-minute version, the record."""
+    start, end = text.find(f"## {LAYERS[0]}"), text.find(f"\n# {DETAILS}")
+    return text[start:end].strip() if start >= 0 and end > start else ""
+
+
+def phone_problems(text: str) -> list:
+    """Why the thirty-second part of `text` is not readable in thirty seconds on a phone; empty when it is."""
+    part = thirty_seconds(text)
+    if not part:
+        return ["it has no thirty-second part (" + ", ".join(LAYERS) + ")"]
+    _re = re
+    words = len(_re.sub(r"[#*`|\-]", " ", part).split())
+    out = [f"it takes {words} words, more than {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
+    if any(ln.lstrip().startswith("|") for ln in part.splitlines()):
+        out.append("it holds a table, which a phone shows cut off")
+    if "```" in part or "`" in part:
+        out.append("it holds code, which a phone shows in a box to scroll")
+    if _re.search(r"\b[0-9a-f]{12,}\b", part):
+        out.append("it holds a checksum, which belongs in the record")
+    if _re.search(r"(^|\s)/[A-Za-z]", part):
+        out.append("it holds a path of a machine")
+    long = [p for p in _re.split(r"\n\s*\n|\n(?=- )", part) if len(p.split()) > PARAGRAPH_WORDS]
+    if long:
+        out.append(f"a paragraph takes {len(long[0].split())} words, more than a phone shows on a screen ({PARAGRAPH_WORDS})")
     return out
 
 

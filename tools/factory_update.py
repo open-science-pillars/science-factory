@@ -568,9 +568,36 @@ def run_check(repo: Path, *args) -> subprocess.CompletedProcess:
                           env=tool_env(), stdin=subprocess.DEVNULL)
 
 
-def body_of(p: dict, summary: str, check: dict) -> str:
+def update_top(p: dict, check: dict, a=None) -> list:
+    """The layered top of the update's pull request (common.layered_summary). The recommendation is the agent's where an agent ran
+    the update with --recommend and --why; run by the workflow, it is the update tool's reading of its own check."""
     frm, to = p["from"], p["to"]
-    lines = [f"# Update the factory from {frm['version']} to {to['version']}", "",
+    if getattr(a, "recommend", None):
+        recommend, why, who = a.recommend, " ".join(str(a.why).split()), "agent"
+    else:
+        valid = check["result"] == "valid"
+        recommend, who = ("merge" if valid else "change"), "update tool"
+        why = ("The definition it writes is valid, and no locked study is changed under it." if valid else
+               f"The definition it writes is {check['result']}: it is not ready to merge.")
+    carried = [s for s in p["locked_studies"] if s["carried"]]
+    asked, problem = sf.common.parse_asked(getattr(a, "asked", None))
+    return sf.common.layered_summary(
+        title=f"Update the factory from {frm['version']} to {to['version']}", recommend=recommend, why=why, who=who,
+        deciding=f"Whether to bring this repository's factory from version {frm['version']} to {to['version']}: the rules every new study is locked to.",
+        leads_to={"merge": "New studies run under the new version; a study locked before keeps its own" + (" (carried on the old one)." if carried else "."),
+                  "change": "Nothing changes; the update is made again with what you ask kept.",
+                  "close": "Nothing changes; next week the workflow offers the update again."},
+        wrong="A bad update changes the rules of every later study until another update. Holding back a fix leaves its fault in place.",
+        asked=asked if not problem else [],
+        verdict=f"The validator on the definition this writes: {check['result']}.",
+        tried=f"{len(p['change_log']['upstream_records'])} change-log record(s) between the two versions, each with its prediction.",
+        depends_on=f"What this repository kept of its own: {len(p['factory']['kept_here'])} file(s), {len(p['factory']['fields_kept_here'])} field(s).",
+        record=[("The pin", "factory-pin.yaml"), ("The change log", "factory/change-log.jsonl")])
+
+
+def body_of(p: dict, summary: str, check: dict, a=None) -> str:
+    frm, to = p["from"], p["to"]
+    lines = update_top(p, check, a) + [
              f"This pull request brings the definition and the tools of the science factory from version {frm['version']} (commit "
              f"{frm['commit'][:12]}) to version {to['version']} (commit {to['commit'][:12]}) of {p['pin']['source']}, as version "
              f"{p['version_after']} here. Merging it changes the definition every new study is locked to; it is reviewed like any change to "
@@ -633,6 +660,10 @@ def cmd_update(a) -> dict:
         sf.Study.check_actor(a.by)
         if str(a.by).startswith("agent:") and not a.model:
             raise Refused(sf.NO_MODEL)
+    if getattr(a, "recommend", None) or str(a.by).startswith("agent:"):
+        problem = sf.common.recommendation_problem(getattr(a, "recommend", None), getattr(a, "why", None))
+        if problem:
+            raise Refused(problem)
     if run_git("status", "--porcelain", cwd=repo).stdout.strip():
         raise Refused(f"{repo} has changes not committed: an update is made on a new branch from a clean work tree")
     with tempfile.TemporaryDirectory() as t:
@@ -685,7 +716,7 @@ def cmd_update(a) -> dict:
         p["check"] = {"result": {0: "valid", 1: "invalid", 2: "not validated"}.get(checked.returncode, f"exit {checked.returncode}"),
                       "exit": checked.returncode, "last_line": last.replace("check-factory: ", "")}
         summary = "\n".join(run_check(repo, "--summary", str(old), str(repo / "factory")).stdout.splitlines()[1:])
-        body = body_of(p, summary, p["check"])
+        body = body_of(p, summary, p["check"], a)
         run_git("add", "-A", "--", "factory", "tools", PIN, cwd=repo)
         run_git("commit", "-q", "-m", f"Update the factory from {p['from']['version']} to {p['to']['version']}, as {p['version_after']}",
                 cwd=repo, identity=a.git_identity)
@@ -749,7 +780,10 @@ def main() -> int:
         (["--carry-on-old-version"], {"action": "append", "default": None, "dest": "carry_on_old_version",
                                       "help": "studies/NAME: a locked study a person keeps on its old definition; repeatable"}),
         (["--body-out"], {"default": None, "help": "where the pull request's description is written"}),
-        (["--git-identity"], {"default": None, "help": "NAME <EMAIL> for the commit, when git has none"}))
+        (["--git-identity"], {"default": None, "help": "NAME <EMAIL> for the commit, when git has none"}),
+        (["--recommend"], {"default": None, "help": "an agent's recommendation (merge, change or close); without it the body gives the tool's reading of its check"}),
+        (["--why"], {"default": None, "help": "with --recommend: why, in a sentence or two"}),
+        (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER"}))
     sub.add_parser("selftest", allow_abbrev=False)
     a = ap.parse_args()
     try:

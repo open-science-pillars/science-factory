@@ -99,24 +99,29 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
         return 1
     found, _paths = check.requests_touched(repo, f"{commit}^1", commit)
     if not found:
-        print("record_act: this merge brought in no lock, signature or so-what request; nothing to record")
+        print("record_act: this merge brought in no lock, signature, so-what, void or acceptance request; nothing to record")
         return 0
     worst = 0
     for study, act in found:
         with tempfile.TemporaryDirectory() as t:
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
-            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
-                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), act, "--study", str(repo / study), "--factory", str(factory)])
+            uv = ["uv", "run", "--no-config", "--quiet"]
+            argv = (uv + [str(tools / "explore.py"), "so-what", "--exploration", str(repo / study)] if act == "so-what" else
+                    uv + [str(tools / "knowledge.py"), "accept", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
+                    if act == "acceptance" else
+                    uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study), "--factory", str(factory)])
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
         print(f"record_act: the {act} of {study}: " + ("recorded" if done.returncode == 0 else "NOT RECORDED") + "\n" + said)
         worst = max(worst, 1 if done.returncode else 0)
         if verify and done.returncode == 0:
-            argv = (["uv", "run", "--no-config", "--quiet", str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study)] if act == "so-what" else
-                    ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory)])
-            asked = subprocess.run(argv + ["--by", "platform:github"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
+            argv = (uv + [str(tools / "explore.py"), "verify-so-what", "--exploration", str(repo / study), "--by", "platform:github"] if act == "so-what" else
+                    uv + [str(tools / "knowledge.py"), "verify-acceptance", "--queue", str(repo / study), "--wiki", str(check.own_wiki(repo, factory))]
+                    if act == "acceptance" else
+                    uv + [str(tools / "sf.py"), "verify-acts", "--study", str(repo / study), "--factory", str(factory), "--by", "platform:github"])
+            asked = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             good = asked.returncode == 0 and (act != "so-what" or "; standing verified" in said)  # verify-so-what says the standing, and exits 0 either way
             print(f"record_act: the platform was asked about the acts of {study}: "
@@ -147,6 +152,15 @@ def selftest(only: str | None = None) -> int:
         return text
     A = sf.A
     V, R, X = "the required check", "recording the merge", "the so-what request"
+    import argparse
+    import yaml
+
+    def _refused(fn, *args) -> str:
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001  a refusal of either tool, in its words
+            return str(e)
+        return ""
     held = {k: os.environ.get(k) for k in ("UV_NATIVE_TLS", "UV_NO_PROGRESS")}
     os.environ.update({"UV_NATIVE_TLS": "", "UV_NO_PROGRESS": "1"})
     try:
@@ -383,8 +397,10 @@ def selftest(only: str | None = None) -> int:
                (x.d / "so-what-request" / "manifest.json").is_file() and ev_x[-1]["kind"] == "so-what.requested"
                and ex.so_what_now(ev_x) is None and ex.stage_of(x)["so_what_request"] == "so-what-request/EVIDENCE.md", X)
             ok("its evidence summary puts the answer and the person's words first, then the lead, the review, how many things were tried and what "
-               "each answer leads to", evidence.index("`worth-confirming`") < evidence.index(words) < evidence.index("## The lead")
-               < evidence.index("## The review") < evidence.index("## What each answer leads to")
+               "each answer leads to, below the layered top, which shows the answer and the words too",
+               (lambda d: d.index("`worth-confirming`") < d.index(words) < d.index("## The lead") < d.index("## The review")
+                < d.index("## What each answer leads to"))(evidence[evidence.index("\n# The details"):])
+               and words in sf.common.five_minutes(evidence) and not sf.common.phone_problems(evidence)
                and "1 looks were run and logged" in evidence and "No holes found in what it claims" in evidence, X)
             ok("it prints the agent's route with paths from the top of the repository, never a path of this machine",
                "git switch -c agent/so-what-X1" in printed.getvalue() and "git add -- explorations/X1" in printed.getvalue()
@@ -428,6 +444,114 @@ def selftest(only: str | None = None) -> int:
                ex.so_what_standing(x.events(), got, ex.so_what_ask_now(x, got)) == sf.VERIFIED
                and ex.last(x.events(), "so-what.verification")["data"]["result"] == sf.VERIFIED
                and any(q["endpoint"].endswith("/pulls/9") for q in ex.last(x.events(), "so-what.verification")["data"]["asked"]), R)
+
+            # ---- a void, the same way: a fetch that failed and left nothing, written up by an agent, approved and merged by a person
+            VD = "the void request"
+            sf.PLATFORM_CALL = sf._dead_platform
+            g("checkout", "-q", "-b", "lock/S2", "main")
+            s2 = sf._fresh(repo / "studies", "S2", start=A(id="STUDY-S2", question=sf.PLAN["question"], by="agent:coordinating"))
+            sf.cmd_test(s2, A(what="known-answers", by="agent:analysis"))
+            sf.cmd_test(s2, A(what="working-data", by="agent:analysis"))
+            sf.cmd_request_lock(s2, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "lock request S2")
+            l2_head = sha()
+            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the lock request S2", "lock/S2")
+            l2_merge = sha()
+            record(repo, fixture("pull.merged.json", HEAD_SHA=l2_head, BASE_SHA=base, HEAD_REF="lock/S2", BASE_REF="main", MERGE_SHA=l2_merge),
+                   fixture("reviews.approved.json", APPROVED_SHA=l2_head), l2_merge, tools, factory)
+            g("add", "-A"), g("commit", "-q", "-m", "Record the lock S2")
+            lock_said = sf._stand_in_platform(s2, "lock", l2_merge, l2_head, number=11)
+            sf.PLATFORM_CALL = lock_said
+            (s2.d / "fetch-is-down").write_text("")
+            sf._refusal(sf.cmd_open_held_out, s2, A(test="held-out", by="agent:coordinating"))
+            (s2.d / "fetch-is-down").unlink()
+            ok("a typed void in a study whose lock was a pull request is refused unless it says practice, and nothing is voided",
+               "request-void" in sf._refusal(sf.cmd_void_unread, s2, A(test="held-out", by="human:throwaway-placeholder", evidence=sf.URL,
+                                                                       reason="the provider was down", local_practice=False))
+               and not s2.last("opening.voided"), VD)
+            ok("a void request without the agent's recommendation is refused, and nothing is written",
+               "--recommend" in sf._refusal(sf.cmd_request_void, s2, A(test="held-out", by="agent:coordinating", reason="the provider was down",
+                                                                        recommend=None)) and not (s2.d / "void-request").exists(), VD)
+            g("checkout", "-q", "-b", "agent/void-S2")
+            sf.cmd_request_void(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
+                                      asked=["Did the provider say it was down?=Yes, their status page did."]))
+            v_text = (s2.d / "void-request" / "EVIDENCE.md").read_text()
+            ok("request-void writes a void request with the layered top, readable on a phone, and the person's answer under what they told the agent; "
+               "nothing is voided", not s2.last("opening.voided") and not sf.common.phone_problems(v_text)
+               and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to void opening 1 of held-out" in v_text, VD)
+            g("add", "-A"), g("commit", "-q", "-m", "Void request S2")
+            v_head = sha()
+            v_event = fixture("pull_request.opened.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/void-S2", BASE_REF="main")
+            v_check = check.verify(repo, v_event, fixture("reviews.approved.json", APPROVED_SHA=v_head), tools, factory)
+            ok("the void request passes the required check like any request, and the comment shows its thirty-second part outside the details",
+               v_check[0] == 0 and "## The void of `studies/S2`: every check passed" in said(v_check)
+               and said(v_check).index("## What you are deciding") < said(v_check).index("<details>"), V)
+            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the void request", "agent/void-S2")
+            v_merge = sha()
+            v_done = record(repo, fixture("pull.merged.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/void-S2", BASE_REF="main",
+                                          MERGE_SHA=v_merge), fixture("reviews.approved.json", APPROVED_SHA=v_head), v_merge, tools, factory)
+            vd = s2.last("opening.voided")
+            ok("after the merge the job records the void under the platform's name, standing `merge found, people not verified`",
+               v_done == 0 and vd is not None and vd["actor"] == "platform:github" and vd["data"]["route"] == "pull-request"
+               and vd["data"]["merge"]["commit"] == v_merge and sf.standing_of(s2.events(), vd) == sf.MERGE_FOUND, VD)
+            g("add", "-A"), g("commit", "-q", "-m", "Record the void S2")
+            ok("a new opening waits until the platform confirms the void: one it does not confirm is refused, and nothing is used up",
+               "voided by a pull request whose people the platform did not confirm" in sf._refusal(sf.cmd_open_held_out, s2, A(test="held-out", by="agent:coordinating"))
+               and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 1, VD)
+            sf.PLATFORM_CALL = sf._either(lock_said, sf._stand_in_platform(s2, "void", v_merge, v_head, number=12))
+            sf.cmd_verify_acts(s2, A(by="platform:github", factory=str(factory)))
+            g("add", "-A"), g("commit", "-q", "-m", "Record the verification of the void")
+            s2.opening_by_the_workflow = False
+            sf.cmd_open_held_out(s2, A(test="held-out", by="platform:github", local_practice=False, people_not_verified=None))
+            ok("confirmed, the void lets the opening be tried once more, here by the opening workflow under the platform's name",
+               sf.acts_report(s2).get("lock", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 2
+               and s2.last("opening.finished")["actor"] == "platform:github" and s2.last("opening.finished")["data"]["exit"] == 0, VD)
+            rep = "\n".join(sf.opening_report(s2, "held-out"))
+            ok("the opening report tells the person what came out, in the layered shape, readable on a phone",
+               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.phone_problems(rep) and "What the opening workflow recommends" in rep, VD)
+
+            # ---- a knowledge acceptance, the same way: drafts in the queue, the agent's request, the steward's merge
+            KA = "the knowledge acceptance"
+            kn = _load("knowledge", ROOT / "tools" / "knowledge.py")
+            g("checkout", "-q", "-b", "agent/acceptance-queue", "main")
+            queue, wiki = repo / "knowledge-queue", repo / "openwiki"
+            (queue / "gotchas").mkdir(parents=True), wiki.mkdir()
+            (wiki / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the wiki\n')
+            draft = {"type": "dataset-gotcha", "title": "Passes flagged degraded sit at low stage", "description": "seen while exploring one year",
+                     "tags": ["reach_q", "low-stage"], "generated": {"by": "claude-code/test", "at": "2026-11-25T00:00:00Z"}, "status": "draft",
+                     "seen_while": "exploring", "drafted_from": {"exploration": "X1", "notes": ["NOTE-001"]},
+                     "sources": [{"id": "look", "resource": "https://example.invalid/receipts/LOOK-001.json", "title": "the look"}]}
+            (queue / "gotchas" / "degraded.md").write_text("---\n" + yaml.safe_dump(draft, sort_keys=False) + "---\n\nSeen while exploring.[^look]\n\n"
+                                                         "**Who did what.** Explored by agent:analysis-x; reviewed by agent:review-x.\n\n[^look]: the look\n")
+            ka = lambda **kw: argparse.Namespace(**{"queue": str(queue), "wiki": str(wiki), "by": "agent:coordinating", "model": "selftest-model",  # noqa: E731
+                                                     "page": ["gotchas/degraded.md"], "recommend": "merge", "why": "It passes the queue's rules and cites its look.",
+                                                     "asked": None, **kw})
+            ok("an acceptance request without the agent's recommendation is refused", "--recommend" in _refused(kn.cmd_request_acceptance, ka(recommend="maybe"))
+               and not (queue / "acceptance-request").exists(), KA)
+            kn.cmd_request_acceptance(ka())
+            k_text = (queue / "acceptance-request" / "EVIDENCE.md").read_text()
+            ok("request-acceptance writes the layered top, readable on a phone, and nothing enters the wiki",
+               not (wiki / "gotchas").exists() and not sf.common.phone_problems(k_text) and "Passes flagged degraded sit at low stage" in sf.common.thirty_seconds(k_text), KA)
+            g("add", "-A"), g("commit", "-q", "-m", "Knowledge acceptance")
+            k_head = sha()
+            k_event = fixture("pull_request.opened.json", HEAD_SHA=k_head, BASE_SHA=sha("main"), HEAD_REF="agent/acceptance-queue", BASE_REF="main")
+            k_check = check.verify(repo, k_event, fixture("reviews.approved.json", APPROVED_SHA=k_head), tools, factory)
+            ok("the acceptance request passes the required check", k_check[0] == 0 and "## The acceptance of `knowledge-queue`: every check passed" in said(k_check), V)
+            k_base = sha("main")
+            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the acceptance", "agent/acceptance-queue")
+            k_merge = sha()
+            k_done = record(repo, fixture("pull.merged.json", HEAD_SHA=k_head, BASE_SHA=k_base, HEAD_REF="agent/acceptance-queue", BASE_REF="main",
+                                          MERGE_SHA=k_merge), fixture("reviews.approved.json", APPROVED_SHA=k_head), k_merge, tools, factory)
+            page = wiki / "gotchas" / "degraded.md"
+            ok("after the merge the job moves the page into the wiki with the platform's event, standing `merge found, people not verified`, and not signed",
+               k_done == 0 and page.is_file() and not (queue / "gotchas" / "degraded.md").exists()
+               and kn.signed_by(*kn.front_matter(page)) == (False, []) and kn.front_matter(page)[0]["verified"][0]["standing"] == sf.MERGE_FOUND, KA)
+            g("add", "-A"), g("commit", "-q", "-m", "Record the acceptance")
+            q = kn.Queue(queue)
+            sf.PLATFORM_CALL = sf._stand_in_platform(q, "acceptance", k_merge, k_head, number=13)
+            kn.cmd_verify_acceptance(argparse.Namespace(queue=str(queue), wiki=str(wiki), by=None, model=None, report_only=False))
+            ok("asked as the signature is, the platform confirms who approved, and the page is signed by that account on its answer alone",
+               kn.signed_by(*kn.front_matter(page)) == (True, ["human:example-scientist"]), KA)
         finally:
             sf.Study.default_model = sf.Study.default_route = None
             sf.PLATFORM_CALL = None
@@ -464,8 +588,10 @@ def run_step(text: str, cwd: Path, env: dict, stubs: str = "") -> tuple:
 
 def workflow_checks() -> list:
     """The workflow templates' own steps, run with bash on a scratch layout as a runner would: the request check on the pull request
-    that sets the factory up (G1), the Pages check (G5), and the actions every template and the repository's own CI use (G2)."""
+    that sets the factory up (G1), the Pages check (G5), the opening and tracking workflows, and the actions every template and the
+    repository's own CI use (G2)."""
     import re as _re
+    import shutil
     import yaml
     out = []
     W = lambda name, passed: out.append((name, bool(passed)))  # noqa: E731
@@ -520,6 +646,55 @@ def workflow_checks() -> list:
           and got["legacy"][0] == 0 and "with the source legacy" in got["legacy"][2] and "on=false" in got["legacy"][3]
           and got["on"][0] == 0 and "on=true" in got["on"][3] and not got["on"][2]
           and upload.get("if") == "steps.pages.outputs.on == 'true'" and spec["jobs"]["publish"].get("if") == "needs.build.outputs.pages == 'true'")
+    # the opening workflow: a new caller of open-held-out, under the platform's name, on a schedule and by hand, never a new opener
+    spec = yaml.safe_load((HERE / "opening.workflow.yml").read_text())
+    on = spec.get("on") or spec.get(True) or {}
+    steps = workflow_steps("opening.workflow.yml")
+    loop, loop_env = steps["For each study whose lock is verified and whose fresh data has arrived, open it once"]
+    runs = "\n".join(t for t, _e in steps.values())
+    W("the opening workflow runs on a schedule and by hand, one job at a time, from a checkout of the protected branch, with the job's own "
+      "token, and never passes --people-not-verified or --local-practice",
+      "schedule" in on and "workflow_dispatch" in on and spec.get("concurrency", {}).get("cancel-in-progress") is False
+      and loop_env.get("GH_TOKEN") == "${{ github.token }}" and "--people-not-verified" not in runs and "--local-practice" not in runs
+      and any(st.get("with", {}).get("ref") == "main" for job in spec["jobs"].values() for st in job["steps"]))
+    with tempfile.TemporaryDirectory() as t:
+        work = Path(t)
+        for n in ("READY", "WAITING"):
+            (work / "studies" / n).mkdir(parents=True)
+            (work / "studies" / n / "study-log.jsonl").write_text("{}\n")
+        stub = ('uv() { case "$*" in *opening-ready*READY*) echo "ready to open"; return 0;; *opening-ready*) echo "not ready: waiting"; return 2;; '
+                '*open-held-out*) echo "uv $*"; echo opened > studies/READY/receipt.json;; *) echo "uv $*";; esac; }\n'
+                'git() { case "$1" in diff) [ -f studies/READY/receipt.json ] && return 1 || return 0;; *) echo "git $*";; esac; }')
+        code, said, summary, _o = run_step(loop, work, {"GH_TOKEN": "x", "GITHUB_ENV": str(work / "env.txt")}, stub)
+        W("the opening workflow opens only the study opening-ready calls ready, under the platform's name, commits and pushes it to the "
+          "protected branch, and hands the next step the studies it opened",
+          code == 0 and "open-held-out --study studies/READY --by platform:github" in said and "studies/WAITING --by" not in said
+          and "git push -q origin HEAD:main" in said and "not ready: waiting" in summary
+          and (work / "env.txt").read_text().strip() == "opened= studies/READY")
+    report, _e = steps["Tell the person what came out, in an issue, in the layered shape"]
+    W("it tells the person what came out in an issue whose body is opening-report's layered shape", "opening-report --study" in report
+      and "gh issue create" in report and "--body-file" in report)
+    # the tracking workflow: the labels from .github/labels.yml, the stage labels by waiting.py's plan, the Project only with a token
+    steps = workflow_steps("tracking.workflow.yml")
+    text, _e = steps["The labels, made from .github/labels.yml or brought level"]
+    with tempfile.TemporaryDirectory() as t:
+        work = Path(t)
+        (work / ".github").mkdir()
+        shutil.copyfile(ROOT / ".github" / "labels.yml", work / ".github" / "labels.yml")
+        code, said, _s, _o = run_step(text, work, {"GH_TOKEN": "x"}, 'gh() { echo "gh $*"; }')
+        names = [x["name"] for x in yaml.safe_load((ROOT / ".github" / "labels.yml").read_text())]
+        W("the tracking workflow makes every label .github/labels.yml lists, with its colour and description, by `gh label create --force`",
+          code == 0 and said.count("gh label create") == len(names) and "gh label create stage: so what" in said and "--force" in said)
+        text, _e = steps["Each tracking issue's stage label, in step with its study or exploration"]
+        plan = '[{"number": 14, "path": "explorations/X1", "add": ["stage: so what"], "remove": ["stage: lock"], "waiting": true, "stage": "so-what"}]'
+        code, said, summary, _o = run_step(text, work, {"GH_TOKEN": "x"}, f"uv() {{ echo '{plan}'; }}\ngh() {{ echo \"gh $*\" >&2; }}")
+        W("it puts on each tracking issue the stage label of waiting.py's plan and takes the other stage labels off",
+          code == 0 and "gh issue edit 14 --repo example-org/example-studies --add-label stage: so what" in said
+          and "gh issue edit 14 --repo example-org/example-studies --remove-label stage: lock" in said)
+        text, env = steps["The Project's Stage and Waiting fields, where a token allows"]
+        code, said, summary, _o = run_step(text, work, {"GH_TOKEN": "", "PROJECT": ""}, 'gh() { echo "gh $*"; }')
+        W("without a token that may write a Project it says so plainly and changes nothing", code == 0 and "the job's own token cannot write a Project" in summary
+          and "gh project" not in said)
     want = {"actions/checkout": 5, "astral-sh/setup-uv": 7, "actions/create-github-app-token": 2}
     files = sorted(HERE.rglob("*.workflow.yml")) + sorted((ROOT / ".github" / "workflows").glob("*.yml"))
     old = [f"{f.relative_to(ROOT)}: {m.group(0)}" for f in files for m in _re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", f.read_text())

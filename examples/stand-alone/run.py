@@ -49,6 +49,19 @@ GAIN_PUT_IN, CLOSE_ENOUGH = 1.03, 0.02   # the answer the record was made with (
 MODEL = "stand-alone-run/no-model"       # what this script's events carry where a model's name would stand: no model runs in it
 
 
+def _common():
+    """tools/common.py, read from its source: the one reading of a request's layered top (its thirty-second part, the phone check)."""
+    import importlib.util
+    sys.dont_write_bytecode = True  # nothing is left beside the tools
+    spec = importlib.util.spec_from_file_location("sf_common_for_the_example", ROOT / "tools" / "common.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+sf_common = _common()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--keep", action="store_true", help="the output is kept by default; this option is still taken and changes nothing")
@@ -273,7 +286,9 @@ def main() -> int:
                                               "--local-practice", expect=2))
         said_req = tool("explore.py", "request-so-what", *E, "--by", coordinator, "--answer", "try-instead", "--direction",
                         "look at the low end of the record, where the degraded readings sit", "--in-words",
-                        "Before anything else, look at the low end of the record, where the degraded readings sit.", "--read-lead", lead_read())
+                        "Before anything else, look at the low end of the record, where the degraded readings sit.", "--read-lead", lead_read(),
+                        "--recommend", "merge", "--why", "These are the person's words, and the reviewer's holes are about the low end they want looked at.",
+                        "--asked", "Which part of the record do you trust least?=The low end, where the degraded readings sit.")
         step("on GitHub the person tells the agent and the agent writes it up: request-so-what writes a request a person approves and merges, "
              "records nothing as decided, and prints the agent's route with paths from the workspace",
              (x / "so-what-request" / "EVIDENCE.md").is_file() and "git switch -c agent/so-what-EXPLORATION-A" in said_req
@@ -454,8 +469,19 @@ def main() -> int:
         # merge it on the protected branch of the repository where the study lives (factory/harnesses/github). This
         # example runs in a scratch folder that is no repository and has no branch to merge into, and this repository
         # keeps no runs, so it shows the request and then uses practice mode, which says of itself that it is practice.
-        tool("sf.py", "request-lock", *S, "--by", coordinator)
+        tool("sf.py", "request-lock", *S, "--by", coordinator, "--recommend", "merge", "--why",
+             "The tests and the rehearsal passed on this plan and code, and the rule refutes a false gain in the known-answer tests.",
+             "--asked", "What difference in the gain would matter to you?=Ten percent either side of one.",
+             "--asked", "Which data could you supply that we have not seen?=None: the blind case is made at the opening.")
         asked = (trial / "lock-request" / "EVIDENCE.md").read_text()
+        top = sf_common.thirty_seconds(asked)
+        step("the lock request begins with the thirty-second part (what you are deciding, the agent's recommendation labelled as its view, what "
+             "each answer leads to, what being wrong would cost), readable on a phone, then what the person told the agent and the five-minute version",
+             top and not sf_common.phone_problems(asked) and "(the agent's view, not the decision)" in top
+             and asked.index("## What you are deciding") < asked.index("## What you told the agent") < asked.index("## The five-minute version")
+             < asked.index("## The full record") < asked.index("# The details")
+             and "*What difference in the gain would matter to you?* Ten percent either side of one." in asked)
+        (work / "lock-thirty-seconds.md").write_text(top + "\n")
         step("the lock request shows the fit note from intake", "**good-fit**, noted by agent:coordinating-a" in asked)
         step("the lock request shows the rehearsal's figure as a picture with its caption, asks the person to look at it, and binds it",
              "## The figures: look at each one yourself" in asked and "](../figures/rehearsal-case.svg)" in asked and "Look at each figure yourself" in asked

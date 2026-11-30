@@ -61,6 +61,9 @@ Commands, by stage. Each has one name.
                           typed at a command line, for trying the tools
                           out: such a study says so everywhere and never
                           closes as a signed finding
+    opening-ready         would the opening workflow open it now? the
+                          lock verified, an opening left, the release out
+    opening-report        what came out of the last opening, for the person
     verify-acts           ask the platform (over https, with a token
                           from the environment) whether the lock and the
                           signature are merges of approved pull requests
@@ -86,8 +89,11 @@ Commands, by stage. Each has one name.
                           says it is waiting while the release cannot be
                           out, and runs nothing on fresh data with a date
                           on or before the cut-off
-    void-unread           a person voids an opening whose fetch failed
-                          and left nothing behind
+    request-void          write the request to void an opening whose
+                          fetch failed and left nothing behind
+    void-unread           the void itself, a person's act: the merge of
+                          that request (--record-merge), or typed for
+                          practice (--local-practice)
   Review, sign and learn
     attach                the written finding joins the record; its first
                           line says so when the lock is not verified
@@ -568,13 +574,17 @@ def cmd_signature(study: Study, a) -> None:
         study.check_actor(a.by)
         if a.decision == "signed" and (rep["status"] != READY or not att):
             raise Refused(f"a request to sign is prepared only for a study whose log check says it is ready (this one is: {rep['status']})")
+        recommend, why, asked = recommendation_of(a)
         plan = checked_plan(study)
         manifest = manifest_now(study, plan, ev, factory, "signature")
         manifest.update(decision=a.decision, log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "at": now()},
                         status_at_request=rep["status"], anchors=list(a.anchor or []),
                         protected_branch=(acts_declared(factory).get("signature") or {}).get("protected_branch"),
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
-        msha, ssha = write_request(study, "signature-request", signature_summary(study, plan, ev, rep, att, a.decision), manifest)
+        manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
+        body = signature_summary(study, plan, ev, rep, att, a.decision)
+        top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked))
+        msha, ssha = write_request(study, "signature-request", top + body[2:], manifest)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
               "Nothing is signed. The steward's approval and merge of the pull request that carries it, on the protected branch, is "
@@ -606,6 +616,50 @@ def cmd_request_signature(study: Study, a) -> None:
     cmd_signature(study, a)
 
 
+def opening_figures(study: Study, ev: list) -> list:
+    """The figures the last finished opening drew, each {file, sha256, caption, by}; one changed since it was drawn is refused."""
+    opened = [e for e in ev if e["kind"] == "opening.finished"]
+    figs = [{"file": f["file"], "sha256": f["sha256"], "caption": f["shows"], "by": f"the opening of {e['data']['test']} (opening {e['data']['n']})"}
+            for e in opened[-1:] for f in e["data"].get("figures") or []]
+    for f in figs:
+        if sha_file(study.d / f["file"]) != f["sha256"]:
+            raise Refused(f"the figure {f['file']} is not the picture the opening drew (its checksum differs); nothing is requested")
+    return figs
+
+
+def outcomes_in_words(rep: dict) -> str:
+    said = [f"{rule} {o}" for t, o_ in sorted(rep["outcomes"].items()) for rule, o in sorted(o_.items())]
+    return ", ".join(said) or "no result"
+
+
+def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list) -> list:
+    """The layered top of a signature request (common.layered_summary)."""
+    lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
+    standing = standing_of(ev, lock, ask_now(study, ev, lock, "lock"))
+    reviews = "; ".join(f"{who}: {verdict}" for who, verdict in sorted(rep["reviews"].items()))
+    runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
+    signs = decision == "signed"
+    return common.layered_summary(
+        title=f"Signature request: {plan['study']}",
+        deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
+                  f"{words_of(plan['question'], 12)} The opening gave: {words_of(outcomes_in_words(rep), 8)}"),
+        recommend=recommend, why=why,
+        leads_to={"merge": ("Signed once GitHub confirms who approved; the study can close as signed." if signs else
+                            "Your decision not to sign is recorded; the study closes unsigned."),
+                  "change": "Nothing is recorded; the agent revises the finding and asks again.",
+                  "close": "Nothing is recorded; the study waits for you."},
+        wrong=("A wrong finding signed carries your name into later work; only a new study undoes it." if signs else
+               "A sound finding declined stays out of the knowledge base until another study."),
+        asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in opening_figures(study, ev)], up="../",
+        verdict=(f"{reviews}. The reviewer did none of the study." if reviews else "No review agent that did none of the study has recorded a verdict."),
+        tried=(f"Before the lock, {len(runs)} runs of the plan's tests and rehearsals; then {len(standing_openings(ev))} opening(s) of the "
+               "fresh data, which the plan allows once."),
+        depends_on=(f"The lock, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
+                    + (f", `{att['data']['file']}`" if att else ", which is missing") + "."),
+        record=([("The finding", f"../{att['data']['file']}")] if att else []) + [("The analysis plan", "../analysis-plan.yaml"),
+                ("What merging signs, by checksum", "manifest.json"), ("The study log", "../study-log.jsonl")])
+
+
 def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decision: str) -> list:
     """The evidence summary of a signature request, in plain words: the finding, the verdict of the review, the
     outcome the locked rules gave, and what merging the pull request would sign."""
@@ -618,12 +672,7 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
            "## The question", "", str(plan["question"]).strip(), "",
            "## What the opening showed", "", f"The log check says: {rep['status']}.", ""]
     out += [f"- {t}: " + ", ".join(f"{rule} {o}" for rule, o in sorted(o_.items())) for t, o_ in sorted(rep["outcomes"].items())] or ["- no opening has a result"]
-    opened = [e for e in ev if e["kind"] == "opening.finished"]
-    figs = [{"file": f["file"], "sha256": f["sha256"], "caption": f["shows"], "by": f"the opening of {e['data']['test']} (opening {e['data']['n']})"}
-            for e in opened[-1:] for f in e["data"].get("figures") or []]
-    for f in figs:
-        if sha_file(study.d / f["file"]) != f["sha256"]:
-            raise Refused(f"the figure {f['file']} is not the picture the opening drew (its checksum differs); nothing is requested")
+    figs = opening_figures(study, ev)
     out += ["", "## The figures the opening drew: look at each one yourself", ""] + figures_in_words(figs)
     out += ["", "## The finding that would be signed", ""]
     if att:
@@ -1373,7 +1422,8 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'request-lock': 'write the lock request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is locked',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
     'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
-    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge. In a place with no network a person may open on the merge alone (--people-not-verified REASON): that is logged, and the study is not signed until somebody verifies it", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind',
+    'open-held-out': "the access gate fetches the held-out data and runs the locked analysis, once; the opening is used up the moment it starts. It needs a lock that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a definition that has not changed since the lock; and the platform's word, asked at the opening, that people approved that merge. In a place with no network a person may open on the merge alone (--people-not-verified REASON): that is logged, and the study is not signed until somebody verifies it", 'void-unread': 'a person voids an opening whose fetch failed and left nothing behind: the merge of a void request (--record-merge), or, for practice, typed (--local-practice)',
+    'request-void': 'write the void request into the study: the failed opening and what the tool checked. Nothing is voided',
     'attach': 'the written finding joins the record; its first line says so when the lock is not verified',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
     'request-signature': 'write the signature request into the study: the finding, the review, the outcome, and what merging would sign. Nothing is signed',
@@ -1385,6 +1435,8 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'fit': "the coordinating agent's fit note at intake: how well the question suits agents, a verdict, and what it needs from a person; advice that blocks nothing",
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
+    'opening-ready': 'would the opening workflow open the fresh data now? the lock verified, an opening left, the release out',
+    'opening-report': 'what came out of the last opening, in the layered shape, for the person',
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1393,12 +1445,13 @@ def build_parser() -> argparse.ArgumentParser:
     reads a command before it runs must see the same options the tool will."""
     ap = argparse.ArgumentParser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
-        ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "open-held-out", "verify-acts",
+        ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution"]),
-        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread",
+        ("For people (an agent may not):", ["lock --local-practice", "signature --local-practice", "void-unread --local-practice",
                                             "open-held-out --people-not-verified"]),
-        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge"]),
+        ("For workflows (the jobs that follow a merged pull request, and the opening):", ["check-request", "opening-ready", "opening-report", "lock --record-merge", "signature --record-merge",
+                                                                          "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
@@ -1447,8 +1500,15 @@ def build_parser() -> argparse.ArgumentParser:
                                                     "The names in it are recorded as handed to the tool and verify nothing"})
     registry = (["--registry"], {"default": None, "help": "an override: by default the registry the definition names (`home.registry`), if any. A clone of the shared registry of openings (tools/openings.py): asked whether "
                                                           "another study opened this fresh data; its answer is in the request in words"})
-    add("request-lock", cmd_request_lock, by, proc, registry)
-    add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}))
+    recommend = (["--recommend"], {"required": True,
+                                   "help": "the agent's recommendation to the person: " + "; ".join(f"{k}, {v}" for k, v in common.RECOMMENDATIONS.items())
+                                           + ". Shown at the top as the agent's view, never as the decision"})
+    why = (["--why"], {"required": True, "help": f"why the agent recommends it, in {common.WHY_WORDS} words or fewer, for a phone"})
+    asked = (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
+                           "help": "a question the agent asked the person and their answer in their words, shown under \"What you told the agent\"; repeatable"})
+    add("request-lock", cmd_request_lock, by, proc, registry, recommend, why, asked)
+    add("request-signature", cmd_request_signature, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
+        recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, record_merge, platform_rec)
     add("open-held-out", cmd_open_held_out, held_out, by, proc, practice, registry,
@@ -1456,10 +1516,14 @@ def build_parser() -> argparse.ArgumentParser:
                                      "help": "for a place with no network only: open on a lock that is a merge found with git, whose "
                                              "people the platform could not be asked about. Logged with the reason; the study stays at "
                                              "people not verified, and not signed, until `verify-acts` succeeds"}))
+    add("opening-ready", cmd_opening_ready, held_out, proc)
+    add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
     add("held-out-change", cmd_held_out_change, by, (["--reason"], {"required": True, "help": "why what is held out changed; the lock shows it"}))
-    add("void-unread", cmd_void_unread, held_out, by, evidence, (["--reason"], {"required": True}))
+    add("void-unread", cmd_void_unread, held_out, by, evidence, proc, practice, record_merge, platform_rec, (["--reason"], {"default": None}))
+    add("request-void", cmd_request_void, held_out, by, proc, (["--reason"], {"required": True, "help": "what failed, in a few words"}),
+        recommend, why, asked)
     add("review", cmd_review, by, (["--verdict"], {"required": True}), (["--file"], {"required": True}))
     add("attach", cmd_attach, by, (["--file"], {"required": True}))
     add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, record_merge, platform_rec,

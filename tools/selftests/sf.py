@@ -85,7 +85,8 @@ URL = "https://example.invalid/review/1"
 
 class A:  # a tiny argparse stand-in for the selftest
     def __init__(self, **k):
-        self.__dict__.update(k)
+        # every request carries the agent's recommendation (`--recommend`, `--why`); a check that wants none passes recommend=None
+        self.__dict__.update({"recommend": "merge", "why": "the tests passed on exactly this plan and code", "asked": None, **k})
 
 
 def _fresh(tmp: Path, name: str, power: float = 0.9, tested: str = "None", plan: dict | None = None, start: A | None = None) -> Study:
@@ -222,9 +223,42 @@ def _selftest_figures(tmp: Path, check) -> None:
     cmd_test(study, A(what="working-data", by="agent:analysis"))
     check("a test that draws its declared figure records it by checksum", study.last("test.run", test="known-answers")["data"]["figures"][0]["sha256"]
           == sha_file(study.d / "figures" / "known-answers.svg"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
+    check("a lock request without the agent's recommendation, with a reason too long for a phone, or with an answer not given as "
+          "QUESTION=ANSWER is refused, and nothing is written",
+          "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend=None))
+          and "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend="approve"))
+          and "say it in 30" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", why="because " * 40))
+          and "QUESTION=ANSWER" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", asked=["what difference matters"]))
+          and "would not read in thirty seconds on a phone" in _refusal(readable_top, common.layered_summary(
+              title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
+              wrong="w"))
+          and not (study.d / "lock-request").exists())
+    cmd_request_lock(study, A(by="agent:coordinating", recommend="change", why="The figure of the residual shows a bend the rule does not test.",
+                              asked=["What difference would matter to you?=Five percent, from our release rule."]))
     text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
     manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
+    top = common.thirty_seconds(text)
+    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable on a phone, the "
+          "agent's recommendation labelled as its view, then what the person told the agent, the five-minute version with the figures inline, "
+          "the full record as links, and the details below",
+          text.startswith("# Lock request: STUDY-TEST\n") and not common.phone_problems(text) and len(top.split()) <= 150
+          and "**Ask for changes** (the agent's view, not the decision). The figure of the residual shows a bend" in top
+          and [text.index(h) for h in ("## What you are deciding", "## What the agent recommends, and why", "## What each answer leads to",
+                                        "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
+                                        "## The full record", "\n# The details", "## The question")] == sorted(
+              text.index(h) for h in ("## What you are deciding", "## What the agent recommends, and why", "## What each answer leads to",
+                                      "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
+                                      "## The full record", "\n# The details", "## The question"))
+          and "*What difference would matter to you?* Five percent, from our release rule." in text
+          and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in common.five_minutes(text)
+          and manifest["recommendation"] == {"recommend": "change", "why": "The figure of the residual shows a bend the rule does not test."}
+          and manifest["asked"] == [{"question": "What difference would matter to you?", "answer": "Five percent, from our release rule."}])
+    check("the phone check finds what a phone shows badly: too many words, a table, code, a checksum, a long paragraph",
+          len(common.phone_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
+          and any("table" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
+          and any("checksum" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
+          and any("code" in p for p in common.phone_problems(text.replace("## What being wrong would cost", "`x`\n\n## What being wrong would cost")))
+          and common.phone_problems("no layers here") != [])
     check("the lock request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
           "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
           and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)
@@ -1301,7 +1335,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
               and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
                   cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
         cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
-        check("an actor `platform:<host>` writes nothing but a merged act", "records one thing only" in _refusal(
+        check("an actor `platform:<host>` writes nothing but a merged act, a verification and the opening workflow's opening", "records three things only" in _refusal(
             cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
 
         # ---- the lock as a pull request, checked with git alone

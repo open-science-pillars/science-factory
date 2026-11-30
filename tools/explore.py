@@ -2309,7 +2309,12 @@ def build_parser() -> argparse.ArgumentParser:
         (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
-        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}))
+        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}),
+        (["--recommend"], {"required": True,
+                           "help": "the agent's recommendation on merging: " + "; ".join(f"{k}, {v}" for k, v in sf.common.RECOMMENDATIONS.items())}),
+        (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, for a phone"}),
+        (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",
+                       "help": "a question the agent asked the person and their answer; repeatable"}))
     add("check-request", cmd_check_request)
     add("verify-so-what", cmd_verify_so_what, by, (["--report-only"], {"action": "store_true", "dest": "report_only"}))
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
