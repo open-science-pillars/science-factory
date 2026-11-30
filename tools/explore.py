@@ -2310,7 +2310,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
         (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}),
-        (["--recommend"], {"required": True, "choices": list(sf.common.RECOMMENDATIONS),
+        (["--recommend"], {"required": True,
                            "help": "the agent's recommendation on merging: " + "; ".join(f"{k}, {v}" for k, v in sf.common.RECOMMENDATIONS.items())}),
         (["--why"], {"required": True, "help": f"why, in {sf.common.WHY_WORDS} words or fewer, for a phone"}),
         (["--asked"], {"action": "append", "default": None, "metavar": "QUESTION=ANSWER",

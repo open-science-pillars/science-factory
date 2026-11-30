@@ -45,6 +45,7 @@ def acts_declared(factory: Path) -> dict:
     return common.acts_declared(definition_of(Path(factory)))
 
 
+VOID_ACT = "void"  # a person's void of an opening whose fetch failed and left nothing behind, when it is a pull request
 SO_WHAT_ACT = "so-what"  # a person's so what on a reviewed lead, when it is a pull request: carried and verified as the lock is
 
 
@@ -53,6 +54,8 @@ def act_rules(factory: Path, act: str) -> dict:
     (`procedure.so_what`), each a pull request with the platform's fields in it."""
     if act == SO_WHAT_ACT:
         return common.so_what_declared(definition_of(Path(factory)))
+    if act == VOID_ACT:  # a person's void of an opening whose fetch failed: carried, recorded and verified as the lock is
+        act = "lock"
     return acts_declared(factory).get(act) or {}
 
 
@@ -62,7 +65,8 @@ def request_commands(study: "Study", act: str, protected_branch: str | None) -> 
     repo = repo_of(study)
     d = study.d.resolve()
     folder = d.relative_to(repo).as_posix() if repo is not None and d.is_relative_to(repo) else study.d.name
-    title = {"lock": "Lock request", "signature": "Signature request", SO_WHAT_ACT: "So what"}[act] + f": {study.d.name}"
+    title = {"lock": "Lock request", "signature": "Signature request", SO_WHAT_ACT: "So what", VOID_ACT: "Void request",
+             "acceptance": "Knowledge acceptance"}[act] + f": {study.d.name}"
     return common.agent_route(folder, title, f"agent/{act}-{study.d.name}", f"{folder}/{act}-request/EVIDENCE.md", protected_branch)
 
 
@@ -1029,6 +1033,8 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     `merged` (the manifest as the merge commit holds it, read by `merge_problems`), the files here are held to that manifest
     too, so the request in the work tree cannot stand in for the one that was merged (A7-09)."""
     folder = f"{act}-request"
+    if act == VOID_ACT:
+        return void_request_problems(study, merged)
     if merged is not None:
         here = manifest_now(study, checked_plan(study), study.events(), factory, act)
         return manifest_difference({k: v for k, v in merged.items() if k in here}, here)
@@ -1053,11 +1059,12 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
     if not PLATFORM_ACTOR.fullmatch(str(a.by)):
         raise Refused(f"a merged {act} is recorded under the platform's name (`--by platform:github`), by the job that follows the merge; "
                       "the people who approved are read from the platform's record, not typed")
-    declared = acts_declared(factory)
+    rules = act_rules(factory, act)
+    declared = {act: rules}
     rec = platform_record(a.platform_record, act, declared)
     if rec["merge_commit"] != a.record_merge:
         raise Refused("`--record-merge` names another commit than the platform's record of the merged pull request")
-    branch = (declared.get(act) or {}).get("protected_branch")
+    branch = rules.get("protected_branch")
     if rec["branch"] != branch:
         raise Refused(f"the pull request was merged into `{rec['branch']}`; the definition names `{branch}` as the protected branch for the {act}")
     folder = f"{act}-request"
@@ -1083,7 +1090,15 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
                               "checked with the platform, and no proof of who approved"}
     handed = (f"Its standing is `{MERGE_FOUND}`: git here shows the merge, and the names (" + ", ".join(rec["people"]["approved"])
               + ") are what the file handed to this tool says, which proves nothing about people. `sf.py verify-acts` asks the platform")
-    if act == "lock":
+    if act == VOID_ACT:
+        _plan, _ev, n = voidable(study, manifest.get("test"))
+        if n != manifest.get("n"):
+            raise Refused(f"the merged void request names opening {manifest.get('n')}, and the opening that can be voided is {n}")
+        e = study.append(a.by, "opening.voided", {"test": manifest["test"], "n": n, "reason": manifest.get("reason"), "evidence": rec["url"],
+                                                  "route": PULL_REQUEST, "merge": merge})
+        print(f"opening {n} of {manifest['test']} voided: a merge found with git, {rec['merge_commit'][:12]} on `{branch}`, recorded for pull "
+              f"request {rec['pull_request']}. {handed}; a new opening waits until it is verified")
+    elif act == "lock":
         got = lock_evidence(study, a)
         e = study.append(a.by, "lock.recorded", {**got["data"], "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge})
         print(f"The lock: a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
@@ -1240,8 +1255,10 @@ def cmd_verify_acts(study: Study, a) -> None:
         study.check_actor(a.by)
     refuse_indirection(study, "verifying the acts")
     ev, out, live = study.events(), {}, {}
-    for act, kind in (("lock", "lock.recorded"), ("signature", "signature.recorded")):
+    for act, kind in (("lock", "lock.recorded"), ("signature", "signature.recorded"), (VOID_ACT, "opening.voided")):
         e = next((x for x in reversed(ev) if x["kind"] == kind), None)
+        if e is None and act == VOID_ACT:
+            continue  # a void is shown only where there is one
         if e is None:
             out[act] = {"standing": None, "said": "not made"}
         elif route_of(e) != PULL_REQUEST:
@@ -1418,6 +1435,15 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
         raise Refused(f"{by} ran this study's tests or rehearsals; the access gate is not the agent that built the "
                       "method. Open the held-out data as another actor")
     started, voided = openings_of(ev, test)
+    for v in [e for e in ev if e["kind"] == "opening.voided" and e["data"]["test"] == test and route_of(e) == PULL_REQUEST]:
+        try:
+            said = verify_act(study, ev, v, VOID_ACT, Path(factory or FACTORY))
+        except Refused as r:
+            said = {"result": NOT_CHECKED, "problems": [str(r)], "stand_in_for_the_platform": PLATFORM_CALL is not None}
+        if said.get("result") != VERIFIED or (said.get("stand_in_for_the_platform") and not STAND_INS_COUNT):
+            raise Refused(f"opening {v['data']['n']} of {test} was voided by a pull request whose people the platform did not confirm when "
+                          f"asked now ({said.get('result')}: " + "; ".join(said.get("problems") or [])[:300] + "). A void is counted only on "
+                          "the platform's answer. Nothing was opened and the opening is not used up")
     used = len(started) - len(voided)
     if used >= study.allowed(plan, test):
         raise Refused(f"the openings allowed for {test} are used up ({used} of {study.allowed(plan, test)})")
@@ -1528,10 +1554,97 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     return n, prior, before, data_rel
 
 
+def opening_readiness(study: Study, test: str, factory) -> list:
+    """Why the opening workflow would not open `test` of this study now, in words; empty when it would try. It opens only on a
+    lock that was a pull request and that the platform confirms when asked now, while an opening is left, and once a release
+    the plan waits for can be out and its catalog lists it (the new-data-release check, `release_waiting`). It decides nothing:
+    the opening makes every check of its own again, and refuses as it always does."""
+    try:
+        plan = checked_plan(study)
+    except Refused as r:
+        return [f"the plan does not check: {r}"]
+    ev = study.events()
+    lock = study.last("lock.recorded")
+    if not lock:
+        return ["no lock yet"]
+    if route_of(lock) != PULL_REQUEST:
+        return ["the lock was typed (practice): the opening workflow opens only on a lock that was a merged pull request"]
+    if any(e["kind"] == "study.closed" for e in ev):
+        return ["the study is closed"]
+    if test not in plan["tests"]:
+        return [f"{test} is not in the plan"]
+    started, voided = openings_of(ev, test)
+    if len(started) - len(voided) >= study.allowed(plan, test):
+        return [f"the openings allowed for {test} are used up"]
+    rel = lock["data"].get("release")
+    if rel:
+        said = release_waiting(rel, window_for(plan, plan["tests"][test]))
+        if said:
+            return [said]
+    asked = ask_now(study, ev, lock, "lock", factory)
+    if standing_of(ev, lock, asked) != VERIFIED:
+        return [f"the lock is not verified when asked now ({(asked or {}).get('result')}): " + "; ".join((asked or {}).get("problems") or [])[:300]]
+    return []
+
+
+def cmd_opening_ready(study: Study, a) -> None:
+    """Would the opening workflow open this study's fresh data now? Exit 0 when it would try, 2 with the reasons when not."""
+    why = opening_readiness(study, a.test, Path(getattr(a, "factory", None) or FACTORY))
+    if why:
+        raise Refused(f"not ready to open {a.test} of {study.d.name}: " + "; ".join(why))
+    print(f"ready to open {a.test} of {study.d.name}: the lock is verified now, an opening is left, and the fresh data can be out")
+
+
+def opening_report(study: Study, test: str) -> list:
+    """What came out of the last opening of `test`, in the layered shape, for the person: the top of the issue the opening
+    workflow opens. Nothing is asked of the person yet: the finding, its review and the signature request come next."""
+    plan = checked_plan(study)
+    ev = study.events()
+    fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test]
+    if not fin:
+        raise Refused(f"no {test} opening has finished")
+    d = fin[-1]["data"]
+    outcomes = ", ".join(f"{r} {o}" for r, o in sorted((d.get("outcomes") or {}).items())) or "no rule could be judged"
+    ran = d.get("exit") == 0
+    failed = d.get("fetch_exit") not in (0, None)
+    figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
+    lines = common.layered_summary(
+        title=f"What came out: {plan['study']}, opening {d.get('n')} of {test}",
+        deciding=("Nothing yet. The fresh data was opened once" + (f", and under the locked rules it gave: {words_of(outcomes, 14)}" if ran else
+                  ", and the fetch failed: nothing was read, as far as the study shows." if failed else ", and the locked analysis did not finish.")
+                  + " You decide at the signature, after the finding is written and reviewed."),
+        recommend="merge" if ran else "change", who="opening workflow",
+        why=("Read the outcome and the figures now; nothing waits on you until the signature request." if ran else
+             "The opening did not give a result; see what failed before anything else is asked of you."),
+        leads_to={"merge": "The analysis agent writes the finding from the receipt, a reviewer who did none of the study checks it, and the "
+                           "steward gets a signature request.",
+                  "change": ("A failed fetch that left nothing behind can be voided by a pull request you approve, and the opening tried once more."),
+                  "close": "The study can close with what the opening gave: a result under the locked rules is final for this data."},
+        wrong="The outcome is final for this data: inconclusive is a result, and the next chance is the next data held out.",
+        figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
+        tried=f"One opening of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
+        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the receipt `{d.get('receipt')}`.",
+        record=[("The receipt", f"../{d.get('receipt')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
+    return lines + [f"Opening {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}, receipt sha256 "
+                    f"{d.get('receipt_sha')}, data sha256 {d.get('data_sha')}. Outcomes: {outcomes}."]
+
+
+def cmd_opening_report(study: Study, a) -> None:
+    text = "\n".join(opening_report(study, a.test)).rstrip() + "\n"
+    if a.out:
+        Path(a.out).write_text(text)
+    print(text, end="")
+
+
 def cmd_open_held_out(study: Study, a) -> None:
     if a.test not in HELD_OUT_TESTS:
         raise Refused(f"{a.test} is not a test on held-out data")
     study.check_actor(a.by)
+    if PLATFORM_ACTOR.fullmatch(str(a.by)):  # the opening workflow: a new caller of this command, never a new opener
+        if route_of(study.last("lock.recorded")) != PULL_REQUEST or getattr(a, "local_practice", False) or getattr(a, "people_not_verified", None):
+            raise Refused("the opening workflow (`--by platform:<host>`) opens only on a lock that was a merged pull request, verified when "
+                          "asked at the opening: never in practice and never with --people-not-verified. Nothing was opened")
+        study.opening_by_the_workflow = True
     refuse_indirection(study, "the opening")
     plan = checked_plan(study)
     spec = plan["tests"].get(a.test)
@@ -1580,29 +1693,25 @@ def cmd_open_held_out(study: Study, a) -> None:
     print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
 
 
-def cmd_void_unread(study: Study, a) -> None:
-    """An opening whose fetch failed and left nothing behind may be made
-    again, once a person voids it, on the record. The tool has to be able
-    to say that nothing was read: it needs the opening's finished event,
-    a fetch that failed, and no file new or changed in the study during
-    the fetch. An opening that was started and never finished is used up."""
-    need_person(a, "voiding an opening")
-    if a.test not in HELD_OUT_TESTS:
-        raise Refused(f"{a.test} is not a test on held-out data")
+def voidable(study: Study, test) -> tuple:
+    """(plan, events, n): the last opening of `test`, when it may be voided: it finished, its fetch failed, and no file in the study
+    was new or changed during the fetch, so the tool can say nothing was read. Otherwise a refusal that says why it is used up."""
+    if test not in HELD_OUT_TESTS:
+        raise Refused(f"{test} is not a test on held-out data")
     plan = checked_plan(study)
     ev = study.events()
-    started, voided = openings_of(ev, a.test)
+    started, voided = openings_of(ev, test)
     if not started:
-        raise Refused(f"no {a.test} opening has been started")
+        raise Refused(f"no {test} opening has been started")
     n = started[-1]["data"]["n"]
     if n in voided:
-        raise Refused(f"{a.test} opening {n} is already voided")
-    finished = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == a.test and e["data"].get("n") == n]
+        raise Refused(f"{test} opening {n} is already voided")
+    finished = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n]
     used_up = "it is used up and cannot be voided"
     if not finished:
-        raise Refused(f"{a.test} opening {n} was started and never finished: the tool cannot say what it read, so {used_up}")
+        raise Refused(f"{test} opening {n} was started and never finished: the tool cannot say what it read, so {used_up}")
     c = finished[-1]["data"]
-    spec = plan["tests"][a.test]
+    spec = plan["tests"][test]
     data = study.path(spec.get("data") or plan["data"]["held_out"]["path"])
     present = [x for x in [data, study.path(spec["receipt"])] + [study.path(w) for w in spec.get("writes") or []] if x.exists()]
     if c.get("data_sha") or c.get("exit") is not None or present:
@@ -1612,8 +1721,112 @@ def cmd_void_unread(study: Study, a) -> None:
     if c.get("fetch_wrote") is None or c["fetch_wrote"]:
         wrote = ", ".join(c.get("fetch_wrote") or ["unknown: the opening did not record it"])
         raise Refused(f"files appeared or changed in the study during the fetch ({wrote}): the tool cannot say nothing was read, so {used_up}")
-    study.append(a.by, "opening.voided", {"test": a.test, "n": n, "reason": a.reason, "evidence": a.evidence})
-    print(f"{a.test}: opening {n} voided ({a.reason})")
+    return plan, ev, n
+
+
+VOID_ROUTE = ("in a real study a void is a pull request: `sf.py request-void` writes the request, a person approves and merges it on the "
+              "protected branch, the job that follows the merge records it, and the platform is asked who approved. Typed at a command line "
+              "it is practice: `sf.py void-unread --local-practice --by human:<id> --evidence URL`")
+
+
+def cmd_void_unread(study: Study, a) -> None:
+    """An opening whose fetch failed and left nothing behind may be made again, once a person voids it, on the record. In a real
+    study the void is the merge of a pull request that carries `void-request/` (`--record-merge`, by the job that follows it);
+    typed, it is practice. The tool has to be able to say that nothing was read (`voidable`). An opening that was started and
+    never finished is used up."""
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    if getattr(a, "record_merge", None):
+        refuse_indirection(study, "the void")
+        record_merged_act(study, a, VOID_ACT, factory)
+        return
+    need_person(a, "voiding an opening")
+    if len(str(getattr(a, "reason", None) or "").split()) < 1:
+        raise Refused("`--reason` says what failed")
+    lock = study.last("lock.recorded")
+    if not (getattr(a, "local_practice", False) or Study.default_route == PRACTICE or practice_declared(factory, "lock") or route_of(lock) == PRACTICE):
+        raise Refused(VOID_ROUTE)
+    _plan, _ev, n = voidable(study, a.test)
+    study.append(a.by, "opening.voided", {"test": a.test, "n": n, "reason": a.reason, "evidence": a.evidence, "route": PRACTICE})
+    print(f"{a.test}: opening {n} voided ({a.reason}) (practice: typed at a command line)")
+
+
+def void_manifest(study: Study, test, n, reason) -> dict:
+    """What a void request binds: the study, the plan, the opening and its failed fetch, by the event that finished it."""
+    ev = study.events()
+    fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n]
+    return {"schema": "science-factory/void-request/v1", "act": VOID_ACT, "study": study.d.name, "plan_sha": study.plan_sha(), "test": test,
+            "n": n, "reason": reason, "opening": {"seq": fin[-1]["seq"], "hash": fin[-1]["hash"], "fetch_exit": fin[-1]["data"].get("fetch_exit"),
+                                                   "fetch_wrote": fin[-1]["data"].get("fetch_wrote")} if fin else None}
+
+
+def void_request_problems(study: Study, merged: dict | None = None) -> list:
+    """Why a void request no longer matches the study, in plain words; empty when it does."""
+    folder = f"{VOID_ACT}-request"
+    if merged is None:
+        try:
+            asked = json.loads((study.d / folder / "manifest.json").read_text())
+            text = (study.d / folder / "EVIDENCE.md").read_text()
+        except (OSError, ValueError):
+            return [f"the study holds no readable {folder}/manifest.json and EVIDENCE.md: run `sf.py request-void`"]
+        if asked.get("evidence_summary_sha") != sha_text(text):
+            return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
+    else:
+        asked = merged
+    if asked.get("act") != VOID_ACT or asked.get("study") != study.d.name:
+        return [f"the request is not a void request of this study ({study.d.name})"]
+    try:
+        voidable(study, asked.get("test"))
+    except Refused as r:
+        return [str(r)]
+    here = void_manifest(study, asked.get("test"), asked.get("n"), asked.get("reason"))
+    return manifest_difference({k: v for k, v in asked.items() if k in here}, here)
+
+
+def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend: str, why: str, asked: list, ev: list) -> list:
+    fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n][-1]
+    return common.layered_summary(
+        title=f"Void request: {plan['study']}, opening {n} of {test}",
+        deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
+                  "wrote nothing into the study, so the tool says no fresh data was read. Voided, it may be tried once more."),
+        recommend=recommend, why=why,
+        leads_to={"merge": "The opening is voided once recorded; a new opening waits until GitHub confirms who approved, then tries once more.",
+                  "change": "Nothing is voided. The agent finds out more about the failure and writes this again.",
+                  "close": "Nothing is voided: the opening stays used up, and this fresh data is lost to the study."},
+        wrong=("If the failed fetch did read data somewhere the tool cannot see, voiding lets the same fresh data be opened twice. Not "
+               "voiding a clean failure loses the fresh data to the study."),
+        asked=asked, verdict="No reviewer reads a void: the tool's checks are below.",
+        tried=f"Opening {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
+        depends_on=("The study's files as the opening's record shows them: no held-out data, no receipt and nothing new or changed during "
+                    "the fetch. A fetch that wrote outside the study is not seen."),
+        record=[("The study log", "../study-log.jsonl"), ("What merging binds, by checksum", "manifest.json"), ("The analysis plan", "../analysis-plan.yaml")])
+
+
+def cmd_request_void(study: Study, a) -> None:
+    """An agent writes the request to void an opening whose fetch failed and left nothing behind: void-request/EVIDENCE.md and
+    manifest.json. It records nothing as voided: a person's approval and merge of the pull request is the void."""
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    study.check_actor(a.by)
+    recommend, why, asked = recommendation_of(a)
+    reason = " ".join(str(getattr(a, "reason", None) or "").split())
+    if len(reason.split()) < 3:
+        raise Refused("`--reason` says what failed, in a few words")
+    plan, ev, n = voidable(study, a.test)
+    rules = act_rules(factory, VOID_ACT)
+    manifest = void_manifest(study, a.test, n, reason)
+    manifest.update(log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "at": now()},
+                    protected_branch=rules.get("protected_branch"), repository=rules.get("repository"),
+                    recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
+    details = ["This is a request to void an opening of held-out data. Nothing is voided by this file: the void is a person's act, "
+               "approving and merging the pull request that carries this folder on the protected branch.", "",
+               "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
+               "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
+               "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
+    msha, ssha = write_request(study, f"{VOID_ACT}-request", void_top(study, plan, a.test, n, reason, recommend, why, asked, ev) + details, manifest)
+    study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
+    print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
+          "a person's approval and merge of the pull request that carries it is the void")
+    for line in request_commands(study, VOID_ACT, manifest.get("protected_branch")):
+        print(line)
 
 
 def standing_openings(ev: list) -> list:
