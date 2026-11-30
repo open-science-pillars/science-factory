@@ -168,7 +168,7 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## In local mode
 
-On one machine there is no App, CODEOWNERS, token or second person. What changes, as run on Linux at 0.43.0:
+On one machine there is no App, CODEOWNERS, token or second person. What changes, as run on Linux at 0.44.0:
 
 - **Set-up.** In `procedure.platform` keep only `harness: local`; in `acts_by_people` set each `route: local` and the lock's `opening_needs: confirmed-on-this-machine`; give the version a `+local.1` and record it with `log-change` ([the local harness](../factory/harnesses/local/README.md)). Render the Claude Code files, start every agent session with `uv run factory/harnesses/local/sandboxed.py -- claude`, and run `uv run tools/doctor.py --repo .`: with the files rendered it says the settings deny the agent writes to the ledger's folder.
 - **The requests.** The same commands, `--why` and all. The thirty seconds may take 150 words; over that the request is refused with the words it takes and how many `--why` may have. The tool prints the command for the person instead of a branch and a push.
