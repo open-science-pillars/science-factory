@@ -1,5 +1,5 @@
-# The labels this repository uses, for a person to create once (factory/harnesses/github/README.md has the command). GitHub does
-# not read this file by itself. A study's stage is a label on its tracking issue; the other labels sort the rest.
+# The labels this repository uses. The tracking workflow (factory/harnesses/github/tracking.workflow.yml) makes them from this
+# file and keeps each tracking issue's stage label in step; GitHub does not read this file by itself. A study's stage is a label on its tracking issue; the other labels sort the rest.
 - name: "stage: ask"
   color: "1D4ED8"
   description: "A request, before the study starts"
@@ -27,6 +27,15 @@
 - name: "stage: closed"
   color: "374151"
   description: "The study is closed with its outcome"
+- name: "stage: explore"
+  color: "DBEAFE"
+  description: "An exploration: looking, choosing, the lead and its review"
+- name: "stage: so what"
+  color: "B45309"
+  description: "Waiting on a person: is the reviewed lead worth confirming?"
+- name: "stage: hand-over"
+  color: "DBEAFE"
+  description: "A lead a person called worth confirming, handed to a confirming study"
 - name: "waiting-on-a-person"
   color: "B45309"
   description: "Something here waits on a person; the workflow from waiting.workflow.yml keeps it in step"
