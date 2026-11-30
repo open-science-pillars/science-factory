@@ -1,6 +1,6 @@
 # The words
 
-Today's words, one line each, in groups. What a word used to be is in [history/RENAMES.md](history/RENAMES.md).
+Today's words, one line each, in groups. What a word used to be is in git history (`docs/history/RENAMES.md` at definition 0.41.0).
 
 ## People and agents
 

@@ -40,7 +40,7 @@ To decide whether to trust it:
 1. [What is enforced](docs/WHAT-IS-ENFORCED.md), and by what.
 2. [The review and attack register](docs/reviews/README.md): every review and attack, what each found, and what is owed.
 
-Reference: [the words](docs/WORDS.md), [compared with Warp Factories](docs/WARP-COMPARISON.md), [proposals](docs/proposals/), [the rename history](docs/history/RENAMES.md), [screenshots](docs/screenshots/README.md).
+Reference: [the words](docs/WORDS.md), [compared with Warp Factories](docs/WARP-COMPARISON.md), [proposals](docs/proposals/), [screenshots](docs/screenshots/README.md).
 
 ## The layout
 
