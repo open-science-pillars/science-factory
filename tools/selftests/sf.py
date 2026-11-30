@@ -195,6 +195,7 @@ def local_factory(tmp: Path) -> Path:
     text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
     text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
     text = "".join(ln for ln in text.splitlines(keepends=True) if not ln.startswith("      opening_without_verification:"))
+    text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
     (lf / "factory.yaml").write_text(text)
     spec = yaml.safe_load(text)
     with (lf / "change-log.jsonl").open("a") as f:
