@@ -588,8 +588,10 @@ def run_step(text: str, cwd: Path, env: dict, stubs: str = "") -> tuple:
 
 def workflow_checks() -> list:
     """The workflow templates' own steps, run with bash on a scratch layout as a runner would: the request check on the pull request
-    that sets the factory up (G1), the Pages check (G5), and the actions every template and the repository's own CI use (G2)."""
+    that sets the factory up (G1), the Pages check (G5), the opening and tracking workflows, and the actions every template and the
+    repository's own CI use (G2)."""
     import re as _re
+    import shutil
     import yaml
     out = []
     W = lambda name, passed: out.append((name, bool(passed)))  # noqa: E731
@@ -644,6 +646,55 @@ def workflow_checks() -> list:
           and got["legacy"][0] == 0 and "with the source legacy" in got["legacy"][2] and "on=false" in got["legacy"][3]
           and got["on"][0] == 0 and "on=true" in got["on"][3] and not got["on"][2]
           and upload.get("if") == "steps.pages.outputs.on == 'true'" and spec["jobs"]["publish"].get("if") == "needs.build.outputs.pages == 'true'")
+    # the opening workflow: a new caller of open-held-out, under the platform's name, on a schedule and by hand, never a new opener
+    spec = yaml.safe_load((HERE / "opening.workflow.yml").read_text())
+    on = spec.get("on") or spec.get(True) or {}
+    steps = workflow_steps("opening.workflow.yml")
+    loop, loop_env = steps["For each study whose lock is verified and whose fresh data has arrived, open it once"]
+    runs = "\n".join(t for t, _e in steps.values())
+    W("the opening workflow runs on a schedule and by hand, one job at a time, from a checkout of the protected branch, with the job's own "
+      "token, and never passes --people-not-verified or --local-practice",
+      "schedule" in on and "workflow_dispatch" in on and spec.get("concurrency", {}).get("cancel-in-progress") is False
+      and loop_env.get("GH_TOKEN") == "${{ github.token }}" and "--people-not-verified" not in runs and "--local-practice" not in runs
+      and any(st.get("with", {}).get("ref") == "main" for job in spec["jobs"].values() for st in job["steps"]))
+    with tempfile.TemporaryDirectory() as t:
+        work = Path(t)
+        for n in ("READY", "WAITING"):
+            (work / "studies" / n).mkdir(parents=True)
+            (work / "studies" / n / "study-log.jsonl").write_text("{}\n")
+        stub = ('uv() { case "$*" in *opening-ready*READY*) echo "ready to open"; return 0;; *opening-ready*) echo "not ready: waiting"; return 2;; '
+                '*open-held-out*) echo "uv $*"; echo opened > studies/READY/receipt.json;; *) echo "uv $*";; esac; }\n'
+                'git() { case "$1" in diff) [ -f studies/READY/receipt.json ] && return 1 || return 0;; *) echo "git $*";; esac; }')
+        code, said, summary, _o = run_step(loop, work, {"GH_TOKEN": "x", "GITHUB_ENV": str(work / "env.txt")}, stub)
+        W("the opening workflow opens only the study opening-ready calls ready, under the platform's name, commits and pushes it to the "
+          "protected branch, and hands the next step the studies it opened",
+          code == 0 and "open-held-out --study studies/READY --by platform:github" in said and "studies/WAITING --by" not in said
+          and "git push -q origin HEAD:main" in said and "not ready: waiting" in summary
+          and (work / "env.txt").read_text().strip() == "opened= studies/READY")
+    report, _e = steps["Tell the person what came out, in an issue, in the layered shape"]
+    W("it tells the person what came out in an issue whose body is opening-report's layered shape", "opening-report --study" in report
+      and "gh issue create" in report and "--body-file" in report)
+    # the tracking workflow: the labels from .github/labels.yml, the stage labels by waiting.py's plan, the Project only with a token
+    steps = workflow_steps("tracking.workflow.yml")
+    text, _e = steps["The labels, made from .github/labels.yml or brought level"]
+    with tempfile.TemporaryDirectory() as t:
+        work = Path(t)
+        (work / ".github").mkdir()
+        shutil.copyfile(ROOT / ".github" / "labels.yml", work / ".github" / "labels.yml")
+        code, said, _s, _o = run_step(text, work, {"GH_TOKEN": "x"}, 'gh() { echo "gh $*"; }')
+        names = [x["name"] for x in yaml.safe_load((ROOT / ".github" / "labels.yml").read_text())]
+        W("the tracking workflow makes every label .github/labels.yml lists, with its colour and description, by `gh label create --force`",
+          code == 0 and said.count("gh label create") == len(names) and "gh label create stage: so what" in said and "--force" in said)
+        text, _e = steps["Each tracking issue's stage label, in step with its study or exploration"]
+        plan = '[{"number": 14, "path": "explorations/X1", "add": ["stage: so what"], "remove": ["stage: lock"], "waiting": true, "stage": "so-what"}]'
+        code, said, summary, _o = run_step(text, work, {"GH_TOKEN": "x"}, f"uv() {{ echo '{plan}'; }}\ngh() {{ echo \"gh $*\" >&2; }}")
+        W("it puts on each tracking issue the stage label of waiting.py's plan and takes the other stage labels off",
+          code == 0 and "gh issue edit 14 --repo example-org/example-studies --add-label stage: so what" in said
+          and "gh issue edit 14 --repo example-org/example-studies --remove-label stage: lock" in said)
+        text, env = steps["The Project's Stage and Waiting fields, where a token allows"]
+        code, said, summary, _o = run_step(text, work, {"GH_TOKEN": "", "PROJECT": ""}, 'gh() { echo "gh $*"; }')
+        W("without a token that may write a Project it says so plainly and changes nothing", code == 0 and "the job's own token cannot write a Project" in summary
+          and "gh project" not in said)
     want = {"actions/checkout": 5, "astral-sh/setup-uv": 7, "actions/create-github-app-token": 2}
     files = sorted(HERE.rglob("*.workflow.yml")) + sorted((ROOT / ".github" / "workflows").glob("*.yml"))
     old = [f"{f.relative_to(ROOT)}: {m.group(0)}" for f in files for m in _re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)@v(\d+)", f.read_text())

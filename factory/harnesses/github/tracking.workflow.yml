@@ -1,0 +1,102 @@
+# Tracking kept in step: the labels themselves, each tracking issue's stage label, and the Project's fields where a token
+# allows. A template: copy it to .github/workflows/tracking.yml in the repository where the studies live. It has never run
+# on GitHub; `tools/waiting.py --selftest` tests the plan it applies (`waiting.py --label-plan`).
+#
+# On a schedule, on every push to the protected branch and by hand: every label in .github/labels.yml is made or brought
+# level (name, colour, description); each tracking issue that tracking-issues.yaml names gets the `stage: ...` label of its
+# study's or exploration's stage, and loses the other stage labels. The job's own token writes labels and issues; it cannot
+# write a Project's fields (a Project belongs to a user or an organization, and GITHUB_TOKEN reaches only this repository).
+# So the Project step runs only when the repository holds a secret SF_PROJECT_TOKEN (a token with the `project` scope, or a
+# GitHub App's with Projects read and write) and a variable SF_PROJECT (owner/number, such as example-org/3); without them it
+# says so in the job summary and changes nothing, and the Stage field is kept by hand.
+name: tracking
+
+on:
+  schedule:
+    - cron: "47 6 * * *"        # once a day
+  push:
+    branches: [main]            # the protected branch that factory.yaml names
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
+
+jobs:
+  tracking:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read       # the standings of the acts, asked of GitHub, as waiting.py asks them
+      issues: write             # the labels, and the labels on the tracking issues
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
+      - name: The labels, made from .github/labels.yml or brought level
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I -c 'import json, sys
+          import re
+          text = open(".github/labels.yml").read()
+          for m in re.finditer(r"^- name: \"([^\"]+)\"\n  color: \"([0-9A-Fa-f]{6})\"\n  description: \"([^\"]*)\"", text, re.M):
+              print(json.dumps([m.group(1), m.group(2), m.group(3)]))' |
+          while read -r row; do
+            name=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[0])' "$row")
+            color=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[1])' "$row")
+            desc=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[2])' "$row")
+            gh label create "$name" --repo "$GITHUB_REPOSITORY" --color "$color" --description "$desc" --force || echo "the label $name could not be made"
+          done
+      - name: Each tracking issue's stage label, in step with its study or exploration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv run --no-config tools/waiting.py --workspace . --label-plan .github/labels.yml > "$RUNNER_TEMP/labels.json"
+          python3 -I -c 'import json, sys
+          for t in json.load(open(sys.argv[1])):
+              for how, names in (("add", t["add"]), ("remove", t["remove"])):
+                  for n in names:
+                      print(json.dumps([t["number"], how, n]))' "$RUNNER_TEMP/labels.json" |
+          while read -r row; do
+            number=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[0])' "$row")
+            how=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[1])' "$row")
+            name=$(python3 -I -c 'import json, sys; print(json.loads(sys.argv[1])[2])' "$row")
+            gh issue edit "$number" --repo "$GITHUB_REPOSITORY" "--$how-label" "$name" > /dev/null || echo "issue $number: the label $name could not be changed (it may not be there)"
+          done
+          echo "Stage labels kept in step on $(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))))' "$RUNNER_TEMP/labels.json") tracking issue(s)." >> "$GITHUB_STEP_SUMMARY"
+      - name: The Project's Stage and Waiting fields, where a token allows
+        env:
+          GH_TOKEN: ${{ secrets.SF_PROJECT_TOKEN }}
+          PROJECT: ${{ vars.SF_PROJECT }}
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$PROJECT" ]; then
+            echo "The Project's fields were not set: the job's own token cannot write a Project. Add the secret SF_PROJECT_TOKEN and the variable SF_PROJECT (owner/number) to have them kept in step; until then keep the Stage field by hand." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          owner="${PROJECT%/*}"; number="${PROJECT#*/}"
+          gh project field-list "$number" --owner "$owner" --format json > "$RUNNER_TEMP/fields.json"
+          gh project item-list "$number" --owner "$owner" --format json --limit 500 > "$RUNNER_TEMP/items.json"
+          project_id=$(gh project view "$number" --owner "$owner" --format json --jq .id)
+          python3 -I -c 'import json, sys
+          labels, fields, items = (json.load(open(p)) for p in sys.argv[1:4])
+          by_name = {f["name"]: f for f in fields.get("fields", [])}
+          for t in labels:
+              item = next((i for i in items.get("items", []) if (i.get("content") or {}).get("number") == t["number"]), None)
+              if item is None:
+                  continue
+              for field, value in (("Stage", (t["add"] or ["stage: none"])[0].removeprefix("stage: ")), ("Waiting on a person", "yes" if t["waiting"] else "no")):
+                  f = by_name.get(field) or {}
+                  opt = next((o["id"] for o in f.get("options", []) if o["name"] == value), None)
+                  if f.get("id") and opt:
+                      print(item["id"], f["id"], opt)' "$RUNNER_TEMP/labels.json" "$RUNNER_TEMP/fields.json" "$RUNNER_TEMP/items.json" |
+          while read -r item field option; do
+            gh project item-edit --id "$item" --project-id "$project_id" --field-id "$field" --single-select-option-id "$option" > /dev/null || echo "an item's field could not be set"
+          done
+          echo "The Project's Stage and Waiting fields were set where an item and an option matched." >> "$GITHUB_STEP_SUMMARY"
