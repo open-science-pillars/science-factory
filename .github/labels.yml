@@ -59,4 +59,4 @@
   description: "A page accepted from the queue of drafts into the wiki"
 - name: "data-release"
   color: "FEE2E2"
-  description: "A new release of data: an automation may open a request for it"
+  description: "A new release of data, which may answer a waiting study or open a new request"

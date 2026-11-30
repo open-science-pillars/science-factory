@@ -95,7 +95,6 @@ jobs:
           uv run --no-config factory/harnesses/claude-code/render.py --selftest
           uv run --no-config factory/harnesses/claude-code/allow.py --selftest
           uv run --no-config factory/harnesses/claude-code/run_role.py --selftest
-          uv run --no-config factory/harnesses/by-hand/as_role.py --selftest
           uv run --no-config factory/harnesses/github/verify_request.py --selftest
           uv run --no-config factory/harnesses/github/record_act.py --selftest
           uv run --no-config factory/harnesses/github/verify_acts.py --selftest

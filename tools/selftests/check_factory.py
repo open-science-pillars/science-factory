@@ -501,15 +501,6 @@ def selftest() -> int:
         case("an acceptance suite that names no place agents must not read",
              lambda d: write(d, "benchmarks/acceptance/suite.yaml", re.sub(r"must_never_see:.*\n(  - .*\n)+", "must_never_see: []\n", (d / "benchmarks/acceptance/suite.yaml").read_text())),
              "the places no agent may read")
-        # automations
-        case("an automation that would start the lock", lambda d: edit(d, "automations/new-data-release/automation.md", "stage: ask", "stage: lock"),
-             "it never locks, opens or signs")
-        case("an automation that would start the opening", lambda d: edit(d, "automations/new-data-release/automation.md", "stage: ask", "stage: open"),
-             "An automation may start only a stage that agents do before the lock")
-        case("an automation marked wired, when no trigger is built", lambda d: edit(d, "automations/finding-expires/automation.md", "wired: false", "wired: true"),
-             "No trigger is built")
-        case("an automation with a provider this schema does not have",
-             lambda d: edit(d, "automations/new-data-release/automation.md", "provider: github", "provider: carrier-pigeon"), "is one of schedule, github, webhook, factory")
         # the checksum and the summary
         a, b = copy("sum-a"), copy("sum-b")
         results.append(("two copies of one definition have one checksum, and the summary says nothing changed",
@@ -521,17 +512,17 @@ def selftest() -> int:
         edit(b, "agents/analysis/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
         edit(b, "scorers/plan-is-clear/scorer.md", "samplingRate: 100", "samplingRate: 10")
         edit(b, "factory.yaml", "      done_when: [tests-pass, rehearsals-pass]", "      done_when: [tests-pass]")
-        (b / "automations/finding-expires/automation.md").unlink()
+        (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
         said = "\n".join(summary(a, b))
         results.append(("a change to the tree changes its checksum", tree_checksum(a) != tree_checksum(b)))
         results.append(("the summary names, first and marked, what an agent may newly call and no longer must never see",
                         "TAKE NOTE: the agent `review` may now call: tools/sf.py attach." in said
                         and "no longer has, under `must_never_see`: path:record/analysis/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
-        results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed automation",
+        results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed scorer",
                         "the agent `analysis` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
                         and "the scorer `plan-is-clear`: `samplingRate` was 100 and is 10" in said
                         and "the stage `test` was finished by ['tests-pass', 'rehearsals-pass'] and is now finished by ['tests-pass']" in said
-                        and "The automation `finding-expires` is removed." in said))
+                        and "The scorer `notes-curated` is removed." in said))
         results.append(("the summary says so when the definition changed and its version did not", "its version did not" in said))
         edit(b, "scorers/exploration-owns-its-count/scorer.md", "selfImprovement: true", "selfImprovement: false")
         results.append(("the summary names a scorer that may newly feed improvement",

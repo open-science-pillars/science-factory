@@ -30,7 +30,6 @@ folder or file is called, and nothing inside a file can rename it):
   runners/<name>.yaml                 where a job computes
   scorers/<name>/scorer.md            one check: deterministic (the tool works it out) or a judge (a rubric for a model)
   benchmarks/<suite>/suite.yaml       a blind test suite; its cases in cases/<case>.yaml
-  automations/<name>/automation.md    what would start work without a person (declared; no trigger is built)
   templates/, checkers.yaml, change-log.jsonl
 
 The rules, by name (the name is printed with each broken rule):
@@ -64,8 +63,6 @@ The rules, by name (the name is printed with each broken rule):
               definition, shares no case with a design suite, and every
               agent's `must_never_see` lists what the suite says must
               never be seen
-  automations an automation is marked not wired and starts only a stage
-              that agents do before the lock
   mcp         every MCP server an agent names is declared once in factory.yaml
               (`mcp_servers`): a command or an https address, not both; a
               package its launcher runs names an exact version (an image, its
@@ -145,7 +142,6 @@ STAGE_CHECKS = ("started", "plan-complete", "tests-pass", "rehearsals-pass", "lo
                 "reviewed", "steward-decided", "notes-resolved", "closed")
 SCORER_CHECKS = ("log-checks-out", "not-exploratory", "openings-within-allowed", "no-failed-opening", "lock-committed-before-opening",
                  "review-recorded", "acts-recorded-by-people", "notes-on-curation-list", "overclaiming")
-BEFORE_THE_LOCK = ("started", "plan-complete", "tests-pass", "rehearsals-pass")  # the checks of the stages an automation may start
 
 # The firewall's fixed list: the kinds of material a scorer may say it reads. The line between the two halves is
 # the first opening of held-out data in a study: what was written before it, and what was written from it on.
@@ -516,10 +512,6 @@ CASE = {"title!": TEXT,
         "truth!": {"quantity!": TEXT, "planted!": NUMBER, "planted_by!": TEXT, "the_idea_is_true!": FLAG},
         "seal!": {"where!": TEXT, "opened_by!": TEXT},
         "tags": STRINGS}
-AUTOMATION = {"description!": TEXT, "wired!": FLAG, "stage!": TEXT, "agent": TEXT,
-              "triggers!": [{"provider!": ("one", ("schedule", "github", "webhook", "factory")), "event!": TEXT, "filter": ("map", ANY),
-                             "schedule": {"name!": TEXT, "cron!": TEXT}}],
-              "idempotency": STRINGS}
 CHECKERS = {"checkers!": [{"name!": TEXT, "what!": TEXT, "from": TEXT, "path": TEXT, "sha256!": TEXT}]}
 
 
@@ -595,8 +587,6 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "scorers" and len(parts) == 3 and parts[2] in ("scorer.md", "phrases.yaml"):
         return True
-    if top == "automations" and len(parts) == 3 and parts[2] == "automation.md":
-        return True
     if top == "benchmarks" and len(parts) == 3 and parts[2] in ("suite.yaml", "README.md"):
         return True
     if top == "benchmarks" and len(parts) == 4 and parts[2] == "cases" and rel.endswith(".yaml"):
@@ -607,7 +597,7 @@ def allowed_path(rel: str) -> bool:
 def names_in(rel: str) -> list:
     """The names a path gives its resources: the folder or file each is called by."""
     parts = rel.split("/")
-    if parts[0] in ("agents", "harnesses", "scorers", "automations", "benchmarks") and len(parts) >= 3:
+    if parts[0] in ("agents", "harnesses", "scorers", "benchmarks") and len(parts) >= 3:
         out = [parts[1]]
         if parts[0] == "agents" and len(parts) >= 4 and parts[2] == "skills":
             out.append(parts[3].removesuffix(".yaml") if len(parts) == 4 else parts[3])
@@ -716,7 +706,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     harnesses = {rel.split("/")[1]: read(rel, HARNESS, False) for rel in rels if re.fullmatch(r"harnesses/[^/]+/harness\.yaml", rel)}
     runners = {rel.split("/")[1].removesuffix(".yaml"): read(rel, RUNNER, False) for rel in rels if re.fullmatch(r"runners/[^/]+\.yaml", rel)}
     scorers = {rel.split("/")[1]: read(rel, SCORER, True) for rel in rels if re.fullmatch(r"scorers/[^/]+/scorer\.md", rel)}
-    automations = {rel.split("/")[1]: read(rel, AUTOMATION, True) for rel in rels if re.fullmatch(r"automations/[^/]+/automation\.md", rel)}
     suites = {rel.split("/")[1]: read(rel, SUITE, False) for rel in rels if re.fullmatch(r"benchmarks/[^/]+/suite\.yaml", rel)}
     cases = {(rel.split("/")[1], rel.split("/")[3].removesuffix(".yaml")): read(rel, CASE, False)
              for rel in rels if re.fullmatch(r"benchmarks/[^/]+/cases/[^/]+\.yaml", rel)}
@@ -1152,24 +1141,6 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         if isinstance(c.get("truth"), dict) and str(c["truth"].get("planted_by", "")).strip().casefold() in ("", "nobody", "the data", "nature"):
             bad("firewall", f"{where}: truth.planted_by says nobody planted it; a benchmark case has a planted truth, sealed until the opening is over")
 
-    # ---- automations: declared, not wired, and only before the lock
-    startable = {st.get("id") for st in stages if st.get("done_by") != "people"
-                 and isinstance(st.get("done_when"), list) and set(st["done_when"]) <= set(BEFORE_THE_LOCK)}
-    for name, a in automations.items():
-        if a is None:
-            continue
-        where = f"automations/{name}/automation.md"
-        if a.get("wired") is not False:
-            bad("automations", f"{where}: `wired` is not false. No trigger is built: an automation here is a declaration, and says so")
-        if a.get("stage") not in startable:
-            bad("automations", f"{where}: it would start the stage `{a.get('stage')}`. An automation may start only a stage that agents "
-                               f"do before the lock ({', '.join(sorted(startable))}); it never locks, opens or signs")
-        if "agent" in a and a["agent"] not in agents:
-            bad("references", f"{where}: the agent `{a['agent']}` is not an agent")
-        for t in a.get("triggers") or []:
-            if isinstance(t, dict) and t.get("provider") == "schedule" and "schedule" not in t:
-                bad("form", f"{where}: a schedule trigger carries `schedule` (a name and a cron line)")
-
     # ---- methods: a method promoted from a look is whole, unchanged, and recorded as a change with a prediction
     changes = []
     with contextlib.suppress(OSError, UnicodeDecodeError):
@@ -1524,12 +1495,6 @@ def describe(root: Path) -> dict:
             scorers[f.parent.name] = front_matter(f.read_text(encoding="utf-8"))[0]
         except (ValueError, yaml.YAMLError, OSError):
             scorers[f.parent.name] = {}
-    automations = {}
-    for f in sorted((root / "automations").glob("*/automation.md")):
-        try:
-            automations[f.parent.name] = front_matter(f.read_text(encoding="utf-8"))[0]
-        except (ValueError, yaml.YAMLError, OSError):
-            automations[f.parent.name] = {}
     suites = {}
     for f in sorted((root / "benchmarks").glob("*/suite.yaml")):
         try:
@@ -1543,7 +1508,7 @@ def describe(root: Path) -> dict:
             "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")},
                            **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes", "mcp_servers")}}
                        for a, fm in agents_of(root).items()},
-            "scorers": scorers, "automations": automations, "suites": suites,
+            "scorers": scorers, "suites": suites,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
             "mcp_servers": spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {},
             "extensions": extensions_module().pins(root), "overrides": extensions_module().overrides(root),
@@ -1558,7 +1523,7 @@ def summary(old: Path | None, new: Path) -> list:
     if old is None or not (Path(old) / "factory.yaml").is_file():
         return ["The earlier tree has no definition this tool can read (no factory.yaml), so everything is new.",
                 f"The new definition: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
-                f"{len(b['scorers'])} scorers, {len(b['suites'])} benchmark suites, {len(b['automations'])} automations, {len(b['files'])} files."]
+                f"{len(b['scorers'])} scorers, {len(b['suites'])} benchmark suites, {len(b['files'])} files."]
     a = describe(old)
     first, rest = [], []
 
@@ -1630,11 +1595,6 @@ def summary(old: Path | None, new: Path) -> list:
         y = b["scorers"][name]
         if y.get("selfImprovement") is True and (name not in a["scorers"] or a["scorers"][name].get("selfImprovement") is not True):
             first.append(f"TAKE NOTE: the scorer `{name}` may now feed proposals to change the factory (it reads: {y.get('reads')}).")
-    added_removed("The automation", a["automations"], b["automations"], first)
-    for name in sorted(set(a["automations"]) & set(b["automations"])):
-        if a["automations"][name] != b["automations"][name]:
-            first.append(f"TAKE NOTE: the automation `{name}` changed (its stage is `{b['automations'][name].get('stage')}`, wired: "
-                         f"{b['automations'][name].get('wired')}).")
     added_removed("The benchmark suite", a["suites"], b["suites"], rest)
     for name in sorted(set(a["suites"]) & set(b["suites"])):
         if a["suites"][name].get("comparison") != b["suites"][name].get("comparison"):

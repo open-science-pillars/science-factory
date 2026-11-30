@@ -14,7 +14,7 @@ A factory is defined as code: `factory/`, rooted at `factory.yaml`, says which a
 
 ## The definition tree
 
-![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, harnesses, runners, scorers, benchmarks, automations, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
+![The definition tree: factory.yaml at the root, and beside it the agents with their own skills, the shared skills, harnesses, runners, scorers, benchmarks, templates, the pinned checkers and the change log.](diagrams/definition-tree.svg)
 
 The path is the name: an agent is called what its folder is called, a runner what its file is called.
 
@@ -24,11 +24,10 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `agents/<name>/agent.md` | one agent: harness, model, runner and permissions in front matter; instructions in the body | a harness; the validator; the lock (declared models) |
 | `agents/<name>/skills/<skill>/` | a skill that agent alone uses | that agent; the lock, by checksum |
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-fresh-data`) | those agents; the lock, by checksum |
-| `harnesses/<name>/` | what starts an agent (`claude-code`, `by-hand`), or carries the acts by people as pull requests an agent opens (`github`) | you or a workflow; the validator |
+| `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts by people as pull requests an agent opens (`github`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes, and how it keeps the job contract; `local` is built | people; the validator |
 | `scorers/<name>/scorer.md` | one check (worked out by a tool) or judge (a rubric for a model); an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py`; `scorers.py` |
 | `benchmarks/<suite>/` | a blind test suite | `benchmark.py` |
-| `automations/<name>/automation.md` | what would start work without a person; declared, not wired | the validator |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
 | `change-log.jsonl` | every change, with its prediction and what it did | people; `sf.py log-change` writes it |
@@ -76,7 +75,7 @@ The acts must be exactly the stages `done_by: people`, both declared the same wa
 
 **Promoted methods.** `explore.py promote` turns a look's script into `methods/<name>/` with the exploration's runs as known-answer cases, a README (what it computes, on what inputs, known limits), a generated `known_answer_tests.py` and `method.json` with every checksum. The validator refuses it until a change-log record names `methods/<name>` with a prediction. A plan binding it runs `known_answer_tests.py` as a rehearsal before its tests and lock.
 
-**Harnesses.** In `claude-code/`, `render.py` writes the files Claude Code reads and fails on drift (`--check`), `allow.py` is the per-call check, and `run_role.py` starts one agent in a fresh context, keeping its task and answer in `record/<role>/`. `by-hand/as_role.py` asks the same check for one command. `github/` carries the two acts. None has run under its platform. **The model is declared, not proven:** an agent's event without `--model` is refused, and the lock records the declared models and those the log recorded.
+**Harnesses.** In `claude-code/`, `render.py` writes the files Claude Code reads and fails on drift (`--check`), `allow.py` is the per-call check, and `run_role.py` starts one agent in a fresh context, keeping its task and answer in `record/<role>/`. `github/` carries the two acts. None has run under its platform. **The model is declared, not proven:** an agent's event without `--model` is refused, and the lock records the declared models and those the log recorded.
 
 ## Runners
 
@@ -104,10 +103,6 @@ Every scorer declares what it `reads`, from a list split at the first opening:
 
 A suite (`benchmarks/<suite>/suite.yaml`) has sealed planted-truth cases (never real fresh data), configurations (definitions by path or git ref), repetitions, and a comparison stated first. `uv run tools/benchmark.py run --suite factory/benchmarks/built-in-gain` runs six cases twice under two configurations (the definition against itself) and should say `NO DIFFERENCE BEYOND NOISE`; only paired runs that differ count, by an exact sign test. The **design set** keeps its cases as files. The **acceptance set** makes them at run time from `SF_ACCEPTANCE_SEED` and refuses without it; on GitHub the seed is an environment secret with a required reviewer. `methods/gain/system_trial.py blind-test` is the same driver on one definition.
 
-## Automations
-
-An automation says what would start work without a person: `triggers`, the `stage` (one agents do before the lock), instructions. Two are declared (a new data release, a signed page past its date), neither wired; on GitHub each would be an Actions trigger opening a request from the issue form.
-
 ## Validate a definition
 
 ```
@@ -117,7 +112,7 @@ uv run tools/check_factory.py --checksum
 uv run tools/check_factory.py --selftest
 ```
 
-`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, mcp, skills, extensions, firewall, acceptance, automations, methods, data) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first. Every result first lists what the validator cannot check:
+`valid` (exit 0), `invalid` (exit 1, each broken rule by name: form, references, roles, acts, mcp, skills, extensions, firewall, acceptance, methods, data) or `not validated` (exit 2, never a pass). `--summary OLD NEW` says in plain words what a change does, acts and permissions first. Every result first lists what the validator cannot check:
 
 ![check_factory.py on this repository: what it cannot check, whatever the result (who really merged or signed, which model answered, what an outside MCP server does, whether the branch is protected, and more), then VALID with the number of files and the definition's checksum.](screenshots/terminal-check-factory.png)
 
