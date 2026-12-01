@@ -856,7 +856,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
-          "## The estimate registered in advance, from the receipt" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
+          "## The estimate registered in advance, from the output record" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
     (tmp / "est-review.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "est-review.md")))
     rep = check_log(study, _posted(study))
@@ -950,7 +950,7 @@ def _selftest_criteria(tmp: Path, check) -> None:
     cmd_attach(weak, A(by="agent:analysis", file=str(tmp / "crit-finding.md")))
     attached = (weak.d / weak.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached shows the criteria beside the factory's usual values, with the change, when and why",
-          "## The criteria, beside the factory's usual values" in attached and "power_to_refute_when_false >= 0.25 (the factory's usual value: >= 0.8)" in attached
+          "## The criteria, beside the factory's usual values" in attached and "r: power at least 0.25 (the factory's usual value: at least 0.80)" in attached
           and "weaker test for a first look" in attached)
     more = _fresh(tmp, "crit-new-rule")
     cmd_test(more, A(what="known-answers", by="agent:analysis"))

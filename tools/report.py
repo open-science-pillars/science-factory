@@ -247,29 +247,47 @@ def report(ws: Path, factory: Path) -> dict:
 
 
 # ---------------------------------------------------------------- rendering
+# The page a person reads names the stages and outcomes in the scientist's words (definition 0.48.0); the JSON keeps the factory's.
+PAGE_WORDS = {"lock (waiting on people)": "registering the plan (waiting on people)", "open": "unblinding",
+              "signature (waiting on people)": "sign-off (waiting on people)", "set aside and read what is known":
+              "holding out data and reading what is known", "lead, review and so what": "preliminary result, review, and is it worth testing?",
+              "lead": "preliminary result", "lead noted (not interesting)": "not worth testing, noted", "so-what": "is it worth testing?",
+              "refuted": "refuted (a difference that matters is ruled out)", "revise-or-end": "revise or end the reviews"}
+
+
+def say(text) -> str:
+    """A stage, an outcome, or "kind: stage", as the page says it."""
+    t = str(text)
+    kind, sep, rest = t.rpartition(": ")
+    if sep and kind.startswith(("confirming", "exploring", "study", "exploration", "system trial")):
+        return f"{kind}: {say(rest)}"
+    return PAGE_WORDS.get(t, sf.STAGE_WORDS.get(t, t))
+
+
 def tables(r: dict) -> list:
     """[(heading, paragraph or None, header, rows)]: the report as small tables, for Markdown and for HTML alike."""
     t = r["totals"]
-    out = [("What there is, by stage", None, ["kind: stage", "how many"], [[k, n] for k, n in sorted(t["by_stage"].items())]),
-           ("By outcome", "A study's outcome is its primary rule at its opening; an exploration's is how it ended. Counted, and graded by nothing.",
-            ["outcome", "how many"], [[o, n] for o, n in t["by_outcome"].items()]),
+    out = [("What there is, by stage", None, ["kind: stage", "how many"], [[say(k), n] for k, n in sorted(t["by_stage"].items())]),
+           ("By outcome", "A study's outcome is its primary rule at its unblinding; an exploration's is how it ended. Counted, and graded by nothing.",
+            ["outcome", "how many"], [[say(o), n] for o, n in t["by_outcome"].items()]),
            ("Time at each stage", "Summed over the studies and explorations at that stage, from the logs' event times.",
-            ["kind: stage", "time"], [[k, span(s)] for k, s in t["seconds_by_stage"].items()]),
-           ("Waiting on a person", "From a lock or signature request to its merge being recorded, and from a reviewed lead to a person's so what.",
+            ["kind: stage", "time"], [[say(k), span(s)] for k, s in t["seconds_by_stage"].items()]),
+           ("Waiting on a person", "From a request to register a plan or to sign off to the approval being recorded, and from a reviewed "
+                                   "preliminary result to a person's answer on whether it is worth testing.",
             ["", "time"], [["all of it", span(t["waiting_on_a_person_seconds"])]]
             + [[x["path"], span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"] if x["waiting_on_a_person_seconds"]]),
            ("Models", "Declared by the definition, and recorded by the logs' agent events at each stage; both are declarations, and nothing proves "
                       "which model answered.", ["where", "model", "events"],
             [[f"declared for the {a} agent", m, ""] for a, m in sorted(t["models_declared"].items())]
-            + [[k, m, n] for k, ms in t["models_by_stage"].items() for m, n in sorted(ms.items())]),
+            + [[say(k), m, n] for k, ms in t["models_by_stage"].items() for m, n in sorted(ms.items())]),
            ("Tokens and cost", t["cost_note"], ["kind: stage", "figure", "sum"],
-            [[k, name, v] for k, c in (t["cost_by_stage"] or {}).items() for name, v in sorted(c.items())]),
+            [[say(k), name, v] for k, c in (t["cost_by_stage"] or {}).items() for name, v in sorted(c.items())]),
            ("Overclaiming warnings", "The overclaiming checks warn and never block.", ["in", "warnings"],
-            [["findings and reviews of studies", t["overclaiming"]["studies"]], ["leads of explorations", t["overclaiming"]["explorations"]]]),
+            [["findings and reviews of studies", t["overclaiming"]["studies"]], ["preliminary results of explorations", t["overclaiming"]["explorations"]]]),
            ("The checks", "Each check of the definition, and how many studies or explorations gave each result; `pending` is not a pass.",
             ["check", "results"], [[name, ", ".join(f"{k} {v}" for k, v in sorted(res.items()))] for name, res in sorted(t["checks"].items())])]
     out.append(("Each study and exploration", None, ["path", "kind", "stage", "outcome", "time so far or in all", "waiting on a person"],
-                [[x["path"], x["kind"], x["stage"], x["outcome"], span(sum(p["seconds"] for p in x["periods"])) + (" so far" if any(p["so_far"] for p in x["periods"]) else ""),
+                [[x["path"], x["kind"], say(x["stage"]), say(x["outcome"]), span(sum(p["seconds"] for p in x["periods"])) + (" so far" if any(p["so_far"] for p in x["periods"]) else ""),
                   span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"]]))
     return out
 
@@ -281,8 +299,7 @@ def title(r: dict) -> str:
 
 def markdown(r: dict) -> str:
     lines = [f"# {title(r)}", "", r["why_no_score"], "",
-             f"Made at {r['made_at']} from the logs in {r['workspace']}, under definition {r['definition']['version']} "
-             f"(sha256 {str(r['definition']['sha256'])[:16]}).", ""]
+             f"Made at {r['made_at']} from the logs in {r['workspace']}, under definition {r['definition']['version']}.", ""]
     for head, para, cols, rows in tables(r):
         lines += [f"## {head}", ""]
         if para:
@@ -308,8 +325,7 @@ def html_page(r: dict) -> str:
              f"<title>What this workspace did</title><style>{CSS}</style></head><body>",
              f"<h1>{e(title(r))}</h1>",
              f'<p class="why">{e(r["why_no_score"])}</p>',
-             f"<p>Made at {e(r['made_at'])} from the logs, under definition {e(str(r['definition']['version']))} "
-             f"(sha256 {e(str(r['definition']['sha256'])[:16])}).</p>"]
+             f"<p>Made at {e(r['made_at'])} from the logs, under definition {e(str(r['definition']['version']))}.</p>"]
     for head, para, cols, rows in tables(r):
         parts.append(f"<h2>{e(head)}</h2>")
         if para:

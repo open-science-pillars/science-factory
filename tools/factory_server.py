@@ -515,12 +515,15 @@ class Server:
             "how_to_use": "Start the conversation here. For each item, read its thirty-second summary to the person in plain words, offer the "
                           "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to where they act: the pull "
                           "request to approve, or, for a so what or a draft, telling you their answer, which you record in their words. Never "
-                          "approve, merge or decide for them. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
+                          "approve, merge or decide for them. Speak the scientist's words (docs/WORDS.md): register the plan, hold-out data, "
+                          "unblinding, preliminary result, is it worth testing?, simulation check, power, output record, sign-off and the scientist "
+                          "who signs off; the factory's names (the lock, the opening, a lead, the so what, a receipt, the steward) are the "
+                          "commands' and the record's. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
                           "act and say nothing about standings, unless an item says something does not check out; then say its standing in "
                           "the tool's words." if lone else "Say each standing in the tool's words."),
             "audience": audiences, "waiting_on_a_person": items, "count": len(items),
-            "says": "nothing here is a decision: what opens or spends fresh data or signs a finding is a person's approval of a pull request "
-                    "an agent opened; a steer is the person's word to the agent, recorded as told"}}
+            "says": "nothing here is a decision: what unblinds or uses up hold-out data or signs off a finding is a person's approval; a steer "
+                    "is the person's word to the agent, recorded as told"}}
 
     def t_status(self, a):
         ws = self.ws(a)

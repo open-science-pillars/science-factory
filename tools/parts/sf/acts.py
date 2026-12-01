@@ -24,12 +24,14 @@ PLATFORM_CALL = None  # a stand-in for the harness's own call to the platform. O
 STAND_INS_COUNT = False
 LIVE = None  # within one command, each act is asked about once ({(study, event, act): answer}); None outside a command
 NO_BYTECODE = "/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(tempfile.gettempdir(), "sf-no-bytecode")
-UNVERIFIED_WORDS = ("ACTS NOT VERIFIED: when this was written, the lock of this study was a merge found with git on one machine, and "
-                    "the people who approved it had not been verified with the platform. `sf.py status` says how it stands now.")
-LOCAL_WORDS = ("LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has "
-               "verified them.")
-PRACTICE_WORDS = ("PRACTICE LOCK: this study was locked from a command line, not by an approved pull request. It is a practice "
-                  "run and cannot close as a signed finding.")
+# a finding's required first line, by how its registration stands, in the scientist's words (definition 0.48.0; a finding attached
+# before keeps the words it was attached with)
+UNVERIFIED_WORDS = ("ACTS NOT VERIFIED: when this was written, the registration of this study's plan was a merge found with git on one "
+                    "machine, and the people who approved it had not been verified with the platform. `sf.py status` says how it stands now.")
+LOCAL_WORDS = ("LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; "
+               "nobody else has verified them.")
+PRACTICE_WORDS = ("PRACTICE REGISTRATION: this study's plan was registered from a command line, not by an approved pull request. It is a "
+                  "practice run and cannot close as a signed finding.")
 ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` writes the request into the study, a person approves "
           "and merges it on the protected branch, and the merge is recorded with `sf.py {act} --record-merge` (the workflow in "
           "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "

@@ -100,7 +100,7 @@ def selftest() -> int:
         sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=sf._posted(s), comment=None, evidence=None))
         got = items("signature-request-not-merged", "studies/LOCKING")
         check("a signature request written and not merged appears once, for the steward",
-              len(got) == 1 and "the steward" in got[0]["wanted"] and "signature-request/EVIDENCE.md" in got[0]["next_step"]["do"])
+              len(got) == 1 and "the scientist who signs off" in got[0]["wanted"] and "signature-request/EVIDENCE.md" in got[0]["next_step"]["do"])
         sf.cmd_signature(s, A(by=person, evidence=sf.URL, decision="signed", anchor=sf._posted(s), comment=None, local_practice=True))
         check("and leaves once the signature is recorded", not items("signature-request-not-merged", "studies/LOCKING"))
 
@@ -272,6 +272,7 @@ def selftest() -> int:
         check("the command prints the JSON its docstring documents", cli.returncode == 0 and json.loads(cli.stdout)["schema"] == SCHEMA
               and set(json.loads(cli.stdout)) == {"schema", "asked_at", "standings", "workspaces", "repository", "groups", "tracking_issues", "counts", "says"})
         _selftest_local_words(tmp, check)
+        _selftest_two_vocabularies(tmp, check)
     failed = [n for n, ok in results if not ok]
     for n, ok in results:
         print(("PASS  " if ok else "FAIL  ") + n)
@@ -338,7 +339,7 @@ def _selftest_local_words(tmp: Path, check) -> None:
         check("0.47 local words: in local mode the lock that waits names `sf.py approve`, nothing to fill in",
               len(got) == 1 and got[0]["next_step"]["command"].endswith("sf.py approve") and "YOUR-ID" not in got[0]["next_step"]["command"])
         check("0.47 local words: in local mode the standings speak of this machine's ledger, with no token and no GitHub",
-              "token" not in w["standings"]["words"] and "GH_TOKEN" not in text and "GitHub" not in text and "ledger" in w["standings"]["words"])
+              "token" not in w["standings"]["words"] and "GH_TOKEN" not in text and "GitHub" not in text and "record of approvals" in w["standings"]["words"])
         sf.cmd_lock(s, A(by=person, local=True, factory=str(lf)))
         (s.d / "fetch-is-down").write_text("")
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", factory=str(lf)))
@@ -349,5 +350,30 @@ def _selftest_local_words(tmp: Path, check) -> None:
         check("0.47 local words: a failed fetch and its void, in local mode, speak of no pull request, and the void names `sf.py retry-opening`",
               len(failed) == 1 and "pull request" not in json.dumps(failed) and len(void) == 1 and "pull request" not in json.dumps(void)
               and void[0]["next_step"].get("command", "").endswith("sf.py retry-opening"))
+    finally:
+        sf.Study.default_route = saved
+
+
+def _selftest_two_vocabularies(tmp: Path, check) -> None:
+    """Definition 0.48.0: the list a person reads names the acts and the stages in the scientist's words, and shows no item id; the
+    JSON keeps the factory's names, which scripts read."""
+    A = sf.A
+    lf = sf.local_factory(tmp / "lf48")
+    ws = tmp / "ws48"
+    (ws / "studies").mkdir(parents=True)
+    saved = sf.Study.default_route
+    sf.Study.default_route = None
+    try:
+        s = sf._fresh(ws / "studies", "WORDS-W")
+        sf.cmd_test(s, A(what="known-answers", by="agent:analysis"))
+        sf.cmd_test(s, A(what="working-data", by="agent:analysis"))
+        sf.cmd_request_lock(s, A(by="agent:coordinating", factory=str(lf)))
+        w = waiting([ws], lf)
+        text = in_words(w)
+        check("0.48 words: the list names the act waiting as registering the plan, the stage in words, and shows no item id",
+              "Registering the plan:" in text and "registering the plan (it waits on you)" in text and "lock-request-not-merged" not in text
+              and "steward" not in text and "ledger" not in text)
+        check("0.48 words: the JSON keeps the factory's names for the item and the stage",
+              [i["what"] for g in w["groups"] for i in g["items"]] == ["lock-request-not-merged"] and w["groups"][0]["stage"] == "lock")
     finally:
         sf.Study.default_route = saved

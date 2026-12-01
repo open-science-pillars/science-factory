@@ -174,7 +174,7 @@ On one machine there is no App, CODEOWNERS, token or second person. What changes
 - **The requests.** The same commands, `--why` and all. The thirty seconds may take 150 words; over that the request is refused with the words it takes and how many `--why` may have. The tool prints the command for the person instead of a branch and a push.
 - **The lock.** The person, in a terminal of their own and outside the sandbox, in the repository: `uv run tools/sf.py approve`. It shows the thirty seconds, says the name it records (from git's settings) and asks `Approve? [y/N]`; a yes prints the act's checksum and `confirmed on this machine`. Inside the sandbox it refuses before anything is recorded. Then commit the study and the ledger (`git add -A && git commit`): the opening refuses a lock that is not in a commit.
 - **The opening** needs no token: `sf open-held-out --study $W --by agent:coordinating --model $M`.
-- **The finding's first line** must be, word for word, `LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has verified them.`
+- **The finding's first line** must be, word for word, `LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; nobody else has verified them.`
 - **The signature**, by the person: `uv run tools/sf.py sign`, which finds the log fingerprints itself and asks `Sign? [y/N]`; then the verdict as in block 4.
 - **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted --anchor $LOCK --anchor $OPEN`, which needs no token and is marked local too.
 

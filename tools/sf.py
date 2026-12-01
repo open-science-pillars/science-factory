@@ -575,12 +575,12 @@ def cmd_attach(study: Study, a) -> None:
     lock_e = study.last("lock.recorded")
     lock_standing = standing_of(ev, lock_e, ask_now(study, ev, lock_e, "lock", getattr(a, "factory", None)))
     first = " ".join(next((ln for ln in f.read_text(errors="replace").splitlines() if ln.strip()), "").split())
-    for standing, words, what in ((PRACTICE, PRACTICE_WORDS, "was typed at a command line (a practice lock)"),
+    for standing, words, what in ((PRACTICE, PRACTICE_WORDS, "was typed at a command line (a practice registration)"),
                                   (MERGE_FOUND, UNVERIFIED_WORDS, "is a merge found with git whose people are not verified"),
                                   (CONFIRMED_HERE, LOCAL_WORDS, "was made on this machine (local mode)"),
                                   (CONFIRMED_NO_KERNEL, LOCAL_WORDS, "was made on this machine (local mode)")):
         if lock_standing == standing and words not in first:
-            raise Refused(f"this study's lock {what}, and its finding has to say so in its first line. Make this sentence the first "
+            raise Refused(f"the registration of this study's plan {what}, and its finding has to say so in its first line. Make this sentence the first "
                           f"line of the finding, word for word, and attach again: {words}")
     plan = study.plan()
     finished = [e for e in ev if e["kind"] == "opening.finished"]
@@ -603,7 +603,7 @@ def cmd_attach(study: Study, a) -> None:
     with dest.open("a") as out:  # the finding carries who did each step, as the logs show it when it is attached
         if is_estimate(plan) and finished:
             got = finished[-1]["data"].get("estimates") or {}
-            out.write("\n\n## The estimate registered in advance, from the receipt\n\n" + ESTIMATE_WORDS + "\n\n"
+            out.write("\n\n## The estimate registered in advance, from the output record\n\n" + ESTIMATE_WORDS + "\n\n"
                       + "\n".join(f"- {k}: {v['estimate']:g}, {float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g}"
                                   for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
         out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev)) + "\n")
@@ -667,19 +667,22 @@ def criteria_in_the_finding(plan: dict, ev: list) -> list:
     """The plan's criteria for the finding: each beside the factory's usual value, when they were fixed, and every change recorded
     after the known-answer tests first ran, with when, by whom and why."""
     usual, out = usual_for(plan), []
+
+    def bound(op, value) -> str:  # ">= 0.8" as a person reads it: "at least 0.80"
+        return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
     for r in items_of(plan):
         for c in evidence_of(r).get("require") or []:
             u = usual.get(c["field"])
-            out.append(f"- {r['id']}: {c['field']} {c['op']} {c['value']} (" + (f"the factory's usual value: {criterion_text(*u)}" if u else
-                                                                              "the plan's own criterion") + ")")
+            out.append(f"- {r['id']}: {common.rate_name(c['field'])} {bound(c['op'], c['value'])} (" + (f"the factory's usual value: {bound(*u)}" if u else
+                                                                                                    "the plan's own criterion") + ")")
         for w in evidence_of(r).get("waived") or []:
-            out.append(f"- {r['id']}: {w['criterion']} WAIVED: {' '.join(str(w['reason']).split())}")
+            out.append(f"- {r['id']}: {common.rate_name(w['criterion'])} WAIVED: {' '.join(str(w['reason']).split())}")
     fixed = criteria_fixed_event(ev)
     out.append("" if not out else "")
-    out.append(f"They were fixed when the known-answer tests first ran ({fixed['at'][:10]}), before the simulation." if fixed else
+    out.append(f"They were fixed when the simulation check first ran ({fixed['at'][:10]}), before the simulation." if fixed else
                "The log records no fixing of the criteria (a study begun before definition 0.45.0).")
     for e, c in criteria_changes(ev):
-        out.append(f"- Changed after the known-answer tests first ran: {c['item']}: {c['field']} from {c['was']} to {c['now']} (usual "
+        out.append(f"- Changed after the simulation check first ran: {c['item']}: {common.rate_name(c['field'])} from {c['was']} to {c['now']} (usual "
                    f"{c['usual']}), on {e['at'][:10]} by {e['actor']}" + (f", asked by {e['data']['told_by']}" if e["data"].get("told_by") else "")
                    + f", because {e['data']['reason']}")
     if not criteria_changes(ev) and fixed:

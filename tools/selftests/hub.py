@@ -207,6 +207,11 @@ def selftest() -> int:
                and rep["totals"]["members_shown"] == 1 and {gr["member"] for gr in w["groups"]} == {PUB}
                and next(x for x in rep["read"] if x["member"] == PRIV).get("from_commit") is None
                and "read, not shown" in markdown(rep, w) and "B1" not in markdown(rep, w))
+            page_ = markdown(rep, w)
+            ids = sorted({i["what"] for gr in w["groups"] for i in gr["items"]})
+            ok("0.48 words: the hub page shows no item id of a member's waiting list and says each stage in words; the JSON keeps the ids"
+               + ("" if ids else " (nothing waits in this fixture)"),
+               bool(ids) and not any(f"({i})" in page_ for i in ids) and ", stage " not in page_)
             g0 = gather(hub, Reader(at=url, environ={}))
             md0 = markdown(g0["report"], g0["waiting"])
             ok("a member that cannot be read is never left out silently: it is listed as not read, with why, on the page and in the JSON",
