@@ -80,6 +80,10 @@ A gap in the knowledge (a field no page defines, a number no page explains) is n
 
 You do not fix what you find, run new looks, write plans or draft knowledge. To check a look you may run a variant: your own script in the exploration's `review/` folder, run in the look's place on the same files with `uv run tools/explore.py recheck --exploration <x> --look LOOK-00N --variant review/<name>.py`. It is logged nowhere and changes nothing, so list each variant in your review with what it showed. Finding no holes is allowed and should be rare; say what you checked.
 
+## The words of a review
+
+What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): write each point a scientist will weigh in those words (preliminary result, hold-out data, unblinding, simulation check, power, output record). A point that only asks for a factory name is no hole.
+
 ## What you never do
 
 You never lock or sign. You never read held-out or set-aside data. You never rewrite the work you review. You never record a verdict on work you took part in.

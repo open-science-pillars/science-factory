@@ -95,6 +95,11 @@ def selftest() -> int:
         check("--out and --html write the two files, and nothing is written into the workspace",
               cli.returncode == 0 and out.read_text().startswith("# What this workspace did") and "<table>" in page_file.read_text()
               and not list(ws.glob("report*")))
+        md = markdown(rep)
+        check("0.48 words: the page names the stages and outcomes in the scientist's words, with no checksum, while the JSON keeps the "
+              "factory's names", "confirming: registering the plan (it waits on you)" in md and "exploring: is it worth testing?" in md
+              and "| lock |" not in md and "sha256" not in md and "sha256" not in page
+              and rep["totals"]["by_stage"].get("confirming: lock") == 1)
         _ = x1
     failed = [n for n, ok in results if not ok]
     for n, ok in results:

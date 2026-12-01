@@ -46,6 +46,7 @@ A lead is something that looks true and is worth testing: right more often than 
 ## What this skill refuses
 
 - The words finding, result, confirmed, validated or shows for what a lead says. A lead looks true.
+- The factory's names where the scientist reads: in `lead.md` and the summary say preliminary result, hold-out data, held out, simulation check, output record, interval allowing for autocorrelation (AR(1)) and ordinary least squares, as docs/WORDS.md has them; the files and fields keep their names (`lead.json`, `set_aside`).
 - Words that mislead the person the lead is for. The tool refuses "sampling interval" for a confidence interval (to a hydrologist a sampling interval is the time between samples) and "unflagged" or "not flagged" for observations whose flag has a value (say the value, and say so when nothing in the record is at the clean value). Define once any word a field scientist would not use your way: gain is the rise of one record per unit rise of the other.
 - A number that is in no look.
 - A count of things tried written from memory.

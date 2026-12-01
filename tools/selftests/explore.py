@@ -755,7 +755,7 @@ def selftest() -> int:
         firm_so, lines_so = sf.so_what_for_study(study, None, study.events(), needs_confirmed=True)
         ok("a study from a hand-over carries its exploration's so what: a typed (practice) worth-confirming is taken for a practice lock, and "
            "named, and refused for the opening on a real lock, which needs a so what the platform confirms",
-           loose_so == [] and any("typed at a command line (practice)" in q for q in firm_so) and any("worth-confirming" in ln for ln in lines_so))
+           loose_so == [] and any("typed at a command line (practice)" in q for q in firm_so) and any("worth testing" in ln for ln in lines_so))
 
         def plan(window: dict, pair: dict | None = None) -> None:
             study.plan_path.write_text(yaml.safe_dump({
@@ -1279,7 +1279,7 @@ def selftest() -> int:
                                       "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}))
         quiet(cmd_fit, sw, A(by="agent:tester-coordinating", file=str(ff)))
         ok("the coordinating agent's fit note is recorded at intake and shown in status, and writing it does not make it part of the work",
-           "fit-with-a-person-steering" in stage_of(sw)["fit"] and "agent:tester-coordinating" not in did_the_work(sw.events()))
+           "Fits agents, with you steering" in stage_of(sw)["fit"] and "agent:tester-coordinating" not in did_the_work(sw.events()))
         known(sw)
         ssw = script(sw, "rows.py", "import json, sys\nd = json.load(open(sys.argv[1]))\nprint('rows', len(d['rows']))\n")
         sfig = script(sw, "draw.py", "from pathlib import Path\nPath('figures').mkdir(exist_ok=True)\n"
@@ -1367,13 +1367,13 @@ def selftest() -> int:
         said_c = (sw.d / "contribution.md").read_text()
         ok("the contribution statement of a lead names who did each kind of work, with counts, the agents with the model they declared, "
            "and says what the log cannot show",
-           "| the so what | human:throwaway-placeholder (a person, by the name typed) |" in said_c
+           "| deciding whether it is worth testing | human:throwaway-placeholder (a person, by the name typed) |" in said_c
            and "| exploring | agent:tester-analysis (an AI agent, model selftest-model as declared) |" in said_c
            and "| reviewing | agent:tester-review (an AI agent, model selftest-model as declared) | 3 |" in said_c
-           and "What the logs cannot show" in said_c and "a lead, not a finding" in said_c
+           and "What the logs cannot show" in said_c and "a preliminary result, not a finding" in said_c
            and json.loads((sw.d / "contribution.json").read_text())["rows"][0]["work"] == "asking the question")
         ok("the hand-over carries the so what, who gave it and its standing, and the fit note, and the log checks out",
-           "**The so what.** worth-confirming, by human:throwaway-placeholder" in swho and "**The fit note.** **fit-with-a-person-steering**" in swho and "standing: practice" in swho
+           "**Is it worth testing?** worth testing, by human:throwaway-placeholder" in swho and "**The fit note.** **Fits agents, with you steering**" in swho and "standing: practice" in swho
            and json.loads((sw.d / "hand-over/hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == sf.PRACTICE and check_log(sw) == [])
         # ---- a look that proved useful becomes a method, and a study may use it once its own tests pass there
         methods = tmp / "repo" / "methods"
@@ -1449,7 +1449,7 @@ def selftest() -> int:
         at_lock = said(sf.cmd_lock, s405, A(by="human:throwaway-placeholder", evidence="https://example.invalid/a4", local_practice=True))
         ok("A4-05: a study started without the hand-over, whose plan names a proposal in the folder of an exploration whose person said "
            "not-interesting, is refused at the lock request and at the lock, which name the exploration and the so what",
-           "E-SO-WHAT-NO" in at_request and "not-interesting" in at_request and "not worth-confirming" in at_request
+           "E-SO-WHAT-NO" in at_request and "not-interesting" in at_request and "not `worth-confirming`" in at_request
            and "not-interesting" in at_lock and not s405.last("lock.recorded") and not s405.last("lock.requested"))
         via = os.path.relpath(no.d / "fresh-data.yaml", work / "studies" / "STUDY-A405").replace("explorations/", "explorations/./")
         a405["data"]["held_out"]["fresh_data"] = via.replace("E-SO-WHAT-NO", "../explorations/E-SO-WHAT-NO", 1)
@@ -1497,7 +1497,7 @@ def selftest() -> int:
            "that the lock is still the person's approval, verified",
            said(cmd_hand_over, pc, A(by="agent:tester-coordinating", study_id="STUDY-TOLD")) == ""
            and json.loads((pc.d / "hand-over" / "hand-over.json").read_text())["so_what"]["standing_at_the_hand_over"] == TOLD
-           and "the lock is still the person's approval, verified with the platform" in (pc.d / "hand-over" / "request.md").read_text()
+           and "registering the plan is still the person's approval" in (pc.d / "hand-over" / "request.md").read_text()
            and "standing: told the agent" in (pc.d / "hand-over" / "request.md").read_text())
         ho_t = json.loads((pc.d / "hand-over" / "hand-over.json").read_text())
         st_t = sf.Study(work / "studies" / "STUDY-TOLD")
@@ -2116,6 +2116,9 @@ def selftest() -> int:
         for check in ROUND_D:  # definition 0.47.0: plain acts, and the local-mode faults
             (tmp / check.__name__).mkdir()
             check(tmp / check.__name__, ok)
+        for check in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
+            (tmp / check.__name__).mkdir()
+            check(tmp / check.__name__, ok)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     sf.Study.default_model = None
@@ -2434,7 +2437,7 @@ def _selftest_estimate_first(tmp: Path, ok) -> None:
     quiet(cmd_hand_over, x, A(by="agent:tester-coordinating", study_id="STUDY-EST", local_practice=True))
     handed = (x.d / "hand-over" / "request.md").read_text()
     ok("0.46 estimate first: the hand-over gives the estimate before the lead's words",
-       handed.index("**The estimate.** 0.25 a month") < handed.index("**The lead.**"))
+       handed.index("**The estimate.** 0.25 a month") < handed.index("**The preliminary result.**"))
 
 
 def _selftest_suggest(tmp: Path, ok) -> None:
@@ -2540,3 +2543,32 @@ def _selftest_data_outside(tmp: Path, ok) -> None:
 
 
 ROUND_D += (_selftest_data_outside,)
+
+
+def _selftest_two_vocabularies(tmp: Path, ok) -> None:
+    """Definition 0.48.0: what the exploring tool writes for a person uses the scientist's words (a preliminary result, hold-out data,
+    held out), and its start prints no Python list."""
+    import io
+    work = tmp / "work"
+    (work / "explorations").mkdir(parents=True)
+    data = tmp / "rows.json"
+    data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
+                                "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "y": m * 1.0} for m in range(1, 13)]}))
+    req = tmp / "request.md"
+    req.write_text("# Request\n\nHow does y change over the year?\n")
+    x = Exploration(work / "explorations" / "E-W48")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        _start_typed(x, A(by="agent:tester-analysis", request=str(req), id="E-W48", subject="record=toy,case=w48",
+                          how="sites never opened", set_aside_sites="G7,G9", working_data=[str(data)], question="How does y change?"))
+    said = out.getvalue()
+    ok("0.48 plain: the start says what is held out in words, with no Python list" + ("" if "G7, G9" in said else f" (said: {said[:200]})"),
+       "Held out" in said and "G7, G9" in said and "[" not in said and "'" not in said)
+    ok("0.48 words: a preliminary result's banner and status use the scientist's words, and a lead written before is still known for one",
+       "preliminary result, not a finding" in BANNER and "hold-out data" in BANNER and "preliminary result" in LEAD_STATUS_WORDS
+       and OLD_BANNER.startswith("**Exploring.** This is a lead") and LEAD_STATUS.startswith("a lead, not a finding"))
+    ok("0.48 words: an answer to \"is it worth testing?\" reads as words",
+       common.so_what_label("worth-confirming") == "worth testing" and common.so_what_label("not-interesting") == "not worth testing")
+
+
+ROUND_048 = (_selftest_two_vocabularies,)

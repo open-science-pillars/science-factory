@@ -1,6 +1,6 @@
 # Using it from Claude
 
-*A reference for agents and maintainers; a scientist just asks Claude ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md)).*
+*A reference for agents and maintainers; a scientist just asks Claude ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md)). It uses the factory's names, as the commands and the record do (the lock, fresh data, the opening, a lead, the so what, a receipt, the steward); what a scientist reads says register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, output record and the scientist who signs off, and [the words](WORDS.md) set the two side by side. The briefing tells Claude to speak the scientist's words.*
 
 `tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Ten tools read: what waits on you (here or across a group's hub), a briefing, where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, and the definition's version and validity. Three take in work: your request, the fresh data proposed from metadata, the start of an exploration. What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
 

@@ -199,7 +199,7 @@ def selftest(only: str | None = None) -> int:
                "evidence summary shown all the same, and its check run is `action_required` (GitHub counts only success, skipped and "
                "neutral as passing, so the merge stays blocked) titled \"Waiting on your approval: nothing is wrong\"",
                none[0] == 3 and said(none).startswith("# Waiting on your approval: nothing is wrong") and "- waiting: 1 or more people" in said(none)
-               and "FAILED" not in said(none) and "nobody but the author" in said(none) and "# Lock request: STUDY-TEST" in said(none)
+               and "FAILED" not in said(none) and "nobody but the author" in said(none) and "# Request to register the plan: STUDY-TEST" in said(none)
                and check.check_run(none[0], said(none))["conclusion"] == "action_required"
                and check.check_run(none[0], said(none))["output"]["title"] == "Waiting on your approval: nothing is wrong"
                and check.check_run(none[0], said(none))["output"]["summary"].startswith("Waiting on your approval: nothing is wrong")
@@ -318,8 +318,8 @@ def selftest(only: str | None = None) -> int:
             (repo / ".github" / "CODEOWNERS").unlink()
             ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified lock was \"approved by you\", "
                "naming no standing, while the record keeps it in full; for a group it names the standing and who approved",
-               alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the lock: approved by you"
-               and alone["acts"]["lock"]["standing"] == sf.VERIFIED and group_words[0] == "the lock: verified, approved by example-scientist", R)
+               alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the registration of the plan: approved by you"
+               and alone["acts"]["lock"]["standing"] == sf.VERIFIED and group_words[0] == "the registration of the plan: verified, approved by example-scientist", R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of " + merge)
             sf.cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
             ok("with the lock recorded from the merge, committed, and confirmed by the platform when the opening asks, the held-out data is "
@@ -341,7 +341,7 @@ def selftest(only: str | None = None) -> int:
             s_event = fixture("pull_request.opened.json", HEAD_SHA=s_head, BASE_SHA=merge, HEAD_REF="sign/S1", BASE_REF="main")
             s_check = check.verify(repo, s_event, fixture("reviews.approved.json", APPROVED_SHA=s_head), tools, factory)
             ok("a signature request passes the same check, and its summary shows the finding and the review",
-               s_check[0] == 0 and "# Signature request: STUDY-TEST" in said(s_check) and "A finding drafted from receipts" in said(s_check)
+               s_check[0] == 0 and "# Request to sign off: STUDY-TEST" in said(s_check) and "A finding drafted from receipts" in said(s_check)
                and "agent:review: approve" in said(s_check), V)
             g("checkout", "-q", "main")
             g("merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/S1")
@@ -397,7 +397,7 @@ def selftest(only: str | None = None) -> int:
             v_text = (s2.d / "void-request" / "EVIDENCE.md").read_text()
             ok("request-void writes a void request with the layered top, readable in thirty seconds, and the person's answer under what they told the agent; "
                "nothing is voided", not s2.last("opening.voided") and not sf.common.top_problems(v_text)
-               and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to void opening 1 of held-out" in v_text, VD)
+               and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to let unblinding 1 of held-out" in v_text, VD)
             g("add", "-A"), g("commit", "-q", "-m", "Void request S2")
             v_head = sha()
             v_event = fixture("pull_request.opened.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/void-S2", BASE_REF="main")
@@ -426,7 +426,7 @@ def selftest(only: str | None = None) -> int:
                and s2.last("opening.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.opening_report(s2, "held-out"))
             ok("the opening report tells the person what came out, in the layered shape, readable in thirty seconds",
-               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
+               rep.startswith("# What came out: STUDY-TEST, unblinding 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
 
         finally:
             sf.Study.default_model = sf.Study.default_route = None

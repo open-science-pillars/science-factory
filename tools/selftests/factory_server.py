@@ -314,6 +314,10 @@ def selftest() -> int:
               and not [i for i in bf if "standing" in i and not i["what"].endswith("-not-verified")]
               and doc(50).get("audience") == {"beta": "group"} and "Say each standing in the tool's words" in doc(50).get("how_to_use", "")
               and "approved by you" not in doc(50).get("how_to_use", ""))
+        lock_item = next((i for i in bf if i["what"] == "lock-request-not-merged"), {})
+        check("0.48 words: the briefing tells Claude to speak the scientist's words (docs/WORDS.md), and its items are in them",
+              "docs/WORDS.md" in doc(49).get("how_to_use", "") and "register the plan" in doc(49).get("how_to_use", "")
+              and str(lock_item.get("wanted", "")).startswith("registering the plan") and "register the plan" in str(lock_item.get("thirty_seconds")))
         bad_words = ("lock", "sign", "so_what", "verify", "open", "promote", "change", "approve", "merge", "run", "shell", "exec", "look")
         check("no tool's name is a person's act, an opening, a promotion, a change to the definition or a command",
               not [n for n in names if any(w in n for w in bad_words)])
@@ -383,7 +387,7 @@ def selftest() -> int:
         check("the read tools changed no file anywhere", before == after_reads)
         # each read tool, against the command line
         check("waiting across three workspaces with their factories is the command line's answer for each, in its words",
-              same(text(10), "\n".join(said["waiting"])) and "so-what-wanted" in text(10))
+              same(text(10), "\n".join(said["waiting"])) and "is it worth testing?" in text(10) and "so-what-wanted" not in text(10))
         wj = doc(11).get("answer") or {}
         sw = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "so-what-wanted"]
         lk = [i for g in wj.get("groups", []) for i in g["items"] if i["what"] == "lock-request-not-merged"]
@@ -398,7 +402,7 @@ def selftest() -> int:
               and doc(13).get("where_a_person_acts", [{}])[0].get("next_step", {}).get("open", "").startswith("https://github.com/"))
         ld = doc(14)
         check("lead gives the summary block, the lead's first line, the review and its verdict on the lead as it stands, and the person's next step",
-              "In 2024 y seems to follow x" in ld.get("lead", {}).get("summary", "") and "lead, not a finding" in ld.get("lead", {}).get("first_line", "")
+              "In 2024 y seems to follow x" in ld.get("lead", {}).get("summary", "") and "preliminary result, not a finding" in ld.get("lead", {}).get("first_line", "")
               and ld.get("lead", {}).get("file_is_the_one_recorded") is True
               and [(r["by"], r["verdict"], r["of_the_lead_as_it_stands"]) for r in ld.get("reviews", [])] == [("agent:review-x", "holes-found", True)]
               and "One hole" in ld["reviews"][0]["text"] and ld.get("stage") == "so-what"
@@ -417,7 +421,7 @@ def selftest() -> int:
               and hashlib.sha256(((c47[1].get("resource") or {}).get("text") or "").encode()).hexdigest() == page_sha)
         check("report in Markdown and in JSON is report.py's answer", same(re.sub(r"\d+", "#", text(18)), re.sub(r"\d+", "#", said["report"])) and (doc(19).get("answer") or {}).get("schema") == "science-factory/report/v1")
         check("fit_note gives the note as recorded and in the tools' words, and says when none was written",
-              (doc(20).get("note_as_recorded") or {}).get("verdict") == "fit-with-a-person-steering" and "fit-with-a-person-steering" in str(doc(20).get("fit"))
+              (doc(20).get("note_as_recorded") or {}).get("verdict") == "fit-with-a-person-steering" and "Fits agents, with you steering" in str(doc(20).get("fit"))
               and doc(21).get("note_as_recorded") is None and "No fit note was written" in str(doc(21).get("fit")))
         check("contribution is the command line's statement, and no contribution file is written",
               same(text(22), said["cx"])

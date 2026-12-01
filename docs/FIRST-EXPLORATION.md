@@ -1,6 +1,6 @@
 # The first exploration: a reference for agents and maintainers
 
-*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. Nothing here differs between local mode and GitHub: an exploration makes no act that opens or signs, and the person's one step, the so what, is told to the agent.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do (the lock, fresh data, the opening, a lead, the so what, a receipt, the steward); what a scientist reads says register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, output record and the scientist who signs off, and [the words](WORDS.md) set the two side by side. Nothing here differs between local mode and GitHub: an exploration makes no act that opens or signs, and the person's one step, the so what, is told to the agent.*
 
 An exploration by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analysis/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three actors take part, since whoever explores may not name the reviewer, hand over or review: you, and the coordinating and review agents (or colleagues).
 

@@ -315,15 +315,91 @@ def knowledge_bases(factory) -> list:
     return [info]
 
 
+# ---------------------------------------------------------------- two vocabularies (definition 0.48.0)
+# What a scientist reads uses standard science words; the factory's own names stay the names of the commands, files, log kinds,
+# fields and the record, so nothing that reads the record changes. docs/WORDS.md is the table between the two. One scientist's word
+# for each factory name, used everywhere a person reads; a tool's --json output keeps the factory's names.
+SCIENCE_WORDS = {
+    "lock": "registration of the plan",       # the act; "register the plan", "registered"
+    "fresh data": "hold-out data",             # also the tools' "held-out data" and the exploring tool's "set aside"
+    "set aside": "held out",
+    "opening": "unblinding",                   # the one run of the registered analysis on the hold-out data
+    "lead": "preliminary result",
+    "so what": "is it worth testing?",
+    "known-answer tests": "simulation check",
+    "receipt": "output record",
+    "steward": "the scientist who signs off",
+    "signature": "sign-off",
+    "rehearsal": "dry run",
+    "acts ledger": "this machine's record of approvals",
+    "first order interval": "interval allowing for autocorrelation (AR(1))",
+    "fits as if independent": "ordinary least squares",
+}
+# the rates the simulation check measures, by the field a plan names, in the words a methods section uses
+RATE_WORDS = {"power_to_refute_when_false": "power", "false_confirm_at_edge_max": "false-positive rate",
+              "false_refute_at_edge_max": "false-negative rate", "coverage_when_true": "interval coverage"}
+# the fit note's verdicts (the field's values), as a plain label
+FIT_LABELS = {"good-fit": "Good fit for agents", "fit-with-a-person-steering": "Fits agents, with you steering",
+              "poor-fit": "Poor fit for agents"}
+# the answers to "is it worth testing?" (the so what's values), in words
+SO_WHAT_LABELS = {"worth-confirming": "worth testing", "try-instead": "try something else first", "not-interesting": "not worth testing",
+                  "needs-an-expert": "needs an expert"}
+# an outcome of a decision rule, in words: "refuted" is said with what it means here
+OUTCOME_LABELS = {"refuted": "refuted (a difference that matters is ruled out)"}
+
+
+def rate_name(field) -> str:
+    """The scientist's name of a rate the simulation check measures: `power_to_refute_when_false` is "power"."""
+    return RATE_WORDS.get(str(field), str(field).replace("_", " "))
+
+
+def _num(v) -> str:
+    try:
+        return f"{float(v):.2f}"
+    except (TypeError, ValueError):
+        return "not reported"
+
+
+def rate_in_words(field, measured, op: str | None = None, value=None) -> str:
+    """One rate as a person reads it: "power 0.04 (needs 0.80)", "false-positive rate 0.14 (needs at most 0.05)"."""
+    need = "" if value is None else (f" (needs {_num(value)})" if op in (">=", ">") else
+                                     f" (needs at most {_num(value)})" if op in ("<=", "<") else f" (needs {_num(value)})")
+    return f"{rate_name(field)} {_num(measured)}{need}"
+
+
+def outcome_words(outcome) -> str:
+    return OUTCOME_LABELS.get(str(outcome), str(outcome))
+
+
+def outcomes_in_words(outcomes) -> str:
+    """The outcomes of the rules as words, never a dictionary: "excess-rate: inconclusive"."""
+    if not isinstance(outcomes, dict) or not outcomes:
+        return "no rule was judged"
+    return "; ".join(f"{k}: {outcome_words(v)}" for k, v in outcomes.items())
+
+
+def fit_label(verdict) -> str:
+    return FIT_LABELS.get(str(verdict), str(verdict))
+
+
+def so_what_label(answer) -> str:
+    return SO_WHAT_LABELS.get(str(answer), str(answer))
+
+
+def post_this(checksum: str, why: str) -> list:
+    """A checksum a person must copy and post, on its own line, after one sentence saying why: the only hash on a person's screen."""
+    return [why, str(checksum)]
+
+
 # ---------------------------------------------------------------- the layered summary at the top of every request
 # Every pull request a person approves (a lock, a signature, a so what, a void, a knowledge acceptance, the factory update)
 # begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds, first
 # thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
-LOCAL_RECOMMENDATIONS = {"merge": "make it in your terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
-# local mode, by act: what the person's one short command does (definition 0.47.0)
-LOCAL_ACT_WORDS = {"lock": "approve it", "signature": "sign it", "decline": "record that you decline", "void": "void it"}
+LOCAL_RECOMMENDATIONS = {"merge": "approve", "change": "ask for changes", "close": "not now"}  # local mode (plain labels, 0.48.0)
+# local mode, by act: what the person's one short command does (definition 0.47.0; plain labels 0.48.0)
+LOCAL_ACT_WORDS = {"lock": "approve", "signature": "sign off", "decline": "decline to sign off", "void": "approve the retry"}
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
@@ -418,8 +494,9 @@ def five_minutes(text: str) -> str:
 
 
 def counted_words(text: str) -> int:
-    """The words of a thirty-second part as the limit counts them: Markdown's marks are not words."""
-    return len(re.sub(r"[#*`|\-]", " ", str(text or "")).split())
+    """The words of a thirty-second part as the limit counts them: Markdown's marks are not words, and a hyphenated word such as
+    hold-out is one word, as it is read (definition 0.48.0); a hyphen that is not inside a word is a mark."""
+    return len(re.sub(r"[#*`|]|(?<!\w)-|-(?!\w)", " ", str(text or "")).split())
 
 
 def top_problems(text: str) -> list:

@@ -269,6 +269,25 @@ LOCAL_SIGNED = "confirmatory study, signed by the steward on this machine (local
 AWAITING = "confirmatory study, signature recorded, awaiting verification"  # the steward decided `signed`; the people are not verified
 PRACTICE_SIGNED = "practice study, signature typed at a command line: not a signed finding"
 DECLINED = "confirmatory study, the steward declined to sign"
+# The statuses above, and those built where they are decided, in the scientist's words (definition 0.48.0). The constants stay the
+# record's and the --json output's, which other tools compare; a person reads `status_in_words` of them.
+STATUS_WORDS = (("ready for the steward's signature", "ready for sign-off"), ("signed by the steward", "signed off"),
+                ("the steward declined to sign", "the scientist declined to sign off"), ("signature recorded", "sign-off recorded"),
+                ("signature typed", "sign-off typed"), ("held-out data opened", "hold-out data unblinded"),
+                ("a planned opening remains", "a planned unblinding remains"), ("closed before any opening", "closed before any unblinding"),
+                ("log fingerprints missing (pass --anchor for the lock and for each finished opening)",
+                 "log fingerprints missing (the registration's and each finished unblinding's)"),
+                ("the steward's signature", "the sign-off"), ("the steward", "the scientist who signs off"))
+
+
+def status_in_words(status) -> str:
+    """A study's status as a person reads it: the factory's words for the acts and the opening said in the scientist's."""
+    out = str(status)
+    for factory_words, science in STATUS_WORDS:
+        out = out.replace(factory_words, science)
+    return out
+
+
 ACTS_BY_PEOPLE = ("lock.recorded", "signature.recorded")
 HARNESS_PERSON = "human:blind-test-harness"  # the one named exception: the blind test harness records its own locks
 # events an actor may have recorded and still be a review agent: reviews, notes and change records
@@ -548,7 +567,7 @@ def cmd_attach(study: Study, a) -> None:
     if not any(e["kind"] == "opening.finished" for e in ev):
         raise Refused("there is no finished opening to write a finding from")
     if any(e["kind"] == "signature.recorded" for e in ev):
-        raise Refused("the steward has already decided on this study; nothing is attached after the signature. The "
+        raise Refused("the scientist who signs off has already decided on this study; nothing is attached after the sign-off. The "
                       "finding the steward decided on is the one in the signature event; a different finding is a new study")
     f = Path(a.file).resolve()
     if not f.is_file():
@@ -556,12 +575,12 @@ def cmd_attach(study: Study, a) -> None:
     lock_e = study.last("lock.recorded")
     lock_standing = standing_of(ev, lock_e, ask_now(study, ev, lock_e, "lock", getattr(a, "factory", None)))
     first = " ".join(next((ln for ln in f.read_text(errors="replace").splitlines() if ln.strip()), "").split())
-    for standing, words, what in ((PRACTICE, PRACTICE_WORDS, "was typed at a command line (a practice lock)"),
+    for standing, words, what in ((PRACTICE, PRACTICE_WORDS, "was typed at a command line (a practice registration)"),
                                   (MERGE_FOUND, UNVERIFIED_WORDS, "is a merge found with git whose people are not verified"),
                                   (CONFIRMED_HERE, LOCAL_WORDS, "was made on this machine (local mode)"),
                                   (CONFIRMED_NO_KERNEL, LOCAL_WORDS, "was made on this machine (local mode)")):
         if lock_standing == standing and words not in first:
-            raise Refused(f"this study's lock {what}, and its finding has to say so in its first line. Make this sentence the first "
+            raise Refused(f"the registration of this study's plan {what}, and its finding has to say so in its first line. Make this sentence the first "
                           f"line of the finding, word for word, and attach again: {words}")
     plan = study.plan()
     finished = [e for e in ev if e["kind"] == "opening.finished"]
@@ -584,7 +603,7 @@ def cmd_attach(study: Study, a) -> None:
     with dest.open("a") as out:  # the finding carries who did each step, as the logs show it when it is attached
         if is_estimate(plan) and finished:
             got = finished[-1]["data"].get("estimates") or {}
-            out.write("\n\n## The estimate registered in advance, from the receipt\n\n" + ESTIMATE_WORDS + "\n\n"
+            out.write("\n\n## The estimate registered in advance, from the output record\n\n" + ESTIMATE_WORDS + "\n\n"
                       + "\n".join(f"- {k}: {v['estimate']:g}, {float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g}"
                                   for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
         out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev)) + "\n")
@@ -648,19 +667,22 @@ def criteria_in_the_finding(plan: dict, ev: list) -> list:
     """The plan's criteria for the finding: each beside the factory's usual value, when they were fixed, and every change recorded
     after the known-answer tests first ran, with when, by whom and why."""
     usual, out = usual_for(plan), []
+
+    def bound(op, value) -> str:  # ">= 0.8" as a person reads it: "at least 0.80"
+        return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
     for r in items_of(plan):
         for c in evidence_of(r).get("require") or []:
             u = usual.get(c["field"])
-            out.append(f"- {r['id']}: {c['field']} {c['op']} {c['value']} (" + (f"the factory's usual value: {criterion_text(*u)}" if u else
-                                                                              "the plan's own criterion") + ")")
+            out.append(f"- {r['id']}: {common.rate_name(c['field'])} {bound(c['op'], c['value'])} (" + (f"the factory's usual value: {bound(*u)}" if u else
+                                                                                                    "the plan's own criterion") + ")")
         for w in evidence_of(r).get("waived") or []:
-            out.append(f"- {r['id']}: {w['criterion']} WAIVED: {' '.join(str(w['reason']).split())}")
+            out.append(f"- {r['id']}: {common.rate_name(w['criterion'])} WAIVED: {' '.join(str(w['reason']).split())}")
     fixed = criteria_fixed_event(ev)
     out.append("" if not out else "")
-    out.append(f"They were fixed when the known-answer tests first ran ({fixed['at'][:10]}), before the simulation." if fixed else
+    out.append(f"They were fixed when the simulation check first ran ({fixed['at'][:10]}), before the simulation." if fixed else
                "The log records no fixing of the criteria (a study begun before definition 0.45.0).")
     for e, c in criteria_changes(ev):
-        out.append(f"- Changed after the known-answer tests first ran: {c['item']}: {c['field']} from {c['was']} to {c['now']} (usual "
+        out.append(f"- Changed after the simulation check first ran: {c['item']}: {common.rate_name(c['field'])} from {c['was']} to {c['now']} (usual "
                    f"{c['usual']}), on {e['at'][:10]} by {e['actor']}" + (f", asked by {e['data']['told_by']}" if e["data"].get("told_by") else "")
                    + f", because {e['data']['reason']}")
     if not criteria_changes(ev) and fixed:
@@ -699,14 +721,14 @@ def cmd_signature(study: Study, a) -> None:
     if local_declared(factory) and not getattr(a, "anchor", None):
         a.anchor = local_fingerprints(ev)  # local mode: nobody types the fingerprints; the tool finds them (definition 0.47.0)
     if not standing_openings(ev):
-        raise Refused("the steward decides after the held-out data has been opened; to stop a study before that, close it "
+        raise Refused("the sign-off comes after the hold-out data is unblinded; to stop a study before that, close it "
                       "with an early exit such as `close --outcome withdrawn --cite ...`")
     rep = check_log(study, a.anchor)
     att = attached_finding(ev)
     if getattr(a, "prepare", False):
         study.check_actor(a.by)
         if a.decision == "signed" and (rep["status"] != READY or not att):
-            raise Refused(f"a request to sign is prepared only for a study whose log check says it is ready (this one is: {rep['status']})")
+            raise Refused(f"a request to sign off is prepared only for a study whose log check says it is ready (this one is: {status_in_words(rep['status'])})")
         recommend, why, asked = recommendation_of(a)
         plan = checked_plan(study)
         manifest = manifest_now(study, plan, ev, factory, "signature")
@@ -720,9 +742,9 @@ def cmd_signature(study: Study, a) -> None:
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest, a.by)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
-              "Nothing is signed. " + ("The steward reads it and makes the signature on this machine" if local_declared(factory) else
-                                       "The steward's approval and merge of the pull request that carries it, on the protected branch, "
-                                       "is the signature"))
+              "Nothing is signed. " + ("The scientist who signs off reads it and signs off on this machine" if local_declared(factory) else
+                                       "The approval and merge of the pull request that carries it, by the scientist who signs off, on "
+                                       "the protected branch, is the sign-off"))
         for line in request_commands(study, "signature", manifest.get("protected_branch"), factory):
             print(line)
         return
@@ -741,7 +763,7 @@ def cmd_signature(study: Study, a) -> None:
         refuse_typed_act(a, "signature", factory)
     if a.decision == "signed":
         if rep["status"] != READY:
-            raise Refused(f"only a study whose log check says it is ready is recorded as signed (this one is: {rep['status']})")
+            raise Refused(f"only a study whose log check says it is ready is recorded as signed off (this one is: {status_in_words(rep['status'])})")
         if not att:
             raise Refused("no finding is attached")
         if sha_file(study.d / att["data"]["file"]) != att["data"]["sha"]:
@@ -751,11 +773,11 @@ def cmd_signature(study: Study, a) -> None:
             "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None}
     if local:
         record_local_act(study, a, "signature.recorded", data, factory)
-        print(f"the steward's signature: {a.decision}, on this machine (local mode)" + (f" (finding {att['data']['file']}, sha256 {att['data']['sha'][:12]})" if att else ""))
+        print((f"Signed off on this machine: the finding {att['data']['file']}." if a.decision == "signed" and att else
+               "Your decision not to sign off is recorded on this machine." if a.decision == "declined" else f"Recorded on this machine: {a.decision}."))
         return
     study.append(a.by, "signature.recorded", {**data, "route": PRACTICE})
-    print(f"the steward's signature: {a.decision} (practice: typed at a command line)"
-          + (f" (finding {att['data']['file']}, sha256 {att['data']['sha'][:12]})" if att else ""))
+    print(f"The sign-off: {a.decision} (practice: typed at a command line)" + (f", on the finding {att['data']['file']}." if att else "."))
 
 
 def cmd_request_signature(study: Study, a) -> None:
@@ -788,12 +810,12 @@ def signature_deciding(plan: dict, rep: dict, hv: dict | None, signs: bool) -> s
     an estimate registered in advance), then what the steward decides."""
     head = ""
     if hv:
-        head = (f"The opening's estimate is {headline_words(hv)}"
+        head = (f"The unblinding's estimate is {headline_words(hv)}"
                 + ("; an estimate registered in advance, with no verdict. " if is_estimate(plan) else
-                   f"; under the locked rule: {words_of(outcomes_in_words(rep), 8)} "))
-    gave = "" if hv else (" The opening gave: " + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
+                   f"; under the registered rule: {words_of(outcomes_in_words(rep), 8)} "))
+    gave = "" if hv else (" The unblinding gave: " + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
                                                    if is_estimate(plan) else words_of(outcomes_in_words(rep), 8)))
-    return (head + f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
+    return (head + f"Whether to {'sign off' if signs else 'decline to sign off'} the finding of {plan['study']}: "
             f"{words_of(plan['question'], 12)}" + gave)
 
 
@@ -806,24 +828,24 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
     signs = decision == "signed"
     hv = opening_headline(study, plan, [e for e in ev if e["kind"] == "opening.finished"])
     return common.layered_summary(local=("signature" if signs else "decline") if local else False,
-        title=f"Signature request: {plan['study']}",
+        title=f"Request to sign off: {plan['study']}",
         deciding=signature_deciding(plan, rep, hv, signs),
         alert=criteria_alert(ev), recommend=recommend, why=why,
-        leads_to={"merge": (("Signed on this machine, labelled local; the study can close as a local signed finding." if local else
-                             f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else
-                            "Your decision not to sign is recorded; the study closes unsigned."),
+        leads_to={"merge": (("Signed off on this machine, labelled local; the study can close as a local signed finding." if local else
+                             f"Signed off, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else
+                            "Your decision not to sign off is recorded; the study closes unsigned."),
                   "change": "Nothing is recorded; the agent revises the finding and asks again.",
                   "close": "Nothing is recorded; the study waits for you."},
         wrong=("A wrong finding signed carries your name into later work; only a new study undoes it." if signs else
                "A sound finding declined stays out of the knowledge base until another study."),
         asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in opening_figures(study, ev)], up="../",
         verdict=(f"{reviews}. The reviewer did none of the study." if reviews else "No review agent that did none of the study has recorded a verdict."),
-        tried=(f"Before the lock, {len(runs)} runs of the plan's tests and rehearsals; then {len(standing_openings(ev))} opening(s) of the "
-               "fresh data, which the plan allows once."),
-        depends_on=(f"The lock, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
+        tried=(f"Before the registration, {len(runs)} runs of the plan's simulation check, working-data test and dry runs; then "
+               f"{len(standing_openings(ev))} unblinding(s) of the hold-out data, which the plan allows once."),
+        depends_on=(f"The registration of the plan, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
                     + (f", `{att['data']['file']}`" if att else ", which is missing") + "."),
         record=([("The finding", f"../{att['data']['file']}")] if att else []) + [("The analysis plan", "../analysis-plan.yaml"),
-                ("What signing binds, by checksum" if local else "What merging signs, by checksum", "manifest.json"),
+                ("What signing off binds, by checksum" if local else "What merging signs off, by checksum", "manifest.json"),
                 ("The study log", "../study-log.jsonl")])
 
 
@@ -831,27 +853,27 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
     """The evidence summary of a signature request, in plain words: the finding, the verdict of the review, the
     outcome the locked rules gave, and what merging the pull request would sign."""
     lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
-    out = [f"# Signature request: {plan['study']}", "",
-           f"This is a request for the steward's decision on a finding: **{decision}**. Nothing is signed by this file. The signature "
-           "is the steward's act: " + ("`uv run tools/sf.py sign`, run on this machine in a terminal of their own, which checks that the "
+    out = [f"# Request to sign off: {plan['study']}", "",
+           f"This is a request for the sign-off on a finding, by the scientist who signs off: **{decision}**. Nothing is signed by this "
+           "file. Signing off is that person's act: " + ("`uv run tools/sf.py sign`, run on this machine in a terminal of their own, which checks that the "
                                        "checksums in `manifest.json` beside this file still match the files." if local else
                                        "approving and merging the pull request that carries this folder, on the protected branch. The "
                                        "checksums are in `manifest.json` beside this file, and the required check on the pull request "
                                        "says whether they still match the files."), "",
            "## The question", "", str(plan["question"]).strip(), "",
-           "## What the opening showed", "", f"The log check says: {rep['status']}.", ""]
+           "## What the unblinding showed", "", f"The log check says: {status_in_words(rep['status'])}.", ""]
     out += [f"- {t}: " + (estimates_in_words((rep.get("estimates") or {}).get(t) or {}) + ", an estimate registered in advance, with no verdict"
                           if is_estimate(plan) else ", ".join(f"{rule} {o}" for rule, o in sorted(o_.items())))
             for t, o_ in sorted(rep["outcomes"].items())] or ["- no opening has a result"]
     figs = opening_figures(study, ev)
-    out += ["", "## The figures the opening drew: look at each one yourself", ""] + figures_in_words(figs)
+    out += ["", "## The figures the unblinding drew: look at each one yourself", ""] + figures_in_words(figs)
     out += ["", "## The finding that would be signed", ""]
     if att:
         try:
             body = (study.d / att["data"]["file"]).read_text()
         except OSError:
             body = "(the attached finding could not be read)"
-        out += [f"`{att['data']['file']}`, sha256 {att['data']['sha']}:", "", "```", *body.rstrip().splitlines(), "```"]
+        out += [f"`{att['data']['file']}` (its checksum is in the manifest):", "", "```", *body.rstrip().splitlines(), "```"]
     else:
         out += ["No finding is attached."]
     said = study_overclaiming(study, FACTORY, ev)
@@ -865,17 +887,19 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
             with contextlib.suppress(OSError):
                 out += ["", f"The verdict file of {e['actor']} (`{e['data']['file']}`):", "", "```", *(study.d / e["data"]["file"]).read_text().rstrip().splitlines(), "```"]
     now_ = ask_now(study, ev, lock, "lock")
-    out += ["", "## The lock this rests on", "",
-            f"Standing of the lock: **{standing_of(ev, lock, now_)}**, asked now.", "",
-            ((f"A merge on `{lock['data']['merge']['branch']}` (merge {lock['data']['merge']['commit'][:12]}). "
+    out += ["", "## The registration this rests on", "",
+            f"Standing of the registration (the lock): **{standing_of(ev, lock, now_)}**, asked now.", "",
+            ((f"A merge on `{lock['data']['merge']['branch']}`. "
               + ("The platform, asked now (" + str(now_.get("asked_now_at")) + ", " + via_words(now_) + "), confirmed the pull request and its approval by "
                  + ", ".join(p["login"] for p in (now_.get("told") or {}).get("approved_by") or []) + "."
                  if standing_of(ev, lock, now_) == VERIFIED else
                  "It was found with git, which shows nothing about people, and the platform, asked now, did not confirm who approved it"
                  + (f" ({last_checked(ev, lock)})" if last_checked(ev, lock) else "") + ". A signature on this study leaves it awaiting "
                  "verification, not signed, until the platform confirms both acts when asked."))
-             if route_of(lock) == PULL_REQUEST
-             else "A PRACTICE LOCK, typed at a command line. This study cannot close as a signed finding."), "",
+             if route_of(lock) == PULL_REQUEST else
+             "Registered on this machine, outside the agent's sandbox, and kept in this machine's record of approvals; nobody else has "
+             "verified it." if route_of(lock) == LOCAL
+             else "A PRACTICE REGISTRATION (a practice lock), typed at a command line. This study cannot close as a signed finding."), "",
             "## Problems and remarks from the log check", ""]
     out += [f"- problem: {p}" for p in rep["problems"]] + [f"- {r}" for r in rep["purity"] + rep["remarks"]] or ["None."]
     return out
@@ -905,7 +929,7 @@ def cmd_close(study: Study, a) -> None:
     elif a.outcome in LATE_EXITS:
         sig = study.last("signature.recorded")
         if not sig or (LATE_EXITS[a.outcome] and sig["data"]["decision"] != LATE_EXITS[a.outcome]):
-            raise Refused(f"`{a.outcome}` needs the steward's signature recorded" + (f" as {LATE_EXITS[a.outcome]}" if LATE_EXITS[a.outcome] else ""))
+            raise Refused(f"`{a.outcome}` needs the sign-off recorded" + (f" as {LATE_EXITS[a.outcome]}" if LATE_EXITS[a.outcome] else ""))
         try:
             trial = is_system_trial(study.plan())
         except Refused:
@@ -1073,8 +1097,9 @@ def stage_of(study: Study, factory: Path) -> dict:
         here = {"stage": "closed", "outcome": closed["data"]["outcome"], "cite": closed["data"].get("cite")}
     live = live_acts(study, None, factory)
     acts, one = acts_report(study, live, factory), one_scientist(study, factory)
-    plain = [common.plain_standing(f"the {n}", acts[n].get("standing"), one, acts[n].get("approved_by") or ()) if isinstance(acts[n], dict)
-             else f"the {n}: {acts[n]}" for n in ("lock", "signature")]
+    named = {"lock": "the registration of the plan", "signature": "the sign-off"}  # the acts in the scientist's words (0.48.0)
+    plain = [common.plain_standing(named[n], acts[n].get("standing"), one, acts[n].get("approved_by") or ()) if isinstance(acts[n], dict)
+             else f"{named[n]}: {acts[n]}" for n in ("lock", "signature")]
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
             "audience": "one-scientist" if one else "group", "in_plain_words": plain,
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
@@ -1154,10 +1179,44 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
     return out
 
 
+# The stages and what a stage still needs, in the scientist's words (definition 0.48.0); the ids stay the definition's and the --json's
+STAGE_WORDS = {"ask": "asking the question", "plan": "writing the analysis plan", "test": "testing the plan (the simulation check, "
+               "the working data and the dry runs)", "lock": "registering the plan (it waits on you)", "open": "unblinding the hold-out data",
+               "review": "writing and reviewing the finding", "signature": "sign-off (it waits on the scientist who signs off)",
+               "learn": "learning from it (notes, the scorecard)", "close": "closing", "closed": "closed", "complete": "complete"}
+NEEDS_WORDS = {"started": "the study to start", "plan-complete": "a complete analysis plan", "tests-pass": "the simulation check and the "
+               "working-data test to pass", "rehearsals-pass": "the dry runs to pass", "locked": "the plan to be registered",
+               "openings-complete": "the hold-out data to be unblinded", "finding-attached": "the finding to be attached",
+               "reviewed": "a review of the finding", "steward-decided": "the sign-off", "notes-resolved": "every open note to be resolved",
+               "closed": "the close"}
+
+
+def status_in_plain_words(st: dict) -> list:
+    """`sf.py status` for a person at a terminal: short sentences, the stage and what it still needs, how the two acts stand, the fit
+    note; no JSON (--json, and any output that is not a terminal, gives the JSON as it was)."""
+    out = [f"{st['study']}: " + (f"closed, as {str(st.get('outcome')).replace('-', ' ')}." if st.get("stage") == "closed" else
+                                 STAGE_WORDS.get(st.get("stage"), str(st.get("stage"))) + ".")]
+    needs = [NEEDS_WORDS.get(n, n) for n in st.get("still_needs") or []]
+    if needs:
+        out.append("It still needs " + ", and ".join(needs) + ".")
+    for n, why in (st.get("why") or {}).items():
+        out.append(f"  Why not yet ({NEEDS_WORDS.get(n, n)}): " + ("; ".join(why) if isinstance(why, list) else str(why)))
+    for line in st.get("in_plain_words") or []:
+        out.append(status_in_words(line[0].upper() + line[1:]).rstrip(".") + ".")
+    if st.get("fit"):
+        out.append("Fit note: " + str(st["fit"]).replace("**", ""))
+    out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
+    return out
+
+
 def cmd_status(study: Study, a) -> None:
     if getattr(a, "finding", False):
         return cmd_show_finding(study, a)  # what `show-finding` printed, before it became this option
-    print(json.dumps(stage_of(study, Path(a.factory)), indent=1))
+    st = stage_of(study, Path(a.factory))
+    if sys.stdout.isatty() and not getattr(a, "json", False):  # a person at a terminal reads sentences; a script or an agent the JSON
+        print("\n".join(status_in_plain_words(st)))
+        return
+    print(json.dumps(st, indent=1))
 
 
 def cmd_fingerprint(study: Study, a) -> None:
@@ -1754,7 +1813,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("resolve", cmd_resolve, by, *RESOLVE_OPTIONS)
     add("close", cmd_close, by, comment, anchor, (["--outcome"], {"required": True}), (["--cite"], {"default": None}))
     add("status", cmd_status, proc, (["--finding"], {"action": "store_true",
-                                                     "help": "print the finding in force under a first line that says how the study's two acts stand now"}))
+                                                     "help": "print the finding in force under a first line that says how the study's two acts stand now"}),
+        (["--json"], {"action": "store_true", "help": "print the status as JSON even at a terminal (it is JSON whenever the output is not a terminal)"}))
     add("fingerprint", cmd_fingerprint)
     add("check-log", cmd_check_log, anchor,
         (["--change-log"], {"default": None, "dest": "change_log", "help": "the change log, to check this study's change records against"}))

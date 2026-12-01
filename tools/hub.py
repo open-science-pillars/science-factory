@@ -629,8 +629,9 @@ def report_tables(rep: dict) -> list:
                                                      "against the shared one", "on this page", "not read of it"], read_rows(rep)),
            ("Members not read", "A member that could not be read is listed here with why, and nothing of it is counted below.",
             ["member", "visibility", "read how", "why"], [[x["member"], x["visibility"], x["how"], "; ".join(x["why"])] for x in rep["not_read"]]),
-           ("What there is, by stage", f"Over the {t['members_shown']} member(s) shown.", ["kind: stage", "how many"], [[k, n] for k, n in sorted(t["by_stage"].items())]),
-           ("By outcome", "Counted, and graded by nothing.", ["outcome", "how many"], [[o, n] for o, n in t["by_outcome"].items()]),
+           ("What there is, by stage", f"Over the {t['members_shown']} member(s) shown.", ["kind: stage", "how many"],
+            [[report_tool.say(k), n] for k, n in sorted(t["by_stage"].items())]),
+           ("By outcome", "Counted, and graded by nothing.", ["outcome", "how many"], [[report_tool.say(o), n] for o, n in t["by_outcome"].items()]),
            ("Waiting on a person, in all", None, ["", "time"], [["all members shown", span(t["waiting_on_a_person_seconds"])]])]
     rows = []
     for x in rep["members"]:
@@ -638,7 +639,7 @@ def report_tables(rep: dict) -> list:
             rows.append([x["member"], "", "", "not shown" if x.get("shown") is False else "not read", "", ""])
             continue
         for w in x["work"] or [{"path": "(nothing yet)", "kind": "", "stage": "", "outcome": "", "waiting_on_a_person_seconds": 0}]:
-            rows.append([x["member"], w["path"], w["kind"], w["stage"], w["outcome"], span(w["waiting_on_a_person_seconds"])])
+            rows.append([x["member"], w["path"], w["kind"], report_tool.say(w["stage"]), report_tool.say(w["outcome"]), span(w["waiting_on_a_person_seconds"])])
     out.append(("Each member's studies and explorations", "In the order hub.yaml lists the members.", ["member", "path", "kind", "stage", "outcome",
                                                                                                        "waiting on a person"], rows))
     return out
@@ -654,11 +655,11 @@ def waiting_lines(w: dict) -> list:
         lines += [("Nothing waits on " + w["person"] + "." if w.get("person") else "Nothing waits on a person.") , ""]
     for g in w["groups"]:  # every field below comes from a member's files: escaped as text (A6-14)
         iss = g.get("tracking_issue")
-        lines += [f"### {md(g['member'])}: {md(g['path'])} ({md(g['kind'])}" + (f", stage {md(g['stage'])}" if g.get("stage") else "") + ")"
+        lines += [f"### {md(g['member'])}: {md(g['path'])} ({md(g['kind'])}" + (f", now {md(report_tool.say(g['stage']))}" if g.get("stage") else "") + ")"
                   + (f", tracking issue #{md(iss.get('number'))}" if isinstance(iss, dict) and iss.get("number") is not None else ""), ""]
         for i in g["items"]:
             s = i["next_step"]
-            lines.append(f"- **{md(i['wanted'])}** ({md(i['what'])}), since {md(i['since']) if i['since'] else 'a time the files do not say'}; "
+            lines.append(f"- **{md(i['wanted'])}**, since {md(i['since']) if i['since'] else 'a time the files do not say'}; "
                          f"who acts: {md(i['who'])}; waits on: {md(', '.join(i['waits_on'])) or 'no person'} (from {md(i['waits_on_from'])}).")
             lines.append(f"  {md(s['do'][0].upper() + s['do'][1:])}.")
             if s.get("command"):
@@ -666,7 +667,7 @@ def waiting_lines(w: dict) -> list:
             if s.get("open"):
                 lines.append(f"  Open {md(s['open'])}")
             if i.get("standing"):
-                lines.append(f"  Standing: {md(i['standing'])}.")
+                lines.append(f"  How it stands: {md(i['standing'])}.")
         lines.append("")
     return lines
 

@@ -1,18 +1,20 @@
 # One study, as a conversation
 
-> **Since definition 0.45.0** the factory no longer works as shown at the lock: the criteria are fixed when the simulation first runs and the simulation is seeded, and a rule that cannot decide is refused with three ways on (register an estimate instead, wait for more data, or stop), never an offer to set the criteria where the simulation landed. This walkthrough is to be played again.
+> **Since definition 0.48.0** what a scientist reads uses the standard words of science (register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, simulation check, power, output record, sign-off), the requests' answers read **Approve**, and no tool prints a dictionary or a hash for a person; the commands and the record keep the factory's names ([the words](WORDS.md) set the two side by side). The quoted outputs below are the tools' words at 0.44.0, to be refreshed when the walkthrough is played again.
+>
+> **Since definition 0.45.0** the factory no longer works as shown when the plan is registered (the lock): the criteria are fixed when the simulation first runs and the simulation is seeded, and a rule that cannot decide is refused with three ways on (register an estimate instead, wait for more data, or stop), never an offer to set the criteria where the simulation landed. This walkthrough is to be played again.
 >
 > **What this is.** A demonstration played through the factory's real tools (definition 0.44.0, local mode, a laptop running Linux) on a real question and real public data: monthly global temperature anomalies from two sources, GCAG and GISTEMP. Every number and refusal below is a tool's own. Every review ran in a separate fresh context, by an agent that did none of the work. The scientist's turns were played, in the real scientist's own words where the real study has them (the question, the reasoning of the so what, the difference that matters). Every act was made under a placeholder name, `human:throwaway-placeholder`. It is not a finding about the climate; do not cite it.
 >
-> **Why the fresh data was unseen by the agents.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were proposed from metadata only and fenced until the opening, after the lock. **The honest limit:** the model knows from its training roughly how warm those years were. They were unopened, not unknown.
+> **Why the hold-out data was unseen by the agents.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were proposed from metadata only and fenced until the unblinding, after the plan was registered. **The honest limit:** the model knows from its training roughly how warm those years were. They were unopened, not unknown.
 >
-> **One departure.** The real scientist's so what was *try instead* (first take out El Nino, volcanic and solar variation). Those series cannot be fetched here, so this run played *worth confirming*, keeping the real reasoning and number.
+> **One departure.** The real scientist's answer to "is it worth testing?" was *try something else first* (first take out El Nino, volcanic and solar variation). Those series cannot be fetched here, so this run played *worth testing*, keeping the real reasoning and number.
 
-A **bold** name opens each turn; quoted blocks are what a tool printed or wrote; the terms are those of [the words](WORDS.md).
+A **bold** name opens each turn; quoted blocks are what a tool printed or wrote at 0.44.0, in the factory's names of then; [the words](WORDS.md) give the scientist's word for each.
 
 ## Before the first turn
 
-Claude set the factory up in local mode in a new repository and ran the settings check. From then on every agent command ran through the launcher, so the kernel (Landlock) kept the agent out of the record of acts. On your laptop you start Claude itself through it: `uv run factory/harnesses/local/sandboxed.py -- claude`.
+Claude set the factory up in local mode in a new repository and ran the settings check. From then on every agent command ran through the launcher, so the kernel (Landlock) kept the agent out of the record of approvals. On your laptop you start Claude itself through it: `uv run factory/harnesses/local/sandboxed.py -- claude`.
 
 ## The question
 
@@ -28,7 +30,7 @@ It is advice; it blocks nothing. What only you can bring: the difference in rate
 
 **Claude:** Fine. I will use 0.05 C per decade as a placeholder only, and the lead will say nobody has stated one yet.
 
-## The fresh data, set aside
+## The hold-out data, held out
 
 **Claude:** Before I look, I set aside the data that will check whatever we find, chosen from metadata only (each later release's dates and row counts): the 108 GISTEMP months that the release of 2026-11-01 adds after 2016-12. Every month of the 2017 release has been seen, by the public and by me in training; only what later releases add is unopened here. Three things could make it unfair:
 
@@ -60,7 +62,7 @@ That was the release's own date, in a comment; the other was a random seed, 2026
 
 **Claude:** In point estimate, yes. Whether it is more than natural variation depends on the error model, and the last two, warm, years carry most of it.
 
-## The lead
+## The preliminary result
 
 **Claude:** Here is the lead, a lead and not a finding, as it reads after its reviews:
 
@@ -90,7 +92,7 @@ The other five rounds, a line each, as Claude told them:
 - **Fifth review:** one number copied wrong (0.945 where the look printed 0.935); fixed, and three limits stated plainly.
 - **Sixth review:** no holes, only three wording points. Any change now would undo the review, so the lead stands at version 6.
 
-## The so what
+## Is it worth testing?
 
 **Claude:** The so what is yours; no agent chooses it. The later rate looks faster in point estimate, but the honest interval includes zero in every fit, and the last two years carry it. A check on the later months would be independent but weak: with no speed-up it refutes only 0.075 of the time. Options: confirm on those months; first explore the adjusted question, which needs El Nino, volcanic and solar series; or stop. Look at the figures first. Is it worth confirming, and what difference would matter?
 
@@ -102,7 +104,7 @@ The other five rounds, a line each, as Claude told them:
 
 The exploration hands its lead to a confirming study, STUDY-1. A so what only steers: nothing is opened or spent on it.
 
-## The plan, the tests, and a refusal
+## The plan, the simulation check, and a refusal
 
 **Claude:** The plan: fit a straight line to the 108 fresh GISTEMP months alone and subtract the 1970 to 2010 rate. **Supported** if the whole 95 percent interval for that excess lies above your 0.05; **refuted** if wholly below; **inconclusive** otherwise. The fetch and method, rehearsed on the working release, reproduced its result exactly. The known-answer tests ran 1000 synthetic runs of 108 months per case, with the truth put in. Look at this one above all.
 
@@ -128,7 +130,7 @@ My view: as a test of the world, option 3 is worth little; as a demonstration of
 
 **Scientist:** Lock it, with the criteria set where the tests found them, and make sure the request says how weak it is. An inconclusive answer fixed in advance is still more honest than reading the years after.
 
-## The lock
+## Registering the plan
 
 **Claude:** I reset the criteria and ran the tests again. The lock request is ready (`studies/STUDY-1/lock-request/EVIDENCE.md`). Its thirty seconds:
 
@@ -160,7 +162,7 @@ To show the guard works, I ran the same command inside my sandbox first. It refu
 
 **Claude:** Locked, approved by you on this machine. I have committed it; the fresh data opens only on a committed lock.
 
-## The opening
+## The unblinding
 
 **Claude:** The opening ran once: it fetched the release of 2026-11-01 by its commit and kept only the months 2017-01 to 2025-12:
 
@@ -178,7 +180,7 @@ The interval holds both no speed-up and one several times your 0.05. The overcla
 
 **Claude (after that review):** The reviewer blocked it. The record is in order and inconclusive is what your rule gives, but the finding did not say plainly how the criteria were set: first at the usual values, then rewritten after I had seen the first test run. The tests draw new random cases each run, so the power to refute moved from 0.043 to 0.026, clearing its floor of 0.02 by about one standard error; in the hard cases the interval covered only 0.847. The revised finding says all that, usual and locked values side by side. The second review approved it, with wording points I have put in the signature request.
 
-## The signature
+## The sign-off
 
 **Claude:** The signature request is ready. Its thirty seconds:
 
@@ -230,7 +232,7 @@ The finding's first line now reads: "LOCAL: this study's acts were made on one m
 
 ## What this run showed about the factory
 
-The flow held: the fence kept the later months out of every look, the reviews found real holes, a weak check was refused until a person chose it, and the acts could be made only outside the sandbox. A scientist would also notice:
+The flow held: the fence kept the later months out of every look, the reviews found real holes, a weak check was refused until a person chose it, and the approvals could be made only outside the sandbox. A scientist would also notice (each since fixed, in definitions 0.45.0 to 0.48.0):
 
 - The fence refuses any string that reads as a later date: a random seed and the release's own date were refused as set-aside data.
 - In local mode an agent cannot make a new file in the repository's top folder, so the request and fit note went in `intake/`; no page says so.

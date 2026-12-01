@@ -145,7 +145,7 @@ def main() -> int:
                                        "taste_needed": "someone who knows what a degraded flag means at low stage, and which result would be unremarkable"}))
         tool("explore.py", "fit", *E, "--by", coordinator, "--file", fit)
         step("before any look the coordinating agent writes a fit note: a verdict and what the work needs from a person, shown in status as advice",
-             "fit-with-a-person-steering" in json.loads(tool("explore.py", "status", *E, answer=True))["fit"])
+             "Fits agents, with you steering" in json.loads(tool("explore.py", "status", *E, answer=True))["fit"])
         step("the exploration sets aside exactly what was proposed, and its log binds the proposal by checksum",
              json.loads(x.joinpath("exploration-log.jsonl").read_text().splitlines()[0])["data"]["set_aside"]["fresh_data"]["sha256"]
              == hashlib.sha256(proposal.read_bytes()).hexdigest())
@@ -331,7 +331,7 @@ def main() -> int:
              "did the exploring" in tool("explore.py", "hand-over", *E, "--by", me, "--study-id", "STUDY-A", expect=2))
         tool("explore.py", "hand-over", *E, "--by", coordinator, "--study-id", "STUDY-A", "--local-practice")
         step("the hand-over carries the person's so what and its standing",
-             "**The so what.** worth-confirming, by human:throwaway-placeholder" in (x / "hand-over" / "request.md").read_text())
+             "**Is it worth testing?** worth testing, by human:throwaway-placeholder" in (x / "hand-over" / "request.md").read_text())
         hand = json.loads((x / "hand-over" / "hand-over.json").read_text())
         stub = yaml.safe_load((x / "hand-over" / "analysis-plan.stub.yaml").read_text())
         step("the hand-over carries the proposal of the fresh data byte for byte, and the plan stub names it",
@@ -398,8 +398,8 @@ def main() -> int:
                 "sources": [{"id": "look", "resource": "explorations/EXPLORATION-A/receipts/LOOK-002.json", "title": "the look with the screen"}]}
         said = tool("explore.py", "contribution", *E)
         step("the contribution statement of the lead says who did each kind of work, the agents with the model they declared, and what the log cannot show",
-             "| the so what | human:throwaway-placeholder (a person, by the name typed) | 1 |" in said and "| exploring | agent:analysis-a (an AI agent, the analysis role" in said
-             and "| the so what | a scientist (a person, by the name given to the agent, which recorded their words; standing: told the agent" in said
+             "| deciding whether it is worth testing | human:throwaway-placeholder (a person, by the name typed) | 1 |" in said and "| exploring | agent:analysis-a (an AI agent, the analysis role" in said
+             and "| deciding whether it is worth testing | a scientist (a person, by the name given to the agent, which recorded their words; standing: told the agent" in said
              and "What the logs cannot show" in said)
         who = json.loads((x / "contribution.json").read_text())["paragraph"]
         body = (f"\n# One degraded reading steers the gain\n\nSeen while exploring one year. With every reading the gain is {gain_all}; with degraded readings out it is {gain}.[^look]\n\n"
@@ -481,13 +481,13 @@ def main() -> int:
              < asked.index("## The full record") < asked.index("# The details")
              and "*What difference in the gain would matter to you?* Ten percent either side of one." in asked)
         (work / "lock-thirty-seconds.md").write_text(top + "\n")
-        step("the lock request shows the fit note from intake", "**good-fit**, noted by agent:coordinating-a" in asked)
+        step("the lock request shows the fit note from intake", "**Good fit for agents**, noted by agent:coordinating-a" in asked)
         step("the lock request shows the rehearsal's figure as a picture with its caption, asks the person to look at it, and binds it",
              "## The figures: look at each one yourself" in asked and "](../figures/rehearsal-case.svg)" in asked and "Look at each figure yourself" in asked
              and "figures/rehearsal-case.svg" in json.loads((trial / "lock-request" / "manifest.json").read_text())["figures"])
         step("an agent can write the lock request: an evidence summary in plain words and a manifest of checksums, with nothing locked",
-             "## The question" in asked and "## The fresh data that will check the idea, and why it was chosen" in asked
-             and "a blind test case that the tool makes and seals at the opening" in asked
+             "## The question" in asked and "## The hold-out data that will check the idea, and why it was chosen" in asked
+             and "a blind test case that the tool makes and seals at the unblinding" in asked
              and json.loads((trial / "lock-request" / "manifest.json").read_text())["definition"]["sha256"] == trial_status["definition"]["sha256"]
              and "requested" in str(json.loads(tool("sf.py", "status", *S, answer=True))["acts"]["lock"])
              and not any(json.loads(ln)["kind"] == "lock.recorded" for ln in (trial / "study-log.jsonl").read_text().splitlines()))
@@ -505,9 +505,9 @@ def main() -> int:
         credit = tool("sf.py", "contribution", *S)
         step("the study's contribution statement credits the practice lock to the name typed, the tests to the analysis agent with its declared model, "
              "and lists the steps with no event yet",
-             "| the lock | human:throwaway-placeholder (a person, by the name typed) | 1 |" in credit
-             and f"| planning and testing the method | agent:analysis-a (an AI agent, the analysis role, model {MODEL} as declared) | 3 |" in credit
-             and "Steps with no event yet:" in credit and "the signature" in credit.split("Steps with no event yet:")[1].split("\n")[0])
+             "| registering the plan | human:throwaway-placeholder (a person, by the name typed) | 1 |" in credit
+             and f"| planning the method and its simulation check | agent:analysis-a (an AI agent, the analysis role, model {MODEL} as declared) | 3 |" in credit
+             and "Steps with no event yet:" in credit and "signing off" in credit.split("Steps with no event yet:")[1].split("\n")[0])
         practice = json.loads(tool("sf.py", "status", *S, answer=True))
         step("a practice lock says so in the study's status, and the held-out data is not opened unless the caller says practice too",
              practice["acts"]["practice"] is True and "cannot close as a signed finding" in practice["acts"]["lock"]["note"]
@@ -567,7 +567,7 @@ def main() -> int:
         done_c = [json.loads(ln) for ln in (est / "study-log.jsonl").read_text().splitlines() if json.loads(ln)["kind"] == "opening.finished"][-1]["data"]
         step("the opening reports the estimate and its 95 percent interval, and no verdict",
              done_c["outcomes"] == {"gain": "estimated"} and set(done_c["estimates"]["gain"]) == {"estimate", "low", "high", "level"}
-             and "the estimate registered in advance: gain" in opened)
+             and "The estimate registered in advance: gain" in opened)
         draft = work / "estimate-finding.md"
         draft.write_text("The gain of the blind case is reported below with its interval.\n")
         first_line = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2).split("word for word, and attach again: ")[1].strip().splitlines()[0]
@@ -588,8 +588,8 @@ def main() -> int:
         tool("sf.py", "attach", *C, "--by", me, "--file", draft)
         attached_c = next((est / "finding").iterdir()).read_text()
         step("the finding as attached carries the estimate and its interval from the receipt, and the criteria beside the factory's usual values",
-             "## The estimate registered in advance, from the receipt" in attached_c and "95 percent interval" in attached_c
-             and "coverage_when_true >= 0.9 (the factory's usual value: >= 0.9)" in attached_c)
+             "## The estimate registered in advance, from the output record" in attached_c and "95 percent interval" in attached_c
+             and "interval coverage at least 0.90 (the factory's usual value: at least 0.90)" in attached_c)
 
         # The factory updated: a throwaway pair of git repositories, the science factory and a study repository copied from
         # it, as docs/FIRST-STUDY.md sets one up. Upstream then changes an agent's file; the update keeps the study

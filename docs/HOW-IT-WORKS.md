@@ -1,10 +1,10 @@
 # How it works
 
-*A reference for agents and maintainers, and for anyone who wants the reasons. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md).*
+*A reference for agents and maintainers, and for anyone who wants the reasons. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md). It uses the factory's names, as the commands and the record do (the lock, fresh data, the opening, a lead, the so what, a receipt, the steward); what a scientist reads says register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, output record and the scientist who signs off, and [the words](WORDS.md) set the two side by side.*
 
 **Exploring** is looking at data to find out what is there. **Confirming** is testing one claim, stated in advance, on data you have not looked at. Both are real science; the trouble starts when a result found the first way is reported as the second. The factory builds both, keeps a wall between them, and lets agents do the labor. What a tool enforces is in [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 
-## Fresh data, and who chooses it
+## Fresh data (hold-out data), and who chooses it
 
 Say what you have already looked at. An agent reads only descriptions of the data (dates, places, versions, counts, never values; a STAC description, the open standard for describing data in time and space, as files on this machine) and proposes what could check your idea: why it suits, what would make it unfair, how large a test it allows. You change or approve it, and it is locked with the plan. The tools call it held-out data; nobody opens it before the lock.
 
@@ -34,7 +34,7 @@ Plot, compare, try a method, see where it breaks, look again: nothing here is sl
 2. **Set the fresh data aside**, exactly as the agent proposed it from metadata (`tools/fresh_data.py`). The rest is working data.
 3. **Look, as often as you like.** Each look is a script or a notebook run through the tool, given a copy of the working data it names, and logged by checksum with any figure it draws; one that reaches for what was set aside is refused.
 4. **Record choices and notes as you go**, each choice with its alternatives and how many looks had run when it was written.
-5. **Write up the lead, have it reviewed, and hear the person's so what.** The lead leads with the estimate and its interval, then says what looks true, how many things were tried, and which choices would change it; each such choice is put to the scientist first, as a judgement call. A reviewer who did none of the work picks holes in it, sorting each point into those that change the conclusion (another round) and those that tidy (taken without one); the scientist can end the rounds. Then a person who knows the field tells the agent, in plain words, worth confirming, try instead, not interesting, or needs an expert, and the agent records their words: a steer, which spends nothing. Only `worth-confirming` sends it on. A lead is never a finding.
+5. **Write up the lead (the preliminary result), have it reviewed, and hear the person's so what (is it worth testing?).** The lead leads with the estimate and its interval, then says what looks true, how many things were tried, and which choices would change it; each such choice is put to the scientist first, as a judgement call. A reviewer who did none of the work picks holes in it, sorting each point into those that change the conclusion (another round) and those that tidy (taken without one); the scientist can end the rounds. Then a person who knows the field tells the agent, in plain words, worth confirming, try instead, not interesting, or needs an expert, and the agent records their words: a steer, which spends nothing. Only `worth-confirming` sends it on. A lead is never a finding.
 
 ![The exploring loop: read what is known, set the fresh data aside, look, record choices, write up a lead and have it reviewed, then the person tells the agent so what.](diagrams/exploring-loop.svg)
 
@@ -46,9 +46,9 @@ A lead that others will rely on is tested once on the fresh data, in five stages
 |---|---|
 | 1. Ask | Your request in your words (`factory/templates/request.md`, or the issue form). The coordinating agent gives a fit note, as advice: how well it suits agents, what it needs from you. The analysis agent asks four questions back; the study starts with the request bound by checksum. |
 | 2. Plan | The analysis agent reads the wiki, reads only metadata, proposes the fresh data, and writes the plan: what is estimated, on which data, what counts for or against. |
-| 3. Test on known answers | The plan check, known-answer tests (synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and rehearsals of the opening, repeated freely. |
-| The lock | People approve plan, code and fresh data together, after reading the request: the evidence in plain words and every figure. On GitHub they approve its pull request; in local mode they run the lock in their own terminal. |
-| 4. Check once | At the coordinating agent's call, not the agent that ran the tests, the tool fetches the fresh data and runs the locked analysis on it, once. Each step is given only the files the lock binds. |
+| 3. Test on known answers | The plan check, known-answer tests (the simulation check: synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and rehearsals of the opening, repeated freely. |
+| The lock (registering the plan) | People approve plan, code and hold-out data together, after reading the request: the evidence in plain words and every figure. On GitHub they approve its pull request; in local mode they run the lock in their own terminal. |
+| 4. Check once (the unblinding) | At the coordinating agent's call, not the agent that ran the tests, the tool fetches the fresh data and runs the locked analysis on it, once. Each step is given only the files the lock binds. |
 | 5. Review, sign, learn | The finding is written from the run's records, with who did each step. A review agent that did none of the study checks every number. The steward signs, or declines, the same way as the lock. Notes go to the wiki as drafts; what should change goes into the definition. |
 
 Every step goes into a **study log** that is only added to. Once committed, with its fingerprints posted outside the workspace, a later edit shows.

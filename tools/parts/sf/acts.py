@@ -24,12 +24,14 @@ PLATFORM_CALL = None  # a stand-in for the harness's own call to the platform. O
 STAND_INS_COUNT = False
 LIVE = None  # within one command, each act is asked about once ({(study, event, act): answer}); None outside a command
 NO_BYTECODE = "/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(tempfile.gettempdir(), "sf-no-bytecode")
-UNVERIFIED_WORDS = ("ACTS NOT VERIFIED: when this was written, the lock of this study was a merge found with git on one machine, and "
-                    "the people who approved it had not been verified with the platform. `sf.py status` says how it stands now.")
-LOCAL_WORDS = ("LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has "
-               "verified them.")
-PRACTICE_WORDS = ("PRACTICE LOCK: this study was locked from a command line, not by an approved pull request. It is a practice "
-                  "run and cannot close as a signed finding.")
+# a finding's required first line, by how its registration stands, in the scientist's words (definition 0.48.0; a finding attached
+# before keeps the words it was attached with)
+UNVERIFIED_WORDS = ("ACTS NOT VERIFIED: when this was written, the registration of this study's plan was a merge found with git on one "
+                    "machine, and the people who approved it had not been verified with the platform. `sf.py status` says how it stands now.")
+LOCAL_WORDS = ("LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; "
+               "nobody else has verified them.")
+PRACTICE_WORDS = ("PRACTICE REGISTRATION: this study's plan was registered from a command line, not by an approved pull request. It is a "
+                  "practice run and cannot close as a signed finding.")
 ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` writes the request into the study, a person approves "
           "and merges it on the protected branch, and the merge is recorded with `sf.py {act} --record-merge` (the workflow in "
           "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "
@@ -69,7 +71,8 @@ def request_commands(study: "Study", act: str, protected_branch: str | None, fac
     repo = repo_of(study)
     d = study.d.resolve()
     folder = d.relative_to(repo).as_posix() if repo is not None and d.is_relative_to(repo) else study.d.name
-    title = {"lock": "Lock request", "signature": "Signature request", VOID_ACT: "Void request"}[act] + f": {study.d.name}"
+    title = {"lock": "Request to register the plan", "signature": "Request to sign off",
+             VOID_ACT: "Request to retry a failed unblinding"}[act] + f": {study.d.name}"
     return common.agent_route(folder, title, f"agent/{act}-{study.d.name}", f"{folder}/{act}-request/EVIDENCE.md", protected_branch)
 
 
@@ -130,9 +133,9 @@ def open_ledger(study, factory=None):
         path.parent.mkdir(exist_ok=True)
         return path, path.open("a", encoding="utf-8")
     except OSError as err:
-        raise Refused(f"the acts ledger cannot be written here ({path}: {err.strerror}): this command is running inside the agent's "
-                      "sandbox, which may read the ledger and never write it. A person makes this act in a terminal of their own, "
-                      "outside the agent's session. Nothing was recorded")
+        raise Refused(f"this machine's record of approvals cannot be written here ({err.strerror}): this command is running inside the "
+                      "agent's sandbox, which may read it and never write it. A person approves in a terminal of their own, outside the "
+                      "agent's session. Nothing was recorded")
 
 
 def record_local_act(study, a, kind: str, data: dict, factory=None, entry_too=None) -> dict:
@@ -156,9 +159,13 @@ def record_local_act(study, a, kind: str, data: dict, factory=None, entry_too=No
                  **((entry_too(entries) if entry_too else None) or {})}
         entry["hash"] = sha_text(json.dumps(entry, sort_keys=True))
         f.write(json.dumps(entry, sort_keys=True) + "\n")
-    print(f"recorded on this machine in {path.name}: standing `{CONFIRMED_HERE if guard['backend'] else CONFIRMED_NO_KERNEL}`. "
-          + (f"The agent's sandbox here is the kernel's: {SANDBOX_NAMES[guard['backend']]}. " if guard["backend"] else fence.NO_KERNEL_GUARD + ". ")
-          + f"To show when it was made, post this checksum anywhere that keeps dates (a remote, OSF): {entry['hash']}")
+    # what the person reads (definition 0.48.0): short sentences; the one checksum is the one they post, on its own line, with why
+    print(f"Recorded on this machine (standing: {CONFIRMED_HERE if guard['backend'] else CONFIRMED_NO_KERNEL}). "
+          + (f"The agent's sandbox here is the kernel's ({SANDBOX_NAMES[guard['backend']]}), so the agent could not have made it."
+             if guard["backend"] else fence.NO_KERNEL_GUARD + "."))
+    for line in common.post_this(entry["hash"], "To be able to show later when you did this, post this checksum anywhere that keeps "
+                                                "dates, such as a remote repository or OSF:"):
+        print(line)
     return e
 
 
@@ -621,7 +628,9 @@ def from_the_request(study: Study, ev: list) -> dict:
         text = (study.d / req["file"]).read_text() if req else ""
     except OSError:
         text = ""
-    pick = lambda label: next((ln.split("**", 2)[2].strip() for ln in text.splitlines() if ln.startswith(f"**{label}.**")), None)  # noqa: E731
+    def pick(*labels):  # the hand-over's labels, in the scientist's words since 0.48.0 and the factory's before
+        return next((ln.split("**", 2)[2].strip() for ln in text.splitlines() for label in labels
+                     if ln.startswith(f"**{label}.**") or (label.endswith("?") and ln.startswith(f"**{label}**"))), None)
     told, inside = [], False
     for ln in text.splitlines():  # what the scientist told the agent during the exploration, as the hand-over wrote it
         if ln.startswith("## "):
@@ -629,7 +638,8 @@ def from_the_request(study: Study, ev: list) -> dict:
         elif inside and ln.startswith("- *") and "* " in ln[3:]:
             q, _, ans = ln[3:].partition("* ")
             told.append((f"In the exploration: {q}", ans.strip()))
-    return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the lead"), "so_what": pick("The so what"),
+    return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the preliminary result", "The review of the lead"),
+            "so_what": pick("Is it worth testing?", "The so what"),
             "fit": pick("The fit note"), "text": text, "told": told}
 
 
@@ -710,14 +720,16 @@ def so_what_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed
         lines.append(f"{Path(link['dir']).name} ({link['how']}): {words}")
         name = Path(link["dir"]).name
         if said is None:
-            problems.append(f"this study comes from the exploration {name} ({link['how']}), and no person has said its latest reviewed lead is "
-                            "worth confirming")
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and no person has said its latest reviewed "
+                            "preliminary result is worth testing")
         elif said["data"]["answer"] != "worth-confirming":
-            problems.append(f"this study comes from the exploration {name} ({link['how']}), and the person's so what on its latest reviewed lead is "
-                            f"{words}, not worth-confirming: a lead a person did not call worth confirming is not confirmed")
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and the person's answer to \"is it worth testing?\" "
+                            f"on its latest reviewed preliminary result is {words} (the so what `{said['data']['answer']}`), not `worth-confirming`: "
+                            "a preliminary result nobody called worth testing is not tested")
         elif st == PRACTICE and needs_confirmed:
-            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its so what was typed at a command line "
-                            "(practice): held-out data on a real lock is opened only on a person's so what the platform confirms")
+            problems.append(f"this study comes from the exploration {name} ({link['how']}), and its answer to \"is it worth testing?\" was "
+                            "typed at a command line (practice): hold-out data on a real registration is unblinded only on a person's answer the "
+                            "platform confirms")
         else:
             continue
         if link in by_data:
@@ -815,9 +827,9 @@ def lock_evidence(study: Study, a) -> dict:
                 " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else "")
             usual = usual_for(plan).get(c["field"])
             was = changed.get((r["id"], c["field"]))
-            shown.append(f"    criterion {c['field']} {c['op']} {c['value']}: measured {block.get(c['field'])}"
-                         + (f"; the factory's usual value {criterion_text(*usual)}" if usual else "")
-                         + (f"; CHANGED after the known-answer tests first ran, from {was[1]['was']}, on {was[0]['at'][:10]} by "
+            shown.append(f"    {common.rate_in_words(c['field'], block.get(c['field']), c['op'], c['value'])}, measured by the simulation check"
+                         + (f"; the factory's usual value {float(usual[1]):.2f}" if usual else "")
+                         + (f"; CHANGED after the simulation check first ran, from {was[1]['was']}, on {was[0]['at'][:10]} by "
                             f"{was[0]['actor']}" + (f" (asked by {was[0]['data']['told_by']})" if was[0]['data'].get('told_by') else "")
                             + f": {was[0]['data']['reason']}" if was else "") + need)
         for w in pe.get("waived") or []:
@@ -956,18 +968,18 @@ def cannot_decide(plan: dict, r: dict, pe: dict, block: dict) -> str:
     criterion: the criteria were fixed before the simulation ran."""
     usual = usual_for(plan)
     missed = [c for c in pe["require"] if not holds([c], block)]
-    said = "; ".join(f"{plain_criterion(c['field'])}: measured {block.get(c['field'], 'not reported')}, the plan needs "
-                     f"{'at least' if c['op'] in ('>=', '>') else 'at most' if c['op'] in ('<=', '<') else 'exactly'} {float(c['value']):g}"
-                     + (f" (the factory's usual value is {float(usual[c['field']][1]):g})" if c["field"] in usual else "") for c in missed)
+    said = "; ".join(common.rate_in_words(c["field"], block.get(c["field"]), c["op"], c["value"])
+                     + (f", the usual value {float(usual[c['field']][1]):.2f}" if c["field"] in usual and float(usual[c["field"]][1]) != float(c["value"])
+                        else "") for c in missed)
     fixed = "The criteria were fixed before the simulation ran, and they are not moved to what it measured."
     if is_estimate(plan):
-        return (f"estimate {r['id']}: the known-answer tests show that its interval is not one to report: {said}. {fixed} Three ways on: "
+        return (f"estimate {r['id']}: the simulation check shows that its interval is not one to report: {said}. {fixed} Three ways on: "
                 "a method whose interval covers the value put in, as a new plan tested again on the same criteria; wait for more data; "
                 "or stop (`sf.py close --outcome withdrawn`). Nothing was written")
-    return (f"rule {r['id']}: the known-answer tests show that this rule cannot decide on this data: {said}. {fixed} Three ways on: "
+    return (f"rule {r['id']}: the simulation check shows that this rule cannot decide on this data: {said}. {fixed} Three ways on: "
             "register an estimate instead (`study_kind: estimate`: the estimate and its interval, registered in advance and reported "
-            "with no verdict); wait for more data (a larger or longer hold-out, then the tests again on the same criteria); or stop "
-            "(`sf.py close --outcome withdrawn`). Nothing was written")
+            "with no verdict); wait for more data (a larger or longer hold-out, then the simulation check again on the same criteria); "
+            "or stop (`sf.py close --outcome withdrawn`). Nothing was written")
 
 
 def criteria_alert(ev: list) -> str:
@@ -978,10 +990,14 @@ def criteria_alert(ev: list) -> str:
         return ""
     e, c = changes[-1]
     more = len(changes) - 1
-    return (f"**Changed after the simulations first ran.** {plain_criterion(c['field'])[0].upper() + plain_criterion(c['field'])[1:]} of "
+    name = common.rate_name(c["field"])
+    return (f"**Changed after the simulation check first ran.** The {name} criterion of "
             f"{c['item']}: the factory's usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
             f"{c['now'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, changed on {e['at'][:10]} because "
             f"{words_of(e['data']['reason'], 16).rstrip('.')}." + (f" And {more} more, in the details." if more else ""))
+
+
+RUN_WORDS = {"known-answers": "the simulation check", "working-data": "the run on the working data"}  # an output record, in words
 
 
 def lock_summary(study: Study, got: dict, factory: Path) -> list:
@@ -993,9 +1009,9 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     notes = stage_of(study, factory)["open_notes"]
     came = from_the_request(study, ev)
     reviews = [e for e in ev if e["kind"] == "review.verdict"]
-    out = [f"# Lock request: {plan['study']}", "",
-           "This is a request to lock a study's plan and code together, so that its held-out data can be opened once. Nothing is "
-           "locked by this file. The lock is a person's act: "
+    out = [f"# Request to register the plan: {plan['study']}", "",
+           "This is a request to register a study's plan and code together (the factory's lock), so that its hold-out data can be "
+           "unblinded once. Nothing is registered by this file. Registering is a person's act: "
            + ("`uv run tools/sf.py approve`, run on this machine in a terminal of their own, which checks that the checksums in "
               "`manifest.json` beside this file still match the files. Read what follows before you approve." if local_declared(factory) else
               "approving and merging the pull request that carries this folder, on the protected branch. Read what follows before you "
@@ -1010,62 +1026,64 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (common.published_lines(plan["published"]) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
-    out += ["## The fresh data that will check the idea, and why it was chosen", ""]
+    out += ["## The hold-out data that will check the idea, and why it was chosen", ""]
     rel = d.get("release")
     if rel:
         need = rel["needs"]
         out += [f"**The release, and the data as it stood.** The {release_in_words(rel)}. Taken from {rel['from']}, not typed. The plan needs "
                 + (f"{need['periods']} {rel['cadence']} period(s), " if need["periods"] else "") + f"{need['from']} to {need['until']}. The lock "
-                "binds these: the opening refuses fresh data with any date on or before the cut-off, and working data that has changed "
-                "since the lock, and until the release can be out it says it is waiting.", ""]
+                "binds these: the unblinding refuses hold-out data with any date on or before the cut-off, and working data that has changed "
+                "since the registration, and until the release can be out it says it is waiting.", ""]
     fresh = got.get("fresh")
     if fresh:
         out += fresh_tool().in_words(fresh["proposal"], record=fresh["record"]) + [""]
-        out += [f"The proposal is `{fresh['file']}` (sha256 {fresh['sha256']}); approving this lock approves that choice.", ""]
+        out += [f"The proposal is `{fresh['file']}`; approving this registration approves that choice.", ""]
     elif is_system_trial(plan):
-        out += ["This is a system trial: its fresh data is a blind test case that the tool makes and seals at the opening, so nobody "
+        out += ["This is a system trial: its hold-out data is a blind test case that the tool makes and seals at the unblinding, so nobody "
                 "chose it and there is nothing to propose.", ""]
     else:
-        out += ["The plan names no proposal of the fresh data (`data.held_out.fresh_data`). What it holds out was written into the plan "
+        out += ["The plan names no proposal of the hold-out data (`data.held_out.fresh_data`). What it holds out was written into the plan "
                 "by hand, and nothing in the study records who chose it, why, or what would make it unfair. Ask before you approve. "
                 "`tools/fresh_data.py propose` writes such a proposal from metadata only.", ""]
     why = ((plan.get("data") or {}).get("held_out") or {}).get("why_this_window")
-    out += ["What the plan holds out (the tools call it held-out data):", ""] + held_out_in_words(d["held_out"]["block"])
+    out += ["What the plan holds out:", ""] + held_out_in_words(d["held_out"]["block"])
     out += ([f"- Why this, as the plan says: {' '.join(str(why).split())}"] if why else []) + ["", "Every change to it this study's log knows:", ""]
     out += [f"- {h['what']}" + (f", at log event {h['at_event']}" if h["at_event"] is not None else "") + (f", by {h['by']}" if h.get("by") else "")
             + (f": {h['reason']}" if h.get("reason") else "") for h in d["held_out_history"]] or ["- nothing recorded yet"]
-    out += ["", "## The known-answer tests, working data and rehearsals", "",
-            f"{len(runs)} attempts are in the log, of which {sum(1 for e in runs if e['data']['exit'] != 0)} failed. The receipts this lock would bind:", ""]
-    out += [f"- {name}: sha256 {sha}" for name, sha in sorted(d["receipts"].items())]
+    out += ["", "## The simulation check, the working data and the dry runs", "",
+            f"{len(runs)} attempts are in the log, of which {sum(1 for e in runs if e['data']['exit'] != 0)} failed. The output records this "
+            "registration would bind (their checksums are in the manifest):", ""]
+    out += [f"- {RUN_WORDS.get(name, name.replace('rehearsal:', 'dry run '))}" for name in sorted(d["receipts"])]
     out += ["", "## The figures: look at each one yourself", ""] + figures_in_words(got["figures"])
     fenced = sorted({(e["data"].get("ran_in") or {}).get("confined") or "not recorded" for e in runs})
     out += ["", "How the plan's commands ran (the kernel fence, or a scratch folder only): " + ", ".join(fenced) + ".", "",
-            "## The code this lock would bind", "", f"{len(d['code'])} files, each by sha256:", ""]
-    out += [f"- `{k}` {v[:16] if v else 'MISSING'}" for k, v in sorted(d["code"].items())]
+            "## The code this registration would bind", "", f"{len(d['code'])} files (their checksums are in the manifest):", ""]
+    out += [f"- `{k}`" + ("" if v else " MISSING") for k, v in sorted(d["code"].items())]
     out += ["", "## The factory that made this study", "",
-            f"Definition version {d['definition']['version']}, {d['definition']['files']} files, sha256 {d['definition']['sha256']}; "
-            f"the tools, {d['definition']['tools']['files']} files, sha256 {d['definition']['tools']['sha256']}. "
-            "If the definition or the tools change after the lock, the opening is refused until the study is locked again.", "",
-            "The held-out data opens only on a lock the platform confirms when asked at the opening.", "",
+            f"Definition version {d['definition']['version']}, {d['definition']['files']} files; the tools, {d['definition']['tools']['files']} "
+            "files (both by checksum in the manifest). If the definition or the tools change after the registration, the unblinding is "
+            "refused until the plan is registered again.", "",
+            "The hold-out data is unblinded only on a registration " + ("this machine's record of approvals holds." if local_declared(factory)
+                                                                         else "the platform confirms when asked at the unblinding."), "",
             "Models its agents declare (declared, not proven): " + "; ".join(f"{k} {m['model']} under {m['harness']}" for k, m in sorted(d["definition"]["models"].items())) + ".",
             "Models the log records so far: " + ("; ".join(f"{k} {', '.join(m)}" for k, m in sorted(d["models_recorded"].items())) or "no agent has written to it") + ".", "",
-            "The knowledge base (this repository's own, read in place; its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']}, commit {str(b['commit'] or 'none')[:12]}, files sha256 "
-                                                                        f"{str(b['sha256'] or 'absent')[:16]})" for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",
+            "The knowledge base (this repository's own, read in place; its checksum is recorded): " + ("; ".join(f"{b['name']} ({b['source']})"
+                                                                        for b in d["definition"].get("knowledge") or []) or "none declared") + ".", "",
             "## Open notes", ""] + ([f"- {n}" for n in notes] or ["None."])
     out += ["", "## The exploration that led here, and what its reviewer said", ""]
     for line in d.get("so_whats") or []:
-        out += [f"**The exploration and the person's so what, asked now.** {line}", ""]
+        out += [f"**The exploration, and the answer to \"is it worth testing?\", asked now.** {line}", ""]
     if came["how_it_was_found"] or came["review_of_the_lead"]:
         out += ["How many things were tried: " + str(came["how_it_was_found"] or "the request does not say."), "",
-                "The review of the lead: " + str(came["review_of_the_lead"] or "the request does not say."), "",
-                "A person's so what on the lead (is it worth confirming?): " + str(came["so_what"] or "the request does not say; ask before you approve."), ""]
+                "The review of the preliminary result: " + str(came["review_of_the_lead"] or "the request does not say."), "",
+                "A person's answer on the preliminary result (is it worth testing?): " + str(came["so_what"] or "the request does not say; ask before you approve."), ""]
     elif d.get("so_whats"):
         out += ["This study's request carries no hand-over from that exploration: read its log for how many things were tried before it.", ""]
     else:
         out += ["This study's request carries no hand-over from an exploration, and no exploration in the workspace set aside its proposal "
                 "or explored the data it binds, so nothing is known here about what was tried before it.", ""]
-    out += ["Reviews recorded in this study's own log so far: " + ("; ".join(f"{e['actor']} {e['data']['verdict']}" for e in reviews) or "none (a study is reviewed after its opening)") + ".", "",
-            "## Everything the lock prints", "", "```"] + got["lines"] + ["```"]
+    out += ["Reviews recorded in this study's own log so far: " + ("; ".join(f"{e['actor']} {e['data']['verdict']}" for e in reviews) or "none (a study is reviewed after its unblinding)") + ".", "",
+            "## The record: everything the registration binds, with checksums", "", "```"] + got["lines"] + ["```"]
     return out
 
 
@@ -1130,29 +1148,29 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
             if fresh else "a blind test case the tool makes" if is_system_trial(plan) else "the data the plan holds out")
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local="lock" if local else False,
-        title=f"Lock request: {plan['study']}",
-        deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
-                  + ("Locked, its fresh data opens once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
+        title=f"Request to register the plan: {plan['study']}",
+        deciding=(working_headline(study, plan) + f"Whether to register the plan of {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
+                  + ("Registered, its hold-out data is unblinded once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
                      if headline_of(plan) else
-                     f"Locked, its fresh data ({what}) opens once, "
+                     f"Registered, its hold-out data ({what}) is unblinded once, "
                      + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
                         "judged by fixed rules."))),
         alert=criteria_alert(ev), model_knows=plan.get("model_may_already_know") or "",
         recommend=recommend, why=why,
-        leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
-                           + "the fresh data opens once when it arrives, and you are told the "
+        leads_to={"merge": ("Registered here, in a record the agent cannot write; " if local else "Registered; ")
+                           + "the hold-out data is unblinded when available; you are told the "
                            + ("estimate and its interval." if is_estimate(plan) else "result."),
-                  "change": "Nothing is locked; the agent changes the plan and asks again.",
-                  "close": "Nothing is locked; the fresh data stays unopened."},
-        wrong="A weak plan locked spends the fresh data, which opens once; holding back a sound one costs only time.",
+                  "change": "Nothing is registered; the agent changes the plan and asks again.",
+                  "close": "Nothing is registered; the hold-out data stays unopened."},
+        wrong="A weak plan registered uses up the hold-out data; holding back a sound one costs only time.",
         asked=list(asked) + came["told"], figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
-        verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
-                 "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),
-        tried=(f"{len(runs)} runs of the plan's tests and rehearsals, {sum(1 for e in runs if e['data']['exit'] != 0)} of them failed. "
+        verdict=(f"Of the preliminary result this study comes from: {reviewed}" if reviewed else
+                 "No reviewer has read this plan: a study is reviewed after its unblinding, and the preliminary result it came from, if any, before it."),
+        tried=(f"{len(runs)} runs of the plan's simulation check, working-data test and dry runs, {sum(1 for e in runs if e['data']['exit'] != 0)} of them failed. "
                + (f"Before it, the exploration: {came['how_it_was_found']}" if came.get("how_it_was_found") else "")),
-        depends_on=(f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the fresh data, {what}; the factory's definition, version "
-                    f"{d['definition']['version']}, and its tools, which must not change before the opening."),
-        record=[("The analysis plan", "../analysis-plan.yaml"), ("What the lock binds, by checksum", "manifest.json"),
+        depends_on=(f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the hold-out data, {what}; the factory's definition, version "
+                    f"{d['definition']['version']}, and its tools, which must not change before the unblinding."),
+        record=[("The analysis plan", "../analysis-plan.yaml"), ("What the registration binds, by checksum", "manifest.json"),
                 ("The study log", "../study-log.jsonl")] + ([("The request", f"../{d['request']['file']}")] if d.get("request") else []))
 
 
@@ -1167,7 +1185,7 @@ def working_headline(study: Study, plan: dict) -> str:
         receipt = None
     hv = headline_values(plan, receipt)
     return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
-            "The working data's receipt gives no estimate with its interval. ")
+            "The working data's output record gives no estimate with its interval. ")
 
 
 def cmd_request_lock(study: Study, a) -> None:
@@ -1188,7 +1206,7 @@ def cmd_request_lock(study: Study, a) -> None:
     study.append(a.by, "lock.requested", {"manifest_sha": msha, "summary_sha": ssha, "plan_sha": manifest["plan_sha"],
                                           "held_out_sha": manifest["held_out"]["sha"]})
     print(f"lock request written: {study.d.name}/lock-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is "
-          "locked. " + ("The person reads it and makes the lock on this machine" if local_declared(factory) else
+          "registered. " + ("The person reads it and registers the plan on this machine" if local_declared(factory) else
                         "Commit the study, open a pull request against the protected branch, and have it approved and merged by the "
                         "people the definition names; the merge is the lock"))
     for line in request_commands(study, "lock", manifest.get("protected_branch"), getattr(a, "factory", None)):
@@ -1220,18 +1238,19 @@ def cmd_lock(study: Study, a) -> None:
         e = record_local_act(study, a, "lock.recorded", {**got["data"], "evidence": None,
                                                           "lock_request": {"manifest_sha": sha_file(study.d / "lock-request" / "manifest.json")}},
                              factory, local_random_value(study, got["plan"]))
-        print(f"The lock: plan and code locked on this machine (local mode). Log fingerprint {e['seq']}:{e['hash']}")
+        print("The plan is registered: the plan and its code are fixed on this machine, and the hold-out data can now be unblinded once.")
         return
     need_person(a, "the lock")
     refuse_typed_act(a, "lock", factory)
     got = lock_evidence(study, a)
     for line in got["lines"]:
         print(line)
-    print("THIS IS A PRACTICE LOCK, typed at a command line: no pull request, no approval the platform recorded. The study says so "
+    print("THIS IS A PRACTICE REGISTRATION (a practice lock), typed at a command line: no pull request, no approval the platform recorded. The study says so "
           "in its status, on its scorecard and in its finding, and it cannot close as a signed finding")
     e = study.append(a.by, "lock.recorded", {**got["data"], "evidence": a.evidence, "route": PRACTICE})
-    print("The lock: plan and code locked (practice)" + (" (AFTER an opening: this study is now exploratory)" if got["data"]["after_opening"] else ""))
-    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+    print("The plan is registered (practice: the lock)" + (" (AFTER an unblinding: this study is now exploratory)" if got["data"]["after_opening"] else ""))
+    for line in common.post_this(f"{e['seq']}:{e['hash']}", "Post this log fingerprint where the workspace cannot rewrite it:"):
+        print(line)
 
 
 def request_problems(study: Study, act: str, factory: Path, merged: dict | None = None) -> list:
@@ -1302,12 +1321,12 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
             raise Refused(f"the merged void request names opening {manifest.get('n')}, and the opening that can be voided is {n}")
         e = study.append(a.by, "opening.voided", {"test": manifest["test"], "n": n, "reason": manifest.get("reason"), "evidence": rec["url"],
                                                   "route": PULL_REQUEST, "merge": merge})
-        print(f"opening {n} of {manifest['test']} voided: a merge found with git, {rec['merge_commit'][:12]} on `{branch}`, recorded for pull "
+        print(f"Unblinding {n} of {manifest['test']} voided: a merge found with git, {rec['merge_commit'][:12]} on `{branch}`, recorded for pull "
               f"request {rec['pull_request']}. {handed}; a new opening waits until it is verified")
     elif act == "lock":
         got = lock_evidence(study, a)
         e = study.append(a.by, "lock.recorded", {**got["data"], "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge})
-        print(f"The lock: a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
+        print(f"The registration of the plan (the lock): a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
               f"{rec['pull_request']}. {handed}")
     else:
         rep = check_log(study, getattr(a, "anchor", None) or manifest.get("anchors"))
@@ -1320,10 +1339,11 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
         e = study.append(a.by, "signature.recorded", {"decision": decision, "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge,
                                                       "status_at_decision": rep["status"], "comment": getattr(a, "comment", None),
                                                       "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None})
-        print(f"the steward's signature: {decision}, a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), "
+        print(f"The sign-off: {decision}, a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), "
               f"recorded for pull request {rec['pull_request']}. {handed}"
               + ("; until then the study is awaiting verification, not signed" if decision == "signed" else ""))
-    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+    for line in common.post_this(f"{e['seq']}:{e['hash']}", "Post this log fingerprint where the workspace cannot rewrite it:"):
+        print(line)
 
 
 def harness_of(name: str) -> tuple:
@@ -1801,31 +1821,31 @@ def opening_report(study: Study, test: str) -> list:
     if not fin:
         raise Refused(f"no {test} opening has finished")
     d = fin[-1]["data"]
-    outcomes = ", ".join(f"{r} {o}" for r, o in sorted((d.get("outcomes") or {}).items())) or "no rule could be judged"
+    outcomes = common.outcomes_in_words(dict(sorted((d.get("outcomes") or {}).items()))) if d.get("outcomes") else "no rule could be judged"
     if is_estimate(plan):
         outcomes = estimates_in_words(d.get("estimates") or {}) or "no estimate was reported"
     ran = d.get("exit") == 0
     failed = d.get("fetch_exit") not in (0, None)
     figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
     lines = common.layered_summary(
-        title=f"What came out: {plan['study']}, opening {d.get('n')} of {test}",
-        deciding=("Nothing yet. The fresh data was opened once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
-                                                                     if is_estimate(plan) else f"; under the locked rules: {words_of(outcomes, 10)}") if ran else
-                  "; the fetch failed, and nothing was read." if failed else "; the locked analysis did not finish.")
-                  + " You decide at the signature."),
+        title=f"What came out: {plan['study']}, unblinding {d.get('n')} of {test}",
+        deciding=("Nothing yet. The hold-out data was unblinded once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
+                                                                     if is_estimate(plan) else f"; under the registered rules: {words_of(outcomes, 10)}") if ran else
+                  "; the fetch failed, and nothing was read." if failed else "; the registered analysis did not finish.")
+                  + " You decide at the sign-off."),
         recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
-        leads_to={"merge": "The finding is written and reviewed, then the steward is asked to sign.",
-                  "change": "A failed fetch that left nothing can be voided, by a pull request you approve.",
-                  "close": "The study closes on what the opening gave."},
+        leads_to={"merge": "The finding is written and reviewed, then the scientist who signs off is asked to sign off.",
+                  "change": "A failed fetch that left nothing can be tried once more, on a request you approve.",
+                  "close": "The study closes on what the unblinding gave."},
         wrong=("Nothing can be undone here: the estimate is final for this data." if is_estimate(plan) else
                "Nothing can be undone here: the outcome is final for this data, and inconclusive is a result."),
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
-        tried=f"One opening of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
-        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the receipt `{d.get('receipt')}`.",
-        record=[("The receipt", f"../{d.get('receipt')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
-    return lines + [f"Opening {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}, receipt sha256 "
-                    f"{d.get('receipt_sha')}, data sha256 {d.get('data_sha')}. Outcomes: {outcomes}."]
+        tried=f"One unblinding of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
+        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the output record `{d.get('receipt')}`.",
+        record=[("The output record", f"../{d.get('receipt')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
+    return lines + [f"Unblinding {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}. Outcomes: {outcomes}. "
+                    "The output record's and the data's checksums are in the study log."]
 
 
 def cmd_opening_report(study: Study, a) -> None:
@@ -1871,13 +1891,18 @@ def cmd_open_held_out(study: Study, a) -> None:
         raise Refused(f"the data fetched is not the release after {rel['cut_off']} that the plan needs: " + "; ".join(release["refused"])
                       + f". The locked analysis was not run. The opening is used up, because the fetched data is in the workspace; this "
                       f"is in the study log ({e['seq']}:{e['hash']})")
-    print(f"held-out data opened ({a.test}, opening {n}); " + (f"the estimate registered in advance: {estimates_in_words(estimates) or 'none'}"
-                                                                 if is_estimate(plan) else f"outcomes {outcomes}")
-          + (f" (the method declined: {declined})" if declined else "")
-          + (f". The release after {rel['cut_off']}: {release['first']} to {release['last']}, sha256 {release['sha256']}" if release else ""))
+    # what a person reads (definition 0.48.0): the outcome in words, never a dictionary; the release by its dates, its checksum in the log
+    print(f"Unblinded: the hold-out data ({a.test}) was opened once (unblinding {n}). "
+          + (f"The estimate registered in advance: {estimates_in_words(estimates) or 'none'}." if is_estimate(plan) else
+             f"Outcome under the registered rules: {common.outcomes_in_words(outcomes)}.")
+          + (f" The method declined: {declined}." if declined else "")
+          + (f" The release after {rel['cut_off']}: {release['first']} to {release['last']}." if release else ""))
     if prior:
-        print(f"this data was already opened by {[x['dir'] for x in prior]}: this study is exploratory")
-    print(f"post this log fingerprint where the workspace cannot rewrite it: {e['seq']}:{e['hash']}")
+        print("This data was already opened by " + ", ".join(str(x["dir"]) for x in prior) + ", so this study is exploratory.")
+    if not local_declared(getattr(a, "factory", None)):
+        for line in common.post_this(f"{e['seq']}:{e['hash']}", "Post this log fingerprint on the study's tracking issue, where the "
+                                                                 "workspace cannot rewrite it:"):
+            print(line)
 
 
 def voidable(study: Study, test) -> tuple:
@@ -1934,7 +1959,7 @@ def cmd_void_unread(study: Study, a) -> None:
                           + "; ".join(problems[:4]) + ". Nothing was recorded")
         _plan, _ev, n = voidable(study, a.test)
         record_local_act(study, a, "opening.voided", {"test": a.test, "n": n, "reason": a.reason, "evidence": None}, factory)
-        print(f"{a.test}: opening {n} voided on this machine (local mode)")
+        print(f"Unblinding {n} of {a.test} voided on this machine: the fetch read nothing, and it may be tried once more.")
         return
     need_person(a, "voiding an opening")
     lock = study.last("lock.recorded")
@@ -1942,7 +1967,7 @@ def cmd_void_unread(study: Study, a) -> None:
         raise Refused(VOID_ROUTE)
     _plan, _ev, n = voidable(study, a.test)
     study.append(a.by, "opening.voided", {"test": a.test, "n": n, "reason": a.reason, "evidence": a.evidence, "route": PRACTICE})
-    print(f"{a.test}: opening {n} voided ({a.reason}) (practice: typed at a command line)")
+    print(f"Unblinding {n} of {a.test} voided ({a.reason}) (practice: typed at a command line)")
 
 
 def void_manifest(study: Study, test, n, reason) -> dict:
@@ -1980,20 +2005,20 @@ def void_request_problems(study: Study, merged: dict | None = None) -> list:
 def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend: str, why: str, asked: list, ev: list, local: bool = False) -> list:
     fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n][-1]
     return common.layered_summary(local="void" if local else False,
-        title=f"Void request: {plan['study']}, opening {n} of {test}",
-        deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
-                  "wrote nothing, so no fresh data was read. Voided, it may be tried once more."),
+        title=f"Request to retry a failed unblinding: {plan['study']}, unblinding {n} of {test}",
+        deciding=(f"Whether to let unblinding {n} of {test} in {plan['study']} be tried once more. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
+                  "wrote nothing, so no hold-out data was read."),
         recommend=recommend, why=why,
-        leads_to={"merge": ("Voided on this machine" if local else f"Voided, {common.approved_phrase(one_scientist(study))}")
-                           + "; then the opening is tried once more.",
-                  "change": "Nothing is voided; the agent looks into the failure and asks again.",
-                  "close": "Nothing is voided; the opening stays used up."},
-        wrong="If the fetch read data the tool cannot see, the same fresh data opens twice. Not voiding a clean failure loses it.",
+        leads_to={"merge": ("Recorded on this machine" if local else f"Recorded, {common.approved_phrase(one_scientist(study))}")
+                           + "; then the unblinding is tried once more.",
+                  "change": "Nothing is recorded; the agent looks into the failure and asks again.",
+                  "close": "Nothing is recorded; the unblinding stays used up."},
+        wrong="If the fetch read data the tool cannot see, the same hold-out data is unblinded twice. Refusing a clean failure loses it.",
         asked=asked, verdict="No reviewer reads a void: the tool's checks are below.",
-        tried=f"Opening {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
-        depends_on=("The study's files as the opening's record shows them: no held-out data, no receipt and nothing new or changed during "
+        tried=f"Unblinding {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
+        depends_on=("The study's files as the unblinding's record shows them: no hold-out data, no output record and nothing new or changed during "
                     "the fetch. A fetch that wrote outside the study is not seen."),
-        record=[("The study log", "../study-log.jsonl"), ("What the void binds, by checksum" if local else "What merging binds, by checksum", "manifest.json"),
+        record=[("The study log", "../study-log.jsonl"), ("What the retry binds, by checksum" if local else "What merging binds, by checksum", "manifest.json"),
                 ("The analysis plan", "../analysis-plan.yaml")])
 
 
@@ -2013,12 +2038,13 @@ def cmd_request_void(study: Study, a) -> None:
                     protected_branch=rules.get("protected_branch"), repository=rules.get("repository"),
                     recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
     local = local_declared(getattr(a, "factory", None))
-    details = ["This is a request to void an opening of held-out data. Nothing is voided by this file: the void is a person's act, "
+    details = ["This is a request to retry an unblinding of hold-out data whose fetch failed (the factory's void). Nothing is recorded "
+               "by this file: the retry is a person's act, "
                + ("made on this machine with `uv run tools/sf.py retry-opening`, in a terminal of their own." if local else
                   "approving and merging the pull request that carries this folder on the protected branch."), "",
-               "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
-               "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
-               "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
+               "## What the tool checked", "", f"- unblinding {n} of {a.test} finished, and its fetch failed",
+               "- no hold-out data, output record or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
+               "## The record: the unblinding, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
     msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest, a.by)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
@@ -2106,7 +2132,7 @@ PLAIN_ACTS = {"approve": "lock", "sign": "signature", "retry-opening": VOID_ACT}
 PLAIN_COMMAND = {act: f"uv run tools/sf.py {name}" for name, act in PLAIN_ACTS.items()}
 PLAIN_ASKED = {"lock": ("lock.requested", "lock.recorded"), "signature": ("signature.requested", "signature.recorded"),
                VOID_ACT: ("void.requested", "opening.voided")}
-PLAIN_WHAT = {"lock": "the lock", "signature": "the signature", VOID_ACT: "the void of a failed opening"}
+PLAIN_WHAT = {"lock": "registering the plan", "signature": "the sign-off", VOID_ACT: "the retry of a failed unblinding"}  # in the scientist's words (0.48.0)
 NO_TERMINAL = ("this command asks you on your terminal, and there is none here (an agent's shell has none): run it yourself in a "
                "terminal of your own, in the repository, outside the agent's session. Nothing was recorded")
 
@@ -2188,8 +2214,8 @@ def ledger_writable(study, factory) -> None:
             os.close(fd)
             os.unlink(probe)
     except OSError as err:
-        raise Refused(f"the acts ledger cannot be written here ({path}: {err.strerror}): this command is running inside the agent's "
-                      "sandbox, which may read the ledger and never write it. Run it in a terminal of your own, outside the agent's "
+        raise Refused(f"this machine's record of approvals cannot be written here ({err.strerror}): this command is running inside the "
+                      "agent's sandbox, which may read it and never write it. Run it in a terminal of your own, outside the agent's "
                       "session. Nothing was recorded")
 
 
@@ -2205,7 +2231,7 @@ def cmd_plain_act(a) -> None:
     if getattr(a, "study", None) and waiting_[0].d not in [s.d for s in plain_waiting(waiting_[0].d.parent.parent, act)]:
         raise Refused(f"{waiting_[0].d.name} has no request for {PLAIN_WHAT[act]} waiting. Nothing was recorded")
     if not waiting_:
-        print(f"Nothing waits for {PLAIN_WHAT[act]} here: no study under {top / 'studies'} has a request for it that is not yet made. "
+        print(f"Nothing waits for {PLAIN_WHAT[act]} here: no study in this repository has a request for it that is not yet made. "
               "The agent writes the request first. Nothing was recorded")
         return
     ledger_writable(waiting_[0], factory)
@@ -2234,11 +2260,11 @@ def cmd_plain_act(a) -> None:
     Study.check_actor(by)
     print(common.thirty_seconds((folder / "EVIDENCE.md").read_text()))
     print("")
-    print(f"The whole request, with its figures: {folder.relative_to(top) if folder.is_relative_to(top) else folder}/EVIDENCE.md")
-    print(f"You act as {by} (from {source}).")
+    print(f"The whole request, with its figures, is in {folder.relative_to(top) if folder.is_relative_to(top) else folder}/EVIDENCE.md.")
+    print(f"You act as {by.partition(':')[2]} (from {source}).")
     decision = asked.get("decision")
-    question = {"lock": "Approve? [y/N] ", VOID_ACT: "Void the failed opening, so it may be tried once more? [y/N] ",
-                "signature": "Sign? [y/N] " if decision == "signed" else "Record that you decline to sign? [y/N] "}[act]
+    question = {"lock": "Approve? [y/N] ", VOID_ACT: "Approve the retry of the unblinding whose fetch failed? [y/N] ",
+                "signature": "Sign off? [y/N] " if decision == "signed" else "Record that you decline to sign off? [y/N] "}[act]
     if ask_the_person(question).lower() not in ("y", "yes"):
         print("Nothing was recorded")
         return
