@@ -107,6 +107,8 @@ QUEUE = "knowledge-queue"
 NOT_RECHECKED = "not re-checked now"
 SAYS = ("Read from the workspace's own files and logs; nothing here is written or decided. A standing is GitHub's answer only "
         "when it was asked now, with a token; otherwise it is what git here shows, and an earlier answer in the log is " + NOT_RECHECKED + ".")
+LOCAL_SAYS = ("Read from the workspace's own files and logs; nothing here is written or decided. In local mode each act's standing is "
+              "read from this machine's acts ledger.")
 
 
 def token_present() -> bool:
@@ -174,6 +176,8 @@ class Ctx:
             acts = {}
         self.routes = {k: (v or {}).get("route") for k, v in acts.items()}
         self.branch = (acts.get("lock") or {}).get("protected_branch") or "main"
+        self.local = sf.local_declared(factory)  # local mode: the acts are short commands the person runs on this machine
+        self.token = "" if self.local else "GH_TOKEN=YOUR-READ-TOKEN "  # local mode asks no platform, so no token
 
     def rel(self, p: Path) -> str:
         try:
@@ -270,7 +274,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
                                 "machine, in a terminal of their own", asked["at"], "people",
                                 f"read {rel}/{act}-request/EVIDENCE.md and look at each figure yourself; then run the command in your own "
                                 "terminal, outside the agent's session (it refuses inside the agent's sandbox, which cannot write the ledger)",
-                                command=f"{c.tool('sf.py')} {act} {S} --by human:YOUR-ID --local" + (" --decision signed" if act == "signature" else ""),
+                                command=f"{c.tool('sf.py')} {'approve' if act == 'lock' else 'sign'}",
                                 summary=request_summary(study.d / f"{act}-request")))
                 continue
             out.append(item(f"{act}-request-not-merged", f"the {act}: {who} read the request, approve and merge its pull request into "
@@ -306,8 +310,8 @@ def study_items(c: Ctx, d: Path) -> tuple:
                             + (f"{left} of {n} {rel_['cadence']} period(s) the plan needs have not ended" if n else
                                f"the plan needs data to {end}, and the release declares no cadence"),
                             lock["at"], "a data release", f"nothing until {due + dt.timedelta(days=1)} at the earliest; then the coordinating "
-                            "agent opens the fresh data once, with a read token",
-                            command=f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('sf.py')} open-held-out {S} --by agent:coordinating --model MODEL",
+                            "agent opens the fresh data once" + ("" if c.local else ", with a read token"),
+                            command=f"{c.token}{c.tool('sf.py')} open-held-out {S} --by agent:coordinating --model MODEL",
                             cut_off=rel_["cut_off"], cadence=rel_.get("cadence"), periods_needed=n, periods_not_ended=left,
                             first_day=str(first), last_day=str(end), expected_on=rel_.get("expected_on"), status=said))
         # what the lock bound is no longer what is here
@@ -324,7 +328,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
             do = ("this study was carried on its old definition when the factory was updated: open it from a checkout of commit "
                   f"{carried.get('commit_before_update')}, where the definition it was locked to stands" if carried and carried.get("commit_before_update") else
                   "the opening is refused until what the lock bound is back: check out the commit the lock was made on and open from there, "
-                  "or write a new lock request, which people approve as a new pull request")
+                  "or write a new lock request, which " + ("the person approves again on this machine" if c.local else "people approve as a new pull request"))
             out.append(item("opening-blocked", "the fresh data cannot be opened: what the lock bound is not what is here", lock["at"], "people",
                             do, command=(f"git worktree add ../{d.name}-as-locked {carried['commit_before_update']}" if carried and carried.get("commit_before_update")
                                          else f"{c.tool('sf.py')} request-lock {S} --by agent:coordinating --model MODEL --recommend merge --why \"WHY\""), reasons=blocked))
@@ -353,6 +357,12 @@ def study_items(c: Ctx, d: Path) -> tuple:
         if isinstance(fd_.get("fetch_exit"), int) and fd_["fetch_exit"] != 0:
             voidable = not fd_.get("data_sha") and fd_.get("exit") is None and fd_.get("fetch_wrote") == []
             asked_void = last("void.requested")
+            if voidable and asked_void and asked_void["seq"] > fin["seq"] and c.local:
+                out.append(item("void-request-not-merged", f"the void of opening {fd_['n']} ({fd_['test']}): a person reads the request and, if "
+                                "it is theirs, makes the void on this machine, in a terminal of their own", asked_void["at"], "people",
+                                f"read {rel}/void-request/EVIDENCE.md, then run the command in your own terminal, outside the agent's session",
+                                command=f"{c.tool('sf.py')} retry-opening", summary=request_summary(study.d / "void-request")))
+                continue
             if voidable and asked_void and asked_void["seq"] > fin["seq"]:
                 out.append(item("void-request-not-merged", f"the void of opening {fd_['n']} ({fd_['test']}): a person reads the request, approves "
                                 f"and merges its pull request into `{c.branch}`", asked_void["at"], "people",
@@ -361,8 +371,9 @@ def study_items(c: Ctx, d: Path) -> tuple:
                 continue
             out.append(item("opening-fetch-failed", f"the fetch of opening {fd_['n']} ({fd_['test']}) failed (exit {fd_['fetch_exit']})", fin["at"],
                             "agent:coordinating" if voidable else "people",
-                            ("the coordinating agent writes a void request, and a person approves and merges its pull request; then the opening is "
-                             "tried once more" if voidable else
+                            ("the coordinating agent writes a void request, and a person " + ("makes the void on this machine (`sf.py retry-opening`)"
+                                                                                             if c.local else "approves and merges its pull request")
+                             + "; then the opening is tried once more" if voidable else
                              "it wrote files during the fetch, so it is used up and cannot be voided; the steward decides what the study records"),
                             command=(f"{c.tool('sf.py')} request-void {S} --test {fd_['test']} --by agent:coordinating --model MODEL --reason \"WHAT FAILED\" "
                                      "--recommend merge --why \"WHY\"" if voidable else None), voidable=voidable))
@@ -468,6 +479,7 @@ def draft_items(c: Ctx, q: Path) -> list:
 # ---------------------------------------------------------------- all of it
 def waiting(workspaces: list, factory: Path) -> dict:
     asked_now = token_present()
+    local = sf.local_declared(factory)
     groups, issues = [], []
     repo = None
     for ws in workspaces:
@@ -504,12 +516,14 @@ def waiting(workspaces: list, factory: Path) -> dict:
             by[i["what"]] = by.get(i["what"], 0) + 1
     order = ("workspace", "kind", "id", "path", "stage", "outcome", "tracking_issue", "items")
     return {"schema": SCHEMA, "asked_at": sf.now(),
-            "standings": {"asked_now": asked_now, "words": ("asked of GitHub now, with the token in the environment" if asked_now else
+            "standings": {"asked_now": asked_now and not local, "words": (
+                "read now from this machine's acts ledger (local mode asks no platform)" if local else
+                "asked of GitHub now, with the token in the environment" if asked_now else
                                                             "not re-checked now: no token in the environment (GH_TOKEN, GITHUB_TOKEN or "
                                                             "SF_PLATFORM_TOKEN), so a merged act stands at what git here shows")},
             "workspaces": [str(Path(w).resolve()) for w in workspaces], "repository": repo,
             "groups": [{k: g.get(k) for k in order} for g in groups], "tracking_issues": issues,
-            "counts": {"groups": len(groups), "items": sum(by.values()), "by_what": dict(sorted(by.items()))}, "says": SAYS}
+            "counts": {"groups": len(groups), "items": sum(by.values()), "by_what": dict(sorted(by.items()))}, "says": LOCAL_SAYS if local else SAYS}
 
 
 def in_words(w: dict) -> str:
@@ -534,7 +548,7 @@ def in_words(w: dict) -> str:
             if i.get("standing"):
                 lines.append(f"  Standing: {i['standing']}.")
         lines.append("")
-    lines.append(SAYS)
+    lines.append(w.get("says") or SAYS)
     return "\n".join(lines) + "\n"
 
 

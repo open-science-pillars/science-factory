@@ -322,6 +322,8 @@ def knowledge_bases(factory) -> list:
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LOCAL_RECOMMENDATIONS = {"merge": "make it in your terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
+# local mode, by act: what the person's one short command does (definition 0.47.0)
+LOCAL_ACT_WORDS = {"lock": "approve it", "signature": "sign it", "decline": "record that you decline", "void": "void it"}
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
@@ -374,7 +376,8 @@ def layered_summary(*, title: str, deciding: str, recommend: str, why: str, lead
     value, when and why. `model_knows`, when given, is the plan's one sentence on what the model may already know of the data and
     the question from its training, shown there too, above the thirty seconds."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
-    words = LOCAL_RECOMMENDATIONS if local else RECOMMENDATIONS  # local mode: the act is one command the person runs outside the agent's sandbox
+    words = RECOMMENDATIONS if not local else {**LOCAL_RECOMMENDATIONS, **({"merge": LOCAL_ACT_WORDS[local]} if local in LOCAL_ACT_WORDS else {})}
+    # local mode: the act is one command the person runs outside the agent's sandbox; `local` may name the act
     out = [f"# {title}", ""]
     out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the thirty seconds: a criterion changed after the tests ran
     out += [f"**What the model may already know.** {' '.join(str(model_knows).split())}", ""] if str(model_knows or "").strip() else []

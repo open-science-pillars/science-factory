@@ -3869,3 +3869,46 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
 
 
 ROUND_D = (_selftest_plain_acts,)
+
+
+def _selftest_local_words(tmp: Path, check) -> None:
+    """Definition 0.47.0: in local mode nothing a person reads speaks of pull requests, merges or tokens, and the log check does not
+    call a local act practice."""
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    person = "human:throwaway-placeholder"
+    saved = Study.default_route
+    Study.default_route = None
+    github = re.compile(r"pull request|merg|GH_TOKEN|token|protected branch", re.I)
+    try:
+        study = _fresh(ws / "studies", "WORDS-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["signature"]
+        lock_top_ = common.five_minutes((study.d / "lock-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the lock request a person reads first speaks of no pull request, merge or token in local mode",
+              not github.search(lock_top_) and "**Approve it**" in lock_top_)
+        cmd_lock(study, A(by=person, local=True, factory=str(lf)))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "w-finding.md"), factory=str(lf)))
+        (tmp / "w-ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "w-ok.md")))
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["signature"]
+        check("0.47 local words: before the signature, status in local mode says the request waits for the person's `sf.py sign`, not a pull request",
+              isinstance(waits, str) and "pull request" not in waits and "sf.py sign" in waits)
+        sig_top = common.five_minutes((study.d / "signature-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the signature request a person reads first speaks of no pull request, merge or token in local mode",
+              not github.search(sig_top))
+        rep = check_log(study, factory=lf)
+        lock_remarks = [r for r in rep["remarks"] if "lock.recorded" in r]
+        check("0.47 local words: the log check does not call a local lock practice; it says it was made on this machine",
+              not any("practice" in r for r in rep["remarks"]) and lock_remarks and "on this machine" in lock_remarks[0])
+    finally:
+        Study.default_route = saved
+
+
+ROUND_D += (_selftest_local_words,)

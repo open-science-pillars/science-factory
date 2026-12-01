@@ -995,9 +995,12 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     reviews = [e for e in ev if e["kind"] == "review.verdict"]
     out = [f"# Lock request: {plan['study']}", "",
            "This is a request to lock a study's plan and code together, so that its held-out data can be opened once. Nothing is "
-           "locked by this file. The lock is a person's act: approving and merging the pull request that carries this folder, on the "
-           "protected branch. Read what follows before you approve; the checksums are in `manifest.json` beside this file, and the "
-           "required check on the pull request says whether they still match the files.", "",
+           "locked by this file. The lock is a person's act: "
+           + ("`uv run tools/sf.py approve`, run on this machine in a terminal of their own, which checks that the checksums in "
+              "`manifest.json` beside this file still match the files. Read what follows before you approve." if local_declared(factory) else
+              "approving and merging the pull request that carries this folder, on the protected branch. Read what follows before you "
+              "approve; the checksums are in `manifest.json` beside this file, and the required check on the pull request says whether "
+              "they still match the files."), "",
            "## The question", "", str(plan["question"]).strip(), ""]
     if started and " ".join(str(started["data"].get("question")).split()) != " ".join(str(plan["question"]).split()):
         out += ["As the study was started, the question read: " + str(started["data"].get("question")), ""]
@@ -1126,7 +1129,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     what = (f"the release after {rel['cut_off']}" if rel else words_of(fresh["proposal"].get("kind_in_words"), 6).rstrip(".")
             if fresh else "a blind test case the tool makes" if is_system_trial(plan) else "the data the plan holds out")
     reviewed = came.get("review_of_the_lead") or ""
-    return common.layered_summary(local=local, 
+    return common.layered_summary(local="lock" if local else False,
         title=f"Lock request: {plan['study']}",
         deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
                   + ("Locked, its fresh data opens once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
@@ -1976,7 +1979,7 @@ def void_request_problems(study: Study, merged: dict | None = None) -> list:
 
 def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend: str, why: str, asked: list, ev: list, local: bool = False) -> list:
     fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n][-1]
-    return common.layered_summary(local=local, 
+    return common.layered_summary(local="void" if local else False,
         title=f"Void request: {plan['study']}, opening {n} of {test}",
         deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
                   "wrote nothing, so no fresh data was read. Voided, it may be tried once more."),
@@ -1990,7 +1993,8 @@ def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend
         tried=f"Opening {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
         depends_on=("The study's files as the opening's record shows them: no held-out data, no receipt and nothing new or changed during "
                     "the fetch. A fetch that wrote outside the study is not seen."),
-        record=[("The study log", "../study-log.jsonl"), ("What merging binds, by checksum", "manifest.json"), ("The analysis plan", "../analysis-plan.yaml")])
+        record=[("The study log", "../study-log.jsonl"), ("What the void binds, by checksum" if local else "What merging binds, by checksum", "manifest.json"),
+                ("The analysis plan", "../analysis-plan.yaml")])
 
 
 def cmd_request_void(study: Study, a) -> None:
