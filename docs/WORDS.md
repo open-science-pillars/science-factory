@@ -94,6 +94,8 @@ The factory speaks two vocabularies. What a scientist reads (the requests, refus
 | **record of what has been unblinded**: a later study of the same subject and window is exploratory | `studies/openings.jsonl` |
 | **note**: something missing or wrong, raised with evidence; never deleted | note (`note.raised`, `note.resolved`) |
 | **who did what**: each kind of work and who did it, from the logs | contribution statement (`sf.py contribution`) |
+| **the result, on one screen**: a study's estimate with its interval, how it stands and the caveats that change the conclusion, the numbers from the output record; the top of a preliminary result too | the result page: `RESULT.md`, `sf.py result`, `result.written`; settings `outputs.result_page` |
+| **notebook**, **paper draft**, **what was tried**: on request, outside the record; none changes the finding | `sf.py notebook` (`notebooks/`), `sf.py paper-draft` (`paper-drafts/`), `explore.py trail` |
 | **system trial**: a study of the factory itself, on a sealed blind case | system trial |
 
 ## Modes, the definition and measuring

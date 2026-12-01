@@ -170,6 +170,8 @@ The first reviewer approved, with tidies (the version change among them); the fa
 
 ## The sign-off
 
+*This run predates definition 0.49.0. A request to sign off now begins with the result page, `RESULT.md`: one phone screen with the estimate and its interval first, how it stands and the caveats that would change the conclusion (here the warm end and the version change).*
+
 **Claude:** The request to sign off is ready (`studies/STUDY-1/signature-request/EVIDENCE.md`). Its top:
 
 > **What you are deciding.** The unblinding's estimate is 0.2552 C per decade (95 percent interval -0.1329 to 0.6433); an estimate registered in advance, with no verdict. Whether to sign off the finding of STUDY-1 [...]
@@ -202,7 +204,7 @@ The fit note line is the tool's mistake. The finding's first line reads: "LOCAL:
 
 ## What you would do next
 
-**Claude:** If you want them: post the two checksums somewhere that keeps dates; start the curating agent for the two open notes; measure the version change (the 1970 to 2009 rate in the 2026 release beside the 2017 one) as a new study; and for a test that could decide, go where the real scientist pointed: the adjusted question, with El Nino, volcanic and solar series you supply, then months not yet published.
+**Claude:** If you want them: a notebook that reruns the registered number before your own variations, or a draft of the methods and results for a paper; post the two checksums somewhere that keeps dates; start the curating agent for the two open notes; measure the version change (the 1970 to 2009 rate in the 2026 release beside the 2017 one) as a new study; and for a test that could decide, go where the real scientist pointed: the adjusted question, with El Nino, volcanic and solar series you supply, then months not yet published.
 
 ## What changed since the first run
 

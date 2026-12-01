@@ -4368,6 +4368,9 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
           and "\\cite{klemes1986}" in tx and "[klemes1986]" in md)
     check("0.49 paper draft: the .tex is well formed by the tool's test, and the test finds a brace left open or an environment not closed",
           not tex_problems(tx) and tex_problems(tx.replace("\\end{document}", "")) and tex_problems(tx + "{"))
+    if shutil.which("tectonic") or shutil.which("pdflatex"):  # compiled only where TeX is installed; the runners of checks.yml have none
+        cmd_paper_draft(study, A(by="agent:analysis", no_compile=False))
+        check("0.49 paper draft: where TeX is installed the .tex compiles", (out / "draft.pdf").is_file())
     bare = _fresh(tmp / "studies", "STUDY-P2")
     _to_lock(bare, by="human:throwaway-placeholder")
     cmd_open_held_out(bare, A(test="held-out", by="agent:coordinating"))

@@ -562,6 +562,10 @@ def cmd_paper_draft(study: Study, a) -> None:
         if shutil.which(engine) and not getattr(a, "no_compile", False):
             argv = [engine, "draft.tex"] if engine == "tectonic" else [engine, "-interaction=nonstopmode", "-halt-on-error", "draft.tex"]
             done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+            if engine == "pdflatex" and done.returncode == 0 and shutil.which("bibtex") and "@misc" in (out / "references.bib").read_text():
+                subprocess.run(["bibtex", "draft"], cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                for _ in range(2):  # the references, then their numbers in the text
+                    done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
             built = f" {engine} compiled it: draft.pdf." if done.returncode == 0 else f" {engine} could not compile it (exit {done.returncode}); the .tex is well formed by the tool's test."
             break
     print(f"paper draft written: {out}/draft.md, draft.tex and references.bib, each stamped as a draft with its standing.{built} "

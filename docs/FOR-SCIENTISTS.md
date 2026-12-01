@@ -90,6 +90,13 @@ There is nothing to look up or copy. The command finds the request that waits, s
 
 After registration you wait. The hold-out data is unblinded once, when it has arrived; you are told what came out; the finding is written, reviewed by an agent that did none of the work, and comes to you as a request to sign off.
 
+## What you get at the end
+
+- **The result, on one screen.** `RESULT.md` in the study's folder: the estimate with its interval, the verdict (none for an estimate registered in advance), how it stands, one figure and the caveats that would change the conclusion, in about 250 words. The tool fills every number and figure from the output record; the agent writes only the plain words, and the review checks them with the finding. It is the first thing in the request to sign off, and it says how the sign-off stands once you decide. A preliminary result begins its page with the same screen.
+- **On request**: a notebook (marimo, `notebooks/` beside your studies; `marimo export ipynb` for Jupyter) that reruns the registered number first and stops if it differs, then a section headed "not registered" for your own variations; a table of what the exploring tried; and a paper draft of the methods and results (Markdown and LaTeX, `paper-drafts/`), citing only what the work read and stamped as a draft. None of them changes the finding.
+
+You tailor these in `factory/factory.yaml`, under `outputs`: the page's words, figures, caveats and sections of your own, and `paper_draft.after_sign_off: true` to have the draft written when you sign off. No setting can drop the number with its interval, the caveat that changes the conclusion, or the standing. Set them before registering the plan, which binds that file.
+
 ## How your decisions stand
 
 Working alone (`home.audience: one-scientist` in the definition, or a CODEOWNERS file naming only you), you read "approved by you" and "you told the agent", and Claude names no standing unless something does not check out. The record, a group's views and public findings keep how each decision stands, one of five:
