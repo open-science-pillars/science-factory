@@ -668,6 +668,16 @@ def attached_finding(ev: list):
     return found[-1] if found else None
 
 
+def local_fingerprints(ev: list) -> list:
+    """In local mode, the log fingerprints a signature is checked against, found by the tool: the last lock's (which the ledger
+    keeps by sequence and hash, so a log rewritten before it no longer matches the ledger) and each finished opening's that stands.
+    The committed log guards the rest, as `check-log` says."""
+    voids = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "opening.voided"}
+    locks = [e for e in ev if e["kind"] == "lock.recorded"]
+    live = [e for e in ev if e["kind"] == "opening.finished" and (e["data"]["test"], e["data"].get("n")) not in voids]
+    return [f"{e['seq']}:{e['hash']}" for e in locks[-1:] + live]
+
+
 def cmd_signature(study: Study, a) -> None:
     """The steward's signature, in the study log. In a real study the signature is the merge of the pull request that
     carries the signature request; this records that it happened, or that the steward declined, on which finding (its
@@ -679,6 +689,8 @@ def cmd_signature(study: Study, a) -> None:
     if a.decision not in ("signed", "declined"):
         raise Refused("the decision is signed or declined")
     ev = study.events()
+    if local_declared(factory) and not getattr(a, "anchor", None):
+        a.anchor = local_fingerprints(ev)  # local mode: nobody types the fingerprints; the tool finds them (definition 0.47.0)
     if not standing_openings(ev):
         raise Refused("the steward decides after the held-out data has been opened; to stop a study before that, close it "
                       "with an early exit such as `close --outcome withdrawn --cite ...`")
@@ -1612,6 +1624,9 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
     'opening-report': 'what came out of the last opening, in the layered shape, for the person',
+    'approve': "the lock, in local mode, made by the person in a terminal of their own in the repository; it finds the lock request that waits, shows its thirty seconds and asks `Approve? [y/N]`",
+    'sign': "the signature, in local mode, made by the person in a terminal of their own; it finds the signature request that waits, shows its thirty seconds and asks `Sign? [y/N]`",
+    'retry-opening': "the void of an opening whose fetch failed and read nothing, in local mode, made by the person; it finds the void request, shows its thirty seconds and asks, and the opening may then be tried once more",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1623,9 +1638,10 @@ def build_parser() -> argparse.ArgumentParser:
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "criteria-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
-        ("For people (an agent may not): --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
-                                                                                                  "void-unread --local", "lock --local-practice",
-                                                                                                  "signature --local-practice", "void-unread --local-practice"]),
+        ("For people (an agent may not): in local mode one short command each, in your own terminal", ["approve", "sign", "retry-opening"]),
+        ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
+                                                                                                    "void-unread --local", "lock --local-practice",
+                                                                                                    "signature --local-practice", "void-unread --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
@@ -1716,6 +1732,12 @@ def build_parser() -> argparse.ArgumentParser:
     add("log-change", cmd_log_change, by, proc, (["--log"], {"required": True, "help": "the path of the change log"}),
         (["--problem"], {"required": True}), (["--change"], {"required": True}), (["--rationale"], {"required": True}),
         (["--predicted"], {"required": True}), (["--observed"], {"default": None}), (["--model"], {"default": None}))
+    for name in PLAIN_ACTS:  # local mode: the person's act, one short command run in the repository (definition 0.47.0)
+        p = sub.add_parser(name, allow_abbrev=False, description=DESCRIBE.get(name))
+        p.add_argument("--study", default=None, help="the study, when you want to name it; by default the tool finds the request that waits")
+        p.add_argument("--by", default=None, help="who acts, as human:<your id>; by default your name from git's settings (user.email, else user.name)")
+        p.add_argument("--factory", default=str(FACTORY), help="the factory's definition (default: factory/, this factory's own)")
+        p.set_defaults(fn=cmd_plain_act)
     sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
@@ -1727,6 +1749,9 @@ def main() -> int:
         refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest()
+        if a.cmd in PLAIN_ACTS:
+            a.fn(a)
+            return 0
         global LIVE
         LIVE = {}  # this command asks the platform about each act once, at the first point that needs it
         study = Study(a.study)
