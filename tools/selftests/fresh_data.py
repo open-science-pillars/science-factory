@@ -331,6 +331,14 @@ def selftest() -> int:
         check("D2: the tool's docstring says as many kinds of fresh data as KINDS holds, and names each",
               bool(said) and said.group(1) == {5: "five", 6: "six", 7: "seven", 8: "eight"}.get(len(KINDS))
               and all(re.search(r"(?m)^  " + re.escape(k) + r" ", doc) for k in KINDS))
+        # definition 0.47.0: a release the metadata dates in the past is not said to be "not out"
+        base = {"kind": "next-release", "what": "w", "why_it_suits": "y", "what_would_make_it_unfair": "u", "test_size": {}}
+        due = {**base, "rule": {"release": "next-monthly-update", "cut_off": "2016-12-31", "expected_on": "2020-01-01"}}
+        coming = {**base, "rule": {"release": "next-monthly-update", "cut_off": "2016-12-31", "expected_on": "2999-01-01"}}
+        due_words, coming_words = " ".join(in_words(due)), " ".join(in_words(coming))
+        check("0.47 release: a release the metadata dates in the past is not said to be not out: it may be out already, and it exists already",
+              "is not out" not in due_words and "may be out already" in due_words and exists_yet(due)[0]
+              and "is not out" in coming_words and not exists_yet(coming)[0])
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

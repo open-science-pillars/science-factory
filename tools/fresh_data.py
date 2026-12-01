@@ -812,6 +812,13 @@ def problems(path, studies=None, seed=None) -> list:
     return out
 
 
+def released_by(rule: dict, today: dt.date | None = None) -> str | None:
+    """The day the metadata says a release comes (its `date`, kept as `expected_on`) when that day has come, or None. Read from the
+    metadata only: whether it is really out is for the opening's fetch to find."""
+    on = str((rule or {}).get("expected_on") or "")
+    return on if DATE.fullmatch(on) and on <= (today or dt.date.today()).isoformat() else None
+
+
 def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
     """(whether the fresh data exists already, a sentence for the person). Data that does not exist yet (a release not out, a later
     period that has not begun, forecasts scored later) cannot be in any model's training; data that exists already may be, however
@@ -820,7 +827,8 @@ def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
     rule = p.get("rule") or {}
     kind = p.get("kind")
     later = kind == "later-period" and str(rule.get("from") or "") > today.isoformat()
-    future = (kind == "next-release" and not p.get("members")) or kind == "forecasts-scored-later" or later
+    due = released_by(rule, today)
+    future = (kind == "next-release" and not p.get("members") and not due) or kind == "forecasts-scored-later" or later
     if future:
         return False, ("**Whether it exists yet.** It does not exist yet, so no model can have seen it in training: the test is out of "
                        "sample for this work and for what the model knows.")
@@ -841,7 +849,10 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
              f"**What would make it unfair.** {p.get('what_would_make_it_unfair')} The tool adds, for this kind: {p.get('caution')}", ""]
     if p.get("kind") == "next-release" and not p.get("members"):
         pr = rule.get("periods")
-        lines += [f"**How large a test it allows.** The release `{rule.get('release')}` is not out: "
+        due = released_by(rule)
+        lines += [f"**How large a test it allows.** The release `{rule.get('release')}` "
+                  + (f"may be out already (the metadata dates it {due}; this tool reads metadata only, and the opening's fetch finds it): "
+                     if due else "is not out: ")
                   + (f"for the {pr['n']} {pr['cadence']} period(s) stated, {pr['from']} to {pr['until']}, {n(size.get('fresh_observations'))} "
                      f"observations ({pr['per_period']} a period, from {pr['per_period_from']})" if pr else
                      f"expected items {n(size.get('fresh_items'))}, expected observations {n(size.get('fresh_observations'))}"
