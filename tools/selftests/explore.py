@@ -2119,6 +2119,12 @@ def selftest() -> int:
         for check in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
             (tmp / check.__name__).mkdir()
             check(tmp / check.__name__, ok)
+        for check in globals().get("ROUND_049", ()):  # definition 0.49.0: the final outputs; a check that cannot run fails, and says why
+            (tmp / check.__name__).mkdir()
+            try:
+                check(tmp / check.__name__, ok)
+            except Exception as e:  # noqa: BLE001
+                ok(f"0.49 {check.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     sf.Study.default_model = None
@@ -2618,3 +2624,49 @@ def _selftest_review_3(tmp: Path, ok) -> None:
 
 
 ROUND_048 += (_selftest_review_3,)
+
+
+def _selftest_final_outputs(tmp: Path, ok) -> None:
+    """Definition 0.49.0: the one screen at the top of lead.md, and `trail`, the table of what was tried, from the log only."""
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-FO", quiet)
+    _rc_ready(x, quiet)
+    (x.d / "looks" / "broken.py").write_text("import sys\nsys.exit(3)\n")
+    quiet(cmd_look, x, A(argv=["--", "{python}", "looks/broken.py"], why="a second way that went nowhere", by="agent:tester-analysis"))
+    long = {**lead, "choices_that_would_change_it": [{"choice": "CHOICE-001", "how": "independent errors would narrow the interval " * 30}]}
+    lf.write_text(yaml.safe_dump(long))
+    ok("0.49 one screen: a lead whose top would not fit the one screen the settings allow is refused",
+       "one screen at the top of lead.md" in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))) and not count(x.events(), "lead.recorded"))
+    lf.write_text(yaml.safe_dump(lead))
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    md = (x.d / "lead.md").read_text()
+    top = md[md.index("## In short"):md.index("The rest of this page is the preliminary result in full")]
+    ok("0.49 one screen: the top of lead.md is the same one screen as a study's result page: the estimate first, how it stands, what looks "
+       "true, and the caveats that would change the conclusion",
+       top.split("\n")[2].startswith("**The estimate.** 0.25 a month (95 percent interval -0.14 to 0.64)") and "**How it stands.** A preliminary result" in top
+       and "**What could change the conclusion.**" in top and "- Whether the rate holds in another year." in top
+       and "- independent errors narrow the interval." in top and sf.page_words(top) <= 250 and md.index("## In short") < md.index("**The question.**"))
+    t = trail_of(x.events())
+    ok("0.49 trail: what was tried comes from the log only: each look, figure and choice, and the failed look as a dead end",
+       [r["id"] for r in t["looks"]] == ["LOOK-001", "LOOK-002"] and [c["id"] for c in t["choices"]] == ["CHOICE-001", "CHOICE-002"]
+       and [d["ref"] for d in t["dead_ends"]] == ["LOOK-002"] and [r["kind"] for r in t["rows"]] == ["look", "choice", "choice", "look", "dead end"])
+    words = trail_in_words("E-FO", t)
+    ok("0.49 trail: at a terminal it is a sentence of counts and a compact table of short sentences, no JSON",
+       words[0].startswith("What was tried in E-FO, from its log: 2 look(s), 0 figure(s), 2 choice(s) and 1 dead end(s).")
+       and "in plain words" in words[2] and "{" not in "\n".join(words) and len(words) == 3 + len(t["rows"]))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_trail(x, A(json=True))
+    ok("0.49 trail: with --json (or wherever the output is not a terminal) it is the same trail as JSON", json.loads(out.getvalue())["rows"] == t["rows"])
+
+
+ROUND_049 = (_selftest_final_outputs,)

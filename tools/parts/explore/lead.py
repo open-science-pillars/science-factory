@@ -250,6 +250,47 @@ def estimate_line(lead: dict) -> str:
             f"from {est['look']}.")
 
 
+LEAD_STANDS = ("**How it stands.** A preliminary result from exploring, tested on nothing: it waits for a review, then for your answer to "
+               "is it worth testing?")
+
+
+def one_screen(lead: dict, settings: dict | None = None) -> list:
+    """The top of lead.md, the same one screen a study's RESULT.md is (definition 0.49.0): the estimate with its interval, how it stands,
+    what looks true and how strong the evidence is, the figures the settings allow, the caveats that would change the conclusion (what it
+    cannot settle, then the choices that would change it), and the sections the settings add. Every number is one the lead's checks
+    already hold to a look."""
+    page = (settings or sf.output_settings_of())["result_page"]
+    summ = lead.get("summary") or {}
+    out = ["## In short", "", *([estimate_line(lead), ""] if lead.get("estimate") else []), LEAD_STANDS, "",
+           f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
+           f"**How strong the evidence is.** {' '.join(str(summ.get('how_strong')).split())}", ""]
+    for fig in (lead.get("figures") or [])[:page["figures"]]:
+        if not str(fig.get("file")).endswith(PAGE):
+            out += [f"![{fig['shows']}]({fig['file']})", ""]
+    caveats = [summ.get("cannot_settle")] + [c.get("how") for c in lead.get("choices_that_would_change_it") or [] if isinstance(c, dict)]
+    out += [sf.CAVEATS_HEAD, ""] + [f"- {a_sentence(c)}" for c in caveats[:page["caveats"]] if str(c or "").strip()] + [""]
+    for head in page["sections"]:
+        out += [f"### {head}", "", " ".join(str((lead.get("sections") or {}).get(head) or "").split()), ""]
+    return out + ["The rest of this page is the preliminary result in full, with every choice and number behind it.", ""]
+
+
+def one_screen_problems(lead: dict) -> list:
+    """Why the top of lead.md would not be the one screen the scientist's settings allow."""
+    page = sf.output_settings_of()["result_page"]
+    p = []
+    sec = lead.get("sections") or {}
+    if page["sections"] or sec:
+        if not isinstance(sec, dict) or set(map(str, sec)) != set(page["sections"]) or not all(str(v or "").strip() for v in sec.values()):
+            p.append("`sections` gives words for exactly the sections the scientist's settings add to the one screen ("
+                     + (", ".join(page["sections"]) or "none") + ")")
+            return p
+    n = sf.page_words("\n".join(one_screen(lead)[2:-2]))
+    if n > page["words"]:
+        p.append(f"the one screen at the top of lead.md (the estimate, what looks true, how strong, what cannot be settled and the "
+                 f"choices that would change it) takes {n} words, and the settings allow {page['words']}: say them in fewer")
+    return p
+
+
 def render_lead(lead: dict) -> str:
     sa, tried = lead["set_aside"], lead["tried"]
     w = sa.get("window")
@@ -262,10 +303,7 @@ def render_lead(lead: dict) -> str:
     summ = lead.get("summary") or {}
     lines = [f"# Preliminary result from {lead['exploration']} (exploring; version {lead['version']})", "", BANNER, ""]
     if summ:
-        lines += ["## In short", "", *([estimate_line(lead), ""] if lead.get("estimate") else []), f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
-                  f"**How strong the evidence is.** {' '.join(str(summ.get('how_strong')).split())}", "",
-                  f"**What it cannot settle.** {' '.join(str(summ.get('cannot_settle')).split())}", "",
-                  "The rest of this page is the preliminary result in full, with every choice and number behind it.", ""]
+        lines += one_screen(lead)
     lines += [f"**The question.** {lead['question']}", "",
              f"**What looks true.** {lead['what_looks_true'].strip()}", ""]
     if lead.get("what_does_not_hold"):
@@ -362,6 +400,7 @@ def cmd_lead(x: Exploration, a) -> None:
     except yaml.YAMLError as err:
         raise Refused(f"the lead file does not parse as YAML: {err}")
     problems = lead_problems(given, ev, x)
+    problems += one_screen_problems(given) if not problems else []
     if problems:
         raise Refused("the lead is not complete: " + "; ".join(problems))
     loose = unbacked_numbers(x, given, ev)
