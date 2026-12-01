@@ -133,9 +133,9 @@ def open_ledger(study, factory=None):
         path.parent.mkdir(exist_ok=True)
         return path, path.open("a", encoding="utf-8")
     except OSError as err:
-        raise Refused(f"the acts ledger cannot be written here ({path}: {err.strerror}): this command is running inside the agent's "
-                      "sandbox, which may read the ledger and never write it. A person makes this act in a terminal of their own, "
-                      "outside the agent's session. Nothing was recorded")
+        raise Refused(f"this machine's record of approvals cannot be written here ({err.strerror}): this command is running inside the "
+                      "agent's sandbox, which may read it and never write it. A person approves in a terminal of their own, outside the "
+                      "agent's session. Nothing was recorded")
 
 
 def record_local_act(study, a, kind: str, data: dict, factory=None, entry_too=None) -> dict:
@@ -1821,31 +1821,31 @@ def opening_report(study: Study, test: str) -> list:
     if not fin:
         raise Refused(f"no {test} opening has finished")
     d = fin[-1]["data"]
-    outcomes = ", ".join(f"{r} {o}" for r, o in sorted((d.get("outcomes") or {}).items())) or "no rule could be judged"
+    outcomes = common.outcomes_in_words(dict(sorted((d.get("outcomes") or {}).items()))) if d.get("outcomes") else "no rule could be judged"
     if is_estimate(plan):
         outcomes = estimates_in_words(d.get("estimates") or {}) or "no estimate was reported"
     ran = d.get("exit") == 0
     failed = d.get("fetch_exit") not in (0, None)
     figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
     lines = common.layered_summary(
-        title=f"What came out: {plan['study']}, opening {d.get('n')} of {test}",
-        deciding=("Nothing yet. The fresh data was opened once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
-                                                                     if is_estimate(plan) else f"; under the locked rules: {words_of(outcomes, 10)}") if ran else
-                  "; the fetch failed, and nothing was read." if failed else "; the locked analysis did not finish.")
-                  + " You decide at the signature."),
+        title=f"What came out: {plan['study']}, unblinding {d.get('n')} of {test}",
+        deciding=("Nothing yet. The hold-out data was unblinded once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
+                                                                     if is_estimate(plan) else f"; under the registered rules: {words_of(outcomes, 10)}") if ran else
+                  "; the fetch failed, and nothing was read." if failed else "; the registered analysis did not finish.")
+                  + " You decide at the sign-off."),
         recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
-        leads_to={"merge": "The finding is written and reviewed, then the steward is asked to sign.",
-                  "change": "A failed fetch that left nothing can be voided, by a pull request you approve.",
-                  "close": "The study closes on what the opening gave."},
+        leads_to={"merge": "The finding is written and reviewed, then the scientist who signs off is asked to sign off.",
+                  "change": "A failed fetch that left nothing can be tried once more, on a request you approve.",
+                  "close": "The study closes on what the unblinding gave."},
         wrong=("Nothing can be undone here: the estimate is final for this data." if is_estimate(plan) else
                "Nothing can be undone here: the outcome is final for this data, and inconclusive is a result."),
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
-        tried=f"One opening of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
-        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the receipt `{d.get('receipt')}`.",
-        record=[("The receipt", f"../{d.get('receipt')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
-    return lines + [f"Opening {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}, receipt sha256 "
-                    f"{d.get('receipt_sha')}, data sha256 {d.get('data_sha')}. Outcomes: {outcomes}."]
+        tried=f"One unblinding of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
+        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the output record `{d.get('receipt')}`.",
+        record=[("The output record", f"../{d.get('receipt')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
+    return lines + [f"Unblinding {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}. Outcomes: {outcomes}. "
+                    "The output record's and the data's checksums are in the study log."]
 
 
 def cmd_opening_report(study: Study, a) -> None:
@@ -2214,8 +2214,8 @@ def ledger_writable(study, factory) -> None:
             os.close(fd)
             os.unlink(probe)
     except OSError as err:
-        raise Refused(f"the acts ledger cannot be written here ({path}: {err.strerror}): this command is running inside the agent's "
-                      "sandbox, which may read the ledger and never write it. Run it in a terminal of your own, outside the agent's "
+        raise Refused(f"this machine's record of approvals cannot be written here ({err.strerror}): this command is running inside the "
+                      "agent's sandbox, which may read it and never write it. Run it in a terminal of your own, outside the agent's "
                       "session. Nothing was recorded")
 
 
@@ -2231,7 +2231,7 @@ def cmd_plain_act(a) -> None:
     if getattr(a, "study", None) and waiting_[0].d not in [s.d for s in plain_waiting(waiting_[0].d.parent.parent, act)]:
         raise Refused(f"{waiting_[0].d.name} has no request for {PLAIN_WHAT[act]} waiting. Nothing was recorded")
     if not waiting_:
-        print(f"Nothing waits for {PLAIN_WHAT[act]} here: no study under {top / 'studies'} has a request for it that is not yet made. "
+        print(f"Nothing waits for {PLAIN_WHAT[act]} here: no study in this repository has a request for it that is not yet made. "
               "The agent writes the request first. Nothing was recorded")
         return
     ledger_writable(waiting_[0], factory)

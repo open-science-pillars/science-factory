@@ -567,7 +567,7 @@ def cmd_attach(study: Study, a) -> None:
     if not any(e["kind"] == "opening.finished" for e in ev):
         raise Refused("there is no finished opening to write a finding from")
     if any(e["kind"] == "signature.recorded" for e in ev):
-        raise Refused("the steward has already decided on this study; nothing is attached after the signature. The "
+        raise Refused("the scientist who signs off has already decided on this study; nothing is attached after the sign-off. The "
                       "finding the steward decided on is the one in the signature event; a different finding is a new study")
     f = Path(a.file).resolve()
     if not f.is_file():
@@ -929,7 +929,7 @@ def cmd_close(study: Study, a) -> None:
     elif a.outcome in LATE_EXITS:
         sig = study.last("signature.recorded")
         if not sig or (LATE_EXITS[a.outcome] and sig["data"]["decision"] != LATE_EXITS[a.outcome]):
-            raise Refused(f"`{a.outcome}` needs the steward's signature recorded" + (f" as {LATE_EXITS[a.outcome]}" if LATE_EXITS[a.outcome] else ""))
+            raise Refused(f"`{a.outcome}` needs the sign-off recorded" + (f" as {LATE_EXITS[a.outcome]}" if LATE_EXITS[a.outcome] else ""))
         try:
             trial = is_system_trial(study.plan())
         except Refused:
