@@ -54,7 +54,20 @@ Ask of a queue of drafts: `uv run tools/knowledge.py check-drafts --queue <q> --
 
 ## 5. Write it and record it
 
-Write the review file in the work's `review/` folder: what you checked, then each hole with where it shows (file and line or event), how much it matters (it would change the lead, limits it, or is wording), and what would close it. Gaps in the knowledge itself go under a heading "For the steward". Then record the verdict:
+Write the review file in the work's `review/` folder: what you checked, then each hole with where it shows (file and line or event), how much it matters, and what would close it. Gaps in the knowledge itself go under a heading "For the steward".
+
+Then sort every point by its consequence, in a block the tool reads, one point to a line:
+
+````
+```points
+- changes-the-conclusion: independent errors were never tried, and LOOK-005 shows they narrow the interval to exclude zero
+- tidies: "in 6" reads as a share; say "in 6 of the 42"
+- tidies: the summary gives the interval's top as 0.64 where LOOK-008 printed 0.46
+  copying-error: {lead-says: 0.64, printed: 0.46}
+```
+````
+
+A point **changes the conclusion** when answering it could move what the work concludes: an untried choice that moves the answer, a check that undercovers, a period or a subject that is not the question's, a number that rests on no receipt. A point **tidies** when it puts a number or a word in order and the conclusion stays where it is. Arguing a third decimal place, or the wording of a count, is a tidy. Write `none` in the block when you raise nothing. The verdict follows from the block: `holes-found` (or `block`) only with at least one point that changes the conclusion; a review of tidies only is `no-holes-found` (or `approve`) with its tidies listed, and the analysis agent may take each tidy without a new version (`explore.py correct --tidy REVIEW-00N:POINT`, which may change a count's wording or a number you named as a copying error), leaving your review standing. The scientist may end the review rounds, told to the coordinating agent: your last review's open points then go to them as you wrote them, so write each one so that a scientist can weigh it alone. Then record the verdict:
 
 ```
 uv run tools/explore.py review --exploration <x> --by <you> --model <your model> --verdict holes-found --file <x>/review/<name>.md \
@@ -62,7 +75,7 @@ uv run tools/explore.py review --exploration <x> --by <you> --model <your model>
 uv run tools/sf.py review --study <s> --by <you> --model <your model> --verdict block --file <s>/review/<name>.md
 ```
 
-`no-holes-found` and `approve` say you looked and found none; the file still says what you checked. For an exploration `<you>` is the name the coordinating agent named as reviewer before the lead; the tool refuses any other. Your verdict covers the lead as it stands, and a later correction brings it back to you.
+`no-holes-found` and `approve` say you looked and found none; the file still says what you checked. For an exploration `<you>` is the name the coordinating agent named as reviewer before the lead; the tool refuses any other. Your verdict covers the lead as it stands, and a later correction brings it back to you, unless it takes a tidy you named.
 
 ## What this skill refuses
 
