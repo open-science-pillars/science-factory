@@ -745,6 +745,119 @@ def _selftest_seeds(tmp: Path, check) -> None:
           "{seed}" in template["tests"]["known-answers"]["command"] and "{seed}" in kit)
 
 
+ESTIMATE_TOY = """import hashlib, json, sys
+from pathlib import Path
+import yaml
+mode, out = sys.argv[1], sys.argv[2]
+here = Path(__file__).resolve().parent
+if mode == "known-answers":
+    e = yaml.safe_load((here / "analysis-plan.yaml").read_text())["estimates"][0]
+    json.dump({"estimates": {"e": {"coverage_when_true": COVERAGE,
+                                   "tested_estimate": {"estimate": e["estimate"], "interval": e["interval"]}}}}, open(out, "w"))
+elif mode == "fetch":
+    json.dump({"value": 1.02}, open(out, "w"))
+else:
+    src = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {"value": 1.0}
+    read = {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 else None
+    gain = {"ci_low": round(src["value"] - 0.04, 6), "ci_high": round(src["value"] + 0.04, 6)}
+    if mode != "no-estimate":
+        gain["estimate"] = src["value"]
+    json.dump({"gain": gain, "data": read}, open(out, "w"))
+"""
+
+
+def _estimate_plan() -> dict:
+    plan = {k: v for k, v in copy_of(PLAN).items() if k != "rules"}
+    plan.update(study_kind="estimate", question="How large is the gain, and how wide is its 95 percent interval?",
+                estimates=[{"id": "e", "role": "primary", "statement": "The gain, with its 95 percent interval.",
+                            "estimate": "gain.estimate", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
+                            "coverage_evidence": {"path": "estimates.e", "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.9}]}}])
+    return plan
+
+
+def _estimate_study(tmp: Path, name: str, coverage: float = 0.94, plan: dict | None = None) -> Study:
+    study = _fresh(tmp, name, plan=plan or _estimate_plan())
+    (study.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", str(coverage)))
+    return study
+
+
+def _selftest_estimate(tmp: Path, check) -> None:
+    """A registered estimate (definition 0.45.0): a plan of kind `estimate` fixes in advance what is estimated on the held-out
+    data, how, and how it is reported (the estimate and its interval, at a stated level), with no verdict. It is locked, opened
+    once, written up and signed like any plan; its finding reports the estimate and its interval and carries no verdict."""
+    def problems(change) -> str:
+        plan = _estimate_plan()
+        change(plan)
+        study = _estimate_study(tmp, f"est-plan-{len(list(tmp.iterdir()))}", plan=plan)
+        return "; ".join(check_plan(study.plan(), study))
+
+    check("a plan of kind `estimate` with an estimate, its interval and its level, and the coverage criterion, passes the plan check",
+          problems(lambda p: None) == "")
+    check("an estimate plan carries no decision rules: `rules` beside `estimates` is refused",
+          "no verdict" in problems(lambda p: p.update(rules=PLAN["rules"])))
+    check("`estimates` in a plan that is not of kind `estimate` is refused",
+          "study_kind: estimate" in problems(lambda p: p.pop("study_kind")))
+    check("an estimate without its interval's level, or with a level outside 0 to 1, is refused",
+          "level" in problems(lambda p: p["estimates"][0]["interval"].pop("level"))
+          and "level" in problems(lambda p: p["estimates"][0]["interval"].update(level=95)))
+    check("an estimate's coverage criterion is required and cannot be waived",
+          "coverage_when_true" in problems(lambda p: p["estimates"][0]["coverage_evidence"].update(require=[{"field": "x", "op": ">=", "value": 0.5}]))
+          and "waived" in problems(lambda p: p["estimates"][0]["coverage_evidence"].update(
+              waived=[{"criterion": "coverage_when_true", "reason": "the estimate is a count with no interval to cover"}])))
+    poor = _estimate_study(tmp, "est-poor", coverage=0.5)
+    cmd_test(poor, A(what="known-answers", by="agent:analysis"))
+    cmd_test(poor, A(what="working-data", by="agent:analysis"))
+    check("the lock refuses an estimate whose interval the known-answer tests show covering too rarely",
+          "coverage_when_true" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
+    study = _estimate_study(tmp, "est-1")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    top = common.thirty_seconds(asked)
+    check("the lock request's thirty seconds say plainly that this is an estimate registered in advance, with no verdict, and read in thirty seconds",
+          "estimate registered in advance" in top and "no verdict" in top and not common.top_problems(asked)
+          and "reports gain.estimate with its 95 percent interval, gain.ci_low to gain.ci_high" in asked)
+    _to_lock(study)
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    done = study.last("opening.finished")["data"]
+    check("the opening reports the estimate and its interval, and gives no verdict: the outcome is `estimated`",
+          done["outcomes"] == {"e": "estimated"}
+          and done["estimates"] == {"e": {"estimate": 1.02, "low": 0.98, "high": 1.06, "level": 0.95}})
+    report = "\n".join(opening_report(study, "held-out"))
+    check("what came out says the estimate and its interval in words, as an estimate registered in advance",
+          "e 1.02 (95 percent interval 0.98 to 1.06)" in report and "estimate registered in advance" in report)
+    (tmp / "est-no-words.md").write_text(PRACTICE_WORDS + "\n\nThe gain is 1.02, from 0.98 to 1.06.\n")
+    check("a finding of an estimate that does not say it is an estimate registered in advance is refused, with the sentence to use",
+          ESTIMATE_WORDS in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-no-words.md"))))
+    (tmp / "est-verdict.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, so the idea is supported.\n")
+    check("a finding of an estimate that carries a verdict is refused, naming the word",
+          "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
+    (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, with a 95 percent interval from 0.98 to 1.06.\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
+    attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
+    check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
+          "## The estimate registered in advance, from the receipt" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
+    (tmp / "est-review.md").write_text("APPROVE")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "est-review.md")))
+    rep = check_log(study, _posted(study))
+    check("an estimate study reaches ready for the steward's signature, and its log check applies the locked plan again",
+          rep["status"] == READY and rep["outcomes"]["held-out"] == {"e": "estimated"} and rep["estimates"]["held-out"]["e"]["estimate"] == 1.02)
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+    check("the signature request's thirty seconds say it is an estimate registered in advance, with its interval and no verdict",
+          "estimate registered in advance" in common.thirty_seconds(sig) and "1.02" in common.thirty_seconds(sig)
+          and "no verdict" in common.thirty_seconds(sig) and not common.top_problems(sig))
+    failed = _estimate_study(tmp, "est-no-estimate")
+    plan = failed.plan()
+    plan["tests"]["held-out"]["command"][2] = "no-estimate"
+    plan["tests"]["working-data"]["command"][2] = "no-estimate"
+    failed.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(failed, A(what="known-answers", by="agent:analysis"))
+    check("a working-data receipt without the estimate's field is refused at the lock, like a rule's field",
+          _refuses(cmd_test, failed, A(what="working-data", by="agent:analysis")) or "gain.estimate" in _refusal(cmd_request_lock, failed, A(by="agent:coordinating")))
+
+
 def copy_of(obj):
     return json.loads(json.dumps(obj))
 
@@ -3312,6 +3425,8 @@ def selftest() -> int:
         _selftest_fit(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_estimate(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_release(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

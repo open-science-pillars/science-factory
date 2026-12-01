@@ -484,12 +484,12 @@ def study_seed(ev: list) -> int | None:
 
 
 def rates_of(plan: dict, known: dict) -> dict:
-    """What the known-answer tests measured for each rule, at its evidence path, without the rule they echo."""
+    """What the known-answer tests measured for each rule or estimate, at its evidence path, without what they echo."""
     out = {}
-    for r in plan.get("rules") or []:
+    for r in items_of(plan):
         with contextlib.suppress(KeyError, TypeError):
-            block = dig(known, r["power_evidence"]["path"])
-            out[r["id"]] = {k: v for k, v in block.items() if k != "tested_rule"} if isinstance(block, dict) else block
+            block = dig(known, evidence_of(r)["path"])
+            out[r["id"]] = {k: v for k, v in block.items() if k not in ("tested_rule", "tested_estimate")} if isinstance(block, dict) else block
     return out
 
 
@@ -519,7 +519,12 @@ def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, ident
 
 
 def rule_fields(plan: dict) -> list:
+    """(id, field) for every receipt field a rule reads, or, for an estimate, the estimate and the two ends of its interval."""
     out = []
+    if is_estimate(plan):
+        for e in items_of(plan):
+            out += [(e["id"], e["estimate"]), (e["id"], e["interval"]["low"]), (e["id"], e["interval"]["high"])]
+        return out
     for r in plan["rules"]:
         for c in list(r["supported_if"]) + [c for g in r["refuted_if"] for c in g]:
             out.append((r["id"], c["field"]))

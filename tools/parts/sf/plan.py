@@ -228,7 +228,16 @@ def _check_plan(plan, study: Study | None) -> list:
     if not isinstance(plan, dict):
         return ["the analysis plan is a mapping of keys (see factory/templates/analysis-plan.yaml)"]
     p = unknown_keys("", plan, PLAN_KEYS)
-    p += [f"missing `{k}`: {PLAN_NEEDS[k]}" for k in PLAN_NEEDS if not plan.get(k)]
+    needs = dict(PLAN_NEEDS)
+    if is_estimate(plan):  # an estimate registered in advance reports a value and its interval, and has no decision rules
+        needs.pop("rules")
+        needs["estimates"] = "a list of the estimates registered in advance, each with its interval and that interval's level"
+        if "rules" in plan:
+            p.append("`rules`: a plan of kind `estimate` gives no verdict, so it has no decision rules; it reports `estimates`")
+    elif "estimates" in plan:
+        p.append("`estimates`: belongs to a plan of `study_kind: estimate`, which reports an estimate and its interval with no verdict; "
+                 "a plan that decides has `rules`")
+    p += [f"missing `{k}`: {needs[k]}" for k in needs if not plan.get(k)]
     if p:
         return p
     if not is_text(plan["question"]) or not plan["question"].strip().endswith("?"):
@@ -236,7 +245,8 @@ def _check_plan(plan, study: Study | None) -> list:
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),
-              ("rules", list, "a list of decision rules"), ("code", list, "a list of file paths"))
+              ("estimates", list, "a list of estimates") if is_estimate(plan) else ("rules", list, "a list of decision rules"),
+              ("code", list, "a list of file paths"))
     bad = [f"`{k}`: {what}" for k, kind, what in shapes if not isinstance(plan[k], kind)]
     if bad:
         return p + bad
@@ -371,6 +381,8 @@ def _check_plan(plan, study: Study | None) -> list:
         p += tools_named_problems(study, plan)
         p += randomness_problems(study, plan)
 
+    if is_estimate(plan):
+        return p + estimates_problems(plan["estimates"])
     # the decision rules
     rules = plan["rules"]
     ids = [r.get("id") if isinstance(r, dict) else None for r in rules]
@@ -621,6 +633,85 @@ def output_problems(plan: dict, study: Study) -> list:
             p.append(f"`tests.{t}.fetch`: the fetch command does not name `{rel}`, where the plan says the held-out data "
                      "goes, nor the folder it sits in. Write the path (or its folder) into the fetch command, so the "
                      "data cannot land somewhere the tool is not watching")
+    return p
+
+
+def is_estimate(plan) -> bool:
+    """A plan of kind `estimate`: an estimate registered in advance, reported with its interval and no verdict."""
+    return isinstance(plan, dict) and plan.get("study_kind") == "estimate"
+
+
+def items_of(plan) -> list:
+    """What the plan reports on: its decision rules, or, for an estimate, its estimates. Each has an `id` and a `role`."""
+    v = plan.get("estimates" if is_estimate(plan) else "rules") if isinstance(plan, dict) else None
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def evidence_of(item: dict) -> dict:
+    """What the known-answer tests must have shown of a rule (`power_evidence`) or an estimate (`coverage_evidence`)."""
+    return item.get("power_evidence") or item.get("coverage_evidence") or {}
+
+
+def tested_of(item: dict) -> tuple:
+    """(the key, the value) the known-answers receipt echoes for this rule or estimate, in a form that compares equal
+    whether it came from YAML or from JSON."""
+    if "coverage_evidence" in item:
+        return "tested_estimate", json.loads(json.dumps({"estimate": item["estimate"], "interval": item["interval"]}))
+    return "tested_rule", rule_as_tested(item)
+
+
+def level_words(item: dict) -> str:
+    return f"{float(item['interval']['level']) * 100:g} percent"
+
+
+def estimates_problems(estimates: list) -> list:
+    """The estimates of a plan of kind `estimate`: each says which receipt field is the estimate, which two are its interval and
+    at what level, and requires the interval's coverage on the known-answer tests."""
+    p = []
+    ids = [e.get("id") if isinstance(e, dict) else None for e in estimates]
+    if not estimates or not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+        return ["`estimates`: every estimate needs its own id (each is a mapping with `id`, `role`, `estimate`, `interval` and "
+                "`coverage_evidence`)"]
+    if not any(e.get("role") == "primary" for e in estimates):
+        p.append("`estimates`: no primary estimate (give one estimate `role: primary`; the others are `role: secondary`)")
+    for e in estimates:
+        where = f"estimates[{e['id']}]"
+        p += unknown_keys(f"{where}.", e, ESTIMATE_KEYS)
+        if "role" in e and e["role"] not in ROLES:
+            p.append(f"`{where}.role`: one of {', '.join(ROLES)}")
+        if not is_text(e.get("estimate")):
+            p.append(f"`{where}.estimate`: the receipt field that holds the estimate, a dotted path such as gain.estimate")
+        iv = e.get("interval")
+        if not isinstance(iv, dict) or set(iv) != set(INTERVAL_KEYS) or not is_text(iv.get("low")) or not is_text(iv.get("high")):
+            p.append(f"`{where}.interval`: a mapping of exactly `low` and `high` (the receipt fields of the interval, such as gain.ci_low) "
+                     "and `level` (such as 0.95)")
+        elif not is_num(iv.get("level")) or not 0 < float(iv["level"]) < 1:
+            p.append(f"`{where}.interval.level`: the interval's level, a number between 0 and 1 such as 0.95")
+        ce = e.get("coverage_evidence")
+        if not isinstance(ce, dict):
+            p.append(f"`{where}.coverage_evidence`: where the known-answer tests show the interval covering the value put in: a mapping "
+                     f"with `path` (such as estimates.{e['id']}) and `require` (a list of criteria; {CONDITION})")
+            continue
+        if "waived" in ce:
+            p.append(f"`{where}.coverage_evidence.waived`: an estimate's coverage criterion cannot be waived: an interval shown to cover "
+                     "the value put in is what makes the estimate worth reporting")
+        p += unknown_keys(f"{where}.coverage_evidence.", {k: v for k, v in ce.items() if k != "waived"}, ("path", "require"))
+        why = conds_problem(ce.get("require"))
+        if not is_text(ce.get("path")) or why:
+            p.append(f"`{where}.coverage_evidence`: needs `path` (text, such as estimates.{e['id']}) and `require` (a list of criteria; "
+                     f"{CONDITION})" + (f". Here `require` {why}" if why else ""))
+            continue
+        for c in ce["require"]:
+            if cannot_fail(c):
+                p.append(f"`{where}.coverage_evidence.require`: `{c['field']} {c['op']} {c['value']}` is a criterion that cannot fail "
+                         "(every rate between 0 and 1 meets it), so it shows nothing; set a value the known-answer tests could miss")
+        for name, (direction, meaning) in ESTIMATE_CRITERIA.items():
+            mine = [c for c in ce["require"] if c["field"] == name]
+            if not mine:
+                p.append(f"`{where}.coverage_evidence.require`: the required criterion `{name}` is missing ({meaning}; {direction} some value)")
+            elif not any(c["op"] in DIRECTION_OPS[direction] for c in mine):
+                p.append(f"`{where}.coverage_evidence.require`: `{name}` is {meaning}, so its criterion is {direction} a value "
+                         f"(op {' or '.join(DIRECTION_OPS[direction])})")
     return p
 
 

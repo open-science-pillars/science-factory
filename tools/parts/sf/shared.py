@@ -161,7 +161,7 @@ def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> d
         return {"scorer": name, "result": "pending", "flags": []}
     finished = [e for e in ev if e["kind"] == "opening.finished"]
     try:
-        primary = [r["id"] for r in study.plan()["rules"] if r.get("role", "secondary") == "primary"]
+        primary = [r["id"] for r in items_of(study.plan()) if r.get("role", "secondary") == "primary"]
     except (Refused, KeyError, TypeError):
         primary = []
     outcomes = finished[-1]["data"].get("outcomes") or {} if finished else {}

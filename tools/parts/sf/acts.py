@@ -785,24 +785,30 @@ def lock_evidence(study: Study, a) -> dict:
     if missing:
         raise Refused("the working-data receipt does not carry these rule fields as numbers, so the opening "
                       "could not be judged: " + ", ".join(missing))
-    shown = []  # what the people locking are shown: each rule, each criterion, and the rate measured beside it
-    for r in plan["rules"]:
-        pe = r["power_evidence"]
+    shown = []  # what the people locking are shown: each rule or estimate, each criterion, and the rate measured beside it
+    for r in items_of(plan):
+        pe, (echo, as_planned) = evidence_of(r), tested_of(r)
+        what = "estimate" if is_estimate(plan) else "rule"
         try:
             block = dig(known, pe["path"])
         except (KeyError, TypeError):
-            raise Refused(f"rule {r['id']}: no power evidence at `{pe['path']}` in the known-answers receipt")
-        if not isinstance(block, dict) or block.get("tested_rule") != rule_as_tested(r):
-            raise Refused(f"rule {r['id']}: the known-answer evidence is not for the rule as planned "
-                          "(the receipt must echo the supported_if and refuted_if it exercised)")
+            raise Refused(f"{what} {r['id']}: no known-answer evidence at `{pe['path']}` in the known-answers receipt")
+        if not isinstance(block, dict) or block.get(echo) != as_planned:
+            raise Refused(f"{what} {r['id']}: the known-answer evidence is not for the {what} as planned (the receipt must echo, as "
+                          f"`{echo}`, the " + ("estimate and interval" if is_estimate(plan) else "supported_if and refuted_if") + " it exercised)")
         if not holds(pe["require"], block):
-            have = {k: v for k, v in block.items() if k != "tested_rule"}
-            raise Refused(f"rule {r['id']}: the known-answer tests do not show this rule failing when the idea is false "
+            have = {k: v for k, v in block.items() if k != echo}
+            raise Refused(f"{what} {r['id']}: the known-answer tests do not meet the plan's criteria "
                           f"(needs {pe['require']}, has {have})")
-        shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): supported if {conds_text(r['supported_if'])}; refuted if "
-                     + ", or ".join(conds_text(g) for g in r["refuted_if"]) + "; anything else is inconclusive")
+        if is_estimate(plan):
+            shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): reports {r['estimate']} with its {level_words(r)} interval, "
+                         f"{r['interval']['low']} to {r['interval']['high']}; an estimate registered in advance, with no verdict")
+        else:
+            shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): supported if {conds_text(r['supported_if'])}; refuted if "
+                         + ", or ".join(conds_text(g) for g in r["refuted_if"]) + "; anything else is inconclusive")
         for c in pe["require"]:
-            need = " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else ""
+            need = (" (required of every estimate)" if c["field"] in ESTIMATE_CRITERIA else "") if is_estimate(plan) else (
+                " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else "")
             shown.append(f"    criterion {c['field']} {c['op']} {c['value']}: measured {block.get(c['field'])}{need}")
         for w in pe.get("waived") or []:
             shown.append(f"    WAIVED {w['criterion']}: {w['reason']}")
@@ -1041,11 +1047,14 @@ def words_of(text, n: int) -> str:
 
 
 def rule_in_words(plan: dict) -> str:
-    """The plan's primary rule, in a line: what would count for the idea."""
-    rules = plan.get("rules") or []
+    """The plan's primary rule, in a line: what would count for the idea; or, for an estimate, what is reported."""
+    rules = items_of(plan)
     r = next((x for x in rules if x.get("role") == "primary"), rules[0] if rules else None)
     if not r:
         return "the plan has no rule"
+    if is_estimate(plan):
+        return (f"the estimate {r['id']} registered in advance: {r['estimate']} with its {level_words(r)} interval, {r['interval']['low']} "
+                f"to {r['interval']['high']}, reported with no verdict")
     return f"the rule {r['id']}: supported if {conds_text(r['supported_if'])}, refuted if " + ", or ".join(conds_text(g) for g in r["refuted_if"])
 
 
@@ -1061,10 +1070,12 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     return common.layered_summary(local=local, 
         title=f"Lock request: {plan['study']}",
         deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
-                 "judged by fixed rules.",
+                 + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
+                    "judged by fixed rules."),
         recommend=recommend, why=why,
         leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
-                           + "the fresh data opens once when it arrives, and you are told the result.",
+                           + "the fresh data opens once when it arrives, and you are told the "
+                           + ("estimate and its interval." if is_estimate(plan) else "result."),
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
         wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
@@ -1430,9 +1441,11 @@ def judge(plan: dict, receipt_path: Path, data_path: Path, exit_code) -> tuple:
     if isinstance(receipt, dict) and not declined and unresolved(plan, receipt):
         receipt = None  # a receipt the rules cannot read is a failed run, never a quiet inconclusive
     outcomes = {}
-    for r in plan["rules"]:
+    for r in items_of(plan):
         if not isinstance(receipt, dict):
             outcomes[r["id"]] = "run-failed"
+        elif is_estimate(plan):  # an estimate registered in advance gives no verdict: it is estimated, or the method declined
+            outcomes[r["id"]] = "not estimated" if declined else "estimated"
         elif declined:
             outcomes[r["id"]] = "inconclusive"  # planned: the locked method declining to estimate is a result
         elif holds(r["supported_if"], receipt):
@@ -1442,6 +1455,30 @@ def judge(plan: dict, receipt_path: Path, data_path: Path, exit_code) -> tuple:
         else:
             outcomes[r["id"]] = "inconclusive"
     return outcomes, (str(declined)[:300] if declined else None)
+
+
+def reported_estimates(plan: dict, receipt_path: Path, outcomes: dict) -> dict:
+    """For a plan of kind `estimate`, what the opening reports of each estimate that was estimated: {id: {estimate, low, high,
+    level}}, read from the receipt the locked analysis wrote. Empty for a plan with rules."""
+    if not is_estimate(plan):
+        return {}
+    try:
+        receipt = json.loads(receipt_path.read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for e in items_of(plan):
+        if outcomes.get(e["id"]) == "estimated":
+            with contextlib.suppress(KeyError, TypeError):
+                out[e["id"]] = {"estimate": dig(receipt, e["estimate"]), "low": dig(receipt, e["interval"]["low"]),
+                                "high": dig(receipt, e["interval"]["high"]), "level": e["interval"]["level"]}
+    return out
+
+
+def estimates_in_words(estimates: dict) -> str:
+    """`id 1.02 (95 percent interval 0.98 to 1.06)`, for each estimate reported."""
+    return ", ".join(f"{k} {v['estimate']:g} ({float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g})"
+                     for k, v in sorted(estimates.items()))
 
 
 MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read
@@ -1685,12 +1722,15 @@ def opening_report(study: Study, test: str) -> list:
         raise Refused(f"no {test} opening has finished")
     d = fin[-1]["data"]
     outcomes = ", ".join(f"{r} {o}" for r, o in sorted((d.get("outcomes") or {}).items())) or "no rule could be judged"
+    if is_estimate(plan):
+        outcomes = estimates_in_words(d.get("estimates") or {}) or "no estimate was reported"
     ran = d.get("exit") == 0
     failed = d.get("fetch_exit") not in (0, None)
     figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
     lines = common.layered_summary(
         title=f"What came out: {plan['study']}, opening {d.get('n')} of {test}",
-        deciding=("Nothing yet. The fresh data was opened once" + (f"; under the locked rules: {words_of(outcomes, 10)}" if ran else
+        deciding=("Nothing yet. The fresh data was opened once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
+                                                                     if is_estimate(plan) else f"; under the locked rules: {words_of(outcomes, 10)}") if ran else
                   "; the fetch failed, and nothing was read." if failed else "; the locked analysis did not finish.")
                   + " You decide at the signature."),
         recommend="merge" if ran else "change",
@@ -1698,7 +1738,8 @@ def opening_report(study: Study, test: str) -> list:
         leads_to={"merge": "The finding is written and reviewed, then the steward is asked to sign.",
                   "change": "A failed fetch that left nothing can be voided, by a pull request you approve.",
                   "close": "The study closes on what the opening gave."},
-        wrong="Nothing can be undone here: the outcome is final for this data, and inconclusive is a result.",
+        wrong=("Nothing can be undone here: the estimate is final for this data." if is_estimate(plan) else
+               "Nothing can be undone here: the outcome is final for this data, and inconclusive is a result."),
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
         tried=f"One opening of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
         depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the receipt `{d.get('receipt')}`.",
@@ -1736,6 +1777,7 @@ def cmd_open_held_out(study: Study, a) -> None:
     run = fetch_exit == 0 and data.is_file() and not (release or {}).get("refused")
     code = run_argv(study, plan, spec["command"], passes) if run else None
     outcomes, declined = judge(plan, rp, data, code)
+    estimates = reported_estimates(plan, rp, outcomes)
     e = study.append(a.by, "opening.finished", {"test": a.test, "n": n, "fetch_exit": fetch_exit, "exit": code,
                                                 "receipt": spec["receipt"], "receipt_sha": sha_file(rp), "data": data_rel,
                                                 "data_sha": sha_file(data), "fetch_wrote": fetch_wrote,
@@ -1743,12 +1785,15 @@ def cmd_open_held_out(study: Study, a) -> None:
                                                 "figures": figures_drawn(study, spec)[0],
                                                 "env_names": given_names(passes), "ran_in": how_it_ran(mark),
                                                 "outcomes": outcomes, "method_declined": declined,
+                                                **({"estimates": estimates} if is_estimate(plan) else {}),
                                                 **({"release": release} if release else {})})
     if (release or {}).get("refused"):
         raise Refused(f"the data fetched is not the release after {rel['cut_off']} that the plan needs: " + "; ".join(release["refused"])
                       + f". The locked analysis was not run. The opening is used up, because the fetched data is in the workspace; this "
                       f"is in the study log ({e['seq']}:{e['hash']})")
-    print(f"held-out data opened ({a.test}, opening {n}); outcomes {outcomes}" + (f" (the method declined: {declined})" if declined else "")
+    print(f"held-out data opened ({a.test}, opening {n}); " + (f"the estimate registered in advance: {estimates_in_words(estimates) or 'none'}"
+                                                                 if is_estimate(plan) else f"outcomes {outcomes}")
+          + (f" (the method declined: {declined})" if declined else "")
           + (f". The release after {rel['cut_off']}: {release['first']} to {release['last']}, sha256 {release['sha256']}" if release else ""))
     if prior:
         print(f"this data was already opened by {[x['dir'] for x in prior]}: this study is exploratory")

@@ -49,8 +49,10 @@
 # folder that appears or changes there after the lock blocks the opening.
 
 study: STUDY-0002                 # required: this study's id
-study_kind: confirmatory          # optional: confirmatory (the default), or system_trial for a blind test case
-                                  #   made at its own opening (see examples/stand-alone/system-trial)
+study_kind: confirmatory          # optional: confirmatory (the default); estimate, for an estimate registered in
+                                  #   advance with no verdict (it has `estimates` in place of `rules`, see below);
+                                  #   or system_trial for a blind test case made at its own opening
+                                  #   (see examples/stand-alone/system-trial)
 question: "Is monthly mean sea level at the harbor tide gauge rising faster than 2 mm per year?"   # required; ends in a question mark
 quantity_estimated: >             # required: what is estimated and how its interval is made
   The linear rate of monthly mean sea level over the window, in mm per year, with a 95 percent interval
@@ -164,6 +166,22 @@ rules:                            # required: one or more decision rules, each w
       #   - {criterion: coverage_when_true, reason: "the rule is on a count with no interval to cover"}
       #   The lock prints every waiver for the people locking. `power_to_refute_when_false` cannot be
       #   waived: a rule has a refutation, and that criterion is what shows the rule can refute.
+
+# An estimate registered in advance (study_kind: estimate) has no `rules`. It says what will be estimated on the
+# held-out data and how it will be reported, and the opening reports that, with no supported or refuted verdict:
+# estimates:
+#   - id: rate
+#     role: primary
+#     statement: "The rate of sea level at the gauge, with its 95 percent interval."   # for people
+#     estimate: rate.estimate                       # the receipt field that holds the estimate
+#     interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # the two ends, and the interval's level
+#     units: "mm per year"                          # for people
+#     coverage_evidence:                            # what the known-answer tests must have shown before the lock
+#       path: estimates.rate                        #   the block must echo `tested_estimate: {estimate: ..., interval: ...}`
+#       require:
+#         - {field: coverage_when_true, op: ">=", value: 0.90}   # required, and never waived
+# Its finding says, word for word, "This is an estimate registered in advance: ...", reports the estimate and its
+# interval (the tool adds them from the receipt), and uses no verdict word (supported, refuted, inconclusive).
 
 openings_allowed: 1               # required: 1, or a mapping such as {held-out: 1, independent-site: 1}.
                                   #   More than one opening of the same data is refused.
