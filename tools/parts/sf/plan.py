@@ -242,6 +242,10 @@ def _check_plan(plan, study: Study | None) -> list:
         return p
     if not is_text(plan["question"]) or not plan["question"].strip().endswith("?"):
         p.append("`question`: the question is not a question (it is one sentence of text ending in a question mark)")
+    p += headline_problems(plan, study)
+    p += model_knows_problems(plan, study)
+    if "published" in plan:  # what is published that bears on the question, for people; missing is said in the lock request, not refused
+        p += common.published_problems(plan["published"])
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),
@@ -964,3 +968,127 @@ def involved(ev: list) -> set:
 
 def ran_tests(ev: list) -> set:
     return {e["actor"].casefold() for e in ev if e["kind"] in ("test.run", "rehearsal.run")}
+
+
+# ---- the headline: the estimate and its interval in the plan's units, first in every request and finding (definition 0.46.0) ----
+HEADLINE_KEYS = ("estimate", "interval", "units")
+
+
+def headline_of(plan) -> dict | None:
+    """{estimate, low, high, level, units, name} from the plan's `headline`: the receipt fields of the estimate and of its interval, the
+    interval's level and the plan's units. A plan of kind `estimate` may give only `units`: its primary estimate gives the rest. None
+    when the plan has no headline (a plan locked before definition 0.46.0, or a system trial)."""
+    h = plan.get("headline") if isinstance(plan, dict) else None
+    if not isinstance(h, dict) or is_system_trial(plan):  # a system trial tests the machinery on a blind case: it has no headline
+        return None
+    if is_estimate(plan) and "estimate" not in h:
+        e = next((x for x in items_of(plan) if x.get("role") == "primary"), None)
+        h = {**h, "estimate": (e or {}).get("estimate"), "interval": (e or {}).get("interval")}
+    iv = h.get("interval") or {}
+    return {"estimate": h.get("estimate"), "low": iv.get("low"), "high": iv.get("high"), "level": iv.get("level"),
+            "units": " ".join(str(h.get("units") or "").split())}
+
+
+def headline_problems(plan: dict, study: "Study | None") -> list:
+    """The plan's `headline`, required from definition 0.46.0 on for a plan not yet locked (a system trial apart): which receipt field
+    is the estimate, which two are its interval and at what level, and the plan's units, in words."""
+    if is_system_trial(plan):
+        return []
+    locked = study is not None and any(e["kind"] == "lock.recorded" for e in study.events())
+    if "headline" not in plan:
+        return [] if locked or is_system_trial(plan) else [
+            "missing `headline`: the estimate and its interval in the plan's units, which lead every request and the finding: "
+            "{estimate: the receipt field of the estimate, interval: {low: ..., high: ..., level: 0.95}, units: the plan's units in "
+            "words, such as mm per year}" + ("; a plan of kind `estimate` may give only `units`, and its primary estimate gives the rest"
+                                            if is_estimate(plan) else "")]
+    h = plan["headline"]
+    if not isinstance(h, dict) or set(h) - set(HEADLINE_KEYS) or ("units" not in h) or (not is_estimate(plan) and set(h) != set(HEADLINE_KEYS)):
+        return ["`headline`: a mapping of exactly `estimate` (a receipt field), `interval` ({low, high, level}) and `units` (words)"
+                + ("; a plan of kind `estimate` may give only `units`" if is_estimate(plan) else "")]
+    got = headline_of(plan)
+    p = []
+    if not all(is_text(got[k]) for k in ("estimate", "low", "high")):
+        p.append("`headline`: `estimate` and the interval's `low` and `high` are receipt fields, dotted paths such as rate.estimate")
+    if not is_num(got["level"]) or not 0 < float(got["level"]) < 1:
+        p.append("`headline.interval.level`: the interval's level, a number between 0 and 1 such as 0.95")
+    if len(got["units"].split()) < 1 or got["units"].replace(".", "").isdigit():
+        p.append("`headline.units`: the plan's units, in words (such as mm per year)")
+    return p
+
+
+def headline_values(plan, receipt) -> dict | None:
+    """{value, low, high, level, units} read from a receipt by the plan's headline, or None when the plan has none or the receipt
+    does not carry all three as numbers."""
+    h = headline_of(plan)
+    if not h or not isinstance(receipt, dict):
+        return None
+    try:
+        v, lo, hi = (dig(receipt, h[k]) for k in ("estimate", "low", "high"))
+    except (KeyError, TypeError):
+        return None
+    if not all(is_num(n) for n in (v, lo, hi)):
+        return None
+    return {"value": float(v), "low": float(lo), "high": float(hi), "level": float(h["level"]), "units": h["units"]}
+
+
+def headline_words(hv: dict) -> str:
+    """`0.25 C per decade (95 percent interval -0.14 to 0.64)`."""
+    return (f"{hv['value']:.4g} {hv['units']} ({hv['level'] * 100:g} percent interval {hv['low']:.4g} to {hv['high']:.4g})")
+
+
+SIGNED_NUMBER = re.compile(r"[-−]?\d+(?:\.\d+)?")
+
+
+def leads_with_estimate(sentence: str, hv: dict) -> list:
+    """Why a sentence does not lead with the estimate and its interval in the plan's units, then the verdict: empty when it does.
+    A number counts as the estimate (or an end of the interval) when it is the value rounded to the decimals the sentence gives."""
+    s = " ".join(str(sentence or "").split()).replace("−", "-")
+    nums = [(m.start(), m.group(0)) for m in SIGNED_NUMBER.finditer(s)]
+
+    def at(value: float):
+        for pos, t in nums:
+            dec = len(t.partition(".")[2])
+            if abs(float(t) - value) <= 0.5 * 10 ** -dec + 1e-12 and (dec or float(t) == round(value)):
+                return pos
+        return None
+    p, spots = [], {k: at(hv[k]) for k in ("value", "low", "high")}
+    for k, words in (("value", "the estimate"), ("low", "the low end of the interval"), ("high", "the high end of the interval")):
+        if spots[k] is None:
+            p.append(f"{words} ({hv[k]:.4g})")
+    if hv["units"].lower() not in s.lower():
+        p.append(f"the plan's units ({hv['units']})")
+    verdict = VERDICT_WORDS.search(s)
+    if not p and verdict and verdict.start() < min(spots.values()):
+        p.append(f"the estimate before the verdict (`{verdict.group(0)}` comes first)")
+    return p
+
+
+def first_sentence(text: str, skip=()) -> str:
+    """The first sentence of a finding's own words: the first line that is no heading, with any of the sentences `skip` (a required
+    standing sentence) taken off its front, cut at the first full stop that ends a sentence."""
+    for ln in str(text or "").splitlines():
+        t = " ".join(ln.split())
+        if not t or t.startswith("#"):
+            continue
+        for words in skip:
+            if t.startswith(words):
+                t = t[len(words):].strip()
+        if not t:
+            continue
+        return re.split(r"(?<=[.!?])\s+(?=[A-Z(*])", t)[0]
+    return ""
+
+
+def model_knows_problems(plan: dict, study: "Study | None") -> list:
+    """`model_may_already_know`, required from definition 0.46.0 on for a plan not yet locked (a system trial apart): one plain
+    sentence, written by the agent, on what the model may know about the data and the question from its training. The lock request
+    shows it first."""
+    if is_system_trial(plan):
+        return []
+    locked = study is not None and any(e["kind"] == "lock.recorded" for e in study.events())
+    if "model_may_already_know" not in plan:
+        return [] if locked else ["missing `model_may_already_know`: one plain sentence on what the model may already know about this data "
+                                  "and this question from its training (for example: that the years held out are public and the model "
+                                  "may know how warm they were)"]
+    return [] if one_plain_sentence(plan["model_may_already_know"]) else [
+        "`model_may_already_know` is one plain sentence, five words or more, with one full stop at its end"]

@@ -69,7 +69,7 @@ def selftest() -> int:
                                    set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="Does y follow x?"))
             fit = tmp / "fit.yaml"
             fit.write_text("answer_is: checkable\ndata_at_hand: 'yes'\nmostly: computation\nperson_must_supply: the difference that matters\n"
-                           "verdict: fit-with-a-person-steering\nwhy: a ratio a rule can test, on a toy record\ntaste_needed: which months to trust\n")
+                           "verdict: fit-with-a-person-steering\nwhy: a ratio a rule can test, on a toy record\ntaste_needed: which months to trust\nmodel_may_already_know: the record is public, so the model may already know roughly how it behaves from training\n")
             explore.cmd_fit(x, A(by="agent:coordinating-x", file=str(fit)))
             explore.cmd_reviewer(x, A(by="agent:coordinating-x", reviewer="agent:review-x"))
             explore.cmd_known(x, A(by="agent:analysis-x", bundle=[]))
@@ -79,7 +79,7 @@ def selftest() -> int:
                                                       f"base64.b64decode({base64.b64encode(PNG).decode()!r}))\nprint('drawn')\n")
             explore.cmd_look(x, A(by="agent:analysis-x", argv=["--", "{python}", "looks/ratio.py", str(data)], why="how many rows there are"))
             explore.cmd_look(x, A(by="agent:analysis-x", argv=["--", "{python}", "looks/picture.py"], why="a picture of one dot, for the self-test"))
-            lead = {"summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+            lead = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
                                 "cannot_settle": "Whether it holds in 2025, which was set aside."},
                     "what_looks_true": "y looks as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
                     "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
@@ -89,8 +89,11 @@ def selftest() -> int:
             lf.write_text(json.dumps(lead))
             explore.cmd_lead(x, A(by="agent:analysis-x", file=str(lf)))
             rv = tmp / "review.md"
-            rv.write_text("# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n")
+            rv.write_text("# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n\n"
+                          "```points\n- changes-the-conclusion: one year only, so the ratio may not hold in another\n```\n")
             explore.cmd_review(x, A(by="agent:review-x", verdict="holes-found", file=str(rv), read_lead=sf.sha_file(x.d / "lead.json")))
+            explore.cmd_told_the_agent(x, A(by="agent:coordinating-x", about="end-reviews", told_by="Throwaway Placeholder",
+                                            in_words="enough review rounds, I will weigh the hole", read_lead=sf.sha_file(x.d / "lead.json")))
             s1 = sf._fresh(alpha / "studies", "S1", start=SA(id="S1", question=sf.PLAN["question"], by="agent:coordinating"))
             sf.cmd_test(s1, SA(what="known-answers", by="agent:analysis"))
             sf.cmd_test(s1, SA(what="working-data", by="agent:analysis"))

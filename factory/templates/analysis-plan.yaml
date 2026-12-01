@@ -58,6 +58,18 @@ quantity_estimated: >             # required: what is estimated and how its inte
   The linear rate of monthly mean sea level over the window, in mm per year, with a 95 percent interval
   under a lag-1 model of the residuals.
 
+headline:                         # required (for a plan not yet locked): the estimate and its interval in the plan's units, which
+  estimate: rate.estimate         #   lead the lock request, the finding and the signature request. `estimate`, `interval.low` and
+  interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # `interval.high` are receipt fields every receipt carries;
+  units: mm per year              #   `units` is the plan's units in words. A plan of kind `estimate` may give only `units` (its
+                                  #   primary estimate gives the rest). The finding's first sentence carries the estimate and its
+                                  #   interval in these units, then the verdict; the tool refuses one that does not.
+
+model_may_already_know: "The gauge's record is public, so the model may know roughly how fast it rose before 2005."
+                                  # required (for a plan not yet locked): one plain sentence, written by the agent, on what the
+                                  #   model may already know about this data and this question from its training; the lock request
+                                  #   shows it first. Fresh data that does not exist yet is the one kind no model can know.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

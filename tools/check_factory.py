@@ -422,8 +422,8 @@ HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("o
 RUNNER = {"description!": TEXT, "platform": {"os!": TEXT, "arch!": TEXT, "linux": {"dockerImage!": TEXT}},
           "status!": ("one", ("built", "specified")), "basis!": TEXT, "for!": STRINGS, "open_questions": STRINGS}
 SCORER = {"description!": TEXT, "type!": ("one", ("deterministic",)), "check!": TEXT, "applies_to": ("one", ("study", "exploration")), "phrases": TEXT}
-PHRASES = {"phrases!": [{"pattern!": TEXT, "why!": TEXT, "when": ("one", ("not-supported",)), "unless": TEXT}],
-           "precision": {"digits_beyond_uncertainty!": WHOLE}}
+PHRASES = {"phrases!": [{"pattern!": TEXT, "why!": TEXT, "suggest!": TEXT, "when": ("one", ("not-supported",)), "unless": TEXT}],
+           "factory_terms": [TEXT], "precision": {"digits_beyond_uncertainty!": WHOLE}}
 CHECKERS = {"checkers!": [{"name!": TEXT, "what!": TEXT, "from": TEXT, "path": TEXT, "sha256!": TEXT}]}
 
 

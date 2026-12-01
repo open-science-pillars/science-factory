@@ -1,13 +1,15 @@
 # Part of tools/explore.py: the lead: its numbers checked against the looks, its words, and a correction. Not a tool and not a module of its own: explore.py runs this file from its source
 # text in its own globals at the place it stood (`_part("lead")`), so every name here is the tool's and the tool's are its.
 
-def lead_problems(lead, ev: list) -> list:
+def lead_problems(lead, ev: list, x=None) -> list:
     if not isinstance(lead, dict):
         return ["the lead file is not a mapping"]
     p = [f"`{k}` is missing" for k in LEAD_KEYS if k not in lead]
     p += [f"`{k}` is not a key of a lead" for k in lead if k not in LEAD_KEYS + LEAD_OPTIONAL]
     if p:
         return p
+    if "published" in lead:
+        p += common.published_problems(lead["published"])
     for k in ("what_does_not_hold", "open_explanations"):
         if k in lead and (not isinstance(lead[k], str) or not lead[k].strip()):
             p.append(f"`{k}`, when given, is words: leave the key out when there is nothing to say")
@@ -31,6 +33,7 @@ def lead_problems(lead, ev: list) -> list:
                      f"{sum(len(summ[k].split()) for k in SUMMARY_KEYS)}")
     looks = {e["data"]["id"]: e for e in ev if e["kind"] == "look.run"}
     cited = lead["evidence"] if isinstance(lead["evidence"], list) else []
+    p += estimate_problems(lead["estimate"], cited, looks, x)
     if not cited:
         p.append("`evidence` lists the looks the lead rests on (LOOK-001, ...): a lead with no look behind it is a guess")
     for lid in cited:
@@ -197,6 +200,50 @@ def unbacked_numbers(x: Exploration, lead: dict, ev: list | None = None) -> list
     return sorted(loose)
 
 
+def estimate_problems(est, cited: list, looks: dict, x=None) -> list:
+    """The lead's `estimate`: its value and the two ends of its interval, each a number the named look printed, the interval's level,
+    and the units in words; or `{none: why}`, when what the lead found has no estimate with an interval (a count, a description)."""
+    shape = ("`estimate` is the lead's headline: {value: N, low: N, high: N, level: 0.95, units: words, look: LOOK-00N}, each number "
+             "as the look printed it; or {none: why the lead has no estimate with an interval, in words}")
+    if isinstance(est, dict) and set(est) == {"none"}:
+        return [] if len(str(est["none"] or "").split()) >= 5 else ["`estimate.none` says in words (five or more) why there is no estimate"]
+    if not isinstance(est, dict) or set(est) != set(ESTIMATE_KEYS):
+        return [shape]
+    p = []
+    if est["look"] not in cited or est["look"] not in looks:
+        return [f"`estimate.look` names a look the lead cites under `evidence` ({est['look']} is not one)"]
+    if not all(isinstance(est[k], (int, float)) and not isinstance(est[k], bool) for k in ("value", "low", "high", "level")):
+        return ["`estimate`: `value`, `low`, `high` and `level` are numbers"]
+    if not est["low"] <= est["value"] <= est["high"]:
+        p.append("`estimate`: the value lies inside its interval (low, value, high)")
+    if not 0 < est["level"] < 1:
+        p.append("`estimate.level` is the interval's level, between 0 and 1, such as 0.95")
+    if len(str(est["units"] or "").split()) < 1:
+        p.append("`estimate.units` gives the units in words")
+    if x is not None:
+        shown = printed_by(x, est["look"])
+        p += [f"`estimate.{k}` is {est[k]}, which {est['look']} did not print" for k in ("value", "low", "high") if float(est[k]) not in shown]
+    return p
+
+
+def printed_by(x, lid: str) -> set:
+    """Every number a look printed, with its sign, as a float."""
+    f = x.d / f"receipts/{lid}.out.txt"
+    text = f.read_text(errors="replace") if re.fullmatch(r"LOOK-\d{3,}", str(lid)) and f.is_file() else ""
+    return {float(m) for m in re.findall(r"-?\d*\.?\d+(?:[eE][+-]?\d+)?", text.replace("\u2212", "-"))}
+
+
+def estimate_line(lead: dict) -> str:
+    """The lead's headline in words: the estimate and its interval first."""
+    est = lead.get("estimate")
+    if not isinstance(est, dict):
+        return ""
+    if "none" in est:
+        return f"**The estimate.** None with an interval: {' '.join(str(est['none']).split())}"
+    return (f"**The estimate.** {est['value']:g} {est['units']} ({est['level'] * 100:g} percent interval {est['low']:g} to {est['high']:g}), "
+            f"from {est['look']}.")
+
+
 def render_lead(lead: dict) -> str:
     sa, tried = lead["set_aside"], lead["tried"]
     w = sa.get("window")
@@ -209,7 +256,7 @@ def render_lead(lead: dict) -> str:
     summ = lead.get("summary") or {}
     lines = [f"# Lead from {lead['exploration']} (exploring; version {lead['version']})", "", BANNER, ""]
     if summ:
-        lines += ["## In short", "", f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
+        lines += ["## In short", "", *([estimate_line(lead), ""] if lead.get("estimate") else []), f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
                   f"**How strong the evidence is.** {' '.join(str(summ.get('how_strong')).split())}", "",
                   f"**What it cannot settle.** {' '.join(str(summ.get('cannot_settle')).split())}", "",
                   "The rest of this page is the lead in full, with every choice and number behind it.", ""]
@@ -239,8 +286,16 @@ def render_lead(lead: dict) -> str:
                   f"*Figure, drawn by {fig.get('look')} (sha256 {str(fig.get('sha256'))[:12]}): {fig['shows']}*", ""]
     if lead.get("corrections"):
         lines += ["## Corrections of wording since this version was recorded", "",
-                  "No number was changed by any of these; a correction that changed one would have been refused.", ""]
-        lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}" for c in lead["corrections"]] + [""]
+                  "No number was changed by any of these, except where a correction says it took a tidy a review named: such a "
+                  "correction may add a count's wording or put right a copying error the review named, and its numbers are checked "
+                  "against the looks.", ""]
+        lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}"
+                  + (f" (taking tidy {c['tidy']['point']} of REVIEW-{c['tidy']['review']:03d})" if c.get("tidy") else "") for c in lead["corrections"]] + [""]
+    if "told_the_agent" in lead:
+        lines += ["## What you told the agent", ""]
+        lines += [f"- *{t['question']}* {t['answer']}" for t in lead["told_the_agent"]] or [
+            "Nothing: no judgement call was put to the scientist before this version, because the lead names no choice that would change the answer."]
+        lines += [""]
     lines += ["## The order of looks and choices, from the log", "",
               (", then ".join(order["sequence"]) or "nothing yet") + ".", "",
               f"{order['choices_recorded_after_looks']} of {order['choices_in_all']} choices were written into the log after one or "
@@ -265,6 +320,7 @@ def render_lead(lead: dict) -> str:
         full = by_id[c["choice"]]
         lines += [f"- **{c['choice']}: {full['choice']}** Alternatives: {'; '.join(full['alternatives'])}. Why not: {c['why']}{when(c['choice'])}"]
     lines += ["", "## Pitfalls met", ""] + ([f"- {x}" for x in lead["pitfalls"]] or ["- none recorded"])
+    lines += ["", "## What is published", ""] + common.published_lines(lead.get("published"))
     lines += ["", "## Knowledge read before looking", ""]
     lines += [f"- `{k['path']}`: {'signed by ' + ', '.join(k['signed_by']) if k['signed'] else 'NOT SIGNED (status ' + str(k['status']) + ')'}"
               + (" (skimmed, not read whole)" if k.get("depth") == "skimmed" else "")
@@ -299,7 +355,7 @@ def cmd_lead(x: Exploration, a) -> None:
         given = yaml.safe_load(src.read_text())
     except yaml.YAMLError as err:
         raise Refused(f"the lead file does not parse as YAML: {err}")
-    problems = lead_problems(given, ev)
+    problems = lead_problems(given, ev, x)
     if problems:
         raise Refused("the lead is not complete: " + "; ".join(problems))
     loose = unbacked_numbers(x, given, ev)
@@ -316,6 +372,13 @@ def cmd_lead(x: Exploration, a) -> None:
             raise Refused(f"{fig['file']} is not the picture {drawn[fig['file']][0]} drew; a figure in a lead is the file the look left")
     if given.get("figures"):
         given = {**given, "figures": [{**fig, "look": drawn[fig["file"]][0], "sha256": drawn[fig["file"]][1]} for fig in given["figures"]]}
+    unjudged = [c["choice"] for c in given["choices_that_would_change_it"] if c["choice"] not in choices_judged(ev)]
+    if unjudged:
+        raise Refused(f"the lead says {', '.join(unjudged)} would change the answer, and no judgement call on "
+                      + ("it" if len(unjudged) == 1 else "them") + " has been put to the scientist and answered. A method choice that "
+                      "decides the answer is the scientist's call: the coordinating agent puts it to them in plain words, with the options "
+                      "and the effect of each on the answer (`explore.py ask-the-scientist`), and records their answer in their words "
+                      "(`told-the-agent --about judgement-call`); then the lead is recorded, before its first review")
     version = count(ev, "lead.recorded") + 1
     reads = [e["data"] for e in ev if e["kind"] == "knowledge.read"]
     lead = {"kind": "lead", "status": LEAD_STATUS, "version": version, "exploration": start["data"]["id"],
@@ -328,7 +391,8 @@ def cmd_lead(x: Exploration, a) -> None:
             "order": order_of(ev),
             "knowledge_read": [{k: r.get(k) for k in ("path", "sha256", "status", "signed", "signed_by", "takes", "depth", "listed", "base", "base_commit")} for r in reads],
             "listed_not_read": listed_not_read(ev),
-            "set_aside": start["data"]["set_aside"], "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}"}
+            "set_aside": start["data"]["set_aside"], "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}",
+            "told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)]}
     sha = write_json(x.d / "lead.json", lead)
     md = render_lead(lead)
     (x.d / "lead.md").write_text(md)
@@ -339,9 +403,16 @@ def cmd_lead(x: Exploration, a) -> None:
                                   "source_sha": sf.sha_file(src), "tried": lead["tried"]})
     for line in sf.flags_in_words([f for f in lead_overclaiming(x, x.events()) if f["what"] == "lead.md"]):
         print(f"overclaiming check (a warning, not a refusal): {line}")
+    if "published" not in given:
+        print(f"lead check (a warning, not a refusal): {NO_PUBLISHED}")
     print(f"lead version {version} recorded ({WAY}): lead.md, lead.json. {lead['tried']['looks']} looks behind it. "
           "Next: a review agent that did none of this picks holes in it. Do not `end` yet: an exploration ends as a lead "
           "only after its latest lead has been reviewed.")
+
+
+NO_PUBLISHED = ("the lead has no `published` section: a scientist starts from what is published. Search published work (web search where "
+                "the session has it), cite what bears on the question with links, and never make a citation up; with nothing found, say "
+                "what was searched (`none_found`), and with no search to hand, say so (`no_search`)")
 
 
 def lead_overclaiming(x: Exploration, ev: list) -> list:
@@ -371,9 +442,19 @@ def cmd_correct(x: Exploration, a) -> None:
     if max(len(old), len(new)) > 300:
         raise Refused("a correction is one phrase (300 characters at most); a larger change is a new version of the lead")
     digits = lambda t: re.findall(r"\d+|[.,](?=\d)|(?<=\d)[eE](?=[+-]?\d)|(?<=[eE])[+-](?=\d)|%|\bper ?cent\b", t)  # noqa: E731
+    tidy = tidy_named(ev, getattr(a, "tidy", None))
     if digits(old) != digits(new):
-        raise Refused("a correction changes words, never numbers: the numbers in `--old` and `--new` differ. A changed number "
-                      "is a new version of the lead, which is reviewed again")
+        ce = (tidy or {}).get("point", {}).get("copying_error")
+        if ce and ce["lead_says"] in old and digits(new) == digits(old.replace(ce["lead_says"], ce["printed"])):
+            pass  # the copying error the review named, put right; the corrected lead's numbers are checked against the looks below
+        elif tidy and added_counts_only(digits(old), digits(new)):
+            pass  # a count's wording, as the tidy asked ("in 6" to "in 6 of the 42"): every number that stood still stands
+        else:
+            raise Refused("a correction changes words, never numbers: the numbers in `--old` and `--new` differ. A changed number "
+                          "is a new version of the lead, which is reviewed again"
+                          + ("; under `--tidy` a correction may add a count's wording, or put right the copying error the point names "
+                             "(`copying-error` in the review's points)" if tidy else
+                             ". A tidy the review that stands named may change a count's wording (`--tidy REVIEW-NNN:POINT`)"))
     for rx, instead in MISLEADING:
         if rx.search(new):
             raise Refused(f"the new words say `{rx.search(new).group(0)}`: {instead}")
@@ -402,16 +483,54 @@ def cmd_correct(x: Exploration, a) -> None:
             lead[k] = swap(lead[k])
     if spots != 1:
         raise Refused(f"the words in `--old` stand {spots} time(s) in the lead's own words; a correction names words that stand there exactly once")
+    if tidy:
+        loose = unbacked_numbers(x, lead, ev)
+        if loose:
+            raise Refused("the corrected lead would quote numbers that none of the looks it cites printed: " + "; ".join(loose[:6])
+                          + ". Nothing was corrected")
     n = len(lead.get("corrections") or []) + 1
-    lead["corrections"] = list(lead.get("corrections") or []) + [{"n": n, "old": old, "new": new, "why": why, "by": a.by, "at": sf.now()}]
+    took = {"review": tidy["review"], "point": tidy["point"]["n"]} if tidy else None
+    lead["corrections"] = list(lead.get("corrections") or []) + [{"n": n, "old": old, "new": new, "why": why, "by": a.by, "at": sf.now(),
+                                                                   **({"tidy": took} if took else {})}]
     sha = write_json(x.d / "lead.json", lead)
     (x.d / "lead.md").write_text(render_lead(lead))
     version = lead_ev["data"]["version"]
     shutil.copyfile(x.d / "lead.json", x.d / "leads" / f"lead-v{version}-correction-{n}.json")
     shutil.copyfile(x.d / "lead.md", x.d / "leads" / f"lead-v{version}-correction-{n}.md")
     x.add(a.by, "lead.corrected", {"version": version, "n": n, "old": old, "new": new, "why": why, "json_sha": sha,
-                                   "md_sha": sf.sha_file(x.d / "lead.md")})
-    print(f"lead version {version} corrected ({WAY}; correction {n}): one phrase, no number changed. The lead file you wrote "
-          "(lead.yaml) is yours to bring in line, so a later version starts from the corrected words."
+                                   "md_sha": sf.sha_file(x.d / "lead.md"), **({"tidy": took} if took else {})})
+    print(f"lead version {version} corrected ({WAY}; correction {n}): one phrase, "
+          + (f"taking tidy {took['point']} of REVIEW-{took['review']:03d}, which still stands. " if took else "no number changed. ")
+          + "The lead file you wrote (lead.yaml) is yours to bring in line, so a later version starts from the corrected words."
           + (" A review recorded before this correction no longer covers the lead: it is reviewed again before the exploration "
-             "ends as a lead." if any(e["kind"] == "review.verdict" and e["seq"] > lead_ev["seq"] for e in ev) else ""))
+             "ends as a lead." if not took and any(e["kind"] == "review.verdict" and e["seq"] > lead_ev["seq"] for e in ev) else ""))
+
+
+def tidy_named(ev: list, named) -> dict | None:
+    """{review, point} for `--tidy REVIEW-NNN:POINT`: a tidy of the review that stands on the lead as it stands, or a refusal."""
+    if not named:
+        return None
+    m = re.fullmatch(r"(?:REVIEW-)?0*(\d+):(\d+)", str(named).strip(), re.I)
+    if not m:
+        raise Refused("`--tidy` names the review and its point as REVIEW-NNN:POINT, such as REVIEW-003:2")
+    n, k = int(m.group(1)), int(m.group(2))
+    r = standing_review(ev)
+    if not r or r["data"]["n"] != n or r["seq"] < last(ev, "lead.recorded")["seq"]:
+        raise Refused(f"REVIEW-{n:03d} is not the review that covers the lead as it stands: a tidy is taken from the review that stands")
+    point = next((p for p in points_of(r) if p["n"] == k), None)
+    if not point:
+        raise Refused(f"REVIEW-{n:03d} has no point {k}")
+    if point["weight"] != common.TIDIES:
+        raise Refused(f"point {k} of REVIEW-{n:03d} changes the conclusion: it is answered by a new version of the lead, not a correction")
+    return {"review": n, "point": point}
+
+
+def added_counts_only(old: list, new: list) -> bool:
+    """Every number of the old words stands in the new, in order, and what is added is whole numbers only (a count's wording)."""
+    it = iter(new)
+    if not all(any(t == u for u in it) for t in old):
+        return False
+    rest = list(new)
+    for t in old:
+        rest.remove(t)
+    return all(t.isdigit() for t in rest)

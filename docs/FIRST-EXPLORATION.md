@@ -112,10 +112,28 @@ The coordinator names the reviewer first; the lead is refused until then:
 uv run tools/explore.py reviewer --exploration $X --by $COORDINATOR --model "$M" --reviewer $REVIEWER
 ```
 
-Write the lead from `factory/agents/analysis/skills/write-up-a-lead/lead-template.yaml`, quoting numbers exactly as the looks printed them:
+The choice would change the answer, so it is the scientist's call, put to them before the lead is recorded: the coordinator writes it in plain words, with each option and what it does to the answer, and records their answer as they said it (the lead is refused until then):
+
+```
+cat > call.yaml <<'CALL'
+choices: [CHOICE-001]
+question: "Should the readings flagged 2 or above be left out of the gain?"
+why_it_decides: "the gain moves when the degraded readings are kept, as LOOK-001 against LOOK-002 shows"
+options:
+  - {option: "leave them out", effect_on_the_answer: "the gain is the one LOOK-002 printed"}
+  - {option: "keep every reading", effect_on_the_answer: "the gain is the one LOOK-001 printed, further from one"}
+CALL
+uv run tools/explore.py ask-the-scientist --exploration $X --by $COORDINATOR --model "$M" --file call.yaml
+uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --about judgement-call --call CALL-001 \
+  --told-by "YOUR NAME" --in-words "Leave them out; that flag means the sensor was fouled."
+```
+
+Write the lead from `factory/agents/analysis/skills/write-up-a-lead/lead-template.yaml`, quoting numbers exactly as the looks printed them. It leads with the estimate and its interval (`estimate`); this look prints no interval, so the lead says so:
 
 ```
 cat > $X/lead.yaml <<'LEAD'
+estimate: {none: "the look fits the gain by least squares and prints no interval for it"}
+published: {no_search: "no web search was to hand in this session, so no published work was read"}
 summary:
   looks_true: "Over 2024 the second sensor looks to follow the reference with a gain of 1.0281, degraded readings left out."
   how_strong: "Two looks at one year of one pair of sensors; the flag screen was chosen after the first."
@@ -147,11 +165,16 @@ A lead quoting a number no look printed is refused. The tool writes `lead.md`: i
 ```
 SHA=$(uv run tools/explore.py status --exploration $X | uv run python -c "import json,sys; print(json.load(sys.stdin)['lead_json_sha256'])")
 mkdir -p $X/review
-printf '# Review\n\nChecked every number against LOOK-001 and LOOK-002.\nHoles: the choice was written down after the looks; one year only.\n' > $X/review/review.md
+printf '# Review\n\nChecked every number against LOOK-001 and LOOK-002.\n\n```points\n- changes-the-conclusion: one year only, so the gain may not hold in another\n- tidies: say the choice was written down after the looks\n```\n' > $X/review/review.md
 uv run tools/explore.py review --exploration $X --by $REVIEWER --model "$M" --verdict holes-found --file $X/review/review.md --read-lead $SHA
 ```
 
-Answer each hole by looking again and revising, or by writing it in as a limit; a revised lead is reviewed again.
+The review sorts its points: one that changes the conclusion sends the lead back (status says `revise-or-end`), and a tidy is taken without a new version (`explore.py correct ... --tidy REVIEW-001:2`). Answer each point by looking again and revising, or by writing it in as a limit; a revised lead is reviewed again. When the scientist says the rounds have gone on long enough, the coordinator records it in their words, and the lead goes to the so what with the open points shown:
+
+```
+uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --about end-reviews --told-by "YOUR NAME" \
+  --in-words "One year is what we have; I will weigh that myself." --read-lead $SHA
+```
 
 ## 8. The so what: is it worth confirming?
 

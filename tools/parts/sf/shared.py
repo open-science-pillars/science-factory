@@ -4,7 +4,8 @@
 # ---- the fit note: how well a question suits agents, written at intake ----------
 FIT_KEYS = {"answer_is": ("exact", "checkable", "a judgement"), "data_at_hand": ("yes", "partly", "no"),
             "mostly": ("computation", "reading", "judgement"), "person_must_supply": None,
-            "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None}
+            "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None,
+            "model_may_already_know": None}  # one plain sentence: what the model may know of the data and the question from training
 FIT_WORK_STARTED = ("look.run", "test.run", "rehearsal.run")  # a fit note is written before any of these
 
 
@@ -28,7 +29,16 @@ def fit_problems(fit) -> list:
             p.append(f"`{k}` is one of {', '.join(allowed)}")
         elif not allowed and (not isinstance(fit[k], str) or len(fit[k].split()) < 3):
             p.append(f"`{k}` is a sentence, in words")
+    if isinstance(fit.get("model_may_already_know"), str) and not one_plain_sentence(fit["model_may_already_know"]):
+        p.append("`model_may_already_know` is one plain sentence (five words or more, one full stop at its end): what the model may "
+                 "already know about this data and this question from its training")
     return p
+
+
+def one_plain_sentence(text) -> bool:
+    """Five words or more, and no sentence ends before the last: one plain sentence."""
+    t = " ".join(str(text or "").split())
+    return len(t.split()) >= 5 and not re.search(r"[.!?]\s+[A-Z]", t)
 
 
 def record_fit(log_owner, ev: list, by: str, file: str) -> dict:
@@ -56,6 +66,8 @@ def fit_in_words(e: dict | None) -> list:
     return [f"**{d['verdict']}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
+            *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
+              ["What the model may already know from training: the note does not say (written before definition 0.46.0)."]),
             "This is advice from intake; it blocked nothing."]
 
 
@@ -72,8 +84,8 @@ def cmd_fit(study: Study, a) -> None:
 
 # ---- the overclaiming check: words that claim more than the work can show ----------
 UNCERTAINTY_KEYS = ("se", "stderr", "standard_error", "sd", "sigma", "uncertainty", "half_width")
-DECIMAL = re.compile(r"(?<![\d.])\d+\.\d+(?![\d.])")
-PLUS_MINUS = re.compile(r"(?<![\d.])(\d+\.\d+)\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?)(?![\d.])")
+DECIMAL = re.compile(r"(?<![\d.])\d+\.\d+(?!\d|\.\d)")  # a full stop after a number ends the sentence, not the number
+PLUS_MINUS = re.compile(r"(?<![\d.])(\d+\.\d+)\s*(?:±|\+/-|\+-)\s*(\d+(?:\.\d+)?)(?!\d|\.\d)")
 TOOL_SECTION = "## Who did what, from the logs"  # what the tool adds to a finding: its own words, not the author's
 
 
@@ -118,35 +130,55 @@ def with_uncertainty(obj, out=None) -> list:
     return out
 
 
+STANDINGS_SAID = (CONFIRMED_NO_KERNEL, CONFIRMED_HERE, MERGE_FOUND, TOLD, VERIFIED, PRACTICE)  # the tool's own words for an act's standing
+
+
+def without_factory_terms(line: str, listing: dict) -> str:
+    """The line with the factory's own terms blanked out, longest first, so that the check never suggests against a word inside
+    one: the standings of an act, and the words the definition lists as its own (verdict words as a plan defines them)."""
+    terms = sorted({*STANDINGS_SAID, *[str(t) for t in (listing or {}).get("factory_terms") or []]}, key=len, reverse=True)
+    for t in terms:
+        line = re.sub(re.escape(t), lambda m: " " * len(m.group(0)), line, flags=re.I)
+    return line
+
+
 def overclaiming_flags(text: str, listing: dict, supported: bool, what: str, receipts: tuple = ()) -> list:
     """Every phrase of the list in the text, and every number stated more finely than its uncertainty supports, each with the
-    line it stands on: [{what, line, phrase, why}]. A warning: nothing is refused on it."""
+    line it stands on and plainer words to put in its place: [{what, line, phrase, why, suggest, blocks}]. Words inside the
+    factory's own terms are never taken. Only a claim of confirmation where the locked rules did not give `supported` blocks
+    (and only where a caller says so: the attach of a finding); everything else is a suggestion."""
     out, beyond = [], int(((listing or {}).get("precision") or {}).get("digits_beyond_uncertainty") or 1)
     pairs = [pv for r in receipts for pv in with_uncertainty(r)]
     for n, line in enumerate(text.splitlines(), 1):
         if line.strip() == TOOL_SECTION:
             break
+        read = without_factory_terms(line, listing)
         for ph in (listing or {}).get("phrases") or []:
-            m = re.search(r"\b(?:" + str(ph["pattern"]) + r")\b", line, re.I)
-            if not m or (ph.get("when") == "not-supported" and supported) or (ph.get("unless") and re.search(str(ph["unless"]), line, re.I)):
+            m = re.search(r"\b(?:" + str(ph["pattern"]) + r")\b", read, re.I)
+            if not m or (ph.get("when") == "not-supported" and supported) or (ph.get("unless") and re.search(str(ph["unless"]), read, re.I)):
                 continue
-            out.append({"what": what, "line": n, "phrase": m.group(0), "why": ph["why"]})
+            out.append({"what": what, "line": n, "phrase": m.group(0), "why": ph["why"], "suggest": ph.get("suggest"),
+                        "blocks": ph.get("when") == "not-supported"})
         for m in PLUS_MINUS.finditer(line):
-            if decimals(m.group(1)) > allowed_decimals(float(m.group(2)), beyond):
-                out.append({"what": what, "line": n, "phrase": m.group(0),
-                            "why": f"stated to {decimals(m.group(1))} decimals beside an uncertainty of {m.group(2)}, which supports {allowed_decimals(float(m.group(2)), beyond)}"})
+            keep = allowed_decimals(float(m.group(2)), beyond)
+            if decimals(m.group(1)) > keep:
+                out.append({"what": what, "line": n, "phrase": m.group(0), "blocks": False,
+                            "why": f"stated to {decimals(m.group(1))} decimals beside an uncertainty of {m.group(2)}, which supports {keep}",
+                            "suggest": f"{float(m.group(1)):.{keep}f} ± {m.group(2)}"})
         for m in DECIMAL.finditer(line):
             t = m.group(0)
             for v, u in pairs:
                 if abs(float(t) - v) <= 0.5 * 10 ** -decimals(t) + 1e-12 and decimals(t) > allowed_decimals(u, beyond):
-                    out.append({"what": what, "line": n, "phrase": t, "why": f"stated to {decimals(t)} decimals; the receipt's uncertainty beside it "
-                                f"({u:.3g}) supports {allowed_decimals(u, beyond)}"})
+                    out.append({"what": what, "line": n, "phrase": t, "blocks": False,
+                                "why": f"stated to {decimals(t)} decimals; the receipt's uncertainty beside it ({u:.3g}) supports {allowed_decimals(u, beyond)}",
+                                "suggest": f"{float(t):.{allowed_decimals(u, beyond)}f}"})
                     break
     return out
 
 
 def flags_in_words(flags: list) -> list:
-    return [f"{f['what']}, line {f['line']}: `{f['phrase']}`: {f['why']}" for f in flags]
+    return [f"{f['what']}, line {f['line']}: `{f['phrase']}`: {f['why']}" + (f"; plainer: {f['suggest']}" if f.get("suggest") else "")
+            for f in flags]
 
 
 def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> dict | None:

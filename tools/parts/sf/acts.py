@@ -625,8 +625,15 @@ def from_the_request(study: Study, ev: list) -> dict:
     except OSError:
         text = ""
     pick = lambda label: next((ln.split("**", 2)[2].strip() for ln in text.splitlines() if ln.startswith(f"**{label}.**")), None)  # noqa: E731
+    told, inside = [], False
+    for ln in text.splitlines():  # what the scientist told the agent during the exploration, as the hand-over wrote it
+        if ln.startswith("## "):
+            inside = ln.strip() == f"## {common.TOLD}"
+        elif inside and ln.startswith("- *") and "* " in ln[3:]:
+            q, _, ans = ln[3:].partition("* ")
+            told.append((f"In the exploration: {q}", ans.strip()))
     return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the lead"), "so_what": pick("The so what"),
-            "fit": pick("The fit note"), "text": text}
+            "fit": pick("The fit note"), "text": text, "told": told}
 
 
 def conds_text(conds: list) -> str:
@@ -874,8 +881,13 @@ def lock_evidence(study: Study, a) -> dict:
         say(line)
     drew = next((e for e in ev if e["kind"] == "seed.drawn"), None)
     if any("{seed}" in str(w) for w in plan["tests"]["known-answers"]["command"]):
-        say(f"the known-answer tests ran with seed {drew['data']['seed']}, drawn by the tool once, at their first run (log event {drew['seq']}), "
-            "and given to every run; a re-run on the same code, plan and seed gives the same rates, or the run fails")
+        if drew["data"].get("given"):
+            say(f"WARNING: the known-answer tests ran with seed {drew['data']['seed']}, GIVEN by whoever ran them (SF_GIVEN_SEED), not "
+                f"drawn by the tool (log event {drew['seq']}): a chosen seed could have been picked for its rates. Fine for a worked "
+                "example; for a study, have the tool draw it")
+        else:
+            say(f"the known-answer tests ran with seed {drew['data']['seed']}, drawn by the tool once, at their first run (log event {drew['seq']}), "
+                "and given to every run; a re-run on the same code, plan and seed gives the same rates, or the run fails")
     else:
         say("the known-answer tests' command passes no seed: the plan check found no randomness in their Python files, and a re-run "
             "on the same code and plan gives the same rates, or the run fails")
@@ -995,6 +1007,8 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     fit = next((e for e in reversed(ev) if e["kind"] == "fit.noted"), None)
     out += ["## How well the question suits agents (the fit note from intake)", ""]
     out += fit_in_words(fit) if fit else ([f"From the exploration: {came['fit']}"] if came.get("fit") else fit_in_words(None))
+    out += ["", "## What is published", ""] + (common.published_lines(plan["published"]) if plan.get("published") else [
+        "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The fresh data that will check the idea, and why it was chosen", ""]
     rel = d.get("release")
@@ -1117,18 +1131,21 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local=local, 
         title=f"Lock request: {plan['study']}",
-        deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
-                 + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
-                    "judged by fixed rules."),
-        alert=criteria_alert(ev),
+        deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
+                  + ("Locked, its fresh data opens once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
+                     if headline_of(plan) else
+                     f"Locked, its fresh data ({what}) opens once, "
+                     + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
+                        "judged by fixed rules."))),
+        alert=criteria_alert(ev), model_knows=plan.get("model_may_already_know") or "",
         recommend=recommend, why=why,
         leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
                            + "the fresh data opens once when it arrives, and you are told the "
                            + ("estimate and its interval." if is_estimate(plan) else "result."),
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
-        wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
-        asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
+        wrong="A weak plan locked spends the fresh data, which opens once; holding back a sound one costs only time.",
+        asked=list(asked) + came["told"], figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
         verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
                  "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),
         tried=(f"{len(runs)} runs of the plan's tests and rehearsals, {sum(1 for e in runs if e['data']['exit'] != 0)} of them failed. "
@@ -1137,6 +1154,20 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
                     f"{d['definition']['version']}, and its tools, which must not change before the opening."),
         record=[("The analysis plan", "../analysis-plan.yaml"), ("What the lock binds, by checksum", "manifest.json"),
                 ("The study log", "../study-log.jsonl")] + ([("The request", f"../{d['request']['file']}")] if d.get("request") else []))
+
+
+def working_headline(study: Study, plan: dict) -> str:
+    """The first words of a lock request: the estimate and its interval in the plan's units on the data already seen, from the
+    working-data receipt (the fresh data is not open yet), or a plain word that the receipt gives none."""
+    if not headline_of(plan):
+        return ""
+    try:
+        receipt = json.loads((study.d / plan["tests"]["working-data"]["receipt"]).read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        receipt = None
+    hv = headline_values(plan, receipt)
+    return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
+            "The working data's receipt gives no estimate with its interval. ")
 
 
 def cmd_request_lock(study: Study, a) -> None:
@@ -2017,10 +2048,23 @@ def cmd_review(study: Study, a) -> None:
     f = Path(a.file).resolve()
     if not f.is_file():
         raise Refused("the verdict file does not exist")
+    text = f.read_text(errors="replace")
+    points = None
+    if common.POINTS_FENCE in [ln.strip() for ln in text.splitlines()]:  # a study's review may sort its points by consequence, as a lead's must
+        points, problem = common.review_points(text)
+        if problem:
+            raise Refused(problem + ". Nothing was recorded")
+        changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
+        if a.verdict == "block" and not changes:
+            raise Refused("a block is given only when at least one point changes the conclusion; a review whose points only tidy a number "
+                          "or a word approves, with its tidies listed. Nothing was recorded")
+        if a.verdict == "approve" and changes:
+            raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is block. Nothing was recorded")
     (study.d / "verdicts").mkdir(exist_ok=True)
     dest = study.d / "verdicts" / f"{len(ev):03d}-{f.name}"  # never overwrites an earlier verdict
     shutil.copyfile(f, dest)
-    study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest)})
+    study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest),
+                                          **({"points": points} if points is not None else {})})
     live = last_live_opening(ev)
     attached = any(e["kind"] == "finding.attached" and live and e["seq"] > live["seq"] for e in ev)
     print(f"review: {a.verdict}" + ("" if attached else " (recorded before any finding was attached: the study is ready for the "

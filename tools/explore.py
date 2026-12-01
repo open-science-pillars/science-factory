@@ -335,12 +335,12 @@ ID_PREFIX = re.compile(r"^[A-Za-z]{2,10}[-_:]")      # the agency in front of a 
 COMPARISONS = re.compile(r"^comparisons:\s*(\d+)\s*$", re.I | re.M)
 DEPTHS = ("whole", "skimmed")
 NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.requested", "so-what.recorded",
-                "so-what.verification", "fit.noted")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
+                "so-what.verification", "fit.noted", "reviews.ended", "judgement.asked", "judgement.answered")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
 # A look runs in a scratch folder of its own, which holds its script and the files its command names and nothing else.
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
 KEPT_FILES = ("exploration-log.jsonl", "set-aside.json", "request.md", "lead.json", "lead.md", "curation-list.json", "contribution.md", "contribution.json")
-KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request")  # where a look leaves nothing
+KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request", "judgement")  # where a look leaves nothing
 PLACES_OF_THE_LAUNCHER = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_BIN_DIR",
                           "UV_CONFIG_FILE", "UV_PYTHON", "UV_INSTALL_DIR")  # variables whose whole purpose is to name a path
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/proc", "/sys",
@@ -348,11 +348,12 @@ SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"
 CONFINED_BY_THE_KERNEL = "kernel"   # the kernel fence (Landlock or Seatbelt) was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
 SCRATCH_ONLY = "scratch-only"       # no kernel fence here: the script ran in a scratch folder and could still open a path it built itself
 AFTER_END = ("note.resolved", "handed.over", "review.verdict", "method.promoted")
-LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
+LEAD_KEYS = ("summary", "estimate", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
              "pitfalls", "proposed_plan")
+ESTIMATE_KEYS = ("value", "low", "high", "level", "units", "look")  # the lead's headline: the estimate and its interval, from one look
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
 SUMMARY_WORDS = 150
-LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures")
+LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures", "published")  # published: missing is a warning, never a refusal
 # words that mislead the person the lead is for, and what to write in their place
 MISLEADING = (
     (re.compile(r"\bsampling intervals?\b", re.I),
@@ -1153,6 +1154,16 @@ def cmd_review(x: Exploration, a) -> None:
         if read != on_file["data"]["json_sha"]:
             raise Refused(f"the lead on file (lead.json, sha256 {on_file['data']['json_sha']}) is not the one you read (sha256 {read}): it "
                           "was revised or its wording corrected since. Read the lead as it stands and review that")
+    points, problem = common.review_points(src.read_text(errors="replace"))
+    if problem:
+        raise Refused(problem + ". Nothing was recorded")
+    changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
+    if a.verdict == "holes-found" and not changes:
+        raise Refused("the verdict holes-found is given only when at least one point changes the conclusion, and every point here "
+                      "tidies a number or a word: record it as no-holes-found, with its tidies listed. The analysis agent may take a "
+                      "tidy without a new version (`explore.py correct --tidy REVIEW-NNN:POINT`). Nothing was recorded")
+    if a.verdict == "no-holes-found" and changes:
+        raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is holes-found. Nothing was recorded")
     n = count(ev, "review.verdict") + 1
     dest = x.d / "verdicts" / f"REVIEW-{n:03d}.md"
     if src != dest:
@@ -1161,8 +1172,14 @@ def cmd_review(x: Exploration, a) -> None:
     x.add(a.by, "review.verdict", {"n": n, "verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sf.sha_file(dest),
                                    "of_lead_version": lead["data"]["version"] if lead else None,
                                    "of_lead_json_sha": lead_on_file(ev)["data"]["json_sha"] if lead else None,
-                                   "corrections_seen": sum(1 for e in ev if lead and e["kind"] == "lead.corrected" and e["seq"] > lead["seq"])})
-    print(f"review {n} recorded ({WAY}): {a.verdict}")
+                                   "corrections_seen": sum(1 for e in ev if lead and e["kind"] == "lead.corrected" and e["seq"] > lead["seq"]),
+                                   "points": points})
+    tidies = len(points) - len(changes)
+    print(f"review {n} recorded ({WAY}): {a.verdict}; {len(changes)} point(s) change the conclusion, {tidies} tidy a number or a word. "
+          + ("Next: the analysis agent revises the lead (a new version, reviewed again) or ends the exploration as a note or a stop, "
+             "unless the scientist ends the review rounds (`told-the-agent --about end-reviews`)" if changes else
+             "Next: the so what" + (f"; the analysis agent may take the tidies first (`correct --tidy REVIEW-{n:03d}:POINT`), which "
+                                     "keeps this review standing" if tidies else "")))
     for line in sf.flags_in_words([f for f in lead_overclaiming(x, x.events()) if f["what"] == f"verdicts/{dest.name}"]):
         print(f"overclaiming check (a warning, not a refusal): {line}")
 
@@ -1284,6 +1301,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
     request = (x.d / "request.md").read_text().rstrip() + "\n\n---\n\n" + "\n".join([
         f"## From {start['data']['id']} (exploring, not a finding)", "",
         f"This request was first explored. The exploration ended in a lead, version {lead['version']}, which is {LEAD_STATUS}.", "",
+        *([estimate_line(lead), ""] if lead.get("estimate") else []),
         f"**The lead.** {lead['what_looks_true'].strip()}", "",
         f"**How it was found.** {lead['how_it_was_found'].strip()} {lead['tried']['looks']} looks were run, "
         f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
@@ -1291,6 +1309,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
            if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
 , "",
         f"**The question proposed for the confirming study.** {stub['question']}", "",
+        "**What is published, as the lead cites it.**", "", *common.published_lines(lead.get("published")), "",
         f"**The difference that matters, as proposed.** {stub['difference_that_matters']}", "",
         "**Already looked at (working data from now on).** " + str(sa["working"].get("description") or "see the exploration log") + "", "",
         *([f"**The fresh data, as proposed.** {sa['fresh_data']['kind_in_words'].capitalize()}, proposed by {sa['fresh_data']['proposed_by']} "
@@ -1304,14 +1323,24 @@ def cmd_hand_over(x: Exploration, a) -> None:
         f"under the name {verdict['actor']}"
         + (f", who was named as a reviewer by {reviewers(ev, len(ev)).get(verdict['actor'].casefold())} before the lead was recorded"
            if verdict["actor"].casefold() in reviewers(ev, len(ev)) else "")
-        + (f". The lead's wording was corrected {len(lead['corrections'])} time(s) before that review, and not since" if lead.get("corrections") else "")
+        + (lambda before, since: (f". The lead's wording was corrected {before} time(s) before that review" if before else "")
+           + (f"{'' if before else '. The lead'}{', and' if before else ''} {since} time(s) since, each taking a tidy that review named"
+              if since else (", and not since" if before else "")))(
+            sum(1 for c in lead.get("corrections") or [] if not c.get("tidy")), sum(1 for c in lead.get("corrections") or [] if c.get("tidy")))
         + f"; the exploring was done under {', '.join(sorted({e['actor'] for e in ev if e['kind'] in ('look.run', 'lead.recorded')}))}. "
         "Names are typed, not proven: whether the reviewer was a separate agent with a fresh context is in the run's record, not in this line.", "",
+        *([f"**The review rounds, ended by the scientist.** Told the agent by {rounds_ended(ev)['data']['told_by']}: \"{rounds_ended(ev)['data']['in_words']}\". "
+             "Points of the last review left open: " + " ".join(common.points_in_words(rounds_ended(ev)['data']['open_points'])), ""] if rounds_ended(ev) else []),
+        *([f"**Tidies of the last review not taken.** " + " ".join(common.points_in_words([q for q in open_points(ev) if q['weight'] == common.TIDIES])), ""]
+          if [q for q in open_points(ev) if q["weight"] == common.TIDIES] else []),
         f"**The so what.** {so_what_in_words(ev, said)}" + ({TOLD: " (the person's word to the agent: it starts the plan, and the lock is "
                                                              "still the person's approval, verified with the platform)",
                                                              sf.PRACTICE: " (handed over in practice: the so what was typed)"}.get(
             standing, " (a so what an older log holds, read as the steer it was)")) + ".", "",
         f"**The fit note.** {' '.join(sf.fit_in_words(last(ev, 'fit.noted'))[:2])}", "",
+        "## What you told the agent", "",
+        *([f"- *{q}* {t}" for q, t in told_in_words(ev)] or ["Nothing besides the so what: no judgement call was put to the scientist, and the "
+                                                             "review rounds were not ended by them."]), "",
         f"Lead checksum (lead.json): {sf.sha_file(x.d / 'lead.json')}. Exploration log fingerprint: {ev[-1]['seq']}:{ev[-1]['hash']}.", ""])
     (out / "request.md").write_text(request)
     held = {"pair": sa["subject"], "why_this_window": sa.get("why")}
@@ -1334,7 +1363,11 @@ def cmd_hand_over(x: Exploration, a) -> None:
                           + ": already seen, never held out.", "held_out": held},
                  "from_the_lead": {k: v for k, v in stub.items() if k not in ("question", "quantity_estimated")},
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
-                 "pitfalls_to_make_hard_cases": lead["pitfalls"]}
+                 "pitfalls_to_make_hard_cases": lead["pitfalls"],
+                 "what_you_told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)],
+                 **({"model_may_already_know": last(ev, "fit.noted")["data"]["model_may_already_know"]}
+                    if (last(ev, "fit.noted") or {}).get("data", {}).get("model_may_already_know") else {}),
+                 **({"published": lead["published"]} if lead.get("published") else {})}
     (out / "analysis-plan.stub.yaml").write_text(
         f"# Exploring: a stub from {start['data']['id']}, not an analysis plan. The study tool will not read this file.\n"
         "# The analysis agent writes analysis-plan.yaml from factory/templates/analysis-plan.yaml at the plan stage and takes\n"
@@ -1528,13 +1561,22 @@ def stage_of(x: Exploration) -> dict:
         if not reviewers(ev, len(ev)):
             here["before_a_lead"] = ("the coordinating agent names the reviewer (explore.py reviewer); `lead` is refused until "
                                      "a reviewer is named")
-    elif not verdict or verdict["seq"] < lead_on_file(ev)["seq"]:
+    elif not verdict or not review_stands(ev):
         here = {"stage": "review", "who": "review agent", "does": "pick holes in the lead (explore.py review)",
                 "not_yet": "the analysis agent does not `end`, and the curating agent does not `resolve`, until the latest lead is reviewed"}
     else:
         said = so_what_now(ev)
         answer = said["data"]["answer"] if said else None
-        if answer == "worth-confirming":
+        changes = open_changes(ev)
+        if not said and changes:
+            here = {"stage": "revise-or-end", "who": "analysis agent", "last_review": verdict["data"]["verdict"],
+                    "points_that_change_the_conclusion": common.points_in_words(changes),
+                    "does": "the last review raised points that change the conclusion: revise the lead (a new version, reviewed again), "
+                            "or end the exploration as a note or a stop. The scientist may end the review rounds instead, told to the "
+                            "coordinating agent (explore.py told-the-agent --about end-reviews); the so what is then asked with these "
+                            "points shown plainly",
+                    "not_yet": "no so what is asked while these points are open"}
+        elif answer == "worth-confirming":
             here = {"stage": "revise-or-end", "who": "analysis agent", "last_review": verdict["data"]["verdict"],
                     "does": "a person said the lead is worth confirming: end the exploration on it (explore.py end --outcome lead), or "
                             "revise it (a new version is reviewed and answered again)",
@@ -1550,18 +1592,30 @@ def stage_of(x: Exploration) -> dict:
                     "does": "a person says whether the reviewed lead is worth confirming, in their own words, to the coordinating agent, "
                             "which records them (explore.py told-the-agent) (typed, with explore.py so-what --local-practice, it is practice). The question can be drafted with explore.py ask-so-what",
                     "not_yet": "no agent ends the exploration as a lead, or hands it over, before a person says it is worth confirming"}
+        ended_by = rounds_ended(ev)
+        if ended_by:
+            here["review_rounds_ended"] = (f"told the agent by {ended_by['data']['told_by']} (in their words: \"{ended_by['data']['in_words']}\"), "
+                                           f"after REVIEW-{ended_by['data']['of_review']:03d}; standing: {TOLD}")
+        if open_points(ev):
+            here["open_points_of_the_last_review"] = common.points_in_words(open_points(ev))
         if said:
             here["so_what"] = so_what_in_words(ev, said)
             here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said),
                                                               sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
+        counts["estimate"] = estimate_line(json.loads((x.d / "lead.json").read_text())).replace("**", "")
     if lead:
         counts["overclaiming"] = sf.flags_in_words(lead_overclaiming(x, ev))[:20]
+        if "published" not in json.loads((x.d / "lead.json").read_text()):
+            counts["lead_check_warnings"] = [NO_PUBLISHED]
     given = [e for e in ev if e["kind"] == "so-what.recorded"]
     if given:
         counts["so_whats"] = [{"seq": e["seq"], "answer": e["data"]["answer"], "by": e["actor"], "of_lead_version": e["data"]["of_lead_version"],
                                "standing": so_what_standing(ev, e)} for e in given]
+    if count(ev, "judgement.asked"):
+        counts["judgement_calls"] = [{"call": j["asked"]["data"]["id"], "choices": j["asked"]["data"]["choices"],
+                                      "answered": bool(j["answered"]), "question": j["asked"]["data"]["question"]} for j in judgement_calls(ev)]
     counts["looks_by_fence"] = fence_counts(ev)
     counts["working_data_declared"] = (start["set_aside"].get("working") or {}).get("places") or []
     counts["fit"] = " ".join(sf.fit_in_words(last(ev, "fit.noted"))[:2])
@@ -1617,6 +1671,11 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
             p.append(f"{d['id']} is missing or was changed (the log keeps its words)")
         elif e["kind"] == "so-what.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
             p.append(f"the so-what question {d['file']} is missing or was changed")
+        elif e["kind"] == "judgement.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
+            p.append(f"the judgement call {d['file']} is missing or was changed")
+        elif e["kind"] == "lead.corrected" and d.get("tidy") and not any(
+                r["kind"] == "review.verdict" and r["data"]["n"] == d["tidy"]["review"] and r["seq"] < e["seq"] for r in ev):
+            p.append(f"correction {d['n']} says it takes a tidy of REVIEW-{d['tidy']['review']:03d}, which the log does not hold before it")
     for e in ev:
         if e["kind"] == "look.run":
             for fig in e["data"].get("figures") or []:
@@ -1901,7 +1960,8 @@ def build_parser() -> argparse.ArgumentParser:
             "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
             "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
             "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
-            "told-the-agent": "the person's so what, told to the agent, in their words", "so-what": "the person's so what, typed (practice)",
+            "ask-the-scientist": "a judgement call that decides the answer, put to the scientist with its options",
+            "told-the-agent": "what the person told the agent, in their words: the so what, the end of the review rounds, a judgement call", "so-what": "the person's so what, typed (practice)",
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
@@ -1910,7 +1970,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
         ("For agents:", ["start", "fit", "known", "read", "look", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+                         "ask-so-what", "ask-the-scientist", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
                          "check-log", "fingerprint", "contribution"]),
         ("For people (an agent may not):", ["so-what --local-practice"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -1983,7 +2043,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("lead", cmd_lead, by, (["--file"], {"required": True, "help": "the lead file (YAML)"}))
     add("correct", cmd_correct, by, (["--old"], {"required": True, "help": "the words as they stand in the lead, exactly once"}),
         (["--new"], {"required": True, "help": "the words to put in their place; the numbers in them are the same"}),
-        (["--why"], {"required": True, "help": "why the old words were wrong"}))
+        (["--why"], {"required": True, "help": "why the old words were wrong"}),
+        (["--tidy"], {"default": None, "help": "REVIEW-NNN:POINT: the tidy of the review that stands which this correction takes; it may change "
+                                               "a count's wording, or a number the point names as a copying error, and it keeps that review standing"}))
     add("reviewer", cmd_reviewer, by, (["--reviewer"], {"required": True, "help": "the name the review will come under, such as agent:review-01"}))
     add("review", cmd_review, by, (["--verdict"], {"required": True, "help": " or ".join(VERDICTS)}), (["--file"], {"required": True}),
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "the sha256 of the lead.json the reviewer read; `status` prints it"}))
@@ -1996,13 +2058,21 @@ def build_parser() -> argparse.ArgumentParser:
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "the sha256 of the lead.json you read; `status` prints it"}),
         (["--local-practice"], {"action": "store_true", "dest": "local_practice",
                                 "help": "typed at a command line, for trying the tools: the so what says it is practice"}), factory)
-    add("told-the-agent", cmd_told_the_agent, by, (["--answer"], {"required": True, "help": ", ".join(SO_WHAT)}),
+    add("told-the-agent", cmd_told_the_agent, by,
+        (["--about"], {"default": "so-what", "help": "what the person told the agent: so-what (the default), end-reviews (they end the "
+                                                     "review rounds; the lead goes to the so what with the last review's open points), "
+                                                     "or judgement-call (their answer to a question put with ask-the-scientist)"}),
+        (["--answer"], {"default": None, "help": "for the so what: " + ", ".join(SO_WHAT)}),
+        (["--call"], {"default": None, "help": "for judgement-call: the call answered, such as CALL-001"}),
+        (["--chose"], {"default": None, "help": "for judgement-call: the option the person chose, in their words (optional)"}),
         (["--told-by"], {"required": True, "dest": "told_by", "help": "the person's name or login in words, as they gave it; checked by nothing"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
         (["--direction"], {"default": None, "help": "for try-instead: the direction, in the person's words"}),
         (["--reason"], {"default": None, "help": "for not-interesting: why, in the person's words"}),
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
-        (["--read-lead"], {"required": True, "dest": "read_lead", "help": "the sha256 of the lead.json the person answered; `status` prints it"}), factory)
+        (["--read-lead"], {"default": None, "dest": "read_lead", "help": "for the so what and end-reviews: the sha256 of the lead.json the "
+                                                                         "person read; `status` prints it"}), factory)
+    add("ask-the-scientist", cmd_ask_the_scientist, by, (["--file"], {"required": True, "help": "the judgement call (YAML): " + ", ".join(CALL_KEYS)}))
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
         (["--file"], {"default": None}))
     add("hand-over", cmd_hand_over, by, (["--study-id"], {"required": True, "dest": "study_id"}),

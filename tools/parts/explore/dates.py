@@ -650,9 +650,15 @@ def reviewed(ev: list) -> bool:
 
 def review_stands(ev: list) -> bool:
     """Has a review agent looked at the lead as it stands now? A new version and a correction of wording both
-    come after the review that went before them: the review covers the words the reviewer saw and no others."""
+    come after the review that went before them: the review covers the words the reviewer saw and no others, except
+    that a correction taking a tidy the standing review named keeps that review standing."""
     now = lead_on_file(ev)
-    return bool(now) and any(e["kind"] == "review.verdict" and e["seq"] > now["seq"] for e in ev)
+    if not now:
+        return False
+    if any(e["kind"] == "review.verdict" and e["seq"] > now["seq"] for e in ev):
+        return True
+    # a correction that took a tidy of the review that stood keeps that review standing (the tool checked it stood then)
+    return now["kind"] == "lead.corrected" and bool(now["data"].get("tidy"))
 
 
 def reviewers(ev: list, before: int) -> dict:

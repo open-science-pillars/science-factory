@@ -299,7 +299,7 @@ VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inco
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
              "rehearsals", "rules", "estimates", "openings_allowed", "planned_handling", "independence", "what_this_can_show",
-             "overturn", "limitations", "scheduled_retest")
+             "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
     "question": "one question, ending in a question mark",
@@ -568,6 +568,8 @@ def cmd_attach(study: Study, a) -> None:
             raise Refused("this study is an estimate registered in advance, which gives no verdict, and its finding uses the words of one: "
                           + ", ".join(f"`{w}`" for w in said) + ". Report the estimate and its interval, and what they mean, without a "
                           "verdict; nothing was attached")
+    headline_first(study, plan, finished, f.read_text(errors="replace"))
+    beyond_the_receipt(plan, finished, f.read_text(errors="replace"), Path(getattr(a, "factory", None) or FACTORY))
     (study.d / "finding").mkdir(exist_ok=True)
     dest = study.d / "finding" / f"{len(ev):03d}-{f.name}"
     shutil.copyfile(f, dest)
@@ -588,6 +590,51 @@ def cmd_attach(study: Study, a) -> None:
     earlier = any(e["kind"] == "review.verdict" and live and e["seq"] > live["seq"] for e in ev)
     print(f"finding attached: finding/{dest.name}" + (" (the reviews recorded before it do not cover it: the review "
                                                         "agent reads this finding and records a verdict again)" if earlier else ""))
+
+
+def opening_headline(study: Study, plan: dict, finished: list) -> dict | None:
+    """The estimate and its interval, in the plan's units, as the last finished opening's receipt gives them; None when the plan has no
+    headline or the receipt does not carry it (a method that declined to estimate)."""
+    if not finished:
+        return None
+    try:
+        receipt = json.loads((study.d / finished[-1]["data"]["receipt"]).read_text())
+    except (OSError, ValueError, KeyError):
+        return None
+    return headline_values(plan, receipt)
+
+
+def beyond_the_receipt(plan: dict, finished: list, text: str, factory: Path) -> None:
+    """Refuse a finding that claims more than the receipt shows: a confirmation where the locked rules did not give `supported`.
+    Every other word the overclaiming check takes is a suggestion, printed after the attach."""
+    _name, listing = overclaiming_listing(factory, "study")
+    if not listing:
+        return
+    outcomes = (finished[-1]["data"].get("outcomes") or {}) if finished else {}
+    primary = [r["id"] for r in items_of(plan) if r.get("role", "secondary") == "primary"]
+    supported = bool(primary) and all(outcomes.get(r) == "supported" for r in primary)
+    blocks = [f for f in overclaiming_flags(text, listing, supported, "the finding") if f.get("blocks")]
+    if blocks:
+        raise Refused("the finding claims more than the receipt shows: " + "; ".join(flags_in_words(blocks)[:4])
+                      + ". The locked rules gave " + (", ".join(f"{k} {v}" for k, v in sorted(outcomes.items())) or "no outcome")
+                      + "; say what the receipt shows. Nothing was attached")
+
+
+def headline_first(study: Study, plan: dict, finished: list, text: str) -> None:
+    """Refuse a finding whose first sentence does not lead with the estimate and its interval in the plan's units, then the verdict."""
+    hv = opening_headline(study, plan, finished)
+    if not hv:
+        return
+    first = first_sentence(text, (PRACTICE_WORDS, UNVERIFIED_WORDS, LOCAL_WORDS, ESTIMATE_WORDS))
+    lacks = leads_with_estimate(first, hv)
+    if lacks:
+        outcomes = (finished[-1]["data"].get("outcomes") or {}) if finished else {}
+        primary = next((r["id"] for r in items_of(plan) if r.get("role") == "primary"), None)
+        then = ("an estimate registered in advance, with no verdict." if is_estimate(plan) else
+                f"under the locked rule {primary} the result is {outcomes.get(primary, 'as the opening gave it')}.")
+        raise Refused("a finding leads with the estimate and its interval in the plan's units, then the verdict; its first sentence (\""
+                      + (first[:200] or "none") + "\") does not carry " + ", ".join(lacks) + ". Begin it, after any sentence the tool "
+                      f"requires, for example: The estimate is {headline_words(hv)}; {then} Nothing was attached")
 
 
 def criteria_in_the_finding(plan: dict, ev: list) -> list:
@@ -717,6 +764,20 @@ def outcomes_in_words(rep: dict) -> str:
     return ", ".join(said) or "no result"
 
 
+def signature_deciding(plan: dict, rep: dict, hv: dict | None, signs: bool) -> str:
+    """The first part of a signature request: the opening's estimate and its interval in the plan's units, then the verdict (none for
+    an estimate registered in advance), then what the steward decides."""
+    head = ""
+    if hv:
+        head = (f"The opening's estimate is {headline_words(hv)}"
+                + ("; an estimate registered in advance, with no verdict. " if is_estimate(plan) else
+                   f"; under the locked rule: {words_of(outcomes_in_words(rep), 8)} "))
+    gave = "" if hv else (" The opening gave: " + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
+                                                   if is_estimate(plan) else words_of(outcomes_in_words(rep), 8)))
+    return (head + f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
+            f"{words_of(plan['question'], 12)}" + gave)
+
+
 def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list, local: bool = False) -> list:
     """The layered top of a signature request (common.layered_summary)."""
     lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
@@ -724,12 +785,10 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
     reviews = "; ".join(f"{who}: {verdict}" for who, verdict in sorted(rep["reviews"].items()))
     runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
     signs = decision == "signed"
+    hv = opening_headline(study, plan, [e for e in ev if e["kind"] == "opening.finished"])
     return common.layered_summary(local=local, 
         title=f"Signature request: {plan['study']}",
-        deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
-                  f"{words_of(plan['question'], 12)} The opening gave: "
-                  + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
-                     if is_estimate(plan) else words_of(outcomes_in_words(rep), 8))),
+        deciding=signature_deciding(plan, rep, hv, signs),
         alert=criteria_alert(ev), recommend=recommend, why=why,
         leads_to={"merge": (("Signed on this machine, labelled local; the study can close as a local signed finding." if local else
                              f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else

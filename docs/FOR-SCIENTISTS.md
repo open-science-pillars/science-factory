@@ -27,7 +27,7 @@ You can start on your machine and move to GitHub later: acts made locally keep t
 
 Your decisions come in two kinds, by what they cost if wrong.
 
-- **You tell the agent.** Whether a lead is worth confirming (or what to try instead, or that it needs an expert, or is not interesting), and which drafted pages join the wiki. The agent records your answer in your words, with your name, as "told the agent". Nothing is opened, spent or signed on it.
+- **You tell the agent.** Your answer to a judgement call (a method choice that decides the answer, such as the model of the errors), that the review rounds have gone on long enough, whether a lead is worth confirming (or what to try instead, or that it needs an expert, or is not interesting), and which drafted pages join the wiki. The agent records your answer in your words, with your name, as "told the agent". Nothing is opened, spent or signed on it.
 - **You make the act.** The lock (the plan and code, before the fresh data is opened), the void of an opening whose fetch failed, and the steward's signature on a finding. The agent prepares each as a request; only you can make it.
 
 ## Talking to Claude
@@ -41,6 +41,14 @@ Start a conversation in the repository where your science lives. Claude first as
 - At the signature: is there anything in the finding you would not put your name to?
 
 Your answers go into the request it writes, under "What you told the agent", in your words. If you do not know, say so: that is recorded too.
+
+**Before it explores, Claude reads what is published.** It searches published work where the session has a web search and cites what bears on your question with links, in a short "What is published" section of the lead and the plan. It never cites from memory or makes a citation up; if it found nothing, or had no search, it says so. It also says, in one plain sentence, what the model may already know about your data and your question from its training: a test on a public record is unseen by this work, not by the model. Where there is a choice, it prefers fresh data that does not exist yet, such as the next release.
+
+**Judgement calls come to you early.** When a method choice decides the answer (which readings to trust, how the errors hang together), Claude puts it to you in plain words with each option and what it does to the answer, before the first review. The first such question starts from what the fit note said the work needs from a person. The lead and the plan show your answer.
+
+**You can end the reviews.** Each review sorts its points into those that change the conclusion and those that only tidy a number or a word. Only the first kind sends a lead back for another round; tidies are taken without one. When you think the rounds have gone on long enough, tell Claude: the lead then comes to you with the last review's open points listed plainly, for you to weigh.
+
+**The estimate comes first.** Every lead, finding and request leads with the estimate and its interval in the plan's units, such as 0.25 C per decade (95 percent interval -0.14 to 0.64), and only then the verdict. Wording the factory finds loose comes with a plainer suggestion; only a claim beyond what the receipt shows, such as "confirms" when the rule did not give supported, is refused.
 
 ## What a request asks you
 

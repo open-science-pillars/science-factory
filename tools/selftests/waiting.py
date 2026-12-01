@@ -95,7 +95,7 @@ def selftest() -> int:
         sf.cmd_void_unread(s, A(test="held-out", by=person, evidence=sf.URL, reason="the provider was down"))
         check("and leaves once a person voids it", not items("opening-fetch-failed", "studies/LOCKING") and not items("void-request-not-merged", "studies/LOCKING"))
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
-        sf.cmd_attach(s, A(by="agent:analysis", file=str(_file(tmp, "finding.md", sf.PRACTICE_WORDS + "\n\na finding\n"))))
+        sf.cmd_attach(s, A(by="agent:analysis", file=str(_file(tmp, "finding.md", sf.PRACTICE_WORDS + "\n\n" + sf.HS + " a finding\n"))))
         sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(_file(tmp, "v.md", "APPROVE"))))
         sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=sf._posted(s), comment=None, evidence=None))
         got = items("signature-request-not-merged", "studies/LOCKING")
@@ -301,7 +301,7 @@ def _exploration_to_review(tmp: Path, ws: Path, name: str = "X1"):
     (x.d / "looks" / "ratio.py").write_text("import json, sys\nrows = json.load(open(sys.argv[1]))['rows']\n"
                                             "print('rows', len(rows))\n")
     explore.cmd_look(x, A(by="agent:analysis-x", argv=["--", "{python}", "looks/ratio.py", str(data)], why="how many rows there are"))
-    lead = {"summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+    lead = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
                         "cannot_settle": "Whether it holds in 2025, which was set aside."},
             "what_looks_true": "y looks as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
             "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
@@ -309,6 +309,9 @@ def _exploration_to_review(tmp: Path, ws: Path, name: str = "X1"):
                               "difference_that_matters": "five percent, proposed", "rule_sketch": "supported if the interval lies inside the band"}}
     lf = _file(tmp, f"lead-{name}.yaml", yaml.safe_dump(lead, sort_keys=False))
     explore.cmd_lead(x, A(by="agent:analysis-x", file=str(lf)))
-    rv = _file(tmp, f"review-{name}.md", "# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n")
+    rv = _file(tmp, f"review-{name}.md", "# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n\n"
+               "```points\n- changes-the-conclusion: one year only, so the ratio may not hold in another\n```\n")
     explore.cmd_review(x, A(by="agent:review-x", verdict="holes-found", file=str(rv), read_lead=sf.sha_file(x.d / "lead.json")))
+    explore.cmd_told_the_agent(x, A(by="agent:coordinating-x", about="end-reviews", told_by="Throwaway Placeholder",
+                                    in_words="enough review rounds, I will weigh the hole", read_lead=sf.sha_file(x.d / "lead.json")))
     return x

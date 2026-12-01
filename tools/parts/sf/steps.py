@@ -456,9 +456,17 @@ def cmd_test(study: Study, a) -> None:
                                               "known-answer tests, before it ran; a later change is recorded with `sf.py criteria-change`"})
     seed = study_seed(study.events())
     if a.what == "known-answers" and seed is None:  # drawn once, before the first run, and never again for this study
-        seed = secrets.randbelow(9 * 10 ** 9) + 10 ** 9  # ten digits: never read as a date by the fence
-        study.append(a.by, "seed.drawn", {"seed": seed, "how": "drawn by the study tool from the operating system's entropy, once, "
-                                          "at the first run of the known-answer tests; every later run is given the same seed"})
+        given = os.environ.get("SF_GIVEN_SEED", "").strip()  # for a worked example that must give the same result on every run
+        if given:
+            if not (given.isdigit() and len(given) == 10 and given[0] != "0"):
+                raise Refused("SF_GIVEN_SEED is a seed of ten digits, not starting with 0; unset it to have the tool draw one")
+            seed = int(given)
+            study.append(a.by, "seed.drawn", {"seed": seed, "given": True, "how": "given by the environment (SF_GIVEN_SEED), not drawn: "
+                                              "chosen by whoever ran the tests, so it is said at the top of the lock request"})
+        else:
+            seed = secrets.randbelow(9 * 10 ** 9) + 10 ** 9  # ten digits: never read as a date by the fence
+            study.append(a.by, "seed.drawn", {"seed": seed, "how": "drawn by the study tool from the operating system's entropy, once, "
+                                              "at the first run of the known-answer tests; every later run is given the same seed"})
     rp = clear_outputs(study, spec)  # a pass is a receipt this run wrote, never one left behind
     mark = len(RUNS)
     code, problem, identity = run_step(study, plan, [spec["command"]], passes)
@@ -558,10 +566,13 @@ def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, ident
 def rule_fields(plan: dict) -> list:
     """(id, field) for every receipt field a rule reads, or, for an estimate, the estimate and the two ends of its interval."""
     out = []
+    h = headline_of(plan)
+    if h and all(is_text(h[k]) for k in ("estimate", "low", "high")):  # the headline's fields, read like a rule's: every receipt carries them
+        out += [("headline", h["estimate"]), ("headline", h["low"]), ("headline", h["high"])]
     if is_estimate(plan):
         for e in items_of(plan):
             out += [(e["id"], e["estimate"]), (e["id"], e["interval"]["low"]), (e["id"], e["interval"]["high"])]
-        return out
+        return list(dict.fromkeys(out))
     for r in plan["rules"]:
         for c in list(r["supported_if"]) + [c for g in r["refuted_if"] for c in g]:
             out.append((r["id"], c["field"]))

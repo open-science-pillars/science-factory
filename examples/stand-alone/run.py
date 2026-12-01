@@ -42,6 +42,7 @@ ROOT = HERE.parent.parent
 # uv refuses a setting of its own that is set and empty (UV_NATIVE_TLS=, for one) before it runs anything: the commands
 # below are given the environment without such a setting, as the tools give the scripts they run
 QUIET_ENV = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
+QUIET_ENV.setdefault("SF_GIVEN_SEED", "4721093386")  # a worked example gives the same result on every run; its lock request says the seed was given
 GAIN_PUT_IN, CLOSE_ENOUGH = 1.03, 0.02   # the answer the record was made with (make_record.py), and how near counts
 MODEL = "stand-alone-run/no-model"       # what this script's events carry where a model's name would stand: no model runs in it
 
@@ -140,6 +141,7 @@ def main() -> int:
         fit.write_text(yaml.safe_dump({"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
                                        "person_must_supply": "what the scientist has already looked at, and the difference that matters",
                                        "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test; which readings to trust needs someone who knows the gauge",
+                                       "model_may_already_know": "the record is synthetic and made for this run, so no model can know it from training",
                                        "taste_needed": "someone who knows what a degraded flag means at low stage, and which result would be unremarkable"}))
         tool("explore.py", "fit", *E, "--by", coordinator, "--file", fit)
         step("before any look the coordinating agent writes a fit note: a verdict and what the work needs from a person, shown in status as advice",
@@ -199,7 +201,8 @@ def main() -> int:
              "--evidence", "receipts/LOOK-002.json")
 
         # the lead, the review, the end, the hand-over
-        lead = {"summary": {"looks_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
+        lead = {"estimate": {"none": "the look fits the gain by least squares and gives no interval for it, so there is no estimate with an interval yet"},
+                "summary": {"looks_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
                             "how_strong": "Three looks at one year of one pair of sensors, with the flag screen chosen after the first look.",
                             "cannot_settle": "Whether the gain holds in 2025, which was set aside, or for any other pair of sensors."},
                 "what_looks_true": f"With degraded readings left out, the second sensor looks as if it follows the reference with a gain of {gain:.4f} over 2024.",
@@ -217,6 +220,20 @@ def main() -> int:
              "no reviewer is named" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2)
              and "did part of this exploration" in tool("explore.py", "reviewer", *E, "--by", me, "--reviewer", reviewer, expect=2))
         tool("explore.py", "reviewer", *E, "--by", coordinator, "--reviewer", reviewer)
+        step("a lead whose choice would change the answer is refused until the scientist has been asked that judgement call",
+             "is the scientist's call" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2))
+        call = work / "judgement-call.yaml"
+        call.write_text(yaml.safe_dump({
+            "choices": ["CHOICE-001"], "question": "Should the readings flagged degraded be left out of the gain?",
+            "why_it_decides": f"with every reading the gain is {gain_all:.4f}, with degraded readings out it is {gain:.4f}",
+            "options": [{"option": "leave them out", "effect_on_the_answer": f"the gain is {gain:.4f}"},
+                        {"option": "keep every reading", "effect_on_the_answer": f"the gain is {gain_all:.4f}, further from one"}]}))
+        tool("explore.py", "ask-the-scientist", *E, "--by", coordinator, "--file", call)
+        tool("explore.py", "told-the-agent", *E, "--by", coordinator, "--about", "judgement-call", "--call", "CALL-001", "--told-by", "a scientist",
+             "--in-words", "Leave the degraded readings out; that flag means the sensor was fouled.", "--chose", "leave them out")
+        step("the coordinating agent puts the call in plain words, with what the fit note said the work needs, and records the answer in "
+             "the scientist's words", "degraded flag means at low stage" in (x / "judgement" / "CALL-001.md").read_text()
+             and json.loads(tool("explore.py", "status", *E, answer=True))["judgement_calls"][0]["answered"])
         bad = dict(lead, what_looks_true=lead["what_looks_true"].replace(f"{gain:.4f}", "1.2345"))
         lead_file.write_text(yaml.safe_dump(bad, sort_keys=False))
         step("a lead that quotes a number no look printed is refused", "1.2345" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2))
@@ -228,6 +245,7 @@ def main() -> int:
         tool("explore.py", "lead", *E, "--by", me, "--file", lead_file)
         recorded = json.loads((x / "lead.json").read_text())
         step("the lead says it is exploring and is not a finding", "not a finding" in (x / "lead.md").read_text() and recorded["tried"]["looks"] == 3)
+        step("the lead shows what the scientist told the agent", "the sensor was fouled" in (x / "lead.md").read_text())
         step("the lead shows the figure and the order of looks and choices: the one choice was written down after three looks",
              "](figures/residual.svg)" in (x / "lead.md").read_text() and recorded["order"]["choices"]["CHOICE-001"]["after_looks"] == 3
              and "Written down after LOOK-003" in (x / "lead.md").read_text())
@@ -240,7 +258,8 @@ def main() -> int:
              "has not been reviewed" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2)
              and "has not ended" in tool("explore.py", "resolve", *E, "--by", curator, "--note", "NOTE-001", "--disposition", "declined", "--comment", "x", expect=2))
         review = work / "review.md"
-        review.write_text("# Review (exploring)\n\nChecked the log and both looks. One hole: one year only.\n")
+        review.write_text("# Review (exploring)\n\nChecked the log and both looks. One hole: one year only.\n\n"
+                          "```points\n- changes-the-conclusion: one year only, so the gain may not hold in another\n```\n")
         step("the agent that explored cannot review its own lead",
              "did part of this exploration" in tool("explore.py", "review", *E, "--by", me, "--verdict", "no-holes-found", "--file", review, expect=2))
         step("a review under a name nobody named as a reviewer before the lead existed is refused",
@@ -250,7 +269,8 @@ def main() -> int:
         step("a review that does not say which lead the reviewer read is refused",
              "--read-lead" in tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", review, expect=2))
         loose = work / "review-loose.md"
-        loose.write_text("# Review (exploring)\n\nThe gain clearly holds, in good agreement with the wiki. One hole: one year only.\n")
+        loose.write_text("# Review (exploring)\n\nThe gain clearly holds, in good agreement with the wiki. One hole: one year only.\n\n"
+                         "```points\n- changes-the-conclusion: one year only, so the gain may not hold in another\n```\n")
         said = tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", loose, "--read-lead", lead_read())
         step("a review that claims more than an exploration can show is recorded, and the overclaiming check names each phrase and its line",
              "overclaiming check (a warning, not a refusal): verdicts/REVIEW-001.md, line 3: `clearly`" in said and "`good agreement`" in said)
@@ -258,6 +278,15 @@ def main() -> int:
         step("a correction made after the review undoes the review: the exploration does not end as a lead until the corrected lead is reviewed",
              "corrected after it was reviewed" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2))
         tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", review, "--read-lead", lead_read())
+        step("a review whose point changes the conclusion sends the lead back to be revised or ended, and no so what is asked yet",
+             json.loads(tool("explore.py", "status", *E, answer=True))["stage"] == "revise-or-end"
+             and "change the conclusion" in tool("explore.py", "so-what", *E, "--by", "human:throwaway-placeholder", "--answer", "worth-confirming",
+                                                 "--read-lead", lead_read(), "--local-practice", expect=2))
+        tool("explore.py", "told-the-agent", *E, "--by", coordinator, "--about", "end-reviews", "--told-by", "a scientist", "--in-words",
+             "One year is what we have; I will weigh that hole myself, no more review rounds.", "--read-lead", lead_read())
+        step("the scientist ends the review rounds, told to the agent, and the lead goes to the so what with the open point shown",
+             (lambda st: st["stage"] == "so-what" and "one year only" in " ".join(st["open_points_of_the_last_review"]))(
+                 json.loads(tool("explore.py", "status", *E, answer=True))))
 
         def waiting_now() -> dict:
             return json.loads(tool("waiting.py", "--workspace", work, "--json", answer=True))
@@ -414,7 +443,8 @@ def main() -> int:
         fit.write_text(yaml.safe_dump({"answer_is": "exact", "data_at_hand": "yes", "mostly": "computation",
                                        "person_must_supply": "nothing but the lock and the reading of the sealed answer",
                                        "verdict": "good-fit", "why": "a system trial on a synthetic case: the answer is a number the sealed truth settles",
-                                       "taste_needed": "a person who looks at the rehearsal's figure before the lock"}))
+                                       "taste_needed": "a person who looks at the rehearsal's figure before the lock",
+                                       "model_may_already_know": "the blind case is made at its opening, so no model can know it from training"}))
         tool("sf.py", "fit", *S, "--by", coordinator, "--file", fit)
         step("a second study, a system trial on a synthetic record, is started and its plan is complete",
              "the analysis plan is complete" in tool("sf.py", "check-plan", *S))
@@ -509,8 +539,10 @@ def main() -> int:
                                     "estimate": "gain.gain", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
                                     "coverage_evidence": {"path": "estimates.gain",
                                                           "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.90}]}}])
+        est_plan["headline"] = {"units": "times the reference"}
+        est_plan["model_may_already_know"] = "The blind case is made at its opening, so no model can know it from training."  # the estimate and its interval in these units lead the requests and the finding
         known_cmd = est_plan["tests"]["known-answers"]["command"]
-        known_cmd[known_cmd.index("--cases") + 1] = "400"  # fewer cases than the trial's, to keep the example short
+        known_cmd[known_cmd.index("--cases") + 1] = "800"  # fewer cases than the trial's, to keep the example short; 400 let a hard case dip below its coverage now and then
         (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))
         C = ("--study", est)
         tool("sf.py", "start", *C, "--id", "STUDY-C", "--question", est_plan["question"], "--by", coordinator)
@@ -548,6 +580,11 @@ def main() -> int:
         step("a finding of an estimate that carries a verdict is refused, naming the word",
              "`supported`" in tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2))
         draft.write_text(first_line + "\n\n" + sentence + "\n\nThe gain of the blind case is reported below with its interval.\n")
+        said = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2)
+        lead_with = said.split("for example: ")[1].split(" Nothing was attached")[0].strip()
+        step("a finding whose first sentence does not lead with the estimate and its interval in the plan's units is refused, with one to use",
+             "leads with the estimate and its interval" in said and "times the reference (95 percent interval" in lead_with)
+        draft.write_text(first_line + "\n\n" + lead_with + "\n\n" + sentence + "\n\nThe gain of the blind case is reported below with its interval.\n")
         tool("sf.py", "attach", *C, "--by", me, "--file", draft)
         attached_c = next((est / "finding").iterdir()).read_text()
         step("the finding as attached carries the estimate and its interval from the receipt, and the criteria beside the factory's usual values",

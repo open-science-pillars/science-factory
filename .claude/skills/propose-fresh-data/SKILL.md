@@ -37,6 +37,8 @@ What it reads, and nothing else: of the Collection, `sf:subject` (what the data 
 
 Prefer what a later study would want: whether a method travels wants other sites, not only a later period. A random set aside is the weakest, because neighbouring sites and times share errors; say so when you choose it.
 
+**Prefer data that does not exist yet, when there is a choice, and say why.** Data that exists already may be in the model's training, however carefully this work kept it unopened: the test is then out of sample for this work and not for what the model knows. Data that does not exist yet (the next release, a later period that has not begun, forecasts scored later) cannot be. When you choose existing data all the same (no release is coming, the wait is too long, the question is about places, not time), say so in `--why` and say what the model may know of it. The lock request shows, for every proposal, whether its data exists yet.
+
 ## 4. Propose it with the tool
 
 ```
@@ -62,5 +64,6 @@ Ask of every proposal, and write each failure as a hole:
 - Nothing in the proposal was in what the scientist says they have seen, or in the working data.
 - The reason holds for this question: the kind suits it (step 3), and what would make it unfair is named and is not the case, as far as the knowledge says. A later period across a known change, or a site chosen because it looked good, is a hole that would change the result.
 - The size is stated, and the lead or plan does not claim more than that size can show.
+- Data that exists already was chosen over data that does not exist yet only for a reason the proposal gives, and the plan's `model_may_already_know` says what the model may know of it.
 - The plan's held-out block is the proposal (the same period, sites or release).
 - The record holds one proposal for this subject, or the extra ones are explained.
