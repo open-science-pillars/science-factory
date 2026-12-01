@@ -638,6 +638,57 @@ def points_in_words(points: list) -> list:
     return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'tidies'}) {p['point']}" for p in points]
 
 
+# ---------------------------------------------------------------- the final outputs, as the scientist sets them (definition 0.49.0)
+# The settings live in the study repository's own factory.yaml, under `outputs` (beside `home.audience`, its other setting for the
+# scientist); without the block, or a key of it, these defaults hold. A tailoring may change the lengths and add sections, and has no
+# way to drop the number with its interval, the caveat that changes the conclusion, or the standing: the page always carries them.
+OUTPUT_DEFAULTS = {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []}, "paper_draft": {"after_sign_off": False}}
+RESULT_PAGE_FLOOR = 120  # the fewest words a page may be set to: the number, the standing and one caveat need about this many
+
+
+def output_settings_problems(block) -> list:
+    """Why an `outputs` block of factory.yaml is not one the tools can follow, in words; [] when it is absent or well formed."""
+    if block is None:
+        return []
+    if not isinstance(block, dict):
+        return ["`outputs` is a mapping: result_page {words, figures, caveats, sections} and paper_draft {after_sign_off}"]
+    p = [f"`outputs.{k}` is not a setting (known: result_page, paper_draft)" for k in block if k not in OUTPUT_DEFAULTS]
+    page, paper = block.get("result_page"), block.get("paper_draft")
+    if page is not None:
+        if not isinstance(page, dict):
+            return p + ["`outputs.result_page` is a mapping of words, figures, caveats and sections"]
+        p += [f"`outputs.result_page.{k}` is not a setting (known: words, figures, caveats, sections)" for k in page if k not in OUTPUT_DEFAULTS["result_page"]]
+        whole = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+        if "words" in page and not (whole(page["words"]) and page["words"] >= RESULT_PAGE_FLOOR):
+            p.append(f"`outputs.result_page.words` is a whole number, {RESULT_PAGE_FLOOR} or more: the page always holds the number with its "
+                     "interval, the standing and the caveat that changes the conclusion")
+        if "figures" in page and not (whole(page["figures"]) and page["figures"] >= 0):
+            p.append("`outputs.result_page.figures` is a whole number, 0 or more: the most figures the page shows")
+        if "caveats" in page and not (whole(page["caveats"]) and page["caveats"] >= 1):
+            p.append("`outputs.result_page.caveats` is a whole number, 1 or more: the caveat that changes the conclusion is never dropped")
+        sec = page.get("sections", [])
+        if not isinstance(sec, list) or not all(isinstance(s, str) and s.strip() for s in sec) or len(set(map(str, sec))) != len(sec):
+            p.append("`outputs.result_page.sections` is a list of headings, each words and each once: sections of your own, added to the page")
+    if paper is not None:
+        if not isinstance(paper, dict):
+            return p + ["`outputs.paper_draft` is a mapping: {after_sign_off: true or false}"]
+        p += [f"`outputs.paper_draft.{k}` is not a setting (known: after_sign_off)" for k in paper if k != "after_sign_off"]
+        if "after_sign_off" in paper and not isinstance(paper["after_sign_off"], bool):
+            p.append("`outputs.paper_draft.after_sign_off` is true or false: whether the paper draft is written once a finding is signed off")
+    return p
+
+
+def output_settings(spec) -> dict:
+    """The settings of the final outputs a definition gives (its factory.yaml, read), each key not given at its default. A block the
+    tools cannot follow is refused where it is read (ValueError, with the problems in words); the validator says the same."""
+    block = spec.get("outputs") if isinstance(spec, dict) else None
+    problems = output_settings_problems(block)
+    if problems:
+        raise ValueError("factory.yaml: " + "; ".join(problems))
+    block = block or {}
+    return {k: {**v, **(block.get(k) or {})} for k, v in OUTPUT_DEFAULTS.items()}
+
+
 # ---------------------------------------------------------------- what is published: the literature a lead or a plan cites
 PUBLISHED_NONE = ("none_found", "no_search")  # searched and found nothing that bears on it; no search was to hand in this session
 
