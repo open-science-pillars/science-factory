@@ -1,248 +1,227 @@
 # One study, as a conversation
 
-> **Since definition 0.48.0** what a scientist reads uses the standard words of science (register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, simulation check, power, output record, sign-off), the requests' answers read **Approve**, and no tool prints a dictionary or a hash for a person; the commands and the record keep the factory's names ([the words](WORDS.md) set the two side by side). The quoted outputs below are the tools' words at 0.44.0, to be refreshed when the walkthrough is played again.
+> **What this is.** A demonstration played through the factory's real tools (definition 0.48.0, on your own machine, a laptop running Linux) on a real question and real public data: monthly global temperature anomalies from two sources, GCAG and GISTEMP. Every number, figure and refusal below is a tool's own; the published works came from a real web search. Every review ran in a separate fresh context, by an agent that did none of the work. The scientist's turns were played, in the real scientist's own words where the real study has them (the question, the difference that matters and its reason, the reasoning on "is it worth testing?"), and are marked. Every approval was made under a placeholder name, `human:throwaway-placeholder`. It is not a finding about the climate; do not cite it.
 >
-> **Since definition 0.45.0** the factory no longer works as shown when the plan is registered (the lock): the criteria are fixed when the simulation first runs and the simulation is seeded, and a rule that cannot decide is refused with three ways on (register an estimate instead, wait for more data, or stop), never an offer to set the criteria where the simulation landed. This walkthrough is to be played again.
+> **Why the hold-out data was unseen by the agents.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were chosen from metadata only, held out before the first look, and unblinded once, after the plan was registered. **The honest limit:** the model knows from its training roughly how warm those years were. They were unopened by this work, not unknown to the model.
 >
-> **What this is.** A demonstration played through the factory's real tools (definition 0.44.0, local mode, a laptop running Linux) on a real question and real public data: monthly global temperature anomalies from two sources, GCAG and GISTEMP. Every number and refusal below is a tool's own. Every review ran in a separate fresh context, by an agent that did none of the work. The scientist's turns were played, in the real scientist's own words where the real study has them (the question, the reasoning of the so what, the difference that matters). Every act was made under a placeholder name, `human:throwaway-placeholder`. It is not a finding about the climate; do not cite it.
->
-> **Why the hold-out data was unseen by the agents.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were proposed from metadata only and fenced until the unblinding, after the plan was registered. **The honest limit:** the model knows from its training roughly how warm those years were. They were unopened, not unknown.
->
-> **One departure.** The real scientist's answer to "is it worth testing?" was *try something else first* (first take out El Nino, volcanic and solar variation). Those series cannot be fetched here, so this run played *worth testing*, keeping the real reasoning and number.
+> **One departure.** The real scientist's answer to "is it worth testing?" was *try something else first*: take out El Nino, volcanic and solar variation, then ask again. Those series cannot be fetched on this machine, so this run played *worth testing*, keeping the real reasoning and number.
 
-A **bold** name opens each turn; quoted blocks are what a tool printed or wrote at 0.44.0, in the factory's names of then; [the words](WORDS.md) give the scientist's word for each.
+A **bold** name opens each turn; quoted blocks are what a tool printed or wrote.
 
 ## Before the first turn
 
-Claude set the factory up in local mode in a new repository and ran the settings check. From then on every agent command ran through the launcher, so the kernel (Landlock) kept the agent out of the record of approvals. On your laptop you start Claude itself through it: `uv run factory/harnesses/local/sandboxed.py -- claude`.
+Claude set the factory up on this machine in a new repository and ran the settings check. Every agent command ran through the launcher, so the kernel (Landlock) kept the agents out of this machine's record of approvals. On your laptop you start Claude itself through it: `uv run factory/harnesses/local/sandboxed.py -- claude` (this session could not be, so Claude's own file writes ran outside the sandbox).
 
 ## The question
 
-**Scientist:** Does the global surface temperature record show that the rate of warming since about 2010 to 2015 is faster than the rate from about 1970 to 2010, by more than natural year-to-year variation would explain? *(The request goes on with the published claims on both sides, and says this record has been seen by everyone, the model included.)* For this demonstration, ask it of the release of 2017-01-21 only, as if it were the newest.
+**Scientist (played; the real request):** Does the global surface temperature record show that the rate of warming since about 2010 to 2015 is faster than the rate from about 1970 to 2010, by more than natural year-to-year variation would explain? *(The request goes on with the published claims on both sides, and says everyone, the model included, has seen this record.)* For this demonstration, ask it of the release of 2017-01-21 only, as if it were the newest.
 
-**Claude:** Your question asks what is there and states no claim yet, so it starts as an exploration. The working data is that release, 1880-01 to 2016-12. Before anyone looks, here is my fit note:
+**Claude:** Your question asks what the record shows, with the periods only roughly set, so it starts as exploring: it can end in a preliminary result, never a finding. Before anything is looked at, my fit note:
 
-> **fit-with-a-person-steering.** Fitting trends and testing a change of slope is computation an agent does well and a reviewer can check against receipts. The hard parts are judgement: what counts as natural variation (autocorrelation, El Nino, volcanoes, solar), how much freedom there is in choosing break dates, and that the model doing the work knows this debate, and the years after 2016, from training, so it cannot be blind to the answer even though it opens no month after 2016. In the 2017 release the later period (from about 2010 to 2015 onward) is only 2 to 7 years long.
+> **Fits agents, with you steering.** Fitting trends and a change of slope is computation an agent does well and a reviewer can check against output records. The hard parts are judgement: what counts as natural variation (persistence of the noise, El Nino, volcanoes, the sun), how much freedom there is in choosing the break year, and that in the 2017 release the later period is only two to seven years long, so a small test can be fooled by a warm year or two at its end.
+>
+> **What the model may already know.** The model has seen this public record, the debate in the papers the request names and roughly how warm the years after 2016 were, so a test on months published after the 2017 release is unseen by this work but not by the model.
 
-It is advice; it blocks nothing. What only you can bring: the difference in rate that would matter to you, and where it comes from; whether the fresh data I propose is fair; and later your so what. First: what difference would matter to you?
+It is advice; it blocks nothing. You bring the difference that would matter, the periods, the noise model, whether the hold-out data is fair, and whether it is worth testing.
 
-**Scientist:** I would rather give the number once I have seen what is there.
+## What is published
 
-**Claude:** Fine. I will use 0.05 C per decade as a placeholder only, and the lead will say nobody has stated one yet.
+**Claude:** Before looking, I read what is published:
+
+- Foster and Rahmstorf (2026), [Global Warming Has Accelerated Significantly](https://publications.pik-potsdam.de/pubman/item/item_34119): with El Nino, volcanic and solar influences removed, acceleration at over 98 percent confidence.
+- Hansen and others (2025), [Global Warming Has Accelerated: Are the United Nations and the Public Well-Informed?](https://ntrs.nasa.gov/citations/20250001491): a jump of more than 0.4 C over two years.
+- Beaulieu and others (2024), [A recent surge in global warming is not detectable yet](https://eprints.lancs.ac.uk/id/eprint/224211): no change in rate beyond the 1970s in most records.
+- Foster and Rahmstorf (2011), [Global temperature evolution 1979 to 2010](https://climate.fas.harvard.edu/sites/projects.iq.harvard.edu/files/climate/files/fosterrahmstorf_2011_globaltempevolution.pdf): the noise is not AR(1); trend errors widened with ARMA(1,1).
+- Rahmstorf, Foster and Cahill (2017), [Global temperature evolution: recent trends and some pitfalls](https://doaj.org/article/b540e1f59ba04e6bb4b2636a157d8f4c): short-term changes of trend are within what is expected.
+- Lenssen (2026), [How robust is our accelerometer?](https://www.realclimate.org/index.php/archives/2026/03/how-robust-is-our-accelerometer/): the raw series shows no detectable acceleration.
+
+The knowledge base has no page on this record, so I raised a note that one should exist. One question first: is there data you could supply that nobody working on this has looked at?
+
+**Scientist (played):** Nothing in this record; everyone has seen it to 2016. In a real study I would bring El Nino, volcanic and solar series, but not for this run.
 
 ## The hold-out data, held out
 
-**Claude:** Before I look, I set aside the data that will check whatever we find, chosen from metadata only (each later release's dates and row counts): the 108 GISTEMP months that the release of 2026-11-01 adds after 2016-12. Every month of the 2017 release has been seen, by the public and by me in training; only what later releases add is unopened here. Three things could make it unfair:
+**Claude:** Then I propose, from metadata only (never a value), the months later releases add: 2017-01 to 2025-12, nine years, from the release of 2026-11-01.
 
-- From the release of 2026-05-14 the rows labelled GCAG are another product (HadCRUT5, by the release's own description).
-- Later releases reprocess earlier months, so the new months are taken alone and only rates are compared, never levels.
-- I know roughly how warm those years were: unopened, but not unknown to me.
+> **Whether it exists yet.** It exists already. This work kept it unopened, but a model trained on public data may have seen it, so the test is out of sample for this work and not for what the model knows.
 
-You approve this choice at the lock. It is set aside now:
+What would make it unfair: later releases reprocess earlier months, so compare rates, never levels; the 2026 release's GCAG is HadCRUT5, another product; GISTEMP may have changed version; nine years is short. You approve this when you register the plan. Held out now:
 
-> started EXPLORATION-1 (exploring). Set aside: a new release, ['next-monthly-update'], after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
+> started EXPLORATION-1 (exploring). Held out (the hold-out data, set aside): a new release, next-monthly-update, after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
 
-## Exploring
+## Exploring, and two judgement calls
 
-**Claude:** The knowledge base has nothing on this record, so I raised a note asking for a page. Then I looked, each look logged and run inside the kernel fence. Two were refused before they ran:
+**Claude:** Every look is logged and runs inside the fence; none was refused. I first wrote down the periods (from 1970, the bend at 2010), the line form and the noise models. Three looks in, the answer turned on a choice that is yours:
 
-> `looks/shape.py` holds a date past the cut-off of the release set aside (2016-12-31): 2017-01-21
+> **Which model of the year-to-year noise should the preliminary result, and the test after it, trust for the interval of the change in the warming rate?** The change of slope itself barely moves with the noise model, but whether its interval clears zero does. [...] With the break at 2012, 2013 or 2014, inside your "about 2010 to 2015", the interval allowing for autocorrelation (AR(1)) lies wholly above zero for both sources, and the ARMA(1,1) one never does.
 
-That was the release's own date, in a comment; the other was a random seed, 20261130. Both refusals are counted in the record. One look had a units slip; it stays as the wrong one, and the next redoes it. Please look at these two figures yourself.
+The options: ARMA(1,1), as Foster and Rahmstorf (2011), widest, yet covering only 0.84 in synthetic runs against its 0.95; AR(1), covering only 0.69; or ordinary least squares on annual means. Look at the scan first.
 
-![Annual means of complete years from 1970, for each source, with the 1970 to 2010 line carried on (dashed) and a line that changes slope at 2010 (solid).](walkthrough/hinge-2010.png)
+![The change of slope against the break year, 2005 to 2014, with the AR(1) band (darker) and the ARMA(1,1) band (lighter), which holds zero at every break.](walkthrough/break-scan.png)
 
-*The 1970 to 2010 line carried on, and a line that bends at 2010. The bend is about 0.16 C per decade, and it rests on six points.*
+*Move the break later and the change grows while its band widens. The dashed 0.05 was drawn by the agent before you gave that number (see the first review).*
 
-![The change of slope against the break year, 2000 to 2012, with intervals that ignore persistence. The change grows as the break moves later and the segment after it shortens.](walkthrough/hinge-scan.png)
+**Scientist (played):** Trust the ARMA(1,1) one. It is what Foster and Rahmstorf used, the monthly residuals plainly carry memory well past one month, and your runs show the AR(1) interval is too narrow. Keep the other two beside it so nobody thinks we hid them, and say that even ARMA(1,1) undercovers on nine years.
 
-*Move the break later and the change grows, while its interval widens. These intervals treat years as independent, so they are too narrow.*
+**Claude:** Recorded in your words. A second choice moves the answer. One continuous line bending at 2010 gives a change of 0.131 C per decade for GISTEMP, zero inside. Two separate lines, free to jump at 2010, give 0.336, zero just outside. Which should the preliminary result report?
 
-**Scientist:** So the later years do look steeper.
+**Scientist (played):** The continuous line at 2010. Nothing physical jumps in 2010, and two free lines let a seven-year segment tilt itself on the last warm years. Show the scan beside it, and say the two-line fit puts zero just outside.
 
-**Claude:** In point estimate, yes. Whether it is more than natural variation depends on the error model, and the last two, warm, years carry most of it.
+![Monthly values and annual means from 1970 for GCAG and GISTEMP, with the continuous line that changes slope at 2010.](walkthrough/hinge-2010.png)
+
+*The line that bends at 2010. The bend rests on seven years, the last two the warmest.*
 
 ## The preliminary result
 
-**Claude:** Here is the lead, a lead and not a finding, as it reads after its reviews:
+**Claude:** As the tool wrote it, estimate first:
 
-> **What looks true.** In the working release, annual means from 1970 give a later rate faster than the 1970 to 2010 rate in point estimate (a change of slope at 2010 of 0.167 C/decade for GCAG and 0.157 for GISTEMP; 0.161 to 0.251 over other starts and monthly values). The first order interval [...] includes zero in all 21 fits per source; fits as if independent exclude it in 6 of the 42. Without the last two years the change is -0.145 and -0.185.
+> **The estimate.** 0.131 C per decade (change of the GISTEMP warming rate at 2010, from 1970, ARMA(1,1) interval) (95 percent interval -0.167 to 0.428).
 >
-> **How strong the evidence is.** Weak. Nine looks on one public release this model knows from training; six annual points after 2010.
+> **How strong the evidence is.** Weak. Nine looks on one public release the model knows from training; the later segment is seven years; with the last two years left out the change turns negative (-0.128 and -0.160).
 
-## Six reviews
+## Two reviews
 
-Each version went to a review agent in a fresh context, which reruns every look and checks every number against a receipt. After the first:
+**Claude (after the first review):** It reran all nine looks; every number matched its output record. Two points change the conclusion. First, *the 0.05 C per decade was my number, not yours*: nothing on record has you giving it; I put it in and drew it before asking you. Second, *my two-line interval was too narrow*: I took its noise from the last 84 months alone; from the whole record, as everywhere else, zero is inside at 2010 (-0.126 to 0.799 for GISTEMP). I took the five tidies. So, two questions. Does your choice of line stand, now that two lines also leave zero inside?
 
-**Claude:** The reviewer reran all five looks; each reproduced exactly, and every number matched a receipt. It found holes, mostly in the check I proposed. What I changed, in version 2:
+**Scientist (played):** It stands, more easily than before.
 
-- *The check's interval covered about 0.85, not 0.95, under the record's own memory.* I widen it by a measured factor.
-- *My simulation counted a different rule from the plan's.* A new look counts the plan's own.
-- *The check tests the set-aside years alone, not "since about 2010 to 2015".* The plan now says so.
-- *Monthly values and other start years were untried.* A new look ran them: the change is 0.161 to 0.251.
-- *GCAG became another product.* I dropped it from the rule.
+**Claude:** And what difference in rate would matter to you, and where does it come from? A nine-year rate scatters by about 0.156 C per decade, so a test near 0.05 is likely unable to decide. You could keep 0.05, take 0.1, or register an estimate with no threshold.
 
-Plainly: the check this fresh data allows is weak, and most likely inconclusive whatever the truth.
+**Scientist (played; the first sentence is the real scientist's):** A speed-up of at least 0.05 C per decade would matter, about a quarter faster than the earlier rate; below that it is not a change worth acting on. Keep 0.05, and say the agent put it in before I was asked.
 
-The other five rounds, a line each, as Claude told them:
-
-- **Second review:** fits that treat months as independent do put the change beyond natural variation in several fits, so the answer depends on allowing for persistence. (It also caught the first reviewer's monthly break half a year late.)
-- **Third review:** I had claimed every correction for persistence keeps zero inside, but had run the bootstrap at one fit only; a new look ran all three error models at every fit.
-- **Fourth review:** the bootstrap's verdict changed with its random seed; I ran 20 seeds, measured each interval's coverage, and now trust the one near 0.95.
-- **Fifth review:** one number copied wrong (0.945 where the look printed 0.935); fixed, and three limits stated plainly.
-- **Sixth review:** no holes, only three wording points. Any change now would undo the review, so the lead stands at version 6.
+**Claude (after the second review):** No holes, five tidies; all eleven looks reran identically. I took three; the other two (under AR(1) the two-line fit lies above zero; one record names the wrong judgement call) the tool would take only with a new version, so I tell you them.
 
 ## Is it worth testing?
 
-**Claude:** The so what is yours; no agent chooses it. The later rate looks faster in point estimate, but the honest interval includes zero in every fit, and the last two years carry it. A check on the later months would be independent but weak: with no speed-up it refutes only 0.075 of the time. Options: confirm on those months; first explore the adjusted question, which needs El Nino, volcanic and solar series; or stop. Look at the figures first. Is it worth confirming, and what difference would matter?
+**Claude:** That answer is yours; no agent chooses it. The rate after 2010 looks faster in point estimate, but zero is inside under every noise model and both line forms, and a test on nine later years is likely unable to decide. Options: test it on the GISTEMP months later releases add; try the adjusted question first, which this machine cannot fetch; or stop. Please look at the figures first.
 
-**Scientist:** Worth confirming in spirit, because whether warming has sped up is a live question with real consequences, and an independent test with its rules fixed before any new data is what the published claims don't have. A speed-up of at least 0.05 C per decade would matter, about a quarter faster than the earlier rate; below that it is not a change worth acting on. *(Played from here:)* Test it on the months the later releases add, with GISTEMP as the main series, knowing it will most likely come out inconclusive; I would rather know that than not test it.
+**Scientist (played; the first sentence is the real scientist's):** Worth confirming in spirit, because whether warming has sped up is a live question with real consequences, and an independent test with its rules fixed before any new data is what the published claims don't have. Test it on the GISTEMP months the later releases add, knowing it will most likely come out unable to decide; I would rather know that than not test it.
 
-**Claude:** Recorded in your words:
-
-> so what recorded (exploring): worth-confirming (told the agent by throwaway-placeholder; standing `told the agent`)
-
-The exploration hands its lead to a confirming study, STUDY-1. A so what only steers: nothing is opened or spent on it.
+**Claude:** Recorded in your words; nothing is opened or used up on it. The exploration hands its preliminary result to a confirming study, STUDY-1.
 
 ## The plan, the simulation check, and a refusal
 
-**Claude:** The plan: fit a straight line to the 108 fresh GISTEMP months alone and subtract the 1970 to 2010 rate. **Supported** if the whole 95 percent interval for that excess lies above your 0.05; **refuted** if wholly below; **inconclusive** otherwise. The fetch and method, rehearsed on the working release, reproduced its result exactly. The known-answer tests ran 1000 synthetic runs of 108 months per case, with the truth put in. Look at this one above all.
+**Claude:** The plan: fit a straight line to the 108 new GISTEMP months alone and subtract the working release's 1970 to 2009 rate, both widened by your ARMA(1,1). A speed-up is claimed if the whole 95 percent interval lies above 0.05, ruled out if wholly below; otherwise the test cannot tell. A dry run of the fetch on the working release reproduced its file and estimate. The simulation check ran 1000 synthetic records per case, the truth put in, its seed drawn once by the tool and its criteria fixed at the usual values before it ran. Then I asked for the request to register the plan:
 
-![How often the plan's rule says supported, refuted or inconclusive on 108 synthetic months, against the true excess put in, under two kinds of noise.](walkthrough/known-answers.png)
+> REFUSED: rule excess-rate: the simulation check shows that this rule cannot decide on this data: false-positive rate 0.08 (needs at most 0.05); power 0.07 (needs 0.80). The criteria were fixed before the simulation ran, and they are not moved to what it measured. Three ways on: register an estimate instead [...]; wait for more data [...]; or stop [...]. Nothing was written
 
-*Grey is inconclusive. Even at a true excess of 0.30 C per decade, six times your edge, the rule says supported less than half the time.*
+Plainly: with nine years, the rule rules out a speed-up 7 times in 100 when there is none; the factory asks for 80. Three ways on: register an estimate (fixed now, no verdict); wait for more data; or stop. Moving the bar is not one of them.
 
-Two more questions before I write the lock request. Is there data you could supply that nobody here has looked at? And is the fresh data I proposed fair?
+**Scientist (played):** Register an estimate. Waiting still leaves the spread well above 0.05, and the adjusted question needs series this machine cannot fetch. An estimate fixed in advance, read beside 0.05, is honest about how little nine years can say.
 
-**Scientist:** None here: the El Nino, volcanic and solar series I would want cannot be fetched on this machine. Fair for GISTEMP as a rate within those months, if its version did not change the trend much; leave GCAG out of the rule.
+**Claude:** Done. Its one criterion is interval coverage at least 0.90, the usual value; the simulation measured 0.92, and 0.885 with a warm last 15 months.
 
-**Claude:** I tried to write the lock request. The factory refused it:
+![Left: how often the 95 percent interval covers the excess put in, against the criterion of 0.90. Right: the estimates when there is no speed-up, with 0.05 marked.](walkthrough/simulation-check.png)
 
-> REFUSED: rule excess-rate: the known-answer tests do not show this rule failing when the idea is false (needs [... power_to_refute_when_false >= 0.8 ...], has {'false_confirm_at_edge_max': 0.137, 'false_refute_at_edge_max': 0.146, 'power_to_refute_when_false': 0.043, 'coverage_when_true': 0.918, ...})
+*Right: with no speed-up at all, the estimate lands anywhere from about -0.4 to 0.5. Your 0.05 sits in the middle.*
 
-Plainly: the factory's usual standard is that a check refutes 8 times in 10 when the idea is false; this one refutes about 4 times in 100. Nine years of months cannot tell a difference of 0.05. Three choices:
+Is the hold-out data I proposed fair to the question?
 
-1. Stop here. The lead stays a lead noted.
-2. Wait for more months, or for the adjusted question, which needs series this machine cannot fetch.
-3. Lock this weak check anyway, with each criterion set where the tests measured it, and every number shown beside its criterion.
-
-My view: as a test of the world, option 3 is worth little; as a demonstration of the flow it is honest, if the request says how weak it is.
-
-**Scientist:** Lock it, with the criteria set where the tests found them, and make sure the request says how weak it is. An inconclusive answer fixed in advance is still more honest than reading the years after.
+**Scientist (played):** Fair for GISTEMP, by rate and not level; GCAG is rightly left out now that it is HadCRUT5. I know roughly how warm those years were, and so does the model, so this tests the procedure more than the world.
 
 ## Registering the plan
 
-**Claude:** I reset the criteria and ran the tests again. The lock request is ready (`studies/STUDY-1/lock-request/EVIDENCE.md`). Its thirty seconds:
+**Claude:** The request to register the plan is ready (`studies/STUDY-1/lock-request/EVIDENCE.md`). Its top:
 
-> **What you are deciding.** Whether to lock STUDY-1: In the months that later releases add after the cut-off of the... Locked, its fresh data (the release after 2016-12-31) opens once, judged by fixed rules.
+> **What you are deciding.** Estimate so far (data already seen): 0.3365 C per decade (95 percent interval -0.1922 to 0.8651). Whether to register the plan of STUDY-1 [...] Registered, its hold-out data is unblinded once: an estimate registered in advance, no verdict.
 >
-> **What the agent recommends, and why.** **Make it in your terminal** (the agent's view, not the decision). Tests pass at the criteria you set; the check is weak, likely inconclusive.
+> **What the agent recommends, and why.** **Approve** (the agent's view, not the decision). An estimate fixed in advance; its checks passed.
 >
-> **What each answer leads to.** Make it in your terminal: Locked here, in a ledger the agent cannot write; the fresh data opens once when it arrives, and you are told the result. Ask for changes: Nothing is locked; the agent changes the plan and asks again. Leave it undone: Nothing is locked; the fresh data stays unopened.
+> **What each answer leads to.** Approve: Registered here, in a record the agent cannot write [...] Not now: Nothing is registered; the hold-out data stays unopened.
 >
-> **What being wrong would cost.** A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.
+> **What being wrong would cost.** A weak plan registered uses up the hold-out data; holding back a sound one costs only time.
 
-Below that are your four answers, the played ones marked, and each criterion beside what the tests measured, such as "power_to_refute_when_false >= 0.02: measured 0.026". If the decision is yours, run this in a terminal of your own, not in my session:
+(That "estimate so far" is the method on the release's own months 2010 to 2016, not the preliminary result's 0.131.) Below are your answers, played ones marked. If it is yours, run this in a terminal of your own, not in my session:
 
 ```
-uv run tools/sf.py lock --study studies/STUDY-1 --by human:throwaway-placeholder --local
+uv run tools/sf.py approve
 ```
 
-To show the guard works, I ran the same command inside my sandbox first. It refused:
+Inside my sandbox it refuses: "this machine's record of approvals cannot be written here (Permission denied)".
 
-> REFUSED: the acts ledger cannot be written here (/tmp/warming-demo/acts/ledger.jsonl: Permission denied): this command is running inside the agent's sandbox
+*The scientist types it outside the sandbox:*
 
-*The scientist types the command in a terminal of their own, outside the sandbox:*
-
-> recorded on this machine in ledger.jsonl: standing `confirmed on this machine`. The agent's sandbox here is the kernel's: Landlock (Linux). To show when it was made, post this checksum anywhere that keeps dates (a remote, OSF): eecbdc25d3276e3fefef3f01d811e5d8abcfc91974a570778e8989b5e372e85b
->
-> The lock: plan and code locked on this machine (local mode). Log fingerprint 11:f2effe5c023145bae9dc1e79451a89db246d3d0d5a2250c14ae4b107dd9c2838
-
-**Scientist:** Done.
-
-**Claude:** Locked, approved by you on this machine. I have committed it; the fresh data opens only on a committed lock.
+> You act as throwaway-placeholder (from git's user.email).
+> Approve? [y/N] **y** *(played)*
+> Recorded on this machine (standing: confirmed on this machine). The agent's sandbox here is the kernel's (Landlock (Linux)), so the agent could not have made it. [...]
+> The plan is registered: the plan and its code are fixed on this machine, and the hold-out data can now be unblinded once.
 
 ## The unblinding
 
-**Claude:** The opening ran once: it fetched the release of 2026-11-01 by its commit and kept only the months 2017-01 to 2025-12:
+**Claude:** Registered, approved by you. The unblinding ran once: it fetched the release of 2026-11-01 by its commit and kept only the 108 GISTEMP months 2017-01 to 2025-12.
 
-> held-out data opened (held-out, opening 1); outcomes {'excess-rate': 'inconclusive'}.
+> Unblinded: the hold-out data (held-out) was opened once (unblinding 1). The estimate registered in advance: excess-rate 0.2552 (95 percent interval -0.1329 to 0.6433).
 
-The fresh GISTEMP months warm at 0.44 C per decade, against 0.18 for 1970 to 2010: an excess of about 0.25, with a 95 percent interval of -0.14 to 0.64, wider than the tests expected because the fresh months carry over strongly from one to the next. Under your rule that is inconclusive, and final for this data.
+In plain numbers: the nine later years warm at about 0.44 C per decade against 0.18 for 1970 to 2009.
 
-## The finding, a block, and a revision
+## The finding
 
-**Claude:** I wrote the finding from the receipts only. Its headline:
+**Claude:** I wrote the finding from the output records only. Its headline:
 
-> **The outcome under the locked rule: inconclusive.** The rule (excess-rate) is supported if the whole 95 percent interval for the excess lies above 0.05 C/decade and refuted if it lies wholly below; neither happened.
+> The excess rate of the 108 GISTEMP months that later releases add after the release of 2017-01-21, over the 1970 to 2009 rate of that release, is 0.26 C per decade (95 percent interval -0.13 to 0.64).
+>
+> Set beside the 0.05 C per decade that would matter, the interval holds a slowdown of up to 0.13, no change at all, a speed-up of 0.05, and a speed-up several times larger. Nine years of months cannot tell these apart.
 
-The interval holds both no speed-up and one several times your 0.05. The overclaiming check flagged my first version (four decimals, the word "confirmed"); I reworded it. Then a review agent that did none of the study read it.
+It says too that the warm 2023 and 2024 fall inside the window (in the simulation a warm end raised the estimate 0.07 to 0.09), and that the two rates come from two versions of GISTEMP: the releases' own processing scripts show version 3 in 2017 and version 4 in 2026, where the proposal had said only "may".
 
-**Claude (after that review):** The reviewer blocked it. The record is in order and inconclusive is what your rule gives, but the finding did not say plainly how the criteria were set: first at the usual values, then rewritten after I had seen the first test run. The tests draw new random cases each run, so the power to refute moved from 0.043 to 0.026, clearing its floor of 0.02 by about one standard error; in the hard cases the interval covered only 0.847. The revised finding says all that, usual and locked values side by side. The second review approved it, with wording points I have put in the signature request.
+The first reviewer approved, with tidies (the version change among them); the factory cannot take a tidy into an attached finding, so I attached a revised one. The second reviewer approved that, with five tidies, which I put in the request to sign off for you to read. Anything you would not put your name to?
+
+**Scientist (played):** No. It says what nine years can and cannot say, and that the warm years are inside the window. Sign it with those five beside it; the version change is what I would measure next.
 
 ## The sign-off
 
-**Claude:** The signature request is ready. Its thirty seconds:
+**Claude:** The request to sign off is ready (`studies/STUDY-1/signature-request/EVIDENCE.md`). Its top:
 
-> **What you are deciding.** Whether to sign, as the steward, the finding of STUDY-1: In the months that later releases add after the cut-off of the... The opening gave: excess-rate inconclusive.
+> **What you are deciding.** The unblinding's estimate is 0.2552 C per decade (95 percent interval -0.1329 to 0.6433); an estimate registered in advance, with no verdict. Whether to sign off the finding of STUDY-1 [...]
 >
-> **What the agent recommends, and why.** **Make it in your terminal** (the agent's view, not the decision). Review approved; every number is in a receipt; inconclusive, as the locked rule gives.
->
-> **What each answer leads to.** Make it in your terminal: Signed on this machine, labelled local; the study can close as a local signed finding. Ask for changes: Nothing is recorded; the agent revises the finding and asks again. Leave it undone: Nothing is recorded; the study waits for you.
+> **What the agent recommends, and why.** **Sign off** (the agent's view, not the decision). Review approved. A warm end raised such estimates 0.07 to 0.09 in simulation; 2023 to 2024 lies inside.
 >
 > **What being wrong would cost.** A wrong finding signed carries your name into later work; only a new study undoes it.
 
-Signing means: a true record of an inconclusive test, not a claim either way about warming. Anything in it you would not put your name to?
-
-**Scientist:** No, with the reviewer's wording points on record.
-
-*The scientist runs the command as the tool printed it, and it refuses:*
-
-> REFUSED: only a study whose log check says it is ready is recorded as signed (this one is: confirmatory study, log fingerprints missing (pass --anchor for the lock and for each finished opening))
-
-**Claude:** The tool's mistake, not yours: it printed the command without the two fingerprints. Whole:
+Signing off means: a true record of an estimate fixed in advance and what it gave, not a claim either way about warming. If it is yours:
 
 ```
-uv run tools/sf.py signature --study studies/STUDY-1 --by human:throwaway-placeholder --decision signed --local \
-  --anchor 11:f2effe5c023145bae9dc1e79451a89db246d3d0d5a2250c14ae4b107dd9c2838 \
-  --anchor 13:f7a11cf2379e557f3dd2a971a2002a6aa69c77183d2ba639542321d57d489a03
+uv run tools/sf.py sign
 ```
 
-> recorded on this machine in ledger.jsonl: standing `confirmed on this machine`. [...] post this checksum anywhere that keeps dates (a remote, OSF): 5ea247ab0eac83537f700bd76089d7d0581fbfcbe40619d08b994d812fba931b
->
-> the steward's signature: signed, on this machine (local mode) (finding finding/018-finding.md, sha256 0b124651b31e)
+*The scientist types it outside the sandbox:*
 
-**Claude:** Signed, approved by you. I have closed the study:
+> Sign off? [y/N] **y** *(played)*
+> Recorded on this machine (standing: confirmed on this machine). [...]
+> Signed off on this machine: the finding finding/024-finding.md.
 
-> stage: closed; outcome: finding-signed
->
-> the lock: approved by you, on this machine (local)
->
-> the signature: approved by you, on this machine (local)
+**Claude:** Signed off, approved by you; I have closed the study. `sf.py status`:
 
-The finding's first line now reads: "LOCAL: this study's acts were made on one machine, outside the agent's sandbox, and kept in its ledger; nobody else has verified them." Nothing waits on you.
+> STUDY-1: closed, as finding signed.
+> The registration of the plan: approved by you, on this machine (local).
+> The sign-off: approved by you, on this machine (local).
+> Fit note: No fit note was written at intake [...]
+> Open notes: NOTE-001.
+
+The fit note line is the tool's mistake. The finding's first line reads: "LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; nobody else has verified them." Nothing waits on you.
 
 ## What you would do next
 
-**Claude:** Three things, if you want them.
+**Claude:** If you want them: post the two checksums somewhere that keeps dates; start the curating agent for the two open notes; measure the version change (the 1970 to 2009 rate in the 2026 release beside the 2017 one) as a new study; and for a test that could decide, go where the real scientist pointed: the adjusted question, with El Nino, volcanic and solar series you supply, then months not yet published.
 
-- Post the two checksums somewhere that keeps dates (a remote, or OSF), so the times of the lock and signature can be shown.
-- Start the curating agent for the open note; it drafts the missing page on this record for you to accept or decline.
-- For a test that could decide, go where your real so what pointed: explore the adjusted question with El Nino, volcanic and solar series you supply, then confirm on months not yet published.
+## What changed since the first run
+
+The first run (definition 0.44.0) took six review rounds; this one took two, because reviews now sort their points into those that change the conclusion and tidies. The judgement calls came early, before anything was written up. A rule that could not decide was refused with three ways on, and the scientist registered an estimate instead of loosening the bar. The simulation is seeded. The approvals are two short commands that ask y/N. What a scientist reads is in plain words.
 
 ## What this run showed about the factory
 
-The flow held: the fence kept the later months out of every look, the reviews found real holes, a weak check was refused until a person chose it, and the approvals could be made only outside the sandbox. A scientist would also notice (each since fixed, in definitions 0.45.0 to 0.48.0):
+The flow held. A scientist would also notice:
 
-- The fence refuses any string that reads as a later date: a random seed and the release's own date were refused as set-aside data.
-- In local mode an agent cannot make a new file in the repository's top folder, so the request and fit note went in `intake/`; no page says so.
-- The tools said a release already out "is not out" and would open "when it arrives": they count from the cadence.
-- A criterion's value is the plan's choice: power to refute of 0.02 could be locked, and the request did not show the usual value beside it.
-- The known-answer tests (written in this run) kept no random seed, so the power moved between runs; nothing asks for a seed.
-- The signature command printed in local mode lacks the two `--anchor` fingerprints, and refuses without them.
-- In local mode the status and waiting list speak of pull requests and tokens, and the log check called the local lock "practice".
-- The overclaiming check flagged "confirmed" in the tool's own standing name.
-- The validator passed at set-up and said INVALID after the close (working data copied inside the repository, as the exploring guide's layout led); nothing checked in between.
-- Six rounds of review before the so what is a long wait, though the first five each caught something real.
+- The early answers had no place to be recorded; the difference that matters was recorded only after a review, as a judgement call.
+- Tidies cannot go into an attached finding: an approving review still forced a new version and review, and the last five tidies sit in the request to sign off, not the finding.
+- The dry run wrote a data file inside the study, and the validator found it only at the end, saying INVALID after the close.
+- The proposal of the hold-out data says a release that is out "may be out already" and, in its heading, "wait for it".
+- Nothing prompted reading the releases' processing scripts, where the GISTEMP version change was plain.
+- The simulation check prints "pass" when the rule fails; the refusal comes only at the request.
+- The request to register gives an "estimate so far" (0.3365) that is not the preliminary result's, and shows the change from rule to estimate only near its end.
+- The overclaiming check flags numbers the tool itself wrote into the finding.
+- The finding's required sentence says `fresh data` where you read hold-out data.
+- The unblinding's report speaks of merging, as if on GitHub.
+- The status says no fit note was written, for a study whose fit note was.
 
-For the reference, see [For scientists](FOR-SCIENTISTS.md).
+For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word beside the factory's name, [the words](WORDS.md).
