@@ -590,6 +590,20 @@ def main() -> int:
         step("the finding as attached carries the estimate and its interval from the receipt, and the criteria beside the factory's usual values",
              "## The estimate registered in advance, from the output record" in attached_c and "95 percent interval" in attached_c
              and "interval coverage at least 0.90 (the factory's usual value: at least 0.90)" in attached_c)
+        # The result page (definition 0.49.0): one phone screen, the numbers and the standing the tool's, the plain words the analysis
+        # agent's, written right after the finding.
+        words_c = work / "result-words.yaml"
+        words_c.write_text(yaml.safe_dump({"means": "The method recovers the gain of a case it never saw, within a narrow interval, so its "
+                                                    "estimate can be used on a record like this one.",
+                                           "caveats": ["One synthetic case only: a real record with gaps, drift or a changed sensor could move "
+                                                       "the estimate outside this interval."]}, sort_keys=False))
+        tool("sf.py", "result", *C, "--by", me, "--file", words_c)
+        page_c = (est / "RESULT.md").read_text()
+        page_words_c = len(re.sub(r"[#*`|]|(?<!\w)-|-(?!\w)", " ", re.sub(r"\]\([^)]*\)", "]", page_c)).split())
+        step(f"the study's result page is one phone screen ({page_words_c} words, at most 250): the estimate and its interval first, with no "
+             "verdict, then how it stands and the caveat that would change the conclusion",
+             page_words_c <= 250 and page_c.splitlines()[2].startswith("**The estimate.** ") and "with no verdict" in page_c.splitlines()[2]
+             and "**How it stands.** Not signed off yet." in page_c and "**What could change the conclusion.**" in page_c)
 
         # The factory updated: a throwaway pair of git repositories, the science factory and a study repository copied from
         # it, as docs/FIRST-STUDY.md sets one up. Upstream then changes an agent's file; the update keeps the study
@@ -727,7 +741,8 @@ def main() -> int:
                                 merged request; the fourth is what the platform answers when `sf.py verify-acts` asks
                                 it; the fifth is a local act the ledger holds. None of them can be shown here.
   studies/STUDY-C/              an estimate registered in advance: its plan, its known-answer tests with the seed the tool
-                                drew, a practice lock, the one opening, and the finding with the estimate and its interval
+                                drew, a practice lock, the one opening, the finding with the estimate and its interval,
+                                and RESULT.md, the result on one phone screen
   studies/openings.jsonl        the record of what has been set aside and opened, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice lock (tools/waiting.py), in plain words
