@@ -133,7 +133,7 @@ def main() -> int:
         said = tool(*propose, "--metadata", HERE / "stac" / "collection.json", "--out", proposal)
         step("the proposal says in words which data, why, what would make it unfair and how large a test it allows, from the metadata",
              all(w in said for w in ("A later period.", "**Why it suits the question.**", "**What would make it unfair.**",
-                                     "Fresh: 12 items, 52 observations", "Not computed here")))
+                                     "Hold-out: 12 items, 52 observations", "Not computed here")))
         tool("explore.py", "start", *E, "--id", "EXPLORATION-A", "--by", me, "--question", "How closely does the second sensor follow the reference?",
              "--request", request, "--subject", "record=two-sensor,sensor=second", "--working", "the 2024 record", "--working-window", "2024-01-01:2024-12-31",
              "--working-data", data.parent, "--boundary-from", wiki / "the-two-sensor-record.md", "--fresh-data", proposal)

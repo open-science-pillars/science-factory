@@ -484,9 +484,35 @@ def cmd_test(study: Study, a) -> None:
                                     "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark),
                                     **({"seed": seed, "rates": rates} if a.what == "known-answers" else {})})
     name = TEST_NAMES.get(a.what, a.what)
+    missed = criteria_missed(plan, rp) if a.what == "known-answers" and code == 0 else []
+    if missed:  # the step ran, and the plan cannot be registered on what it measured: never print "pass" for that (0.48.1)
+        print(f"{name}: ran (exit {code}), and the simulation check does not meet the plan's criteria: " + "; ".join(missed)
+              + ". Registering the plan will be refused; the ways on are an estimate registered in advance, more data, or stop")
+        return
     print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
     if code != 0:
         raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
+
+
+def criteria_missed(plan: dict, receipt: Path) -> list:
+    """Each rule or estimate whose criteria the known-answers receipt does not meet, with the rates it missed in words, as the lock
+    will judge them (`cannot_decide`); empty when every one is met or the receipt cannot be read for it (the lock then says why)."""
+    try:
+        known = json.loads(Path(receipt).read_text())
+    except (OSError, ValueError):
+        return []
+    out = []
+    for r in items_of(plan):
+        pe = evidence_of(r)
+        try:
+            block = dig(known, pe["path"])
+        except (KeyError, TypeError):
+            continue
+        if not isinstance(block, dict) or holds(pe.get("require") or [], block):
+            continue
+        rates = [common.rate_in_words(c["field"], block.get(c["field"]), c["op"], c["value"]) for c in pe["require"] if not holds([c], block)]
+        out.append(f"{'estimate' if is_estimate(plan) else 'rule'} {r.get('id')}: " + ", ".join(rates))
+    return out
 
 
 def cmd_criteria_change(study: Study, a) -> None:

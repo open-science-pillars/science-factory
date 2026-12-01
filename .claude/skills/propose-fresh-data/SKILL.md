@@ -11,7 +11,7 @@ You propose from metadata only: what data exists (identifiers, sites or regions,
 
 ## 1. Read what is known, and what the scientist has already seen
 
-Use `read-what-is-known` first. What the request says the scientist has looked at is working data and cannot be fresh. A page may say where a record changes (a new sensor, reprocessing, a dam), which decides where a later period can begin.
+Use `read-what-is-known` first. What the request says the scientist has looked at is working data and cannot be fresh. A page may say where a record changes (a new sensor, reprocessing, a dam), which decides where a later period can begin. Read the product's versions too: a source's README, change notes and processing scripts, and their history, are metadata, and a change of product or version between the working data and the hold-out data (two releases built from different versions of one product, say) goes in `--unfair` and in the lock request, where the scientist sees it before registering.
 
 ## 2. Get the description, as STAC
 

@@ -63,7 +63,9 @@ def fit_in_words(e: dict | None) -> list:
     if not e:
         return ["No fit note was written at intake: nothing records how well the question suits agents or what it needs from a person."]
     d = e["data"]
-    return [f"**{common.fit_label(d['verdict'])}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
+    why = " ".join(str(d["why"]).split())
+    why = why if not why or why[-1] in ".!?" else why + "."  # ended, so the next sentence does not run on from it (0.48.1)
+    return [f"**{common.fit_label(d['verdict'])}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {why}",
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
             *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
@@ -257,6 +259,8 @@ def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
         name = actor[6:]
         role = next((r for r in roles if name == r or name.startswith((r + "-", r + "_"))), None)
         return f"{actor} (an AI agent{', the ' + role + ' role' if role else ''}, model {e.get('model') or 'not recorded'} as declared)"
+    if d.get("route") == "local":  # an act made on this machine, outside the agent's sandbox: not a typed name (0.48.1)
+        return f"{actor} (a person, by an act recorded as made on this machine outside the agent's sandbox, which nobody else has verified)"
     return f"{actor} (a person, by the name typed)"
 
 

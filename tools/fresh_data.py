@@ -138,7 +138,7 @@ def is_stac(path) -> bool:
 # the command line: (the words people read, a caution the tool adds, how an exploration sets it aside, and what that set
 # aside names: a window of dates, sites, or release and record names; a random set aside is drawn only at a lock).
 KINDS = {
-    "next-release": ("the next data release (wait for it)",
+    "next-release": ("the next data release",
                      "A new release can reprocess the old data too: if the working data changes with it, compare like with like, "
                      "and say which version of the working data the method was built on.", "a new release", "releases"),
     "later-period": ("a later period",
@@ -175,8 +175,8 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ACTOR = re.compile(r"(human|agent):[A-Za-z0-9_.@/-]+")
 PLACEHOLDERS = ("human:you", "human:name", "human:id", "agent:name", "agent:id")
 RECORD = "fresh-data.jsonl"
-NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; it does not know the method. The method's "
-                "known-answer tests are where power is measured: run them on synthetic cases of this size before the lock "
+NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; it does not know the method. The simulation "
+                "check (the method's known-answer tests) is where power is measured: run it on synthetic cases of this size before the plan is registered "
                 "(for the built-in gain method, `methods/gain/known_answer_tests.py --passes N`) and compare")
 DRAW = "every item ranked by the sha256 of the seed, a line break and the item's identifier; the first k taken"
 DRAWN_AT = ("the opening, after the lock: the seed is the sha256 of `science-factory random set aside`, the merge commit GitHub created "
@@ -837,16 +837,25 @@ def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
                   "data that does not exist yet (the next release, a later period, forecasts scored later) avoids this.")
 
 
+def a_sentence(text) -> str:
+    """Text the agent gave, ended with a full stop when it has none, so a sentence of the tool's after it does not run on (0.48.1)."""
+    s = " ".join(str(text or "").split())
+    return s if not s or s[-1] in ".!?" else s + "."
+
+
 def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -> list:
     """A proposal as a person reads it before approving the lock."""
     size = p.get("test_size") or {}
     def n(v):  # noqa: E306
         return "not given in the metadata" if v is None else str(v)
     rule = p.get("rule") or {}
-    lines = [f"**What kind of fresh data.** {str(p.get('kind_in_words', p.get('kind'))).capitalize()}.", "",
+    kind = str(p.get('kind_in_words', p.get('kind'))).removesuffix(" (wait for it)")  # 0.48.1: said once, by the release's date, below
+    if p.get("kind") == "next-release":  # whether to wait, from the metadata's date only, so the heading and the size agree (0.48.1)
+        kind += " (it may be out already)" if released_by(rule) else " (wait for it)"
+    lines = [f"**What kind of hold-out data.** {kind.capitalize()}.", "",
              f"**Exactly what.** {p.get('what')}", "",
              f"**Why it suits the question.** {p.get('why_it_suits')}", "",
-             f"**What would make it unfair.** {p.get('what_would_make_it_unfair')} The tool adds, for this kind: {p.get('caution')}", ""]
+             f"**What would make it unfair.** {a_sentence(p.get('what_would_make_it_unfair'))} The tool adds, for this kind: {p.get('caution')}", ""]
     if p.get("kind") == "next-release" and not p.get("members"):
         pr = rule.get("periods")
         due = released_by(rule)
@@ -860,7 +869,7 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                      + ". Give `--periods N` to have the size of N periods of its cadence counted")
                   + f". Working data: {n(size.get('working_items'))} items, {n(size.get('working_observations'))} observations."]
     else:
-        lines += [f"**How large a test it allows.** Fresh: {n(size.get('fresh_items'))} items, {n(size.get('fresh_observations'))} observations. "
+        lines += [f"**How large a test it allows.** Hold-out: {n(size.get('fresh_items'))} items, {n(size.get('fresh_observations'))} observations. "
                   f"Working: {n(size.get('working_items'))} items, {n(size.get('working_observations'))} observations."
                   + (f" In neither (they cross the boundary, and nothing protects them): {', '.join(size['items_in_neither'])}." if size.get("items_in_neither") else "")]
     lines += [f"Counted here: {size.get('computed_here')}. Not computed here: {size.get('not_computed_here')}.", ""]
@@ -888,7 +897,8 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                   + (f"{len(bound)} Item(s) are published and the lock binds each by ID and the checksum of its files: "
                      + ", ".join(f"{i['id']} ({', '.join(str(v.get('sha256') or 'NO CHECKSUM')[:12] for v in i['assets'].values()) or 'NO FILE'})" for i in bound[:6])
                      + (f", and {len(bound) - 6} more" if len(bound) > 6 else "") + "."
-                     if bound else "No Item of it is published yet: the lock binds the query itself, and the release is fetched at the opening once the dates allow.")
+                     if bound else ("No Item of it is in the description: the lock binds the query itself, and the release is fetched at the opening"
+                                    + ("." if released_by(p.get("rule") or {}) else " once the dates allow.")))
                   + f" The working data is {len(stx.get('working_items') or [])} Item(s), each bound by checksum: a look is given their files and no others."
                   + (f" ITEMS WITH NO CHECKSUM, which nothing can bind: {', '.join(stx['without_checksums'][:6])}." if stx.get("without_checksums") else "")
                   + (f" Fields of the description left unread: {', '.join(stx['dropped_unread'])}." if stx.get("dropped_unread") else ""), ""]

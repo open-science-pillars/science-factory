@@ -89,7 +89,7 @@ The options: ARMA(1,1), as Foster and Rahmstorf (2011), widest, yet covering onl
 
 **Scientist (played; the first sentence is the real scientist's):** A speed-up of at least 0.05 C per decade would matter, about a quarter faster than the earlier rate; below that it is not a change worth acting on. Keep 0.05, and say the agent put it in before I was asked.
 
-**Claude (after the second review):** No holes, five tidies; all eleven looks reran identically. I took three; the other two (under AR(1) the two-line fit lies above zero; one record names the wrong judgement call) the tool would take only with a new version, so I tell you them.
+**Claude (after the second review):** Nothing that changes the conclusion, five tidies; all eleven looks reran identically. I took three; the other two (under AR(1) the two-line fit lies above zero; one record names the wrong judgement call) the tool would take only with a new version, so I tell you them.
 
 ## Is it worth testing?
 
@@ -210,18 +210,14 @@ The first run (definition 0.44.0) took six review rounds; this one took two, bec
 
 ## What this run showed about the factory
 
-The flow held. A scientist would also notice:
+The flow held. A scientist would also notice, at 0.48.0:
 
 - The early answers had no place to be recorded; the difference that matters was recorded only after a review, as a judgement call.
 - Tidies cannot go into an attached finding: an approving review still forced a new version and review, and the last five tidies sit in the request to sign off, not the finding.
 - The dry run wrote a data file inside the study, and the validator found it only at the end, saying INVALID after the close.
-- The proposal of the hold-out data says a release that is out "may be out already" and, in its heading, "wait for it".
-- Nothing prompted reading the releases' processing scripts, where the GISTEMP version change was plain.
-- The simulation check prints "pass" when the rule fails; the refusal comes only at the request.
 - The request to register gives an "estimate so far" (0.3365) that is not the preliminary result's, and shows the change from rule to estimate only near its end.
 - The overclaiming check flags numbers the tool itself wrote into the finding.
-- The finding's required sentence says `fresh data` where you read hold-out data.
-- The unblinding's report speaks of merging, as if on GitHub.
-- The status says no fit note was written, for a study whose fit note was.
+
+Fixed since, in 0.48.1: the proposal's heading no longer says "wait for it" of a release that may be out; the skill that proposes the hold-out data asks for the product's versions in the source's own notes and scripts; the simulation check no longer prints "pass" when the rule misses its criteria; the finding's required sentence says the hold-out data was unblinded; the unblinding's report answers in this machine's words; and status gives the fit note the hand-over carried.
 
 For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word beside the factory's name, [the words](WORDS.md).

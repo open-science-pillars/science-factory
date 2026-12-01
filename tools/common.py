@@ -399,7 +399,8 @@ def post_this(checksum: str, why: str) -> list:
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LOCAL_RECOMMENDATIONS = {"merge": "approve", "change": "ask for changes", "close": "not now"}  # local mode (plain labels, 0.48.0)
 # local mode, by act: what the person's one short command does (definition 0.47.0; plain labels 0.48.0)
-LOCAL_ACT_WORDS = {"lock": "approve", "signature": "sign off", "decline": "decline to sign off", "void": "approve the retry"}
+LOCAL_ACT_WORDS = {"lock": "approve", "signature": "sign off", "decline": "decline to sign off", "void": "approve the retry",
+                   "report": "go on"}  # "report": what came out of an unblinding, where nothing is approved (0.48.1)
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
