@@ -1,6 +1,6 @@
 # The first confirming study: a reference for agents and maintainers
 
-*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. The page follows GitHub mode; [the last section but one](#in-local-mode) says what changes on one machine.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do (the lock, fresh data, the opening, a lead, the so what, a receipt, the steward); what a scientist reads says register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, output record and the scientist who signs off, and [the words](WORDS.md) set the two side by side. The page follows GitHub mode; [the last section but one](#in-local-mode) says what changes on one machine.*
 
 A confirming study tests one claim, stated in advance, once, on fresh data. Make your first the **system trial**: every stage, both acts as real GitHub pull requests, on a blind test case the tool seals at the opening, so nobody knows the answer until the steward has decided. It tests the factory, not the world, and needs no data of your own; the last section says what changes in a study of your own.
 
@@ -175,7 +175,7 @@ On one machine there is no App, CODEOWNERS, token or second person. What changes
 - **The lock.** The person, in a terminal of their own and outside the sandbox, in the repository: `uv run tools/sf.py approve`. It shows the thirty seconds, says the name it records (from git's settings) and asks `Approve? [y/N]`; a yes prints the act's checksum and `confirmed on this machine`. Inside the sandbox it refuses before anything is recorded. Then commit the study and the ledger (`git add -A && git commit`): the opening refuses a lock that is not in a commit.
 - **The opening** needs no token: `sf open-held-out --study $W --by agent:coordinating --model $M`.
 - **The finding's first line** must be, word for word, `LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; nobody else has verified them.`
-- **The signature**, by the person: `uv run tools/sf.py sign`, which finds the log fingerprints itself and asks `Sign? [y/N]`; then the verdict as in block 4.
+- **The signature**, by the person: `uv run tools/sf.py sign`, which finds the log fingerprints itself and asks `Sign off? [y/N]`; then the verdict as in block 4.
 - **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted --anchor $LOCK --anchor $OPEN`, which needs no token and is marked local too.
 
 ## A study of your own: the fresh data proposed

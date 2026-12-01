@@ -567,7 +567,7 @@ def main() -> int:
         done_c = [json.loads(ln) for ln in (est / "study-log.jsonl").read_text().splitlines() if json.loads(ln)["kind"] == "opening.finished"][-1]["data"]
         step("the opening reports the estimate and its 95 percent interval, and no verdict",
              done_c["outcomes"] == {"gain": "estimated"} and set(done_c["estimates"]["gain"]) == {"estimate", "low", "high", "level"}
-             and "the estimate registered in advance: gain" in opened)
+             and "The estimate registered in advance: gain" in opened)
         draft = work / "estimate-finding.md"
         draft.write_text("The gain of the blind case is reported below with its interval.\n")
         first_line = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2).split("word for word, and attach again: ")[1].strip().splitlines()[0]
