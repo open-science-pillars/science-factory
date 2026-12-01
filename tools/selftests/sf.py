@@ -808,7 +808,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
     cmd_test(poor, A(what="known-answers", by="agent:analysis"))
     cmd_test(poor, A(what="working-data", by="agent:analysis"))
     check("the lock refuses an estimate whose interval the known-answer tests show covering too rarely",
-          "coverage_when_true" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
+          "coverage when true: measured 0.5" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
     study = _estimate_study(tmp, "est-1")
     cmd_test(study, A(what="known-answers", by="agent:analysis"))
     cmd_test(study, A(what="working-data", by="agent:analysis"))
@@ -856,6 +856,106 @@ def _selftest_estimate(tmp: Path, check) -> None:
     cmd_test(failed, A(what="known-answers", by="agent:analysis"))
     check("a working-data receipt without the estimate's field is refused at the lock, like a rule's field",
           _refuses(cmd_test, failed, A(what="working-data", by="agent:analysis")) or "gain.estimate" in _refusal(cmd_request_lock, failed, A(by="agent:coordinating")))
+
+
+def _set_criterion(study: Study, field: str, value: float, rule: int = 0) -> None:
+    plan = study.plan()
+    for c in plan["rules"][rule]["power_evidence"]["require"]:
+        if c["field"] == field:
+            c["value"] = value
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+
+
+def _selftest_criteria(tmp: Path, check) -> None:
+    """Criteria fixed before the simulation (definition 0.45.0): the tool records a plan's criteria at the first run of its
+    known-answer tests; a later change is refused until it is recorded with its reason (`criteria-change`), and the lock request
+    and the finding show it beside the factory's usual values. A rule the tests show cannot decide is refused with exactly three
+    ways on, none of them moving a criterion."""
+    def three_ways(text: str) -> bool:
+        return all(w in text for w in ("register an estimate instead", "wait for more data", "stop")) and "Three ways on" in text
+
+    study = _fresh(tmp, "crit-1")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    fixed = study.last("criteria.fixed")
+    run = study.last("test.run", test="known-answers")
+    check("the first run of the known-answer tests records the plan's criteria before the simulation runs",
+          fixed is not None and fixed["seq"] < run["seq"]
+          and {"field": "power_to_refute_when_false", "op": ">=", "value": 0.8} in fixed["data"]["criteria"]["items"]["r"]["require"])
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    _set_criterion(study, "power_to_refute_when_false", 0.5)
+    said = _refusal(cmd_test, study, A(what="known-answers", by="agent:analysis"))
+    check("a criterion edited in the plan after the tests first ran stops the tests, naming the old and the new value and the command "
+          "that records a change", "power_to_refute_when_false" in said and ">= 0.8" in said and ">= 0.5" in said and "criteria-change" in said)
+    check("and the lock request is refused on it too", "criteria-change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating")))
+    weak = _fresh(tmp, "crit-weak", power=0.3)
+    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    cmd_test(weak, A(what="working-data", by="agent:analysis"))
+    said = _refusal(cmd_request_lock, weak, A(by="agent:coordinating"))
+    check("a rule the known-answer tests show cannot decide is refused, in plain words, with exactly three ways on: register an estimate "
+          "instead, wait for more data, or stop", three_ways(said) and "0.3" in said and "{'" not in said)
+    check("the refusal never suggests moving a criterion to what was measured",
+          not re.search(r"(lower|loosen|relax|set|move|change) (the|a|each|its) criteri", said, re.I) and "criteria-change" not in said)
+    coordinating = (FACTORY / "agents" / "coordinating" / "agent.md").read_text()
+    check("the coordinating agent's guidance offers the same three ways when a rule cannot decide, and never moving the criteria",
+          three_ways(coordinating) and "Never suggest moving a criterion" in coordinating)
+    _set_criterion(weak, "power_to_refute_when_false", 0.25)
+    check("a change recorded by an agent that does not say who asked for it is refused",
+          "--told-by" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test here", told_by=None)))
+    check("a change recorded by whoever ran the tests is refused",
+          "ran this study's tests" in _refusal(cmd_criteria_change, weak, A(by="agent:analysis", reason="the scientist accepts a weaker test here",
+                                                                            told_by="the scientist")))
+    check("a change with no reason in words is refused",
+          "reason" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="ok", told_by="the scientist")))
+    cmd_criteria_change(weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test for a first look", told_by="the scientist"))
+    changed = weak.last("criteria.changed")
+    check("a recorded change names the old and the new value, the reason, who asked, and when",
+          changed["data"]["changes"] == [{"item": "r", "field": "power_to_refute_when_false", "was": ">= 0.8", "now": ">= 0.25", "usual": ">= 0.8"}]
+          and changed["data"]["reason"] == "the scientist accepts a weaker test for a first look" and changed["data"]["told_by"] == "the scientist"
+          and changed["at"])
+    check("with nothing changed since, a second record is refused",
+          "nothing" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts it again today", told_by="the scientist")))
+    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    cmd_test(weak, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(weak, A(by="agent:coordinating"))
+    asked = (weak.d / "lock-request" / "EVIDENCE.md").read_text()
+    top = asked.split("## What you are deciding")[0]
+    check("the lock request shows the changed criterion at its top, under the title and before the thirty seconds: the usual value, the "
+          "changed value, when, and why; and the thirty seconds still read in thirty seconds",
+          "usual" in top and "0.8" in top and "0.25" in top and changed["at"][:10] in top
+          and "weaker test for a first look" in top and not common.top_problems(asked))
+    check("and in its details each criterion beside the factory's usual value",
+          "criterion power_to_refute_when_false >= 0.25: measured 0.3; the factory's usual value >= 0.8; CHANGED" in asked)
+    _to_lock(weak)
+    cmd_open_held_out(weak, A(test="held-out", by="agent:coordinating"))
+    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\nthe gain from the receipt\n")
+    cmd_attach(weak, A(by="agent:analysis", file=str(tmp / "crit-finding.md")))
+    attached = (weak.d / weak.last("finding.attached")["data"]["file"]).read_text()
+    check("the finding as attached shows the criteria beside the factory's usual values, with the change, when and why",
+          "## The criteria, beside the factory's usual values" in attached and "power_to_refute_when_false >= 0.25 (the factory's usual value: >= 0.8)" in attached
+          and "weaker test for a first look" in attached)
+    more = _fresh(tmp, "crit-new-rule")
+    cmd_test(more, A(what="known-answers", by="agent:analysis"))
+    plan = more.plan()
+    extra = copy_of(plan["rules"][0])
+    extra.update(id="r2", role="secondary")
+    plan["rules"].append(extra)
+    more.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    check("a rule added after the first run at the factory's usual criteria needs no record", not criteria_problems(more.plan(), more.events()))
+    _set_criterion(more, "coverage_when_true", 0.5, rule=1)
+    check("a rule added after the first run below the usual criteria needs a recorded change",
+          [d["field"] for d in criteria_problems(more.plan(), more.events())] == ["coverage_when_true"])
+    switch = _fresh(tmp, "crit-switch", power=0.3)
+    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
+    plan = {k: v for k, v in switch.plan().items() if k != "rules"}
+    plan.update(study_kind="estimate", estimates=_estimate_plan()["estimates"])
+    switch.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    (switch.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", "0.94"))
+    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
+    cmd_test(switch, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(switch, A(by="agent:coordinating"))
+    check("registering an estimate instead after the tests showed the rule cannot decide needs no recorded change, and the lock request "
+          "says the plan became an estimate after the tests first ran",
+          "became an estimate registered in advance after the known-answer tests first ran" in (switch.d / "lock-request" / "EVIDENCE.md").read_text())
 
 
 def copy_of(obj):
@@ -3427,6 +3527,8 @@ def selftest() -> int:
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_estimate(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_criteria(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_release(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

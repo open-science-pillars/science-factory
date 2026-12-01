@@ -745,6 +745,7 @@ def lock_evidence(study: Study, a) -> dict:
     plan = checked_plan(study)
     ev = study.events()
     note_held_out(study, plan, ev)
+    refuse_unrecorded_criteria(plan, ev, "Nothing was recorded")
     wanting, so_whats = so_what_for_study(study, plan, ev, needs_confirmed=False)
     if wanting:
         raise Refused("the lock is refused: " + "; ".join(wanting) + ". Nothing was recorded")
@@ -797,19 +798,24 @@ def lock_evidence(study: Study, a) -> dict:
             raise Refused(f"{what} {r['id']}: the known-answer evidence is not for the {what} as planned (the receipt must echo, as "
                           f"`{echo}`, the " + ("estimate and interval" if is_estimate(plan) else "supported_if and refuted_if") + " it exercised)")
         if not holds(pe["require"], block):
-            have = {k: v for k, v in block.items() if k != echo}
-            raise Refused(f"{what} {r['id']}: the known-answer tests do not meet the plan's criteria "
-                          f"(needs {pe['require']}, has {have})")
+            raise Refused(cannot_decide(plan, r, pe, block))
         if is_estimate(plan):
             shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): reports {r['estimate']} with its {level_words(r)} interval, "
                          f"{r['interval']['low']} to {r['interval']['high']}; an estimate registered in advance, with no verdict")
         else:
             shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): supported if {conds_text(r['supported_if'])}; refuted if "
                          + ", or ".join(conds_text(g) for g in r["refuted_if"]) + "; anything else is inconclusive")
+        changed = {(c["item"], c["field"]): (e, c) for e, c in criteria_changes(ev)}
         for c in pe["require"]:
             need = (" (required of every estimate)" if c["field"] in ESTIMATE_CRITERIA else "") if is_estimate(plan) else (
                 " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else "")
-            shown.append(f"    criterion {c['field']} {c['op']} {c['value']}: measured {block.get(c['field'])}{need}")
+            usual = usual_for(plan).get(c["field"])
+            was = changed.get((r["id"], c["field"]))
+            shown.append(f"    criterion {c['field']} {c['op']} {c['value']}: measured {block.get(c['field'])}"
+                         + (f"; the factory's usual value {criterion_text(*usual)}" if usual else "")
+                         + (f"; CHANGED after the known-answer tests first ran, from {was[1]['was']}, on {was[0]['at'][:10]} by "
+                            f"{was[0]['actor']}" + (f" (asked by {was[0]['data']['told_by']})" if was[0]['data'].get('told_by') else "")
+                            + f": {was[0]['data']['reason']}" if was else "") + need)
         for w in pe.get("waived") or []:
             shown.append(f"    WAIVED {w['criterion']}: {w['reason']}")
     request = request_of(ev)
@@ -875,6 +881,14 @@ def lock_evidence(study: Study, a) -> dict:
             "on the same code and plan gives the same rates, or the run fails")
     for word, line, why in unseeded_on_purpose(study, plan):
         say(f"  {word}, line {line}, draws randomness without the seed, on purpose: {why}")
+    fixed = criteria_fixed_event(ev)
+    if fixed:
+        force = criteria_in_force(ev)
+        say(f"the criteria were fixed when the known-answer tests first ran (log event {fixed['seq']}, {fixed['at'][:10]}), before the "
+            f"simulation; {len(criteria_changes(ev))} recorded change(s) since")
+        if force.get("kind") != plan.get("study_kind", "confirmatory") and is_estimate(plan):
+            say(f"the plan became an estimate registered in advance after the known-answer tests first ran (it was {force.get('kind')} "
+                "then); an estimate gives no verdict, and its criteria are the factory's usual ones or recorded changes")
     say("openings allowed: " + ", ".join(f"{t} {study.allowed(plan, t)}" for t in HELD_OUT_TESTS if t in plan["tests"]))
     history = held_out_history(study, ev, plan)
     fresh = fresh_data_of(study, plan)
@@ -925,6 +939,40 @@ def lock_evidence(study: Study, a) -> dict:
         say(f"the exploration this study comes from, and its person's so what, asked now: {line}")
     data["so_whats"] = so_whats
     return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures}
+
+
+def cannot_decide(plan: dict, r: dict, pe: dict, block: dict) -> str:
+    """The refusal when the known-answer tests show a rule cannot decide (or an estimate's interval is not one to report), in plain
+    words: what was measured beside what the plan needs and the factory's usual value, and the ways on. It never offers to move a
+    criterion: the criteria were fixed before the simulation ran."""
+    usual = usual_for(plan)
+    missed = [c for c in pe["require"] if not holds([c], block)]
+    said = "; ".join(f"{plain_criterion(c['field'])}: measured {block.get(c['field'], 'not reported')}, the plan needs "
+                     f"{'at least' if c['op'] in ('>=', '>') else 'at most' if c['op'] in ('<=', '<') else 'exactly'} {float(c['value']):g}"
+                     + (f" (the factory's usual value is {float(usual[c['field']][1]):g})" if c["field"] in usual else "") for c in missed)
+    fixed = "The criteria were fixed before the simulation ran, and they are not moved to what it measured."
+    if is_estimate(plan):
+        return (f"estimate {r['id']}: the known-answer tests show that its interval is not one to report: {said}. {fixed} Three ways on: "
+                "a method whose interval covers the value put in, as a new plan tested again on the same criteria; wait for more data; "
+                "or stop (`sf.py close --outcome withdrawn`). Nothing was written")
+    return (f"rule {r['id']}: the known-answer tests show that this rule cannot decide on this data: {said}. {fixed} Three ways on: "
+            "register an estimate instead (`study_kind: estimate`: the estimate and its interval, registered in advance and reported "
+            "with no verdict); wait for more data (a larger or longer hold-out, then the tests again on the same criteria); or stop "
+            "(`sf.py close --outcome withdrawn`). Nothing was written")
+
+
+def criteria_alert(ev: list) -> str:
+    """The paragraph at the top of a request when a criterion was changed after the known-answer tests first ran: the usual value,
+    the changed one, when and why. Empty when nothing was changed."""
+    changes = criteria_changes(ev)
+    if not changes:
+        return ""
+    e, c = changes[-1]
+    more = len(changes) - 1
+    return (f"**Changed after the simulations first ran.** {plain_criterion(c['field'])[0].upper() + plain_criterion(c['field'])[1:]} of "
+            f"{c['item']}: the factory's usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
+            f"{c['now'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, changed on {e['at'][:10]} because "
+            f"{words_of(e['data']['reason'], 16).rstrip('.')}." + (f" And {more} more, in the details." if more else ""))
 
 
 def lock_summary(study: Study, got: dict, factory: Path) -> list:
@@ -1072,6 +1120,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
         deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
                  + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
                     "judged by fixed rules."),
+        alert=criteria_alert(ev),
         recommend=recommend, why=why,
         leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
                            + "the fresh data opens once when it arrives, and you are told the "

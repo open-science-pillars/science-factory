@@ -761,6 +761,114 @@ def evidence_problems(rid: str, pe) -> list:
     return p
 
 
+# ---- criteria fixed before the simulation (definition 0.45.0) --------------
+def usual_for(plan: dict) -> dict:
+    """The factory's usual value of each required criterion, for this kind of plan: {field: (op, value)}."""
+    return USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+
+
+def criteria_now(plan: dict) -> dict:
+    """The plan's criteria as they stand: its kind and, for each rule or estimate, what it requires and what it waives."""
+    items = {}
+    for r in items_of(plan):
+        pe = evidence_of(r)
+        items[r["id"]] = {"require": sorted(({"field": str(c["field"]), "op": str(c["op"]), "value": float(c["value"])} for c in pe.get("require") or []),
+                                            key=lambda c: (c["field"], c["op"], c["value"])),
+                          "waived": sorted(({"criterion": str(w["criterion"]), "reason": " ".join(str(w["reason"]).split())}
+                                            for w in pe.get("waived") or []), key=lambda w: w["criterion"])}
+    return {"kind": plan.get("study_kind", "confirmatory"), "items": items}
+
+
+def criteria_fixed_event(ev: list):
+    return next((e for e in ev if e["kind"] == "criteria.fixed"), None)
+
+
+def criteria_in_force(ev: list) -> dict | None:
+    """The criteria as fixed at the first run of the known-answer tests, with every recorded change applied; None before."""
+    fixed = criteria_fixed_event(ev)
+    if fixed is None:
+        return None
+    force = fixed["data"]["criteria"]
+    for e in ev:
+        if e["kind"] == "criteria.changed":
+            force = e["data"]["to"]
+    return force
+
+
+def criterion_text(op: str, value: float) -> str:
+    return f"{op} {float(value):g}"
+
+
+def at_least_as_strict(c: dict, op: str, usual: float) -> bool:
+    if op in (">=", ">"):
+        return c["op"] in (">=", ">") and float(c["value"]) >= usual
+    return c["op"] in ("<=", "<") and float(c["value"]) <= usual
+
+
+def criteria_differences(plan: dict, ev: list) -> list:
+    """What differs between the plan's criteria and those in force, each {item, field, was, now, usual}: a criterion of a rule or
+    estimate that was there when the tests first ran, changed, added, removed or waived; and a rule or estimate added since
+    whose required criteria are looser than the factory's usual values. A rule removed, or a plan that became an estimate,
+    moves no criterion and is not listed (the lock request says so)."""
+    force = criteria_in_force(ev)
+    if force is None:
+        return []
+    now, usual, out = criteria_now(plan), usual_for(plan), []
+
+    def said(cs: list, field: str) -> str:
+        return " and ".join(criterion_text(c["op"], c["value"]) for c in cs if c["field"] == field) or "not set"
+
+    for iid, mine in sorted(now["items"].items()):
+        old = force["items"].get(iid) if force.get("kind") == now["kind"] else None
+        if old is None:
+            for name, (op, u) in usual.items():
+                waived = any(w["criterion"] == name for w in mine["waived"])
+                if waived or not any(c["field"] == name and at_least_as_strict(c, op, u) for c in mine["require"]):
+                    out.append({"item": iid, "field": name, "was": "not set (added after the tests first ran)",
+                                "now": "waived" if waived else said(mine["require"], name), "usual": criterion_text(op, u)})
+            continue
+        a = {(c["field"], c["op"], c["value"]) for c in old["require"]}
+        b = {(c["field"], c["op"], c["value"]) for c in mine["require"]}
+        for field in sorted({f for f, _, _ in a ^ b}):
+            out.append({"item": iid, "field": field, "was": said(old["require"], field), "now": said(mine["require"], field),
+                        "usual": criterion_text(*usual[field]) if field in usual else "none (the plan's own criterion)"})
+        wa = {w["criterion"]: w["reason"] for w in old["waived"]}
+        wb = {w["criterion"]: w["reason"] for w in mine["waived"]}
+        for crit in sorted(set(wa) | set(wb)):
+            if wa.get(crit) != wb.get(crit):
+                out.append({"item": iid, "field": crit, "was": f"waived: {wa[crit]}" if crit in wa else "not waived",
+                            "now": f"waived: {wb[crit]}" if crit in wb else "not waived",
+                            "usual": criterion_text(*usual[crit]) if crit in usual else "none"})
+    return out
+
+
+def criteria_problems(plan: dict, ev: list) -> list:
+    return criteria_differences(plan, ev)
+
+
+def refuse_unrecorded_criteria(plan: dict, ev: list, what: str) -> None:
+    """Refuse to go on while the plan's criteria differ from those fixed at the first run of the known-answer tests and no
+    recorded change accounts for it."""
+    diffs = criteria_differences(plan, ev)
+    if diffs:
+        fixed = criteria_fixed_event(ev)
+        raise Refused("the plan's criteria are not those fixed when the known-answer tests first ran (log event "
+                      f"{fixed['seq']}): " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']}" for d in diffs[:6])
+                      + ". Criteria are fixed before the simulation, so what it measures cannot move them. A person who changes one "
+                      "after that has the change recorded, with the reason: `sf.py criteria-change --study ... --by ... --reason \"...\"` "
+                      "(an agent records it only as the person's word, naming them with `--told-by`), and the lock request shows the "
+                      f"usual value, the changed one, when and why, at its top. {what}")
+
+
+def criteria_changes(ev: list) -> list:
+    """Every recorded change of a criterion, in order: (the event, the change)."""
+    return [(e, c) for e in ev if e["kind"] == "criteria.changed" for c in e["data"].get("changes") or []]
+
+
+def plain_criterion(field: str) -> str:
+    return str(field).replace("_", " ")
+
+
 def subject_key(plan: dict, spec: dict) -> str:
     """What was held out, in a form that matches through spacing and case. It is the plan's `pair`, never
     the study's id: two studies of one subject must meet in the record whatever they are called."""

@@ -433,6 +433,7 @@ def cmd_test(study: Study, a) -> None:
     if early_data(study, plan, study.events()):
         raise Refused("held-out data is present in the workspace before any opening; testing stops here")
     note_held_out(study, plan, study.events())
+    refuse_unrecorded_criteria(plan, study.events(), "Nothing was run")
     fenced = release_step_problems(study, plan, study.events())
     if fenced:
         raise Refused("under the release set aside, this test is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past the "
@@ -450,6 +451,9 @@ def cmd_test(study: Study, a) -> None:
         raise Refused(f"the plan passes {', '.join(not_set(spec))} to this test (`passes_environment`) and it is not set in "
                       "the environment; set it and run again. Nothing was run")
     passes = spec.get("passes_environment") or ()
+    if a.what == "known-answers" and criteria_fixed_event(study.events()) is None:  # fixed before the simulation first runs
+        study.append(a.by, "criteria.fixed", {"criteria": criteria_now(plan), "how": "recorded by the study tool at the first run of the "
+                                              "known-answer tests, before it ran; a later change is recorded with `sf.py criteria-change`"})
     seed = study_seed(study.events())
     if a.what == "known-answers" and seed is None:  # drawn once, before the first run, and never again for this study
         seed = secrets.randbelow(9 * 10 ** 9) + 10 ** 9  # ten digits: never read as a date by the fence
@@ -475,6 +479,39 @@ def cmd_test(study: Study, a) -> None:
     print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
     if code != 0:
         raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
+
+
+def cmd_criteria_change(study: Study, a) -> None:
+    """A change to a plan's criteria after the known-answer tests first ran, recorded with its reason: a person's decision, never
+    a move to what the simulation measured. The plan on disk already carries the new values (a person edits the plan)."""
+    plan = checked_plan(study)
+    ev = study.events()
+    study.check_actor(a.by)
+    if criteria_fixed_event(ev) is None:
+        raise Refused("nothing is fixed yet: a plan's criteria are fixed at the first run of its known-answer tests, and until then the "
+                      "plan sets them freely")
+    if any(e["kind"] == "opening.started" for e in ev):
+        raise Refused("held-out data has been opened in this study; its criteria are not changed afterwards")
+    if a.by.casefold() in ran_tests(ev):
+        raise Refused(f"{a.by} ran this study's tests or rehearsals; a change to the criteria is recorded by the coordinating step or a "
+                      "person, not by whoever builds the method")
+    told_by = " ".join(str(getattr(a, "told_by", None) or "").split())
+    if a.by.startswith("agent:") and not told_by:
+        raise Refused("an agent records a change to the criteria only as a person's word: name the person who asked for it with "
+                      "`--told-by` and give their reason, in their words, with `--reason`")
+    reason = " ".join(str(a.reason or "").split())
+    if len(reason.split()) < 5:
+        raise Refused("`--reason` says, in a sentence of five words or more, why the criteria changed after the known-answer tests ran; "
+                      "the lock request shows it at its top and the finding shows it beside the factory's usual values")
+    diffs = criteria_differences(plan, ev)
+    if not diffs:
+        raise Refused("nothing to record: the plan's criteria are the ones in force (fixed at the first run of the known-answer tests, "
+                      "with every recorded change)")
+    study.append(a.by, "criteria.changed", {"from": criteria_in_force(ev), "to": criteria_now(plan), "changes": diffs, "reason": reason,
+                                            "told_by": told_by or None})
+    print("criteria changed, on the record: " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']} (usual {d['usual']})"
+                                                          for d in diffs) + ". The lock request shows it at its top, and the finding beside "
+          "the factory's usual values. The tests run again on the plan as it is now")
 
 
 def study_seed(ev: list) -> int | None:
