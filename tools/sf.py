@@ -299,7 +299,7 @@ VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inco
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
              "rehearsals", "rules", "estimates", "openings_allowed", "planned_handling", "independence", "what_this_can_show",
-             "overturn", "limitations", "scheduled_retest")
+             "overturn", "limitations", "scheduled_retest", "published")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
     "question": "one question, ending in a question mark",

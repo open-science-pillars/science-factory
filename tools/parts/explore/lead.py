@@ -8,6 +8,8 @@ def lead_problems(lead, ev: list) -> list:
     p += [f"`{k}` is not a key of a lead" for k in lead if k not in LEAD_KEYS + LEAD_OPTIONAL]
     if p:
         return p
+    if "published" in lead:
+        p += common.published_problems(lead["published"])
     for k in ("what_does_not_hold", "open_explanations"):
         if k in lead and (not isinstance(lead[k], str) or not lead[k].strip()):
             p.append(f"`{k}`, when given, is words: leave the key out when there is nothing to say")
@@ -273,6 +275,7 @@ def render_lead(lead: dict) -> str:
         full = by_id[c["choice"]]
         lines += [f"- **{c['choice']}: {full['choice']}** Alternatives: {'; '.join(full['alternatives'])}. Why not: {c['why']}{when(c['choice'])}"]
     lines += ["", "## Pitfalls met", ""] + ([f"- {x}" for x in lead["pitfalls"]] or ["- none recorded"])
+    lines += ["", "## What is published", ""] + common.published_lines(lead.get("published"))
     lines += ["", "## Knowledge read before looking", ""]
     lines += [f"- `{k['path']}`: {'signed by ' + ', '.join(k['signed_by']) if k['signed'] else 'NOT SIGNED (status ' + str(k['status']) + ')'}"
               + (" (skimmed, not read whole)" if k.get("depth") == "skimmed" else "")
@@ -355,9 +358,16 @@ def cmd_lead(x: Exploration, a) -> None:
                                   "source_sha": sf.sha_file(src), "tried": lead["tried"]})
     for line in sf.flags_in_words([f for f in lead_overclaiming(x, x.events()) if f["what"] == "lead.md"]):
         print(f"overclaiming check (a warning, not a refusal): {line}")
+    if "published" not in given:
+        print(f"lead check (a warning, not a refusal): {NO_PUBLISHED}")
     print(f"lead version {version} recorded ({WAY}): lead.md, lead.json. {lead['tried']['looks']} looks behind it. "
           "Next: a review agent that did none of this picks holes in it. Do not `end` yet: an exploration ends as a lead "
           "only after its latest lead has been reviewed.")
+
+
+NO_PUBLISHED = ("the lead has no `published` section: a scientist starts from what is published. Search published work (web search where "
+                "the session has it), cite what bears on the question with links, and never make a citation up; with nothing found, say "
+                "what was searched (`none_found`), and with no search to hand, say so (`no_search`)")
 
 
 def lead_overclaiming(x: Exploration, ev: list) -> list:

@@ -352,7 +352,7 @@ LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choi
              "pitfalls", "proposed_plan")
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
 SUMMARY_WORDS = 150
-LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures")
+LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures", "published")  # published: missing is a warning, never a refusal
 # words that mislead the person the lead is for, and what to write in their place
 MISLEADING = (
     (re.compile(r"\bsampling intervals?\b", re.I),
@@ -1307,6 +1307,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
            if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
 , "",
         f"**The question proposed for the confirming study.** {stub['question']}", "",
+        "**What is published, as the lead cites it.**", "", *common.published_lines(lead.get("published")), "",
         f"**The difference that matters, as proposed.** {stub['difference_that_matters']}", "",
         "**Already looked at (working data from now on).** " + str(sa["working"].get("description") or "see the exploration log") + "", "",
         *([f"**The fresh data, as proposed.** {sa['fresh_data']['kind_in_words'].capitalize()}, proposed by {sa['fresh_data']['proposed_by']} "
@@ -1361,7 +1362,8 @@ def cmd_hand_over(x: Exploration, a) -> None:
                  "from_the_lead": {k: v for k, v in stub.items() if k not in ("question", "quantity_estimated")},
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
                  "pitfalls_to_make_hard_cases": lead["pitfalls"],
-                 "what_you_told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)]}
+                 "what_you_told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)],
+                 **({"published": lead["published"]} if lead.get("published") else {})}
     (out / "analysis-plan.stub.yaml").write_text(
         f"# Exploring: a stub from {start['data']['id']}, not an analysis plan. The study tool will not read this file.\n"
         "# The analysis agent writes analysis-plan.yaml from factory/templates/analysis-plan.yaml at the plan stage and takes\n"
@@ -1600,6 +1602,8 @@ def stage_of(x: Exploration) -> dict:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
     if lead:
         counts["overclaiming"] = sf.flags_in_words(lead_overclaiming(x, ev))[:20]
+        if "published" not in json.loads((x.d / "lead.json").read_text()):
+            counts["lead_check_warnings"] = [NO_PUBLISHED]
     given = [e for e in ev if e["kind"] == "so-what.recorded"]
     if given:
         counts["so_whats"] = [{"seq": e["seq"], "answer": e["data"]["answer"], "by": e["actor"], "of_lead_version": e["data"]["of_lead_version"],

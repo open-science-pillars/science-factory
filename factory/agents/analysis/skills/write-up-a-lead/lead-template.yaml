@@ -36,3 +36,8 @@ proposed_plan:
 #   What could explain what was seen and was not settled. Not things seen.
 # figures:
 #   - {file: figures/residual-against-stage.svg, shows: "what the picture shows, in words"}
+# published:                  # what is published that bears on the question (skill read-what-is-known, "Published work first").
+#   - {cite: "who and when", link: "https://doi.org/...", says: "what it says that bears on the question"}
+#   Only works found and read in this session; never a citation from memory or made up. With nothing found:
+#   {none_found: "what was searched"}; with no search to hand: {no_search: "that no search was to hand"}.
+#   Left out, the lead is recorded with a warning.

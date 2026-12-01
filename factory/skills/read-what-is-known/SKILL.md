@@ -1,11 +1,15 @@
 ---
 name: read-what-is-known
-description: "Before any work on a question: find the knowledge that bears on it, read it, and say what it rules in, rules out and warns about, with who signed each page. Use at the start of an exploration, a plan, a review or a draft."
+description: "Before any work on a question: find what is published and the knowledge that bears on it, read it, and say what it rules in, rules out and warns about, with a link for each published work and who signed each page. Use at the start of an exploration, a plan, a review or a draft."
 ---
 
 # Read what is known
 
-Work starts from what is already known, pitfalls included. This skill carries no facts about any dataset: every fact is read from the knowledge at the time, so yesterday's page is found today.
+Work starts from what is already known, pitfalls included: first what is published, then the factory's own wiki. This skill carries no facts about any dataset: every fact is read from the knowledge at the time, so yesterday's page is found today.
+
+## Published work first
+
+A scientist starts from the literature: the papers that answered this question or one like it, the assessments that report this record each year, the method papers for the record itself. Search for them before anything else, with web search where the session has it (a search tool, or a fetch of a library or a publisher's page). For each work that bears on the question, read what you can of it (the abstract at least, the methods where they bear on yours) and note who and when, a link to the work itself (`https://doi.org/...` or the publisher's page), and what it says that bears on the question. Cite only what you found and read in this session: never write a citation from memory, never make one up, and never give a link you did not open. If the search finds nothing that bears on it, say what was searched; if no search is to hand, say so plainly. The lead carries this as `published` (a list of `{cite, link, says}`, or `{none_found: what was searched}`, or `{no_search: that no search was to hand}`), and the plan carries the same key; a lead without it is recorded with a warning, and the lock request says when a plan cites nothing.
 
 The knowledge base is a wiki in the Open Knowledge Format v0.2: Markdown pages with small front matter (`type`, and where present `generated`, `sources`, `verified`, `status`, `stale_after`), an `index.md`, a `log.md` and a `quickstart.md`. Here it is `openwiki/`; any other in that form is read the same way, by naming its directory. Two ways to read it give the same pages:
 
@@ -48,10 +52,11 @@ Before an exploration starts, use `knowledge.py about` (step 1): it reads pages,
 
 ## What comes out
 
-A short list, page by page: the path, signed by whom or not signed, and what it rules in, rules out or warns about for this question. Then what is missing. Cite each page by its path whenever you use it later.
+First what is published: each work with who and when, its link and what it says that bears on the question; or what was searched and found nothing; or that no search was to hand. Then a short list, page by page: the path, signed by whom or not signed, and what it rules in, rules out or warns about for this question. Then what is missing. Cite each page by its path, and each published work by its link, whenever you use it later.
 
 ## What this skill refuses
 
 - A fact about a dataset stated from memory when a page could have been read.
+- A citation not found and read in this session: one from memory, one made up, or a link not opened.
 - A draft or an unsigned page presented as established.
 - Skipping a page because its title looked unrelated.

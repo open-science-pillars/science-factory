@@ -3586,4 +3586,25 @@ def selftest() -> int:
     return 0 if good else 1
 
 
-ROUND_C = (_selftest_study_review_points,)
+def _selftest_plan_published(tmp: Path, check) -> None:
+    """Definition 0.46.0: a plan may cite what is published; the lock request shows it, or says plainly that it cites nothing."""
+    bad = json.loads(json.dumps(PLAN))
+    bad["published"] = [{"cite": "Someone (2020)", "link": "the library", "says": "a steady rise"}]
+    check("0.46 published: a plan's malformed `published` is refused by the plan check",
+          any("a link to the work itself" in q for q in check_plan(bad)))
+    study = _fresh_tested(tmp, "pub-1")
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    check("0.46 published: a lock request for a plan that cites nothing says so plainly",
+          "## What is published" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
+          and "The plan cites no published work" in (study.d / "lock-request" / "EVIDENCE.md").read_text())
+    good = json.loads(json.dumps(PLAN))
+    good["published"] = [{"cite": "A. Author (2011)", "link": "https://doi.org/10.0000/example", "says": "the gain of such sensors sits near one"}]
+    study = _fresh(tmp, "pub-2", plan=good)
+    cmd_test(study, A(what="known-answers", by="agent:b"))
+    cmd_test(study, A(what="working-data", by="agent:b"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    check("0.46 published: a lock request shows the plan's citations with their links",
+          "A. Author (2011), <https://doi.org/10.0000/example>" in (study.d / "lock-request" / "EVIDENCE.md").read_text())
+
+
+ROUND_C = (_selftest_study_review_points, _selftest_plan_published)

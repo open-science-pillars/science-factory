@@ -553,3 +553,40 @@ def review_points(text: str) -> tuple:
 def points_in_words(points: list) -> list:
     """Each point as a line a person reads: its number, whether it changes the conclusion or tidies, and its words."""
     return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'tidies'}) {p['point']}" for p in points]
+
+
+# ---------------------------------------------------------------- what is published: the literature a lead or a plan cites
+PUBLISHED_NONE = ("none_found", "no_search")  # searched and found nothing that bears on it; no search was to hand in this session
+
+
+def published_problems(v) -> list:
+    """Why a `published` section is not well formed, in words. It is a list of citations, each {cite, link, says}: who and when, a
+    link to the work itself (https://..., or doi:...), and what it says that bears on the question. Or, with nothing to cite, one
+    of {none_found: what was searched} or {no_search: that no search was to hand}. The tool checks the shape, never that a work
+    exists: a citation is never made up, and one not read is not cited."""
+    if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in PUBLISHED_NONE:
+        return [] if len(str(next(iter(v.values())) or "").split()) >= 3 else [
+            f"`published.{next(iter(v))}` says in words what was searched, or that no search was to hand"]
+    shape = ("`published` is a list of citations, each {cite: who and when, link: https://... or doi:..., says: what it says that bears "
+             "on the question}, or one of {none_found: what was searched} and {no_search: that no search was to hand}")
+    if not isinstance(v, list) or not v:
+        return [shape]
+    for n, c in enumerate(v, 1):
+        if not isinstance(c, dict) or set(c) != {"cite", "link", "says"}:
+            return [f"citation {n}: " + shape]
+        if len(str(c["cite"] or "").split()) < 2 or len(str(c["says"] or "").split()) < 3:
+            return [f"citation {n}: `cite` names who and when, and `says` what it says, in words"]
+        if not re.match(r"(?i)(https?://\S+\.\S+|doi:\s*10\.\S+)$", str(c["link"] or "").strip()):
+            return [f"citation {n}: `link` is a link to the work itself (https://... or doi:10....)"]
+    return []
+
+
+def published_lines(v) -> list:
+    """A `published` section as Markdown lines for a person."""
+    if not v:
+        return ["Nothing: no published work is cited here, and nothing says whether any was searched for."]
+    if isinstance(v, dict):
+        k, words = next(iter(v.items()))
+        return [("Searched, and nothing found that bears on it: " if k == "none_found" else "No search of published work was to hand: ")
+                + " ".join(str(words).split())]
+    return [f"- {' '.join(str(c['cite']).split())}, <{str(c['link']).strip()}>: {' '.join(str(c['says']).split())}" for c in v]

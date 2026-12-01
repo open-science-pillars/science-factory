@@ -2340,4 +2340,56 @@ def _selftest_judgement_calls(tmp: Path, ok) -> None:
     ok("0.46 judgement calls: the log checks out", check_log(x) == [])
 
 
-ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls)
+RC_PUBLISHED = [{"cite": "A. Author and B. Author (2011)", "link": "https://doi.org/10.0000/example.2011",
+                 "says": "removing the known swings of A leaves a steadier rise"}]
+
+
+def _selftest_published(tmp: Path, ok) -> None:
+    import io
+    out = io.StringIO()
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-PUB", quiet)
+    _rc_ready(x, quiet)
+    for bad, words in (([{"cite": "Someone (2020)", "link": "see the library", "says": "it rises steadily"}], "a link to the work itself"),
+                       ([{"cite": "Someone (2020)", "says": "it rises steadily"}], "list of citations"),
+                       ({"none_found": ""}, "says in words what was searched")):
+        lf.write_text(yaml.safe_dump({**lead, "published": bad}))
+        ok(f"0.46 published: a malformed `published` is refused ({words})", words in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))))
+    lf.write_text(yaml.safe_dump(lead))
+    with contextlib.redirect_stdout(out):
+        cmd_lead(x, A(by="agent:tester-analysis", file=str(lf)))
+    ok("0.46 published: a lead with no `published` is recorded, with a warning that names what to do, and status repeats it",
+       "lead check (a warning, not a refusal): the lead has no `published` section" in out.getvalue()
+       and "never make a citation up" in " ".join(stage_of(x)["lead_check_warnings"]) and "## What is published" in (x.d / "lead.md").read_text())
+    lf.write_text(yaml.safe_dump({**lead, "published": RC_PUBLISHED}))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_lead(x, A(by="agent:tester-analysis", file=str(lf)))
+    md = (x.d / "lead.md").read_text()
+    ok("0.46 published: a lead's citations are shown with their links under What is published, and no warning is given",
+       "A. Author and B. Author (2011), <https://doi.org/10.0000/example.2011>: removing the known swings" in md
+       and "lead check" not in out.getvalue() and "lead_check_warnings" not in stage_of(x))
+    lf.write_text(yaml.safe_dump({**lead, "published": {"no_search": "this session has no web search, so nothing published was read"}}))
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    ok("0.46 published: with no search to hand the lead says so, plainly",
+       "No search of published work was to hand: this session has no web search" in (x.d / "lead.md").read_text())
+    lf.write_text(yaml.safe_dump({**lead, "published": RC_PUBLISHED}))
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    quiet(cmd_review, x, A(by="agent:tester-review", verdict="no-holes-found", file=_rc_review(tmp, "none", "nohole.md"), read_lead=sf.sha_file(x.d / "lead.json")))
+    quiet(cmd_so_what, x, A(by="human:throwaway-placeholder", answer="worth-confirming", read_lead=sf.sha_file(x.d / "lead.json"), local_practice=True))
+    quiet(cmd_end, x, A(by="agent:tester-analysis", outcome="lead", summary="A rises; worth a test"))
+    quiet(cmd_hand_over, x, A(by="agent:tester-coordinating", study_id="STUDY-PUB", local_practice=True))
+    stub = yaml.safe_load((x.d / "hand-over" / "analysis-plan.stub.yaml").read_text())
+    ok("0.46 published: the hand-over's request and the plan stub carry the citations",
+       "doi.org/10.0000/example.2011" in (x.d / "hand-over" / "request.md").read_text() and stub.get("published") == RC_PUBLISHED)
+
+
+ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published)
