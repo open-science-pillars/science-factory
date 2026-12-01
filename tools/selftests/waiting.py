@@ -96,6 +96,7 @@ def selftest() -> int:
         check("and leaves once a person voids it", not items("opening-fetch-failed", "studies/LOCKING") and not items("void-request-not-merged", "studies/LOCKING"))
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
         sf.cmd_attach(s, A(by="agent:analysis", file=str(_file(tmp, "finding.md", sf.PRACTICE_WORDS + "\n\n" + sf.HS + " a finding\n"))))
+        sf._result_page(s, tmp)  # the result page, written at the finding step (definition 0.49.0)
         sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(_file(tmp, "v.md", "APPROVE"))))
         sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=sf._posted(s), comment=None, evidence=None))
         got = items("signature-request-not-merged", "studies/LOCKING")

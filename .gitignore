@@ -7,5 +7,7 @@ __pycache__/
 # by accident. Real studies belong in the repository where the science lives.
 studies/
 explorations/
+notebooks/
+paper-drafts/
 knowledge-queue/
 record/

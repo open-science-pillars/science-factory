@@ -478,7 +478,8 @@ def paper_parts(study: Study, plan: dict, ev: list, factory=None) -> dict:
                ("Hold-out data: " + (f"{w.get('start')} to {w.get('end')}" if w else "as the plan states")
                 + ", kept unopened until the plan, its code and the hold-out data were registered together"
                 + (f" on {lock['at'][:10]}" if lock else "") + ", then unblinded once" + (f" on {fin[-1]['at'][:10]}" if fin else "") + "."),
-               f"Decision rule: {rule_in_words(plan)}.",
+               ("What is reported, fixed in advance: the estimate and its interval, with no verdict." if is_estimate(plan) else
+                f"Decision rule: {rule_in_words(plan)}."),
                "Before registration, a simulation check on synthetic data with the truth put in measured the rule against criteria fixed "
                "when it first ran: " + "; ".join(c.lstrip("- ") for c in criteria_in_the_finding(plan, ev) if c.startswith("- ")) + "."]
     seed = study_seed(ev)

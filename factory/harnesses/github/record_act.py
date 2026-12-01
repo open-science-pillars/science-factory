@@ -332,6 +332,7 @@ def selftest(only: str | None = None) -> int:
             (tmp / "finding.md").write_text(sf.HS + " A finding drafted from receipts.\n")  # the estimate first (definition 0.46.0)
             (tmp / "verdict.md").write_text("APPROVE\n")
             sf.cmd_attach(study, A(by="agent:analysis", file=str(tmp / "finding.md")))  # the lock is confirmed when attach asks the platform now
+            sf._result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
             sf.PLATFORM_CALL = sf._dead_platform
             sf.cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "verdict.md")))
             posted = sf._posted(study)

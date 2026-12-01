@@ -297,6 +297,7 @@ def _selftest_local(tmp: Path, check) -> None:
         check("local mode: the finding is refused until its first line says it is local",
               "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "local-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         posted = _posted(study)
@@ -349,6 +350,7 @@ def _selftest_local(tmp: Path, check) -> None:
         cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
         cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(trial, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         cmd_review(trial, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         tposted = _posted(trial)
         cmd_request_signature(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
@@ -534,6 +536,7 @@ def _selftest_figures(tmp: Path, check) -> None:
     check("the opening records the figure its test declares", study.last("opening.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
     (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     (tmp / "f-v.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "f-v.md")))
     cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
@@ -593,6 +596,7 @@ def _selftest_overclaiming(tmp: Path, check) -> None:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "over-finding.md")))
+        _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     check("attaching a finding with such words warns, names the phrase and the line, and attaches it all the same",
           "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 4: `clearly`" in out.getvalue() and attached_finding(study.events()))
     (tmp / "over-v.md").write_text("APPROVE: excellent work\n")
@@ -854,6 +858,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
           "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
     (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
           "## The estimate registered in advance, from the output record" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
@@ -1938,6 +1943,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-bare.md")))
                   and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-buried.md"))))
             cmd_attach(r3, A(by="agent:analysis", file=str(tmp / "r3-finding.md")))
+            _result_page(r3, tmp)  # the result page, written at the finding step (definition 0.49.0)
             (tmp / "r3-ok.md").write_text("APPROVE")
             cmd_review(r3, A(by="agent:review", verdict="approve", file=str(tmp / "r3-ok.md")))
             posted3 = _posted(r3)
@@ -3652,6 +3658,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the "
                               "result is supported.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     check("0.46 estimate first: a finding that leads with the estimate and its interval, then the verdict, is attached", attached_finding(study.events()))
     (tmp / "v.md").write_text("APPROVE\n")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
@@ -3838,6 +3845,7 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (tmp / "plain-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "plain-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "plain-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "plain-ok.md")))
         said = io.StringIO()
@@ -3906,6 +3914,7 @@ def _selftest_local_words(tmp: Path, check) -> None:
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "w-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "w-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "w-ok.md")))
         cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
@@ -4052,6 +4061,7 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
               piped.returncode == 0 and json.loads(piped.stdout)["stage"] == "review" and "lock" in json.loads(piped.stdout)["acts"])
         (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
         cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
@@ -4199,6 +4209,8 @@ RESULT_WORDS = {"means": "The two records agree: the gain sits inside the band t
 
 def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "agent:analysis", factory=None) -> None:
     """The analysis agent's words for the page, and the page written (a helper other tools' self-tests use too)."""
+    if "cmd_result" not in globals() or not page_needed(study.plan()):  # a tool before 0.49.0 has none; nor has a system trial
+        return
     f = tmp / f"{study.d.name}-result-words.yaml"
     f.write_text(yaml.safe_dump(words or RESULT_WORDS, sort_keys=False))
     cmd_result(study, A(by=by, file=str(f), **({"factory": str(factory)} if factory else {})))
