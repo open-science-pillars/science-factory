@@ -329,7 +329,7 @@ def selftest(only: str | None = None) -> int:
 
             # ---- the signature, the same way
             g("checkout", "-q", "-b", "sign/S1")
-            (tmp / "finding.md").write_text("a finding drafted from receipts\n")
+            (tmp / "finding.md").write_text(sf.HS + " A finding drafted from receipts.\n")  # the estimate first (definition 0.46.0)
             (tmp / "verdict.md").write_text("APPROVE\n")
             sf.cmd_attach(study, A(by="agent:analysis", file=str(tmp / "finding.md")))  # the lock is confirmed when attach asks the platform now
             sf.PLATFORM_CALL = sf._dead_platform
@@ -341,7 +341,7 @@ def selftest(only: str | None = None) -> int:
             s_event = fixture("pull_request.opened.json", HEAD_SHA=s_head, BASE_SHA=merge, HEAD_REF="sign/S1", BASE_REF="main")
             s_check = check.verify(repo, s_event, fixture("reviews.approved.json", APPROVED_SHA=s_head), tools, factory)
             ok("a signature request passes the same check, and its summary shows the finding and the review",
-               s_check[0] == 0 and "# Signature request: STUDY-TEST" in said(s_check) and "a finding drafted from receipts" in said(s_check)
+               s_check[0] == 0 and "# Signature request: STUDY-TEST" in said(s_check) and "A finding drafted from receipts" in said(s_check)
                and "agent:review: approve" in said(s_check), V)
             g("checkout", "-q", "main")
             g("merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/S1")
