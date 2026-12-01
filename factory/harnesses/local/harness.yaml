@@ -6,6 +6,9 @@ description: "Local mode: the acts by people are written by the person's own pro
 starts: "no agent: sandboxed.py starts the agent's whole session (Claude Code, or any command) with the ledger's folder denied to it by the kernel where a backend exists; the person runs `sf.py lock --local` and the like in a terminal of their own"
 models: any                         # no model runs here
 status: "built, not exercised"      # tested as programs on this machine's Landlock; no study has run in local mode yet
+# Inside the session nothing new can be made at the repository's top (the kernel grants writing below it, never the top that
+# holds acts/), so the launcher makes these first; the intake files (the request, the fit note) go in intake/.
+folders_made_at_start: [intake, explorations, studies, record, knowledge-queue]
 ledger:
   path: acts/ledger.jsonl           # from the top of the repository (or of the workspace): its folder is what the sandbox denies
   claude_code_settings:             # rendered by factory/harnesses/claude-code/render.py into .claude/settings.json in local mode
