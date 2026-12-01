@@ -541,7 +541,7 @@ def main() -> int:
         est_plan["headline"] = {"units": "times the reference"}
         est_plan["model_may_already_know"] = "The blind case is made at its opening, so no model can know it from training."  # the estimate and its interval in these units lead the requests and the finding
         known_cmd = est_plan["tests"]["known-answers"]["command"]
-        known_cmd[known_cmd.index("--cases") + 1] = "400"  # fewer cases than the trial's, to keep the example short
+        known_cmd[known_cmd.index("--cases") + 1] = "800"  # fewer cases than the trial's, to keep the example short; 400 let a hard case dip below its coverage now and then
         (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))
         C = ("--study", est)
         tool("sf.py", "start", *C, "--id", "STUDY-C", "--question", est_plan["question"], "--by", coordinator)
