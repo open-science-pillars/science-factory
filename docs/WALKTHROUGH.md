@@ -1,5 +1,7 @@
 # One study, as a conversation
 
+> **Since definition 0.45.0** the factory no longer works as shown at the lock: the criteria are fixed when the simulation first runs and the simulation is seeded, and a rule that cannot decide is refused with three ways on (register an estimate instead, wait for more data, or stop), never an offer to set the criteria where the simulation landed. This walkthrough is to be played again.
+>
 > **What this is.** A demonstration played through the factory's real tools (definition 0.44.0, local mode, a laptop running Linux) on a real question and real public data: monthly global temperature anomalies from two sources, GCAG and GISTEMP. Every number and refusal below is a tool's own. Every review ran in a separate fresh context, by an agent that did none of the work. The scientist's turns were played, in the real scientist's own words where the real study has them (the question, the reasoning of the so what, the difference that matters). Every act was made under a placeholder name, `human:throwaway-placeholder`. It is not a finding about the climate; do not cite it.
 >
 > **Why the fresh data was unseen by the agents.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were proposed from metadata only and fenced until the opening, after the lock. **The honest limit:** the model knows from its training roughly how warm those years were. They were unopened, not unknown.

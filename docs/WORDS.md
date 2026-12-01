@@ -72,8 +72,11 @@ Today's words, one line each, in groups, used the same way on every page. What a
 - **analysis plan**: `analysis-plan.yaml`: what is estimated, on which data, and what counts for and against.
 - **the difference that matters**: the smallest difference that would change what you do.
 - **decision rule**: what supports the idea, what refutes it; anything else is inconclusive.
-- **criterion**: a pass or fail threshold on a rate the known-answer tests measure.
-- **known-answer test**: synthetic data with the truth put in, including cases where the idea is false.
+- **estimate registered in advance**: a plan of `study_kind: estimate`: what will be estimated on the fresh data, how, and how it is reported (the estimate and its interval, at a stated level), fixed before the opening, with no supported or refuted verdict; its outcome is `estimated`.
+- **criterion**: a pass or fail threshold on a rate the known-answer tests measure; fixed at their first run, and changed afterwards only as a recorded change (`sf.py criteria-change`), shown beside the factory's usual value.
+- **the factory's usual values**: false confirmations and false refutations at the edge at most 0.05, power to refute when false at least 0.80, coverage at least 0.90.
+- **known-answer test**: synthetic data with the truth put in, including cases where the idea is false: a simulation check.
+- **seed**: the number the tool draws once for a study at the first run of its known-answer tests, records, and gives to every run as `{seed}`, so a re-run gives the same rates.
 - **hard case**: a known-answer case where something else is also going on.
 - **rehearsal**: a run of what the opening depends on, on working data, before the lock.
 - **the lock**: people approve the plan, the code and the fresh data together.
