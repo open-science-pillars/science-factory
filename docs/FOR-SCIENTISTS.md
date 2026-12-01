@@ -13,7 +13,7 @@ The commands, files and rules are for the agents and maintainers ([FIRST-EXPLORA
 
 ## Two ways to work
 
-The factory runs the same way in both; only the place where you make your decisions differs.
+Only the place where you make your decisions differs.
 
 ![The same factory run two ways: on your own machine the agent works inside a kernel sandbox and you approve in your own terminal, into a record of approvals the sandbox cannot write; on GitHub the agent's App opens a pull request, you approve it, auto-merge merges it, and GitHub's answer verifies it.](diagrams/two-modes.svg)
 
@@ -61,7 +61,7 @@ Every request begins the same way, readable in about thirty seconds: **what you 
 
 ![The top of a request to register the plan, as the tool writes it.](screenshots/lock-request-summary.png)
 
-Then what you told the agent, a five-minute version (the figures that carry the claim, with their captions; what the reviewer said; what was tried; what it depends on), and the full record. Look at each figure yourself, not only its caption.
+Then what you told the agent, a five-minute version (the figures, what the reviewer said, what was tried, what it depends on), and the full record. Look at each figure yourself, not only its caption.
 
 | The request | What it asks you | Who decides |
 |---|---|---|
@@ -125,7 +125,7 @@ An agent copies the factory into your repository, fills in the definition and th
 4. **Set the rules** for the protected branch (`main`): require a pull request, the approvals the definition asks, review from code owners, stale approvals dismissed, the status check `request-check`; block force pushes; allow merge commits, switch squash and rebase merging off, and tick **Allow auto-merge**. Let `github-actions[bot]` bypass the pull request rule, and nobody else: it records your approvals.
 5. **Turn on Pages** with the source GitHub Actions, for the report.
 
-Then ask Claude to run the settings check, `uv run tools/doctor.py --repo .`, with a read token for that one command. It says what is missing and where to fix it, one line each; without a token it says what it could not check, and it never says all is well when it could not look.
+Then ask Claude to run the settings check, `uv run tools/doctor.py --repo .`, with a read token for that one command: one line for each thing missing and where to fix it, and, without a token, what it could not check.
 
 ## Where to look when something waits
 
