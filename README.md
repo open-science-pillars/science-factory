@@ -20,7 +20,7 @@ The first says the definition is valid (a second). The second has the study tool
 
 ## Where to go next
 
-**A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: the two ways to work, what each request asks you, how your decisions stand, and what you set up once.
+**A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: the two ways to work, what each request asks you, how your decisions stand, and what you set up once. To see a whole study first, read [one study, as a conversation](docs/WALKTHROUGH.md).
 
 The rest is reference, for agents and maintainers: [how it works](docs/HOW-IT-WORKS.md), [defining your own factory](docs/CREATE-A-FACTORY.md), [the first exploration](docs/FIRST-EXPLORATION.md) and [the first confirming study](docs/FIRST-STUDY.md) command by command, [using it from Claude](docs/USING-IT-FROM-CLAUDE.md), and [a hub for a group](docs/A-GROUP.md). To decide whether to trust it: [what is enforced](docs/WHAT-IS-ENFORCED.md), and by what, and [the review and attack register](docs/reviews/README.md). Also: [the words](docs/WORDS.md), [proposals](docs/proposals/), [screenshots](docs/screenshots/README.md).
 

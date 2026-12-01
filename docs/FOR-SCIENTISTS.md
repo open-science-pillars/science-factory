@@ -1,5 +1,7 @@
 # For scientists: what you do
 
+Start here to see a whole study: [one study, as a conversation](WALKTHROUGH.md).
+
 You ask Claude a question about your data. Claude and the agents it starts do the work: they explore, propose the fresh data that will check the idea, build and test the method, review, and write up. You do three things: you answer Claude's questions, you tell it what you think of what it found, and you make the few decisions that cannot be undone.
 
 The commands, files and rules are for the agents and maintainers ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md), [FIRST-STUDY.md](FIRST-STUDY.md), [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md)). You do not need them.
