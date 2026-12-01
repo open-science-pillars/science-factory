@@ -270,7 +270,12 @@ def run_argv(study: Study, plan: dict, argv: list, passes=(), network: bool = Fa
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
-        words = [study.expand(t, plan, study_dir=work) for t in argv[at:]]
+        seed = study_seed(study.events()) if any("{seed}" in str(w) for w in argv) else None
+        if seed is None and any("{seed}" in str(w) for w in argv):
+            print("this command was not run: it passes `{seed}`, and the study has no seed yet. The tool draws it at the first run "
+                  "of the known-answer tests; run them first", file=sys.stderr)
+            return 127
+        words = [study.expand(t, plan, study_dir=work, seed=seed) for t in argv[at:]]
         bound, listed, why_not = step_reach(study, plan)
         if why_not:
             print("this command was not run: " + "; ".join(why_not[:3]), file=sys.stderr)
@@ -428,6 +433,7 @@ def cmd_test(study: Study, a) -> None:
     if early_data(study, plan, study.events()):
         raise Refused("held-out data is present in the workspace before any opening; testing stops here")
     note_held_out(study, plan, study.events())
+    refuse_unrecorded_criteria(plan, study.events(), "Nothing was run")
     fenced = release_step_problems(study, plan, study.events())
     if fenced:
         raise Refused("under the release set aside, this test is refused: " + "; ".join(fenced[:4]) + ". A step is given no file past the "
@@ -445,6 +451,14 @@ def cmd_test(study: Study, a) -> None:
         raise Refused(f"the plan passes {', '.join(not_set(spec))} to this test (`passes_environment`) and it is not set in "
                       "the environment; set it and run again. Nothing was run")
     passes = spec.get("passes_environment") or ()
+    if a.what == "known-answers" and criteria_fixed_event(study.events()) is None:  # fixed before the simulation first runs
+        study.append(a.by, "criteria.fixed", {"criteria": criteria_now(plan), "how": "recorded by the study tool at the first run of the "
+                                              "known-answer tests, before it ran; a later change is recorded with `sf.py criteria-change`"})
+    seed = study_seed(study.events())
+    if a.what == "known-answers" and seed is None:  # drawn once, before the first run, and never again for this study
+        seed = secrets.randbelow(9 * 10 ** 9) + 10 ** 9  # ten digits: never read as a date by the fence
+        study.append(a.by, "seed.drawn", {"seed": seed, "how": "drawn by the study tool from the operating system's entropy, once, "
+                                          "at the first run of the known-answer tests; every later run is given the same seed"})
     rp = clear_outputs(study, spec)  # a pass is a receipt this run wrote, never one left behind
     mark = len(RUNS)
     code, problem, identity = run_step(study, plan, [spec["command"]], passes)
@@ -453,18 +467,101 @@ def cmd_test(study: Study, a) -> None:
     drawn, undrawn = figures_drawn(study, spec)
     if code == 0 and undrawn:
         code, problem = 94, "the plan declares figures this test did not draw: " + ", ".join(undrawn)
+    rates = None
+    if a.what == "known-answers" and code == 0:
+        code, problem, rates = same_rates_again(study, plan, spec, rp, seed, identity)
     study.append(a.by, "test.run", {"test": a.what, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
                                     "code": identity, "receipt_sha": sha_file(rp), "problem": problem,
                                     "env": env_stamp(study, plan), "env_names": given_names(passes),
-                                    "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark)})
+                                    "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark),
+                                    **({"seed": seed, "rates": rates} if a.what == "known-answers" else {})})
     name = TEST_NAMES.get(a.what, a.what)
     print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
     if code != 0:
         raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
 
 
+def cmd_criteria_change(study: Study, a) -> None:
+    """A change to a plan's criteria after the known-answer tests first ran, recorded with its reason: a person's decision, never
+    a move to what the simulation measured. The plan on disk already carries the new values (a person edits the plan)."""
+    plan = checked_plan(study)
+    ev = study.events()
+    study.check_actor(a.by)
+    if criteria_fixed_event(ev) is None:
+        raise Refused("nothing is fixed yet: a plan's criteria are fixed at the first run of its known-answer tests, and until then the "
+                      "plan sets them freely")
+    if any(e["kind"] == "opening.started" for e in ev):
+        raise Refused("held-out data has been opened in this study; its criteria are not changed afterwards")
+    if a.by.casefold() in ran_tests(ev):
+        raise Refused(f"{a.by} ran this study's tests or rehearsals; a change to the criteria is recorded by the coordinating step or a "
+                      "person, not by whoever builds the method")
+    told_by = " ".join(str(getattr(a, "told_by", None) or "").split())
+    if a.by.startswith("agent:") and not told_by:
+        raise Refused("an agent records a change to the criteria only as a person's word: name the person who asked for it with "
+                      "`--told-by` and give their reason, in their words, with `--reason`")
+    reason = " ".join(str(a.reason or "").split())
+    if len(reason.split()) < 5:
+        raise Refused("`--reason` says, in a sentence of five words or more, why the criteria changed after the known-answer tests ran; "
+                      "the lock request shows it at its top and the finding shows it beside the factory's usual values")
+    diffs = criteria_differences(plan, ev)
+    if not diffs:
+        raise Refused("nothing to record: the plan's criteria are the ones in force (fixed at the first run of the known-answer tests, "
+                      "with every recorded change)")
+    study.append(a.by, "criteria.changed", {"from": criteria_in_force(ev), "to": criteria_now(plan), "changes": diffs, "reason": reason,
+                                            "told_by": told_by or None})
+    print("criteria changed, on the record: " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']} (usual {d['usual']})"
+                                                          for d in diffs) + ". The lock request shows it at its top, and the finding beside "
+          "the factory's usual values. The tests run again on the plan as it is now")
+
+
+def study_seed(ev: list) -> int | None:
+    """The study's seed: drawn once, at the first run of its known-answer tests (`seed.drawn`), or None before that."""
+    e = next((e for e in ev if e["kind"] == "seed.drawn"), None)
+    return e["data"]["seed"] if e else None
+
+
+def rates_of(plan: dict, known: dict) -> dict:
+    """What the known-answer tests measured for each rule or estimate, at its evidence path, without what they echo."""
+    out = {}
+    for r in items_of(plan):
+        with contextlib.suppress(KeyError, TypeError):
+            block = dig(known, evidence_of(r)["path"])
+            out[r["id"]] = {k: v for k, v in block.items() if k not in ("tested_rule", "tested_estimate")} if isinstance(block, dict) else block
+    return out
+
+
+def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, identity: dict) -> tuple:
+    """(exit, problem, rates) for a known-answer run that exited 0: its receipt records the seed it was given, when its command
+    passes `{seed}`, and its rates are those of an earlier passing run on the same plan, code and seed, when there was one."""
+    try:
+        known = json.loads(rp.read_text())
+    except (OSError, ValueError):
+        return 95, "the known-answers receipt is not JSON", None
+    if any("{seed}" in str(w) for w in spec["command"]) and str((known if isinstance(known, dict) else {}).get("seed")) != str(seed):
+        return 92, (f"the receipt does not record the seed it was given ({seed}) as `seed`: a receipt records its seed, so that anyone "
+                    "can run the simulation again and get the same rates"), None
+    rates = rates_of(plan, known if isinstance(known, dict) else {})
+    psha = study.plan_sha()
+    for e in reversed(study.events()):
+        d = e["data"]
+        if (e["kind"] == "test.run" and d.get("test") == "known-answers" and d.get("exit") == 0 and d.get("seed") == seed
+                and d.get("plan_sha") == psha and d.get("code") == identity and d.get("rates") is not None):
+            if d["rates"] != rates:
+                return 93, (f"the same code, plan and seed gave other rates than the run at log event {e['seq']} (then "
+                            f"{json.dumps(d['rates'], sort_keys=True)[:300]}; now {json.dumps(rates, sort_keys=True)[:300]}): the tests draw "
+                            "randomness that the seed does not fix. Find it (the plan check names what it can read) and draw from the "
+                            "seed"), rates
+            break
+    return 0, None, rates
+
+
 def rule_fields(plan: dict) -> list:
+    """(id, field) for every receipt field a rule reads, or, for an estimate, the estimate and the two ends of its interval."""
     out = []
+    if is_estimate(plan):
+        for e in items_of(plan):
+            out += [(e["id"], e["estimate"]), (e["id"], e["interval"]["low"]), (e["id"], e["interval"]["high"])]
+        return out
     for r in plan["rules"]:
         for c in list(r["supported_if"]) + [c for g in r["refuted_if"] for c in g]:
             out.append((r["id"], c["field"]))

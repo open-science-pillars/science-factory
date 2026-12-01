@@ -77,7 +77,7 @@ SCHEMA = "science-factory/report/v1"
 WHY_NO_SCORE = ("This report counts and ranks nothing: it gives no factory a score by how many findings were supported, because a "
                 "factory rewarded for supported findings drifts toward agreeing with its claims, and a refuted or inconclusive result "
                 "is as much a result as a supported one.")
-OUTCOMES = ("supported", "refuted", "inconclusive", "run failed", "lead", "lead noted (not interesting)", "note", "method", "stopped", "no outcome yet")
+OUTCOMES = ("supported", "refuted", "inconclusive", "estimated", "not estimated", "run failed", "lead", "lead noted (not interesting)", "note", "method", "stopped", "no outcome yet")
 STUDY_STAGES = ("ask and plan", "test", "lock (waiting on people)", "open", "review", "signature (waiting on people)", "learn and close")
 EXPLORATION_STAGES = ("set aside and read what is known", "explore", "lead, review and so what", "ended")
 NO_COST = ("No event in these logs carries a token or cost figure: none was recorded. An agent's command takes `--cost "
@@ -124,8 +124,8 @@ def models_and_cost(ev: list, ps: list) -> tuple:
     """The models agents' events recorded, and the cost they declared, by the stage each event falls in (by its place in the log)."""
     models, cost = {}, {}
     for e in ev:
-        if not str(e.get("actor", "")).startswith("agent:"):
-            continue
+        if not str(e.get("actor", "")).startswith("agent:") or e["kind"] in ("criteria.fixed", "seed.drawn"):
+            continue  # the study tool's own records at the first known-answer run are no agent's work
         stage = next((p["stage"] for p in reversed(ps) if p["first_event"] <= e["seq"]), ps[0]["stage"] if ps else "before any stage")
         m = models.setdefault(stage, {})
         m[e.get("model") or "none recorded"] = m.get(e.get("model") or "none recorded", 0) + 1
@@ -139,7 +139,7 @@ def study_outcome(ev: list, plan: dict | None) -> str:
     live = sf.last_live_opening(ev)
     if live:
         outs = live["data"].get("outcomes") or {}
-        rules = (plan or {}).get("rules") or []
+        rules = sf.items_of(plan or {})  # its decision rules, or the estimates of an estimate registered in advance
         primary = next((r["id"] for r in rules if isinstance(r, dict) and r.get("role") == "primary"), None) or next(iter(outs), None)
         o = outs.get(primary)
         return {"run-failed": "run failed"}.get(o, o or "no outcome yet")
@@ -161,7 +161,7 @@ def study_report(d: Path, ws: Path, factory: Path, made_at: str) -> dict:
         stage = f"cannot be read ({r})"
     closed = first(ev, "study.closed")
     opened = first(ev, "opening.started")
-    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "test.run", "rehearsal.run")),
+    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "criteria.fixed", "seed.drawn", "test.run", "rehearsal.run")),
              ("lock (waiting on people)", first(ev, "lock.requested")), ("open", first(ev, "lock.recorded")),
              ("review", first(ev, "opening.finished") if opened else None),
              ("signature (waiting on people)", first(ev, "signature.requested")), ("learn and close", first(ev, "signature.recorded"))]

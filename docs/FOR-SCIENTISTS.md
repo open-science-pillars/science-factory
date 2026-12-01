@@ -69,6 +69,10 @@ Then what you told the agent, a five-minute version (the figures that carry the 
 ![The required check before you approve: Waiting on your approval, nothing is wrong.](screenshots/waiting-on-your-approval.png)
  If the check fails, it says why in plain words: do not approve, and ask Claude what it means.
 
+**What the simulation fixes before it runs.** Before a plan is locked, its method is run on simulated data where the answer is known (the known-answer tests: a simulation check of power, false-positive rate and interval coverage). The plan's pass marks for those rates are fixed the first time the simulation runs, and the tool draws one seed for the study then and records it, so running it again on the same code and plan gives the same rates. If you decide afterwards to change a pass mark, Claude records your decision in your words with your reason; the lock request then shows, above everything else, the factory's usual value, your value, when and why, and so does the finding.
+
+**When the test cannot decide.** If the simulation shows the plan's rule could not tell a true idea from a false one on the data there will be, the lock is refused and Claude offers three ways on: register an estimate instead (the plan fixes in advance what will be estimated, how, and how it is reported, the estimate and its interval, with no supported or refuted verdict), wait for more data, or stop. It never offers to move the pass marks to what the simulation happened to measure. An estimate registered in advance is locked, opened once, written up and signed like any plan; its finding gives the estimate and its interval and says plainly that it is an estimate registered in advance.
+
 After the lock you do nothing until something comes back. The fresh data is opened once, when it has arrived, and you are told what came out, in the same shape. The finding is then written, reviewed by an agent that did none of the work, and comes to the steward as a signature request.
 
 ## How your decisions stand

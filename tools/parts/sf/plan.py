@@ -228,7 +228,16 @@ def _check_plan(plan, study: Study | None) -> list:
     if not isinstance(plan, dict):
         return ["the analysis plan is a mapping of keys (see factory/templates/analysis-plan.yaml)"]
     p = unknown_keys("", plan, PLAN_KEYS)
-    p += [f"missing `{k}`: {PLAN_NEEDS[k]}" for k in PLAN_NEEDS if not plan.get(k)]
+    needs = dict(PLAN_NEEDS)
+    if is_estimate(plan):  # an estimate registered in advance reports a value and its interval, and has no decision rules
+        needs.pop("rules")
+        needs["estimates"] = "a list of the estimates registered in advance, each with its interval and that interval's level"
+        if "rules" in plan:
+            p.append("`rules`: a plan of kind `estimate` gives no verdict, so it has no decision rules; it reports `estimates`")
+    elif "estimates" in plan:
+        p.append("`estimates`: belongs to a plan of `study_kind: estimate`, which reports an estimate and its interval with no verdict; "
+                 "a plan that decides has `rules`")
+    p += [f"missing `{k}`: {needs[k]}" for k in needs if not plan.get(k)]
     if p:
         return p
     if not is_text(plan["question"]) or not plan["question"].strip().endswith("?"):
@@ -236,7 +245,8 @@ def _check_plan(plan, study: Study | None) -> list:
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),
-              ("rules", list, "a list of decision rules"), ("code", list, "a list of file paths"))
+              ("estimates", list, "a list of estimates") if is_estimate(plan) else ("rules", list, "a list of decision rules"),
+              ("code", list, "a list of file paths"))
     bad = [f"`{k}`: {what}" for k, kind, what in shapes if not isinstance(plan[k], kind)]
     if bad:
         return p + bad
@@ -244,9 +254,9 @@ def _check_plan(plan, study: Study | None) -> list:
         p.append("`code`: a list of file paths, each as text (a relative path is read from the study directory)")
     roots = plan.get("roots", {})
     if not isinstance(roots, dict) or not all(isinstance(k, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)
-                                              and k not in ("study", "python") and isinstance(v, str) for k, v in roots.items()):
+                                              and k not in ("study", "python", "seed") and isinstance(v, str) for k, v in roots.items()):
         return p + ["`roots`: a mapping from a short name to a path relative to the study directory, such as "
-                    "{kit: ../..}; the names `study` and `python` are the tool's own"]
+                    "{kit: ../..}; the names `study`, `python` and `seed` are the tool's own"]
 
     # what is working data and what is held out
     data = plan["data"]
@@ -369,7 +379,10 @@ def _check_plan(plan, study: Study | None) -> list:
     if study and not p:
         p += output_problems(plan, study)
         p += tools_named_problems(study, plan)
+        p += randomness_problems(study, plan)
 
+    if is_estimate(plan):
+        return p + estimates_problems(plan["estimates"])
     # the decision rules
     rules = plan["rules"]
     ids = [r.get("id") if isinstance(r, dict) else None for r in rules]
@@ -402,6 +415,152 @@ def _check_plan(plan, study: Study | None) -> list:
                      f"condition groups); {CONDITION}. Here {where} (a rule that cannot be refuted is not a rule)")
         p += evidence_problems(rid, r.get("power_evidence"))
     return p
+
+
+# ---- randomness in the known-answer tests (definition 0.45.0) ------------
+# The known-answer tests are a simulation: the rates they report decide the lock, so a re-run on the same code and plan
+# must give the same rates. The tool gives each study one seed, drawn at the first run of its known-answer tests and
+# recorded (`{seed}` in a command), and the plan check reads the Python files of those tests for randomness drawn without
+# it: from the operating system's entropy, from a generator made with no seed, or from the shared generator of `random` or
+# NumPy when nothing in the file seeds it. A line that draws on purpose and changes no rate (the order the work is done in,
+# a temporary file's name) carries UNSEEDED_MARK and its reason, and the lock request lists every such line. What the
+# reading cannot see (a draw hidden behind getattr, a module loaded by path, another language) the re-run check catches
+# when the tests run twice: the same code, plan and seed giving other rates fails the run.
+UNSEEDED_MARK = "# unseeded on purpose:"
+GENERATOR_MAKERS = ("Random", "default_rng", "RandomState", "SeedSequence", "PCG64", "PCG64DXSM", "Philox", "SFC64", "MT19937")
+RANDOM_MODULES = ("random", "numpy.random")
+ENTROPY = ("os.urandom", "os.getrandom", "random.SystemRandom", "uuid.uuid1", "uuid.uuid4")
+
+
+def _dotted(node, names: dict) -> str | None:
+    """The dotted name a call's function is, with the file's import names resolved (np.random.normal -> numpy.random.normal)."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    head = names.get(node.id)
+    return ".".join([head] + parts[::-1]) if head else None
+
+
+def randomness_in(path: Path) -> dict:
+    """What one Python file draws: {"problems": [(line, words)], "uses": bool, "marked": [(line, reason)], "imports": [names]}.
+    `uses` is whether it draws any randomness that is not marked (a seeded generator counts: it should be the tool's seed)."""
+    out = {"problems": [], "uses": False, "marked": [], "imports": []}
+    try:
+        text = path.read_text(encoding="utf-8")
+        tree = ast.parse(text)
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return out
+    lines = text.splitlines()
+    names = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for al in node.names:
+                if al.asname:
+                    names[al.asname] = al.name  # import numpy.random as npr: npr is numpy.random
+                else:
+                    names[al.name.split(".")[0]] = al.name.split(".")[0]  # import numpy.random: the name bound is numpy
+                out["imports"].append(al.name)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            out["imports"].append(node.module)
+            for al in node.names:
+                names[al.asname or al.name] = f"{node.module}.{al.name}"
+    seeded_globally, global_draws = set(), []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        q = _dotted(node.func, names)
+        if not q:
+            continue
+        module, _, last = q.rpartition(".")
+        span = lines[node.lineno - 1:(getattr(node, "end_lineno", None) or node.lineno)]
+        mark = next((ln.split(UNSEEDED_MARK, 1)[1].strip() for ln in span if UNSEEDED_MARK in ln), None)
+        given = bool(node.args or node.keywords)
+        if q.startswith("secrets.") or q in ENTROPY:
+            kind = "entropy"
+        elif module in RANDOM_MODULES and last in GENERATOR_MAKERS:
+            kind = "seeded" if given else "unseeded"
+        elif module in RANDOM_MODULES and last == "seed":
+            if given:
+                seeded_globally.add(module)
+                kind = "seeded"
+            else:
+                kind = "unseeded"
+        elif module in RANDOM_MODULES and last not in ("Generator", "BitGenerator"):
+            kind = "global"
+        else:
+            continue
+        if mark is not None and len(mark.split()) >= 3:
+            out["marked"].append((node.lineno, mark))
+            continue
+        out["uses"] = True
+        if kind == "entropy":
+            out["problems"].append((node.lineno, f"`{q}` draws from the operating system's entropy"))
+        elif kind == "unseeded":
+            out["problems"].append((node.lineno, f"`{q}()` is given no seed, so it takes one from the operating system"))
+        elif kind == "global":
+            global_draws.append((node.lineno, q, module))
+    for line, q, module in global_draws:
+        if module not in seeded_globally:
+            out["problems"].append((line, f"`{q}` draws from the shared generator of `{module}`, which nothing in this file seeds"))
+    out["problems"].sort()
+    return out
+
+
+def known_answer_files(study: Study, plan: dict) -> list:
+    """The Python files of the known-answer tests, as (the word the plan uses, the path): the command's script, every other
+    word of the command that names a .py file, and the modules of the same folder each of them imports, all the way down."""
+    spec = (plan.get("tests") or {}).get("known-answers") or {}
+    argv = spec.get("command") if isinstance(spec, dict) else None
+    if not is_argv(argv) or launch(argv)[0] is None:
+        return []
+    todo, seen, out = [], set(), []
+    for w in [launch(argv)[1], *argv]:
+        w = str(w)
+        if w.endswith(".py") and "{seed}" not in w:
+            try:
+                todo.append((w, study.word(w, plan)))
+            except Refused:
+                pass
+    while todo:
+        word, f = todo.pop(0)
+        if not f.is_file() or f.resolve() in seen:
+            continue
+        seen.add(f.resolve())
+        out.append((word, f))
+        prefix = word.rsplit("/", 1)[0] + "/" if "/" in word else ""
+        for name in randomness_in(f)["imports"]:
+            sibling = f.parent / (name.split(".")[0] + ".py")
+            if sibling.is_file():
+                todo.append((prefix + sibling.name, sibling))
+    return out
+
+
+def randomness_problems(study: Study, plan: dict) -> list:
+    """The plan check's word on randomness in the known-answer tests: each draw without the tool's seed, by file and line, and a
+    command that does not pass `{seed}` to files that draw at all."""
+    p, users = [], []
+    for word, f in known_answer_files(study, plan):
+        got = randomness_in(f)
+        if got["uses"]:
+            users.append(word)
+        for line, what in got["problems"]:
+            p.append(f"`tests.known-answers`: {word}, line {line}: {what}, so a re-run of the simulation would give other rates. Draw "
+                     "from a generator made from the seed the tool gives (`{seed}` in the command); a line that changes no rate (the order "
+                     f"of the work, a file's name) is marked `{UNSEEDED_MARK} <why>`, and the lock request lists it")
+    argv = ((plan.get("tests") or {}).get("known-answers") or {}).get("command") or []
+    if users and not any("{seed}" in str(w) for w in argv):
+        p.append(f"`tests.known-answers.command`: {', '.join(users)} draw(s) randomness, and the command does not pass the seed the tool "
+                 "gives: add it, for example `--seed`, `{seed}`. The tool draws one seed for the study at the first run, records it, and "
+                 "gives it to every run, so a re-run on the same code and plan gives the same rates")
+    return p
+
+
+def unseeded_on_purpose(study: Study, plan: dict) -> list:
+    """The lines of the known-answer tests marked as drawing on purpose without the seed: (word, line, reason)."""
+    return [(word, line, why) for word, f in known_answer_files(study, plan) for line, why in randomness_in(f)["marked"]]
 
 
 def output_problems(plan: dict, study: Study) -> list:
@@ -477,6 +636,85 @@ def output_problems(plan: dict, study: Study) -> list:
     return p
 
 
+def is_estimate(plan) -> bool:
+    """A plan of kind `estimate`: an estimate registered in advance, reported with its interval and no verdict."""
+    return isinstance(plan, dict) and plan.get("study_kind") == "estimate"
+
+
+def items_of(plan) -> list:
+    """What the plan reports on: its decision rules, or, for an estimate, its estimates. Each has an `id` and a `role`."""
+    v = plan.get("estimates" if is_estimate(plan) else "rules") if isinstance(plan, dict) else None
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def evidence_of(item: dict) -> dict:
+    """What the known-answer tests must have shown of a rule (`power_evidence`) or an estimate (`coverage_evidence`)."""
+    return item.get("power_evidence") or item.get("coverage_evidence") or {}
+
+
+def tested_of(item: dict) -> tuple:
+    """(the key, the value) the known-answers receipt echoes for this rule or estimate, in a form that compares equal
+    whether it came from YAML or from JSON."""
+    if "coverage_evidence" in item:
+        return "tested_estimate", json.loads(json.dumps({"estimate": item["estimate"], "interval": item["interval"]}))
+    return "tested_rule", rule_as_tested(item)
+
+
+def level_words(item: dict) -> str:
+    return f"{float(item['interval']['level']) * 100:g} percent"
+
+
+def estimates_problems(estimates: list) -> list:
+    """The estimates of a plan of kind `estimate`: each says which receipt field is the estimate, which two are its interval and
+    at what level, and requires the interval's coverage on the known-answer tests."""
+    p = []
+    ids = [e.get("id") if isinstance(e, dict) else None for e in estimates]
+    if not estimates or not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+        return ["`estimates`: every estimate needs its own id (each is a mapping with `id`, `role`, `estimate`, `interval` and "
+                "`coverage_evidence`)"]
+    if not any(e.get("role") == "primary" for e in estimates):
+        p.append("`estimates`: no primary estimate (give one estimate `role: primary`; the others are `role: secondary`)")
+    for e in estimates:
+        where = f"estimates[{e['id']}]"
+        p += unknown_keys(f"{where}.", e, ESTIMATE_KEYS)
+        if "role" in e and e["role"] not in ROLES:
+            p.append(f"`{where}.role`: one of {', '.join(ROLES)}")
+        if not is_text(e.get("estimate")):
+            p.append(f"`{where}.estimate`: the receipt field that holds the estimate, a dotted path such as gain.estimate")
+        iv = e.get("interval")
+        if not isinstance(iv, dict) or set(iv) != set(INTERVAL_KEYS) or not is_text(iv.get("low")) or not is_text(iv.get("high")):
+            p.append(f"`{where}.interval`: a mapping of exactly `low` and `high` (the receipt fields of the interval, such as gain.ci_low) "
+                     "and `level` (such as 0.95)")
+        elif not is_num(iv.get("level")) or not 0 < float(iv["level"]) < 1:
+            p.append(f"`{where}.interval.level`: the interval's level, a number between 0 and 1 such as 0.95")
+        ce = e.get("coverage_evidence")
+        if not isinstance(ce, dict):
+            p.append(f"`{where}.coverage_evidence`: where the known-answer tests show the interval covering the value put in: a mapping "
+                     f"with `path` (such as estimates.{e['id']}) and `require` (a list of criteria; {CONDITION})")
+            continue
+        if "waived" in ce:
+            p.append(f"`{where}.coverage_evidence.waived`: an estimate's coverage criterion cannot be waived: an interval shown to cover "
+                     "the value put in is what makes the estimate worth reporting")
+        p += unknown_keys(f"{where}.coverage_evidence.", {k: v for k, v in ce.items() if k != "waived"}, ("path", "require"))
+        why = conds_problem(ce.get("require"))
+        if not is_text(ce.get("path")) or why:
+            p.append(f"`{where}.coverage_evidence`: needs `path` (text, such as estimates.{e['id']}) and `require` (a list of criteria; "
+                     f"{CONDITION})" + (f". Here `require` {why}" if why else ""))
+            continue
+        for c in ce["require"]:
+            if cannot_fail(c):
+                p.append(f"`{where}.coverage_evidence.require`: `{c['field']} {c['op']} {c['value']}` is a criterion that cannot fail "
+                         "(every rate between 0 and 1 meets it), so it shows nothing; set a value the known-answer tests could miss")
+        for name, (direction, meaning) in ESTIMATE_CRITERIA.items():
+            mine = [c for c in ce["require"] if c["field"] == name]
+            if not mine:
+                p.append(f"`{where}.coverage_evidence.require`: the required criterion `{name}` is missing ({meaning}; {direction} some value)")
+            elif not any(c["op"] in DIRECTION_OPS[direction] for c in mine):
+                p.append(f"`{where}.coverage_evidence.require`: `{name}` is {meaning}, so its criterion is {direction} a value "
+                         f"(op {' or '.join(DIRECTION_OPS[direction])})")
+    return p
+
+
 def evidence_problems(rid: str, pe) -> list:
     """A rule's power evidence: where the known-answers receipt reports on it, and the criteria it must meet.
     The tool carries four required criteria; a plan leaves one out only by waiving it with a reason."""
@@ -521,6 +759,114 @@ def evidence_problems(rid: str, pe) -> list:
             p.append(f"`{where}.require`: `{name}` is {meaning}, so its criterion is {direction} a value "
                      f"(op {' or '.join(DIRECTION_OPS[direction])})")
     return p
+
+
+# ---- criteria fixed before the simulation (definition 0.45.0) --------------
+def usual_for(plan: dict) -> dict:
+    """The factory's usual value of each required criterion, for this kind of plan: {field: (op, value)}."""
+    return USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+
+
+def criteria_now(plan: dict) -> dict:
+    """The plan's criteria as they stand: its kind and, for each rule or estimate, what it requires and what it waives."""
+    items = {}
+    for r in items_of(plan):
+        pe = evidence_of(r)
+        items[r["id"]] = {"require": sorted(({"field": str(c["field"]), "op": str(c["op"]), "value": float(c["value"])} for c in pe.get("require") or []),
+                                            key=lambda c: (c["field"], c["op"], c["value"])),
+                          "waived": sorted(({"criterion": str(w["criterion"]), "reason": " ".join(str(w["reason"]).split())}
+                                            for w in pe.get("waived") or []), key=lambda w: w["criterion"])}
+    return {"kind": plan.get("study_kind", "confirmatory"), "items": items}
+
+
+def criteria_fixed_event(ev: list):
+    return next((e for e in ev if e["kind"] == "criteria.fixed"), None)
+
+
+def criteria_in_force(ev: list) -> dict | None:
+    """The criteria as fixed at the first run of the known-answer tests, with every recorded change applied; None before."""
+    fixed = criteria_fixed_event(ev)
+    if fixed is None:
+        return None
+    force = fixed["data"]["criteria"]
+    for e in ev:
+        if e["kind"] == "criteria.changed":
+            force = e["data"]["to"]
+    return force
+
+
+def criterion_text(op: str, value: float) -> str:
+    return f"{op} {float(value):g}"
+
+
+def at_least_as_strict(c: dict, op: str, usual: float) -> bool:
+    if op in (">=", ">"):
+        return c["op"] in (">=", ">") and float(c["value"]) >= usual
+    return c["op"] in ("<=", "<") and float(c["value"]) <= usual
+
+
+def criteria_differences(plan: dict, ev: list) -> list:
+    """What differs between the plan's criteria and those in force, each {item, field, was, now, usual}: a criterion of a rule or
+    estimate that was there when the tests first ran, changed, added, removed or waived; and a rule or estimate added since
+    whose required criteria are looser than the factory's usual values. A rule removed, or a plan that became an estimate,
+    moves no criterion and is not listed (the lock request says so)."""
+    force = criteria_in_force(ev)
+    if force is None:
+        return []
+    now, usual, out = criteria_now(plan), usual_for(plan), []
+
+    def said(cs: list, field: str) -> str:
+        return " and ".join(criterion_text(c["op"], c["value"]) for c in cs if c["field"] == field) or "not set"
+
+    for iid, mine in sorted(now["items"].items()):
+        old = force["items"].get(iid) if force.get("kind") == now["kind"] else None
+        if old is None:
+            for name, (op, u) in usual.items():
+                waived = any(w["criterion"] == name for w in mine["waived"])
+                if waived or not any(c["field"] == name and at_least_as_strict(c, op, u) for c in mine["require"]):
+                    out.append({"item": iid, "field": name, "was": "not set (added after the tests first ran)",
+                                "now": "waived" if waived else said(mine["require"], name), "usual": criterion_text(op, u)})
+            continue
+        a = {(c["field"], c["op"], c["value"]) for c in old["require"]}
+        b = {(c["field"], c["op"], c["value"]) for c in mine["require"]}
+        for field in sorted({f for f, _, _ in a ^ b}):
+            out.append({"item": iid, "field": field, "was": said(old["require"], field), "now": said(mine["require"], field),
+                        "usual": criterion_text(*usual[field]) if field in usual else "none (the plan's own criterion)"})
+        wa = {w["criterion"]: w["reason"] for w in old["waived"]}
+        wb = {w["criterion"]: w["reason"] for w in mine["waived"]}
+        for crit in sorted(set(wa) | set(wb)):
+            if wa.get(crit) != wb.get(crit):
+                out.append({"item": iid, "field": crit, "was": f"waived: {wa[crit]}" if crit in wa else "not waived",
+                            "now": f"waived: {wb[crit]}" if crit in wb else "not waived",
+                            "usual": criterion_text(*usual[crit]) if crit in usual else "none"})
+    return out
+
+
+def criteria_problems(plan: dict, ev: list) -> list:
+    return criteria_differences(plan, ev)
+
+
+def refuse_unrecorded_criteria(plan: dict, ev: list, what: str) -> None:
+    """Refuse to go on while the plan's criteria differ from those fixed at the first run of the known-answer tests and no
+    recorded change accounts for it."""
+    diffs = criteria_differences(plan, ev)
+    if diffs:
+        fixed = criteria_fixed_event(ev)
+        raise Refused("the plan's criteria are not those fixed when the known-answer tests first ran (log event "
+                      f"{fixed['seq']}): " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']}" for d in diffs[:6])
+                      + ". Criteria are fixed before the simulation, so what it measures cannot move them. A person who changes one "
+                      "after that has the change recorded, with the reason: `sf.py criteria-change --study ... --by ... --reason \"...\"` "
+                      "(an agent records it only as the person's word, naming them with `--told-by`), and the lock request shows the "
+                      f"usual value, the changed one, when and why, at its top. {what}")
+
+
+def criteria_changes(ev: list) -> list:
+    """Every recorded change of a criterion, in order: (the event, the change)."""
+    return [(e, c) for e in ev if e["kind"] == "criteria.changed" for c in e["data"].get("changes") or []]
+
+
+def plain_criterion(field: str) -> str:
+    return str(field).replace("_", " ")
 
 
 def subject_key(plan: dict, spec: dict) -> str:

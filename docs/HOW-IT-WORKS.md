@@ -80,7 +80,7 @@ A factory is a loop with a sensor: intent goes in, agents work, and something ou
 
 A testbed is scarce because it is one machine; fresh data, because every opening spends its evidence. Six rules follow:
 
-- **A rule must be able to fail where it matters.** Before the lock, known-answer tests show each decision rule refutes a false idea and rarely errs at the smallest difference that matters; the people locking see each rate beside its threshold.
+- **A rule must be able to fail where it matters.** Before the lock, known-answer tests show each decision rule refutes a false idea and rarely errs at the smallest difference that matters; the people locking see each rate beside its threshold and the factory's usual value. The thresholds are fixed when the tests first run, and the tests are seeded, so a re-run gives the same rates; a threshold changed later is a recorded change, shown at the top of the lock request. A rule that cannot decide is not locked: the ways on are an estimate registered in advance (the estimate and its interval, no verdict), more data, or stopping.
 - **Metadata is defined by a test:** anything that cannot move the answer whatever the fresh values are (pass times, flags, site lists, release dates).
 - **The opening is rehearsed** on working data, end to end, before the lock.
 - **One window, one opening.** A second study of the same subject and window is exploratory, whatever it finds. That makes inconclusive final.

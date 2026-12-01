@@ -66,8 +66,13 @@ one the lock gives for all code: the method is read by the people locking
 it, and it is bound by checksum, so the method that was read is the method
 that ran here and the method that runs at the opening.
 
+For a plan of kind `estimate` (an estimate registered in advance, read with
+--plan) the same cases are run, and the receipt reports how often the
+estimate's interval covers the gain put in, under `estimates.<id>`, echoing
+the estimate it tested as `tested_estimate`; no rule is judged.
+
 Deterministic for a given seed, case count and platform; no network; no
-language model. The receipt (a run receipt: the record a run writes, with
+language model. The study tool gives the seed (`--seed {seed}` in the plan). The receipt (a run receipt: the record a run writes, with
 its code and inputs by checksum and every number it produced) echoes the
 rule it exercised, so the lock can refuse evidence that was produced for
 some other rule.
@@ -104,7 +109,7 @@ from pathlib import Path
 
 # Whatever sits in a __pycache__ folder beside the files loaded below is never read in their place: Python is
 # pointed at a cache folder that does not exist. (Run by the study tool, it already is.)
-sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "sf-no-bytecode-" + secrets.token_hex(16))
+sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "sf-no-bytecode-" + secrets.token_hex(16))  # unseeded on purpose: a folder name, never a rate
 HERE = Path(__file__).resolve().parent
 
 
@@ -217,7 +222,7 @@ def deal(configs: list, jobs: int = 1) -> list:
     job that runs at once. The shuffle decides only which process works on which case: results are put back
     by configuration and case number, so the numbers do not depend on it."""
     cards = [(i, w) for i, (_, _, n) in enumerate(configs) for w in range(n)]
-    random.SystemRandom().shuffle(cards)
+    random.SystemRandom().shuffle(cards)  # unseeded on purpose: which process works on which case, never a rate
     size = min(BATCH, max(50, -(-len(cards) // (4 * max(jobs, 1)))))
     return [cards[k:k + size] for k in range(0, len(cards), size)]
 
@@ -233,7 +238,7 @@ def method_batch(job: tuple) -> list:
     sampling = _SAMPLING.get(sampling_path)
     with tempfile.TemporaryDirectory(prefix="known-answer-cases-") as tmp:
         tmp = Path(tmp)
-        given, back, work = tmp / f"{secrets.token_hex(8)}.jsonl", tmp / f"{secrets.token_hex(8)}.jsonl", tmp / "work"
+        given, back, work = tmp / f"{secrets.token_hex(8)}.jsonl", tmp / f"{secrets.token_hex(8)}.jsonl", tmp / "work"  # unseeded on purpose: file names, never a rate
         work.mkdir()
         with given.open("w") as f:
             for index, w in cards:
@@ -327,7 +332,9 @@ def score(over: dict, n: int, reported: list) -> dict:
 
 
 def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, rule_id: str,
-        sampling: Path | None, passes: int | None, jobs: int, handling: dict) -> dict:
+        sampling: Path | None, passes: int | None, jobs: int, handling: dict, estimate: dict | None = None) -> dict:
+    """The known-answer tests of the plan's rule; with `estimate` (an estimate registered in advance: {id, tested_estimate}),
+    of its interval: how often it covers the gain put in. The cases are the same either way."""
     probe = {"gain": {"ci_low": 1 - difference, "ci_high": 1 + difference}}
     wide = {"gain": {"ci_low": 1 - difference - 0.01, "ci_high": 1 + difference}}
     if outcome(rule, probe) != "supported" or outcome(rule, wide) == "supported":
@@ -394,6 +401,11 @@ def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, ru
         "a case where the idea is false is almost never confirmed": r["false_confirm_when_false"] <= CRITERIA["max_false_confirm_far"],
         "a processing change inside the window is refused":
             r["processing_change_refused_rate"] >= CRITERIA["processing_change_refused"]}
+    if estimate:  # an estimate gives no verdict: only its interval's coverage is asked of it
+        out["estimates"] = {estimate["id"]: {"tested_estimate": estimate["tested_estimate"],
+                                             "coverage_when_true": r["coverage_when_true"],
+                                             "coverage_min_over_hard_cases": r["coverage_min_over_hard_cases"]}}
+        checks = {k: v for k, v in checks.items() if k.startswith(("the interval covers", "coverage holds"))}
     out["readiness"] = {"checks": checks, "verdict": "PASS" if all(checks.values()) else "FAIL"}
     return out
 
@@ -413,11 +425,17 @@ def planned_rule(plan_path: Path, rule_id: str | None) -> tuple:
 
     NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
     plan = yaml.load(plan_path.read_text(), Loader=NoDuplicateKeys)
+    if plan.get("study_kind") == "estimate":  # an estimate registered in advance: its id and what the receipt echoes
+        est = plan["estimates"]
+        e = next((x for x in est if x["id"] == rule_id), None) if rule_id else next(x for x in est if x.get("role") == "primary")
+        if e is None:
+            raise SystemExit(f"no estimate `{rule_id}` in {plan_path}")
+        return None, e["id"], {"id": e["id"], "tested_estimate": json.loads(json.dumps({"estimate": e["estimate"], "interval": e["interval"]}))}
     rules = plan["rules"]
     r = next((x for x in rules if x["id"] == rule_id), None) if rule_id else next(x for x in rules if x.get("role") == "primary")
     if r is None:
         raise SystemExit(f"no rule `{rule_id}` in {plan_path}")
-    return {"supported_if": r["supported_if"], "refuted_if": r["refuted_if"]}, r["id"]
+    return {"supported_if": r["supported_if"], "refuted_if": r["refuted_if"]}, r["id"], None
 
 
 # A stand-in method for this file's own check. It is started exactly as the method is, and it looks everywhere a
@@ -613,14 +631,16 @@ def main() -> int:
         same = json.dumps(new, sort_keys=True) == json.dumps(old, sort_keys=True)
         print("check:", "PASS (recomputed identically)" if same else "FAIL (the receipt does not reproduce)")
         return 0 if same and new["readiness"]["verdict"] == "PASS" else 1
-    rule, rid = (planned_rule(a.plan, a.rule) if a.plan
-                 else (default_rule(a.difference_that_matters), a.rule or "gain-equivalence"))
+    rule, rid, estimate = (planned_rule(a.plan, a.rule) if a.plan
+                           else (default_rule(a.difference_that_matters), a.rule or "gain-equivalence", None))
+    rule = rule or default_rule(a.difference_that_matters)  # an estimate's cases are scored against the usual band too
     handling = {"tolerance": a.tolerance_minutes, "screen_q": a.screen_reach_q, "require_crid": a.require_crid}
-    rep = run(a.executor, a.cases, a.seed, a.difference_that_matters, rule, rid, a.sampling, a.passes, a.jobs, handling)
+    rep = run(a.executor, a.cases, a.seed, a.difference_that_matters, rule, rid, a.sampling, a.passes, a.jobs, handling, estimate)
     if a.out:
         a.out.write_text(json.dumps(rep, indent=1))
-    show = {k: v for k, v in rep["rules"][rid].items() if k != "tested_rule"}
-    print(json.dumps({"rule": rid, **show, "readiness": rep["readiness"]}, indent=1))
+    block = rep["estimates"][rid] if estimate else rep["rules"][rid]
+    show = {k: v for k, v in block.items() if k not in ("tested_rule", "tested_estimate")}
+    print(json.dumps({"estimate" if estimate else "rule": rid, **show, "readiness": rep["readiness"]}, indent=1))
     return 0 if rep["readiness"]["verdict"] == "PASS" else 1
 
 

@@ -43,6 +43,11 @@ Commands, by stage. Each has one name.
                           plan holds out has changed, and why; without
                           it the tests and the lock refuse a plan whose
                           held-out block is not the one on record
+    criteria-change       a person's change to the plan's criteria after
+                          the known-answer tests first ran (when they
+                          were fixed), recorded with the old and new
+                          values and the reason; without it the tests and
+                          the lock refuse the changed plan
   Check once, on fresh data (the tools call it held-out data)
     request-lock          write the lock request into the study: an
                           evidence summary in plain words and a manifest
@@ -197,6 +202,7 @@ _start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
 exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
+import ast  # noqa: E402
 import contextlib  # noqa: E402
 import datetime as dt  # noqa: E402
 import getpass  # noqa: E402
@@ -274,10 +280,25 @@ REQUIRED_CRITERIA = {
     "coverage_when_true": ("at least", "how often the interval covers the value that was put in"),
 }
 DIRECTION_OPS = {"at most": ("<=", "<"), "at least": (">=", ">")}
+# The factory's usual value of each required criterion, shown beside the plan's own in the lock request and the finding. A plan's
+# criteria are fixed at the first run of its known-answer tests (definition 0.45.0); a value away from the usual one after that is a
+# recorded change (`sf.py criteria-change`), never a quiet edit.
+USUAL_CRITERIA = {"false_confirm_at_edge_max": ("<=", 0.05), "false_refute_at_edge_max": ("<=", 0.05),
+                  "power_to_refute_when_false": (">=", 0.80), "coverage_when_true": (">=", 0.90)}
+USUAL_ESTIMATE_CRITERIA = {"coverage_when_true": (">=", 0.90)}
+
+# A registered estimate (definition 0.45.0): a plan of kind `estimate` fixes in advance what is estimated on the held-out
+# data, how, and how it is reported (the estimate and its interval at a stated level), and gives no verdict. Its one required
+# criterion is the interval's coverage on the known-answer tests, which cannot be waived: an interval shown to cover the value
+# put in is what makes the estimate worth reporting.
+ESTIMATE_CRITERIA = {"coverage_when_true": ("at least", "how often the interval covers the value that was put in")}
+ESTIMATE_WORDS = ("This is an estimate registered in advance: the plan fixed what would be estimated, how, and how it would be "
+                  "reported before the fresh data was opened, and it gives no verdict.")
+VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inconclusive|the idea is (?:true|false))\b", re.I)
 
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
-             "rehearsals", "rules", "openings_allowed", "planned_handling", "independence", "what_this_can_show",
+             "rehearsals", "rules", "estimates", "openings_allowed", "planned_handling", "independence", "what_this_can_show",
              "overturn", "limitations", "scheduled_retest")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
@@ -292,7 +313,7 @@ PLAN_NEEDS = {
     "independence": "how independent the comparison record is, in a sentence",
     "limitations": "a list of what the study cannot show",
 }
-STUDY_KINDS = ("confirmatory", "system_trial")
+STUDY_KINDS = ("confirmatory", "system_trial", "estimate")
 DATA_KEYS = ("working", "held_out")
 HELD_OUT_KEYS = ("window", "pair", "withheld_values", "path", "observation_metadata", "why_this_window", "metadata_note", "fresh_data")
 TEST_KEYS = ("command", "receipt", "fetch", "data", "window", "pair", "writes", "passes_environment", "figures")
@@ -330,6 +351,8 @@ ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # The one required criterion no rule may waive: a rule has a refutation, and this is what shows it can refute.
 NEVER_WAIVED = ("power_to_refute_when_false",)
 RULE_KEYS = ("id", "role", "statement", "supported_if", "refuted_if", "power_evidence")
+ESTIMATE_KEYS = ("id", "role", "statement", "estimate", "interval", "units", "coverage_evidence")
+INTERVAL_KEYS = ("low", "high", "level")
 EVIDENCE_KEYS = ("path", "require", "waived")
 ROLES = ("primary", "secondary")
 
@@ -533,11 +556,29 @@ def cmd_attach(study: Study, a) -> None:
         if lock_standing == standing and words not in first:
             raise Refused(f"this study's lock {what}, and its finding has to say so in its first line. Make this sentence the first "
                           f"line of the finding, word for word, and attach again: {words}")
+    plan = study.plan()
+    finished = [e for e in ev if e["kind"] == "opening.finished"]
+    if is_estimate(plan):  # an estimate registered in advance says so, and carries no verdict
+        text = f.read_text(errors="replace")
+        if ESTIMATE_WORDS not in " ".join(text.split()):
+            raise Refused("this study is an estimate registered in advance, and its finding has to say so plainly. Put this sentence in the "
+                          f"finding, word for word, and attach again: {ESTIMATE_WORDS}")
+        said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)})
+        if said:
+            raise Refused("this study is an estimate registered in advance, which gives no verdict, and its finding uses the words of one: "
+                          + ", ".join(f"`{w}`" for w in said) + ". Report the estimate and its interval, and what they mean, without a "
+                          "verdict; nothing was attached")
     (study.d / "finding").mkdir(exist_ok=True)
     dest = study.d / "finding" / f"{len(ev):03d}-{f.name}"
     shutil.copyfile(f, dest)
     c = study_contribution(study, Path(getattr(a, "factory", None) or FACTORY))
     with dest.open("a") as out:  # the finding carries who did each step, as the logs show it when it is attached
+        if is_estimate(plan) and finished:
+            got = finished[-1]["data"].get("estimates") or {}
+            out.write("\n\n## The estimate registered in advance, from the receipt\n\n" + ESTIMATE_WORDS + "\n\n"
+                      + "\n".join(f"- {k}: {v['estimate']:g}, {float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g}"
+                                  for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
+        out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev)) + "\n")
         out.write("\n\n## Who did what, from the logs\n\n" + c["paragraph"] + "\n\n" + c["cannot_show"] + "\n")
     study.append(a.by, "finding.attached", {"file": f"finding/{dest.name}", "sha": sha_file(dest)})
     said = study_overclaiming(study, Path(getattr(a, "factory", None) or FACTORY))
@@ -547,6 +588,30 @@ def cmd_attach(study: Study, a) -> None:
     earlier = any(e["kind"] == "review.verdict" and live and e["seq"] > live["seq"] for e in ev)
     print(f"finding attached: finding/{dest.name}" + (" (the reviews recorded before it do not cover it: the review "
                                                         "agent reads this finding and records a verdict again)" if earlier else ""))
+
+
+def criteria_in_the_finding(plan: dict, ev: list) -> list:
+    """The plan's criteria for the finding: each beside the factory's usual value, when they were fixed, and every change recorded
+    after the known-answer tests first ran, with when, by whom and why."""
+    usual, out = usual_for(plan), []
+    for r in items_of(plan):
+        for c in evidence_of(r).get("require") or []:
+            u = usual.get(c["field"])
+            out.append(f"- {r['id']}: {c['field']} {c['op']} {c['value']} (" + (f"the factory's usual value: {criterion_text(*u)}" if u else
+                                                                              "the plan's own criterion") + ")")
+        for w in evidence_of(r).get("waived") or []:
+            out.append(f"- {r['id']}: {w['criterion']} WAIVED: {' '.join(str(w['reason']).split())}")
+    fixed = criteria_fixed_event(ev)
+    out.append("" if not out else "")
+    out.append(f"They were fixed when the known-answer tests first ran ({fixed['at'][:10]}), before the simulation." if fixed else
+               "The log records no fixing of the criteria (a study begun before definition 0.45.0).")
+    for e, c in criteria_changes(ev):
+        out.append(f"- Changed after the known-answer tests first ran: {c['item']}: {c['field']} from {c['was']} to {c['now']} (usual "
+                   f"{c['usual']}), on {e['at'][:10]} by {e['actor']}" + (f", asked by {e['data']['told_by']}" if e["data"].get("told_by") else "")
+                   + f", because {e['data']['reason']}")
+    if not criteria_changes(ev) and fixed:
+        out.append("No criterion was changed after that.")
+    return out
 
 
 def attached_finding(ev: list):
@@ -646,6 +711,8 @@ def opening_figures(study: Study, ev: list) -> list:
 
 
 def outcomes_in_words(rep: dict) -> str:
+    if rep.get("estimates"):  # an estimate registered in advance: the value and its interval, never a verdict
+        return ", ".join(estimates_in_words(e) for _, e in sorted(rep["estimates"].items()) if e) or "no estimate was reported"
     said = [f"{rule} {o}" for t, o_ in sorted(rep["outcomes"].items()) for rule, o in sorted(o_.items())]
     return ", ".join(said) or "no result"
 
@@ -660,8 +727,10 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
     return common.layered_summary(local=local, 
         title=f"Signature request: {plan['study']}",
         deciding=(f"Whether to {'sign' if signs else 'decline to sign'}, as the steward, the finding of {plan['study']}: "
-                  f"{words_of(plan['question'], 12)} The opening gave: {words_of(outcomes_in_words(rep), 8)}"),
-        recommend=recommend, why=why,
+                  f"{words_of(plan['question'], 12)} The opening gave: "
+                  + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
+                     if is_estimate(plan) else words_of(outcomes_in_words(rep), 8))),
+        alert=criteria_alert(ev), recommend=recommend, why=why,
         leads_to={"merge": (("Signed on this machine, labelled local; the study can close as a local signed finding." if local else
                              f"Signed, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else
                             "Your decision not to sign is recorded; the study closes unsigned."),
@@ -690,7 +759,9 @@ def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisi
            "match the files.", "",
            "## The question", "", str(plan["question"]).strip(), "",
            "## What the opening showed", "", f"The log check says: {rep['status']}.", ""]
-    out += [f"- {t}: " + ", ".join(f"{rule} {o}" for rule, o in sorted(o_.items())) for t, o_ in sorted(rep["outcomes"].items())] or ["- no opening has a result"]
+    out += [f"- {t}: " + (estimates_in_words((rep.get("estimates") or {}).get(t) or {}) + ", an estimate registered in advance, with no verdict"
+                          if is_estimate(plan) else ", ".join(f"{rule} {o}" for rule, o in sorted(o_.items())))
+            for t, o_ in sorted(rep["outcomes"].items())] or ["- no opening has a result"]
     figs = opening_figures(study, ev)
     out += ["", "## The figures the opening drew: look at each one yourself", ""] + figures_in_words(figs)
     out += ["", "## The finding that would be signed", ""]
@@ -1207,6 +1278,9 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
             if again != c["data"]["outcomes"]:  # the log is not taken at its word: the locked rules are applied again
                 problems.append(f"the {t} receipt on disk gives {again} under the locked rules, and the study log says "
                                 f"{c['data']['outcomes']}")
+            elif is_estimate(plan) and reported_estimates(plan, rpath, again) != c["data"].get("estimates"):
+                problems.append(f"the {t} receipt on disk reports {reported_estimates(plan, rpath, again)} under the locked plan, and "
+                                f"the study log says {c['data'].get('estimates')}")
     if plan and early_data(study, plan, ev):
         problems.append("held-out data is present with no opening in the study log")
     for op in unfinished:
@@ -1266,6 +1340,7 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
         status = READY
     return {"study": study.d.name, "status": status, "problems": problems, "purity": purity,
             "remarks": remarks, "outcomes": outcomes, "reviews": verdicts,
+            "estimates": {c["data"]["test"]: c["data"]["estimates"] for c in live if "estimates" in c["data"]},
             "finding": att["data"]["file"] if att else None,
             "acts": standings(ev, asked), "finding_first_line": finding_line(ev, status, asked) if att else None,
             "acts_asked_now": {k: {"result": v.get("result"), "how": via_words(v), "at": v.get("asked_now_at")} for k, v in asked.items() if v},
@@ -1460,6 +1535,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'test': 'data already looked at',
     'rehearse': 'a required rehearsal of what the opening depends on (its fetch, the form of the finding)',
     'held-out-change': 'the coordinating step records that what the plan holds out has changed, and why; without it the tests and the lock refuse a plan whose held-out block is not the one on record',
+    'criteria-change': "a person's change to the plan's criteria after the known-answer tests first ran (when they were fixed), recorded with the old and new values and the reason; without it the tests and the lock refuse the changed plan",
     'request-lock': 'write the lock request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is locked',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
     'lock': "the lock itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `confirmed on this machine`. --local-practice records a lock typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the lock and the signature are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
@@ -1486,7 +1562,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
-                         "held-out-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "held-out-change", "criteria-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
         ("For people (an agent may not): --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
                                                                                                   "void-unread --local", "lock --local-practice",
@@ -1555,6 +1631,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
     add("held-out-change", cmd_held_out_change, by, (["--reason"], {"required": True, "help": "why what is held out changed; the lock shows it"}))
+    add("criteria-change", cmd_criteria_change, by,
+        (["--reason"], {"required": True, "help": "why the criteria changed after the known-answer tests first ran, in a sentence"}),
+        (["--told-by"], {"default": None, "dest": "told_by", "help": "the person who asked for the change, in words; required when an agent records it"}))
     add("void-unread", cmd_void_unread, held_out, by, evidence, proc, practice, local, record_merge, platform_rec, (["--reason"], {"default": None}))
     add("request-void", cmd_request_void, held_out, by, proc, (["--reason"], {"required": True, "help": "what failed, in a few words"}),
         recommend, why, asked)

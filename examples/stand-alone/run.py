@@ -495,6 +495,65 @@ def main() -> int:
              and "nothing to verify" in checked["acts"]["lock"]["said"] and checked["acts"]["signature"]["standing"] is None)
         standings_shown = f"{practice['acts']['standings'].split('.')[0]}. The lock of STUDY-B: {practice['acts']['lock']['standing']}."
 
+        # A third study: an estimate registered in advance. The plan fixes, before its fresh data is opened, what will be
+        # estimated (the gain of a blind case), how (the locked method) and how it is reported (the estimate and its 95 percent
+        # interval), and the opening gives no verdict. It is what a study turns into when its rule cannot decide.
+        est = studies / "STUDY-C"
+        est.mkdir()
+        est_plan = {k: v for k, v in trial_plan.items() if k != "rules"}
+        est_plan.update(study="STUDY-C", study_kind="estimate",
+                        question="In a blind test case, how large is the gain that was put in, and how wide is its 95 percent interval?",
+                        independence="The blind case is made at the opening from operating-system entropy; the method never sees what was put in.",
+                        overturn="An estimate overturns nothing: a later estimate on more data, or an interval that excludes this one, revises it.",
+                        estimates=[{"id": "gain", "role": "primary", "statement": "The gain of the blind case, with its 95 percent interval.",
+                                    "estimate": "gain.gain", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
+                                    "coverage_evidence": {"path": "estimates.gain",
+                                                          "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.90}]}}])
+        known_cmd = est_plan["tests"]["known-answers"]["command"]
+        known_cmd[known_cmd.index("--cases") + 1] = "400"  # fewer cases than the trial's, to keep the example short
+        (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))
+        C = ("--study", est)
+        tool("sf.py", "start", *C, "--id", "STUDY-C", "--question", est_plan["question"], "--by", coordinator)
+        step("a plan of kind `estimate` passes the plan check: it names the estimate, its interval and level, and the interval's coverage criterion",
+             "the analysis plan is complete" in tool("sf.py", "check-plan", *C))
+        tool("sf.py", "test", "known-answers", *C, "--by", me)
+        log_c = [json.loads(ln) for ln in (est / "study-log.jsonl").read_text().splitlines()]
+        known_c = json.loads((est / "receipts" / "known-answers.json").read_text())
+        step("the first run of the known-answer tests fixes the criteria and draws a seed before it runs, and the receipt records the seed",
+             [e["kind"] for e in log_c][1:4] == ["criteria.fixed", "seed.drawn", "test.run"]
+             and known_c["seed"] == next(e for e in log_c if e["kind"] == "seed.drawn")["data"]["seed"]
+             and known_c["estimates"]["gain"]["coverage_when_true"] >= 0.90)
+        tool("sf.py", "test", "working-data", *C, "--by", me)
+        tool("sf.py", "rehearse", *C, "--id", "opening-path", "--by", me)
+        tool("sf.py", "request-lock", *C, "--by", coordinator, "--recommend", "merge", "--why", "The interval covered the gain put in, on known cases.")
+        asked_c = (est / "lock-request" / "EVIDENCE.md").read_text()
+        step("the lock request says in its thirty seconds that this is an estimate registered in advance, with no verdict, and shows the seed",
+             "estimate registered in advance" in sf_common.thirty_seconds(asked_c) and "no verdict" in sf_common.thirty_seconds(asked_c)
+             and not sf_common.top_problems(asked_c) and "the known-answer tests ran with seed" in asked_c)
+        tool("sf.py", "lock", *C, "--by", person, "--evidence", "https://example.invalid/not-a-review", "--local-practice")
+        opened = tool("sf.py", "open-held-out", *C, "--by", coordinator, "--local-practice")
+        done_c = [json.loads(ln) for ln in (est / "study-log.jsonl").read_text().splitlines() if json.loads(ln)["kind"] == "opening.finished"][-1]["data"]
+        step("the opening reports the estimate and its 95 percent interval, and no verdict",
+             done_c["outcomes"] == {"gain": "estimated"} and set(done_c["estimates"]["gain"]) == {"estimate", "low", "high", "level"}
+             and "the estimate registered in advance: gain" in opened)
+        draft = work / "estimate-finding.md"
+        draft.write_text("The gain of the blind case is reported below with its interval.\n")
+        first_line = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2).split("word for word, and attach again: ")[1].strip().splitlines()[0]
+        draft.write_text(first_line + "\n\nThe gain of the blind case is reported below with its interval.\n")
+        said = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2)
+        sentence = said.split("word for word, and attach again: ")[1].strip().splitlines()[0]
+        step("a finding of an estimate that does not say it is an estimate registered in advance is refused, with the sentence to use",
+             "estimate registered in advance" in sentence)
+        draft.write_text(first_line + "\n\n" + sentence + "\n\nThe gain is supported by the blind case.\n")
+        step("a finding of an estimate that carries a verdict is refused, naming the word",
+             "`supported`" in tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2))
+        draft.write_text(first_line + "\n\n" + sentence + "\n\nThe gain of the blind case is reported below with its interval.\n")
+        tool("sf.py", "attach", *C, "--by", me, "--file", draft)
+        attached_c = next((est / "finding").iterdir()).read_text()
+        step("the finding as attached carries the estimate and its interval from the receipt, and the criteria beside the factory's usual values",
+             "## The estimate registered in advance, from the receipt" in attached_c and "95 percent interval" in attached_c
+             and "coverage_when_true >= 0.9 (the factory's usual value: >= 0.9)" in attached_c)
+
         # The factory updated: a throwaway pair of git repositories, the science factory and a study repository copied from
         # it, as docs/FIRST-STUDY.md sets one up. Upstream then changes an agent's file; the update keeps the study
         # repository's own edits, moves the pin, and writes the pull request's description.
@@ -630,6 +689,8 @@ def main() -> int:
                                 The second is a steer's, never a lock's; the third is what git on a clone can show of a
                                 merged request; the fourth is what the platform answers when `sf.py verify-acts` asks
                                 it; the fifth is a local act the ledger holds. None of them can be shown here.
+  studies/STUDY-C/              an estimate registered in advance: its plan, its known-answer tests with the seed the tool
+                                drew, a practice lock, the one opening, and the finding with the estimate and its interval
   studies/openings.jsonl        the record of what has been set aside and opened, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice lock (tools/waiting.py), in plain words

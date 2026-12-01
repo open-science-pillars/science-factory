@@ -46,7 +46,7 @@ tests:
               "--executor", "{hydrology}/skills/swot-hydro/scripts/load_swot_confrontation.py",
               "--plan", "{study}/analysis-plan.yaml",
               "--cases", "2000", "--difference-that-matters", "0.05", "--screen-reach-q", "2",
-              "--out", "{study}/receipts/known-answers.json"]
+              "--seed", "{seed}", "--out", "{study}/receipts/known-answers.json"]   # {seed}: the study's seed, drawn once by the tool
     receipt: receipts/known-answers.json
   working-data:   # working data for a system trial is itself synthetic: no real record is touched
     command: ["{python}", "{gain}/system_trial.py", "working-data",

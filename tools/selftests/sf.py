@@ -644,6 +644,320 @@ def _selftest_fit(tmp: Path, check) -> None:
           and "No fit note was written at intake" in (study2.d / "lock-request" / "EVIDENCE.md").read_text())
 
 
+SEEDED = """import json, random, sys
+from pathlib import Path
+import yaml
+args = sys.argv[1:]
+out = args[args.index("--out") + 1]
+seed = int(args[args.index("--seed") + 1]) if "--seed" in args else 0
+rng = random.Random(seed)
+here = Path(__file__).resolve().parent
+plan = yaml.safe_load((here / "analysis-plan.yaml").read_text())
+rule = plan["rules"][0]
+DRAW
+block = {"power_to_refute_when_false": round(0.85 + 0.1 * rng.random(), 6), "false_confirm_when_false": 0.0,
+         "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04, "coverage_when_true": 0.93,
+         "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
+receipt = {"rules": {"r": block}}
+if "--no-echo" not in args:
+    receipt["seed"] = seed
+json.dump(receipt, open(out, "w"))
+"""
+
+
+def _seeded_plan(command_tail=("--seed", "{seed}")) -> dict:
+    plan = copy_of(PLAN)
+    plan["code"] = ["{study}/toy.py", "{study}/ka.py"]
+    plan["tests"]["known-answers"]["command"] = ["{python}", "{study}/ka.py", "--out", "{study}/receipts/known-answers.json", *command_tail]
+    return plan
+
+
+def _seeded(tmp: Path, name: str, draw: str = "", command_tail=("--seed", "{seed}"), plan: dict | None = None) -> Study:
+    study = _fresh(tmp, name, plan=plan or _seeded_plan(command_tail))
+    (study.d / "ka.py").write_text(SEEDED.replace("DRAW", draw))
+    return study
+
+
+def _selftest_seeds(tmp: Path, check) -> None:
+    """Seeded simulations (definition 0.45.0): the tool draws one seed for a study at the first run of its known-answer tests,
+    records it, and gives it to every run as `{seed}`; a run whose receipt does not record it fails, a re-run on the same code,
+    plan and seed must give the same rates, and the plan check refuses a test file that draws randomness without the seed."""
+    def refusal_of(study: Study) -> str:
+        return "; ".join(check_plan(study.plan(), study))
+
+    no_seed = _seeded(tmp, "seed-not-passed", command_tail=())
+    check("the plan check refuses known-answer tests whose file draws randomness when the command does not pass the tool's seed `{seed}`",
+          "{seed}" in refusal_of(no_seed) and "ka.py" in refusal_of(no_seed))
+    glob = _seeded(tmp, "seed-global", draw="noise = random.random()")
+    check("the plan check refuses a test file that draws from Python's shared generator without seeding it, naming the file and the line",
+          "ka.py, line 11" in refusal_of(glob) and "random.random" in refusal_of(glob))
+    entropy = _seeded(tmp, "seed-entropy", draw="noise = random.SystemRandom().random()")
+    check("the plan check refuses a test file that draws from the operating system's entropy",
+          "ka.py, line 11" in refusal_of(entropy) and "operating system" in refusal_of(entropy))
+    unseeded = _seeded(tmp, "seed-unseeded", draw="rng = random.Random()")
+    check("the plan check refuses a generator made with no seed", "ka.py, line 11" in refusal_of(unseeded))
+    marked = _seeded(tmp, "seed-marked", draw="order = random.SystemRandom().random()  # unseeded on purpose: it orders the work and no rate")
+    check("a line marked `# unseeded on purpose:` with its reason is taken by the plan check", refusal_of(marked) == "")
+    study = _seeded(tmp, "seed-happy")
+    check("a test file that draws only from a generator made from the seed it is given passes the plan check", refusal_of(study) == "")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    drawn = study.last("seed.drawn")
+    first = study.last("test.run", test="known-answers")
+    receipt = json.loads(study.path("receipts/known-answers.json").read_text())
+    check("the first run of the known-answer tests draws a seed, records it before the run, gives it to the command and records it "
+          "with the run, and the receipt records it too",
+          drawn is not None and drawn["seq"] < first["seq"] and isinstance(drawn["data"]["seed"], int)
+          and first["data"]["seed"] == drawn["data"]["seed"] == receipt["seed"] and first["data"]["exit"] == 0)
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    again = json.loads(study.path("receipts/known-answers.json").read_text())
+    check("a re-run with the same code and plan is given the same seed and gives the same rates",
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"]
+          and again == receipt and study.last("test.run", test="known-answers")["data"]["exit"] == 0)
+    plan = study.plan()
+    plan["limitations"] = ["toy", "a second limitation"]
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    check("a changed plan keeps the seed: it is drawn once for the study and never again",
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"])
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    check("the lock request says the seed, drawn by the tool once, and that a re-run on the same code and plan gives the same rates",
+          f"seed {drawn['data']['seed']}" in asked and "same rates" in asked)
+    quiet = _seeded(tmp, "seed-no-echo", command_tail=("--seed", "{seed}", "--no-echo"))
+    check("a run whose receipt does not record the seed it was given fails",
+          _refuses(cmd_test, quiet, A(what="known-answers", by="agent:analysis"))
+          and "seed" in str(quiet.last("test.run", test="known-answers")["data"]["problem"]))
+    hidden = _seeded(tmp, "seed-hidden", draw='rng = getattr(random, "System" + "Random")()')
+    cmd_test(hidden, A(what="known-answers", by="agent:analysis"))
+    second = _refusal(cmd_test, hidden, A(what="known-answers", by="agent:analysis"))
+    check("randomness the plan check cannot see is caught at the re-run: the same code, plan and seed giving other rates fails the run",
+          hidden.last("test.run", test="known-answers")["data"]["exit"] != 0 and "same code, plan and seed" in second)
+    shown = _seeded(tmp, "seed-shown", draw="order = random.SystemRandom().random()  # unseeded on purpose: it orders the work and no rate")
+    cmd_test(shown, A(what="known-answers", by="agent:analysis"))
+    cmd_test(shown, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(shown, A(by="agent:coordinating"))
+    check("the lock request lists every line marked unseeded on purpose, with its reason",
+          "it orders the work and no rate" in (shown.d / "lock-request" / "EVIDENCE.md").read_text())
+    template = yaml.safe_load((FACTORY / "templates" / "analysis-plan.yaml").read_text())
+    kit = json.dumps(yaml.safe_load((REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml").read_text())["tests"]["known-answers"])
+    check("the plan template's and the stand-alone example's known-answer tests pass the tool's seed",
+          "{seed}" in template["tests"]["known-answers"]["command"] and "{seed}" in kit)
+
+
+ESTIMATE_TOY = """import hashlib, json, sys
+from pathlib import Path
+import yaml
+mode, out = sys.argv[1], sys.argv[2]
+here = Path(__file__).resolve().parent
+if mode == "known-answers":
+    e = yaml.safe_load((here / "analysis-plan.yaml").read_text())["estimates"][0]
+    json.dump({"estimates": {"e": {"coverage_when_true": COVERAGE,
+                                   "tested_estimate": {"estimate": e["estimate"], "interval": e["interval"]}}}}, open(out, "w"))
+elif mode == "fetch":
+    json.dump({"value": 1.02}, open(out, "w"))
+else:
+    src = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {"value": 1.0}
+    read = {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 else None
+    gain = {"ci_low": round(src["value"] - 0.04, 6), "ci_high": round(src["value"] + 0.04, 6)}
+    if mode != "no-estimate":
+        gain["estimate"] = src["value"]
+    json.dump({"gain": gain, "data": read}, open(out, "w"))
+"""
+
+
+def _estimate_plan() -> dict:
+    plan = {k: v for k, v in copy_of(PLAN).items() if k != "rules"}
+    plan.update(study_kind="estimate", question="How large is the gain, and how wide is its 95 percent interval?",
+                estimates=[{"id": "e", "role": "primary", "statement": "The gain, with its 95 percent interval.",
+                            "estimate": "gain.estimate", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
+                            "coverage_evidence": {"path": "estimates.e", "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.9}]}}])
+    return plan
+
+
+def _estimate_study(tmp: Path, name: str, coverage: float = 0.94, plan: dict | None = None) -> Study:
+    study = _fresh(tmp, name, plan=plan or _estimate_plan())
+    (study.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", str(coverage)))
+    return study
+
+
+def _selftest_estimate(tmp: Path, check) -> None:
+    """A registered estimate (definition 0.45.0): a plan of kind `estimate` fixes in advance what is estimated on the held-out
+    data, how, and how it is reported (the estimate and its interval, at a stated level), with no verdict. It is locked, opened
+    once, written up and signed like any plan; its finding reports the estimate and its interval and carries no verdict."""
+    def problems(change) -> str:
+        plan = _estimate_plan()
+        change(plan)
+        study = _estimate_study(tmp, f"est-plan-{len(list(tmp.iterdir()))}", plan=plan)
+        return "; ".join(check_plan(study.plan(), study))
+
+    check("a plan of kind `estimate` with an estimate, its interval and its level, and the coverage criterion, passes the plan check",
+          problems(lambda p: None) == "")
+    check("an estimate plan carries no decision rules: `rules` beside `estimates` is refused",
+          "no verdict" in problems(lambda p: p.update(rules=PLAN["rules"])))
+    check("`estimates` in a plan that is not of kind `estimate` is refused",
+          "study_kind: estimate" in problems(lambda p: p.pop("study_kind")))
+    check("an estimate without its interval's level, or with a level outside 0 to 1, is refused",
+          "level" in problems(lambda p: p["estimates"][0]["interval"].pop("level"))
+          and "level" in problems(lambda p: p["estimates"][0]["interval"].update(level=95)))
+    check("an estimate's coverage criterion is required and cannot be waived",
+          "coverage_when_true" in problems(lambda p: p["estimates"][0]["coverage_evidence"].update(require=[{"field": "x", "op": ">=", "value": 0.5}]))
+          and "waived" in problems(lambda p: p["estimates"][0]["coverage_evidence"].update(
+              waived=[{"criterion": "coverage_when_true", "reason": "the estimate is a count with no interval to cover"}])))
+    poor = _estimate_study(tmp, "est-poor", coverage=0.5)
+    cmd_test(poor, A(what="known-answers", by="agent:analysis"))
+    cmd_test(poor, A(what="working-data", by="agent:analysis"))
+    check("the lock refuses an estimate whose interval the known-answer tests show covering too rarely",
+          "coverage when true: measured 0.5" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
+    study = _estimate_study(tmp, "est-1")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    top = common.thirty_seconds(asked)
+    check("the lock request's thirty seconds say plainly that this is an estimate registered in advance, with no verdict, and read in thirty seconds",
+          "estimate registered in advance" in top and "no verdict" in top and not common.top_problems(asked)
+          and "reports gain.estimate with its 95 percent interval, gain.ci_low to gain.ci_high" in asked)
+    _to_lock(study)
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    done = study.last("opening.finished")["data"]
+    check("the opening reports the estimate and its interval, and gives no verdict: the outcome is `estimated`",
+          done["outcomes"] == {"e": "estimated"}
+          and done["estimates"] == {"e": {"estimate": 1.02, "low": 0.98, "high": 1.06, "level": 0.95}})
+    report = "\n".join(opening_report(study, "held-out"))
+    check("what came out says the estimate and its interval in words, as an estimate registered in advance",
+          "e 1.02 (95 percent interval 0.98 to 1.06)" in report and "estimate registered in advance" in report)
+    (tmp / "est-no-words.md").write_text(PRACTICE_WORDS + "\n\nThe gain is 1.02, from 0.98 to 1.06.\n")
+    check("a finding of an estimate that does not say it is an estimate registered in advance is refused, with the sentence to use",
+          ESTIMATE_WORDS in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-no-words.md"))))
+    (tmp / "est-verdict.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, so the idea is supported.\n")
+    check("a finding of an estimate that carries a verdict is refused, naming the word",
+          "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
+    (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, with a 95 percent interval from 0.98 to 1.06.\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
+    attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
+    check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
+          "## The estimate registered in advance, from the receipt" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
+    (tmp / "est-review.md").write_text("APPROVE")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "est-review.md")))
+    rep = check_log(study, _posted(study))
+    check("an estimate study reaches ready for the steward's signature, and its log check applies the locked plan again",
+          rep["status"] == READY and rep["outcomes"]["held-out"] == {"e": "estimated"} and rep["estimates"]["held-out"]["e"]["estimate"] == 1.02)
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+    check("the signature request's thirty seconds say it is an estimate registered in advance, with its interval and no verdict",
+          "estimate registered in advance" in common.thirty_seconds(sig) and "1.02" in common.thirty_seconds(sig)
+          and "no verdict" in common.thirty_seconds(sig) and not common.top_problems(sig))
+    failed = _estimate_study(tmp, "est-no-estimate")
+    plan = failed.plan()
+    plan["tests"]["held-out"]["command"][2] = "no-estimate"
+    plan["tests"]["working-data"]["command"][2] = "no-estimate"
+    failed.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(failed, A(what="known-answers", by="agent:analysis"))
+    check("a working-data receipt without the estimate's field is refused at the lock, like a rule's field",
+          _refuses(cmd_test, failed, A(what="working-data", by="agent:analysis")) or "gain.estimate" in _refusal(cmd_request_lock, failed, A(by="agent:coordinating")))
+
+
+def _set_criterion(study: Study, field: str, value: float, rule: int = 0) -> None:
+    plan = study.plan()
+    for c in plan["rules"][rule]["power_evidence"]["require"]:
+        if c["field"] == field:
+            c["value"] = value
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+
+
+def _selftest_criteria(tmp: Path, check) -> None:
+    """Criteria fixed before the simulation (definition 0.45.0): the tool records a plan's criteria at the first run of its
+    known-answer tests; a later change is refused until it is recorded with its reason (`criteria-change`), and the lock request
+    and the finding show it beside the factory's usual values. A rule the tests show cannot decide is refused with exactly three
+    ways on, none of them moving a criterion."""
+    def three_ways(text: str) -> bool:
+        return all(w in text for w in ("register an estimate instead", "wait for more data", "stop")) and "Three ways on" in text
+
+    study = _fresh(tmp, "crit-1")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    fixed = study.last("criteria.fixed")
+    run = study.last("test.run", test="known-answers")
+    check("the first run of the known-answer tests records the plan's criteria before the simulation runs",
+          fixed is not None and fixed["seq"] < run["seq"]
+          and {"field": "power_to_refute_when_false", "op": ">=", "value": 0.8} in fixed["data"]["criteria"]["items"]["r"]["require"])
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    _set_criterion(study, "power_to_refute_when_false", 0.5)
+    said = _refusal(cmd_test, study, A(what="known-answers", by="agent:analysis"))
+    check("a criterion edited in the plan after the tests first ran stops the tests, naming the old and the new value and the command "
+          "that records a change", "power_to_refute_when_false" in said and ">= 0.8" in said and ">= 0.5" in said and "criteria-change" in said)
+    check("and the lock request is refused on it too", "criteria-change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating")))
+    weak = _fresh(tmp, "crit-weak", power=0.3)
+    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    cmd_test(weak, A(what="working-data", by="agent:analysis"))
+    said = _refusal(cmd_request_lock, weak, A(by="agent:coordinating"))
+    check("a rule the known-answer tests show cannot decide is refused, in plain words, with exactly three ways on: register an estimate "
+          "instead, wait for more data, or stop", three_ways(said) and "0.3" in said and "{'" not in said)
+    check("the refusal never suggests moving a criterion to what was measured",
+          not re.search(r"(lower|loosen|relax|set|move|change) (the|a|each|its) criteri", said, re.I) and "criteria-change" not in said)
+    coordinating = (FACTORY / "agents" / "coordinating" / "agent.md").read_text()
+    check("the coordinating agent's guidance offers the same three ways when a rule cannot decide, and never moving the criteria",
+          three_ways(coordinating) and "Never suggest moving a criterion" in coordinating)
+    _set_criterion(weak, "power_to_refute_when_false", 0.25)
+    check("a change recorded by an agent that does not say who asked for it is refused",
+          "--told-by" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test here", told_by=None)))
+    check("a change recorded by whoever ran the tests is refused",
+          "ran this study's tests" in _refusal(cmd_criteria_change, weak, A(by="agent:analysis", reason="the scientist accepts a weaker test here",
+                                                                            told_by="the scientist")))
+    check("a change with no reason in words is refused",
+          "reason" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="ok", told_by="the scientist")))
+    cmd_criteria_change(weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test for a first look", told_by="the scientist"))
+    changed = weak.last("criteria.changed")
+    check("a recorded change names the old and the new value, the reason, who asked, and when",
+          changed["data"]["changes"] == [{"item": "r", "field": "power_to_refute_when_false", "was": ">= 0.8", "now": ">= 0.25", "usual": ">= 0.8"}]
+          and changed["data"]["reason"] == "the scientist accepts a weaker test for a first look" and changed["data"]["told_by"] == "the scientist"
+          and changed["at"])
+    check("with nothing changed since, a second record is refused",
+          "nothing" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts it again today", told_by="the scientist")))
+    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    cmd_test(weak, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(weak, A(by="agent:coordinating"))
+    asked = (weak.d / "lock-request" / "EVIDENCE.md").read_text()
+    top = asked.split("## What you are deciding")[0]
+    check("the lock request shows the changed criterion at its top, under the title and before the thirty seconds: the usual value, the "
+          "changed value, when, and why; and the thirty seconds still read in thirty seconds",
+          "usual" in top and "0.8" in top and "0.25" in top and changed["at"][:10] in top
+          and "weaker test for a first look" in top and not common.top_problems(asked))
+    check("and in its details each criterion beside the factory's usual value",
+          "criterion power_to_refute_when_false >= 0.25: measured 0.3; the factory's usual value >= 0.8; CHANGED" in asked)
+    _to_lock(weak)
+    cmd_open_held_out(weak, A(test="held-out", by="agent:coordinating"))
+    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\nthe gain from the receipt\n")
+    cmd_attach(weak, A(by="agent:analysis", file=str(tmp / "crit-finding.md")))
+    attached = (weak.d / weak.last("finding.attached")["data"]["file"]).read_text()
+    check("the finding as attached shows the criteria beside the factory's usual values, with the change, when and why",
+          "## The criteria, beside the factory's usual values" in attached and "power_to_refute_when_false >= 0.25 (the factory's usual value: >= 0.8)" in attached
+          and "weaker test for a first look" in attached)
+    more = _fresh(tmp, "crit-new-rule")
+    cmd_test(more, A(what="known-answers", by="agent:analysis"))
+    plan = more.plan()
+    extra = copy_of(plan["rules"][0])
+    extra.update(id="r2", role="secondary")
+    plan["rules"].append(extra)
+    more.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    check("a rule added after the first run at the factory's usual criteria needs no record", not criteria_problems(more.plan(), more.events()))
+    _set_criterion(more, "coverage_when_true", 0.5, rule=1)
+    check("a rule added after the first run below the usual criteria needs a recorded change",
+          [d["field"] for d in criteria_problems(more.plan(), more.events())] == ["coverage_when_true"])
+    switch = _fresh(tmp, "crit-switch", power=0.3)
+    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
+    plan = {k: v for k, v in switch.plan().items() if k != "rules"}
+    plan.update(study_kind="estimate", estimates=_estimate_plan()["estimates"])
+    switch.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    (switch.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", "0.94"))
+    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
+    cmd_test(switch, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(switch, A(by="agent:coordinating"))
+    check("registering an estimate instead after the tests showed the rule cannot decide needs no recorded change, and the lock request "
+          "says the plan became an estimate after the tests first ran",
+          "became an estimate registered in advance after the known-answer tests first ran" in (switch.d / "lock-request" / "EVIDENCE.md").read_text())
+
+
 def copy_of(obj):
     return json.loads(json.dumps(obj))
 
@@ -3209,6 +3523,12 @@ def selftest() -> int:
         _selftest_overclaiming(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fit(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_seeds(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_estimate(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_criteria(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_release(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
