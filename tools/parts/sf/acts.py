@@ -881,8 +881,13 @@ def lock_evidence(study: Study, a) -> dict:
         say(line)
     drew = next((e for e in ev if e["kind"] == "seed.drawn"), None)
     if any("{seed}" in str(w) for w in plan["tests"]["known-answers"]["command"]):
-        say(f"the known-answer tests ran with seed {drew['data']['seed']}, drawn by the tool once, at their first run (log event {drew['seq']}), "
-            "and given to every run; a re-run on the same code, plan and seed gives the same rates, or the run fails")
+        if drew["data"].get("given"):
+            say(f"WARNING: the known-answer tests ran with seed {drew['data']['seed']}, GIVEN by whoever ran them (SF_GIVEN_SEED), not "
+                f"drawn by the tool (log event {drew['seq']}): a chosen seed could have been picked for its rates. Fine for a worked "
+                "example; for a study, have the tool draw it")
+        else:
+            say(f"the known-answer tests ran with seed {drew['data']['seed']}, drawn by the tool once, at their first run (log event {drew['seq']}), "
+                "and given to every run; a re-run on the same code, plan and seed gives the same rates, or the run fails")
     else:
         say("the known-answer tests' command passes no seed: the plan check found no randomness in their Python files, and a re-run "
             "on the same code and plan gives the same rates, or the run fails")

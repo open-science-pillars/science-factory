@@ -42,6 +42,7 @@ ROOT = HERE.parent.parent
 # uv refuses a setting of its own that is set and empty (UV_NATIVE_TLS=, for one) before it runs anything: the commands
 # below are given the environment without such a setting, as the tools give the scripts they run
 QUIET_ENV = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
+QUIET_ENV.setdefault("SF_GIVEN_SEED", "4721093386")  # a worked example gives the same result on every run; its lock request says the seed was given
 GAIN_PUT_IN, CLOSE_ENOUGH = 1.03, 0.02   # the answer the record was made with (make_record.py), and how near counts
 MODEL = "stand-alone-run/no-model"       # what this script's events carry where a model's name would stand: no model runs in it
 
