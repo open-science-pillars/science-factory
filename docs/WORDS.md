@@ -73,6 +73,11 @@ Today's words, one line each, in groups, used the same way on every page. What a
 - **the difference that matters**: the smallest difference that would change what you do.
 - **decision rule**: what supports the idea, what refutes it; anything else is inconclusive.
 - **estimate registered in advance**: a plan of `study_kind: estimate`: what will be estimated on the fresh data, how, and how it is reported (the estimate and its interval, at a stated level), fixed before the opening, with no supported or refuted verdict; its outcome is `estimated`.
+- **headline**: the estimate and its interval in the plan's units, which lead the lead, the finding and every request, before the verdict (`headline` in the plan, `estimate` in a lead).
+- **judgement call**: a method choice that decides the answer, put to the scientist in plain words with its options and their effect (`explore.py ask-the-scientist`), answered in their words.
+- **changes the conclusion / tidies**: the two kinds of point a review raises; only the first sends a lead back for another round, and the scientist can end the rounds.
+- **what is published**: the literature that bears on the question, cited with links (`published`); never from memory.
+- **what the model may already know**: one plain sentence, in every fit note and plan, on what the model may know of the data and the question from training.
 - **criterion**: a pass or fail threshold on a rate the known-answer tests measure; fixed at their first run, and changed afterwards only as a recorded change (`sf.py criteria-change`), shown beside the factory's usual value.
 - **the factory's usual values**: false confirmations and false refutations at the edge at most 0.05, power to refute when false at least 0.80, coverage at least 0.90.
 - **known-answer test**: synthetic data with the truth put in, including cases where the idea is false: a simulation check.
