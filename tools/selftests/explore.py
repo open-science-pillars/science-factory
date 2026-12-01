@@ -2501,6 +2501,10 @@ def _selftest_not_a_date(tmp: Path, ok) -> None:
     (x.d / "looks" / "both.py").write_text("START = '2025-05-01'  # fence: not a date\nprint('rows', 12)\nEND = '2025-06-01'\n")
     ok("0.47 not a date: the marker covers its own line only; an unmarked date on another line is still refused",
        "date inside the set-aside window" in said(cmd_look, x, LA("looks/both.py")))
+    (x.d / "looks" / "needs_numpy.py").write_text("import numpy\nprint('rows', 12)\n")
+    needs = said(cmd_look, x, LA("looks/needs_numpy.py"))
+    ok("0.47 packages: a `{python}` look whose script imports a package that Python lacks is refused before it runs, saying to use `uv run`",
+       "numpy" in needs and "uv run" in needs and "# /// script" in needs)
     ok("0.47 not a date: a date the look prints is data, marker or not, and is checked as before",
        "fence: not a date" in (HERE / "parts" / "explore" / "dates.py").read_text() and not text_problems("2025-05-01  # fence: not a date", x.set_aside(), "what the look printed") == [])
 

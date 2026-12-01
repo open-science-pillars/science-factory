@@ -873,6 +873,10 @@ def cmd_look(x: Exploration, a) -> None:
     if notebook and not (launcher == "uv run" and declares_marimo((x.d / script).read_text(errors="replace"))):
         raise Refused(f"`{script}` is a marimo notebook: it runs as a look with `uv run`, and its inline dependencies (the `# /// script` "
                       f"block) name marimo, such as \"{MARIMO}\", so that the interpreter the fence prepares has it")
+    if launcher == "{python}" and (x.d / script).is_file():
+        missing = sf.common.missing_under_tool_python(x.d / script)
+        if missing:
+            raise Refused("this look is not run: " + sf.common.tool_python_words(script, missing))
     at_script = argv.index(script, 1)
     problems, named, taken = [], [], {}
     for word in argv:

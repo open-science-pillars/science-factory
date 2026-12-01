@@ -17,7 +17,10 @@
 #   criterion        a pass or fail threshold on a rate the known-answer tests measure
 #
 # Placeholders, filled in by the tool wherever a command or the code list uses them.
-#   {python}   the Python the study tool itself runs under
+#   {python}   the Python the study tool itself runs under: the standard library and the tools' own packages
+#              (pyyaml, duckdb), nothing else. A script that needs numpy, pandas or any other package runs with
+#              `uv run` and names them in its `# /// script` block; the plan check refuses a `{python}` script
+#              that imports a package this Python lacks. The examples below use `uv run` for the method's scripts.
 #   {study}    this study directory
 #   {seed}     the study's seed: a number the tool draws once, at the first run of the known-answer tests,
 #              records, and gives to every run, so a re-run on the same code and plan gives the same rates
@@ -102,14 +105,14 @@ data:
 tests:
   # The two tests that run before the lock, as often as you like. Each needs `command` and `receipt`.
   known-answers:                  # synthetic data with the truth put in; its receipt carries the criteria (see rules)
-    command: ["{python}", "{study}/trend_cases.py", "--plan", "{study}/analysis-plan.yaml",
+    command: ["uv", "run", "{study}/trend_cases.py", "--plan", "{study}/analysis-plan.yaml",
               "--seed", "{seed}", "--out", "{study}/receipts/known-answers.json"]
     receipt: receipts/known-answers.json   # records the seed it was given as `seed`. Its Python files draw randomness only
                                   #   from a generator made from that seed; the plan check refuses a draw from the operating
                                   #   system's entropy, a generator with no seed, or an unseeded shared generator, unless the
                                   #   line says `# unseeded on purpose: <why>` (it changes no rate), which the lock lists
   working-data:                   # the same method on data already seen
-    command: ["{python}", "{study}/trend.py", "--inputs", "{study}/working/gauge_1990_2004.json",
+    command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/working/gauge_1990_2004.json",
               "--out", "{study}/receipts/working-data.json"]
     receipt: receipts/working-data.json   # this receipt must carry every field a rule reads, as a number
     # writes: [working/generated.json]   optional, on any test and any rehearsal: other files inside the study
@@ -122,7 +125,7 @@ tests:
   held-out:
     fetch: ["{python}", "{study}/fetch_series.py", "--start", "2005-01-01", "--end", "2024-12-31",
             "--out", "{study}/data/altimetry.json"]     # required: only the access gate runs this
-    command: ["{python}", "{study}/trend.py", "--inputs", "{study}/data/altimetry.json",
+    command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/data/altimetry.json",
               "--out", "{study}/receipts/held-out.json"]
     receipt: receipts/held-out.json   # this receipt must hold data.sha256, the checksum of the fetched file, every
                                       #   field a rule reads, and `refused: "why"` when the method declines to estimate
@@ -140,7 +143,7 @@ rehearsals:                       # optional: things the opening depends on, run
     steps:
       - ["{python}", "{study}/fetch_series.py", "--start", "1990-01-01", "--end", "2004-12-31",
          "--out", "{study}/rehearsal/gauge_again.json"]
-      - ["{python}", "{study}/trend.py", "--inputs", "{study}/rehearsal/gauge_again.json",
+      - ["uv", "run", "{study}/trend.py", "--inputs", "{study}/rehearsal/gauge_again.json",
          "--out", "{study}/receipts/rehearsal-opening-path.json"]
     receipt: receipts/rehearsal-opening-path.json   # optional; when given it must carry every field a rule reads
     writes: [rehearsal/gauge_again.json]            # what the rehearsal's own steps write, besides the receipt

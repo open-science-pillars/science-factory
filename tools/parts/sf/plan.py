@@ -374,6 +374,10 @@ def _check_plan(plan, study: Study | None) -> list:
                 if not study.word(script, plan).is_file():
                     p.append(f"`{where}`: its script `{script}` is not a file (the tool looked for {study.word(script, plan)}). "
                              "A command's script has to exist: it is what the lock binds")
+                elif launch(argv)[0] == "{python}":
+                    missing = common.missing_under_tool_python(study.word(script, plan))
+                    if missing:
+                        p.append(f"`{where}`: " + common.tool_python_words(script, missing))
     if study:
         for c in plan["code"]:
             try:

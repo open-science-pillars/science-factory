@@ -3934,3 +3934,22 @@ def _selftest_data_outside(tmp: Path, check) -> None:
 
 
 ROUND_D += (_selftest_data_outside,)
+
+
+def _selftest_python_packages(tmp: Path, check) -> None:
+    """Definition 0.47.0: `{python}` is the tool's own Python, with the tool's packages only. A plan whose `{python}` command runs a
+    script that imports a package it lacks is refused by the plan check, which says to run it with `uv run` and name the package."""
+    plan = json.loads(json.dumps(PLAN))
+    study = _fresh(tmp, "py-1", plan=plan)
+    (study.d / "toy.py").write_text("import json, sys\nimport numpy as np\ntry:\n    import scipy\nexcept ImportError:\n    scipy = None\n"
+                                    + (study.d / "toy.py").read_text())
+    said = " ".join(check_plan(study.plan(), study))
+    check("0.47 packages: a `{python}` command whose script imports a package the tool's Python lacks is refused at the plan check, naming "
+          "it and saying to use `uv run` with the package in the script's `# /// script` block",
+          "numpy" in said and "uv run" in said and "# /// script" in said and "scipy" not in said)
+    (study.d / "toy.py").write_text((study.d / "toy.py").read_text().replace("import numpy as np\n", ""))
+    check("0.47 packages: a script that imports only what the tool's Python has (yaml, json) passes, and an import guarded for its absence is not counted",
+          not any("uv run" in q and "imports" in q for q in check_plan(study.plan(), study)))
+
+
+ROUND_D += (_selftest_python_packages,)
