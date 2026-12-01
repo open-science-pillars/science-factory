@@ -102,7 +102,7 @@ ONLY = {  # a command and the one role that may call it
     "tools/explore.py start": "analysis", "tools/explore.py look": "analysis", "tools/explore.py lead": "analysis",
     "tools/explore.py correct": "analysis", "tools/explore.py end": "analysis",
     "tools/explore.py hand-over": "coordinating", "tools/sf.py open-held-out": "coordinating",
-    "tools/explore.py reviewer": "coordinating",  # the reviewer is named by the role that does none of the exploring
+    "tools/explore.py reviewer": "coordinating", "tools/explore.py ask-the-scientist": "coordinating",  # the reviewer is named by the role that does none of the exploring
     "tools/explore.py told-the-agent": "coordinating", "tools/knowledge.py told-the-agent": "coordinating",  # the person tells the agent that talks with them
 }
 NEVER_SEEN_BY_REVIEW = ("path:record/analysis/*", "path:record/*analysis*")  # the author's account: in its own folder, and as flat files in record/

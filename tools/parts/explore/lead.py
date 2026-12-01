@@ -244,6 +244,11 @@ def render_lead(lead: dict) -> str:
                   "against the looks.", ""]
         lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}"
                   + (f" (taking tidy {c['tidy']['point']} of REVIEW-{c['tidy']['review']:03d})" if c.get("tidy") else "") for c in lead["corrections"]] + [""]
+    if "told_the_agent" in lead:
+        lines += ["## What you told the agent", ""]
+        lines += [f"- *{t['question']}* {t['answer']}" for t in lead["told_the_agent"]] or [
+            "Nothing: no judgement call was put to the scientist before this version, because the lead names no choice that would change the answer."]
+        lines += [""]
     lines += ["## The order of looks and choices, from the log", "",
               (", then ".join(order["sequence"]) or "nothing yet") + ".", "",
               f"{order['choices_recorded_after_looks']} of {order['choices_in_all']} choices were written into the log after one or "
@@ -319,6 +324,13 @@ def cmd_lead(x: Exploration, a) -> None:
             raise Refused(f"{fig['file']} is not the picture {drawn[fig['file']][0]} drew; a figure in a lead is the file the look left")
     if given.get("figures"):
         given = {**given, "figures": [{**fig, "look": drawn[fig["file"]][0], "sha256": drawn[fig["file"]][1]} for fig in given["figures"]]}
+    unjudged = [c["choice"] for c in given["choices_that_would_change_it"] if c["choice"] not in choices_judged(ev)]
+    if unjudged:
+        raise Refused(f"the lead says {', '.join(unjudged)} would change the answer, and no judgement call on "
+                      + ("it" if len(unjudged) == 1 else "them") + " has been put to the scientist and answered. A method choice that "
+                      "decides the answer is the scientist's call: the coordinating agent puts it to them in plain words, with the options "
+                      "and the effect of each on the answer (`explore.py ask-the-scientist`), and records their answer in their words "
+                      "(`told-the-agent --about judgement-call`); then the lead is recorded, before its first review")
     version = count(ev, "lead.recorded") + 1
     reads = [e["data"] for e in ev if e["kind"] == "knowledge.read"]
     lead = {"kind": "lead", "status": LEAD_STATUS, "version": version, "exploration": start["data"]["id"],
@@ -331,7 +343,8 @@ def cmd_lead(x: Exploration, a) -> None:
             "order": order_of(ev),
             "knowledge_read": [{k: r.get(k) for k in ("path", "sha256", "status", "signed", "signed_by", "takes", "depth", "listed", "base", "base_commit")} for r in reads],
             "listed_not_read": listed_not_read(ev),
-            "set_aside": start["data"]["set_aside"], "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}"}
+            "set_aside": start["data"]["set_aside"], "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}",
+            "told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)]}
     sha = write_json(x.d / "lead.json", lead)
     md = render_lead(lead)
     (x.d / "lead.md").write_text(md)

@@ -217,6 +217,20 @@ def main() -> int:
              "no reviewer is named" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2)
              and "did part of this exploration" in tool("explore.py", "reviewer", *E, "--by", me, "--reviewer", reviewer, expect=2))
         tool("explore.py", "reviewer", *E, "--by", coordinator, "--reviewer", reviewer)
+        step("a lead whose choice would change the answer is refused until the scientist has been asked that judgement call",
+             "is the scientist's call" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2))
+        call = work / "judgement-call.yaml"
+        call.write_text(yaml.safe_dump({
+            "choices": ["CHOICE-001"], "question": "Should the readings flagged degraded be left out of the gain?",
+            "why_it_decides": f"with every reading the gain is {gain_all:.4f}, with degraded readings out it is {gain:.4f}",
+            "options": [{"option": "leave them out", "effect_on_the_answer": f"the gain is {gain:.4f}"},
+                        {"option": "keep every reading", "effect_on_the_answer": f"the gain is {gain_all:.4f}, further from one"}]}))
+        tool("explore.py", "ask-the-scientist", *E, "--by", coordinator, "--file", call)
+        tool("explore.py", "told-the-agent", *E, "--by", coordinator, "--about", "judgement-call", "--call", "CALL-001", "--told-by", "a scientist",
+             "--in-words", "Leave the degraded readings out; that flag means the sensor was fouled.", "--chose", "leave them out")
+        step("the coordinating agent puts the call in plain words, with what the fit note said the work needs, and records the answer in "
+             "the scientist's words", "degraded flag means at low stage" in (x / "judgement" / "CALL-001.md").read_text()
+             and json.loads(tool("explore.py", "status", *E, answer=True))["judgement_calls"][0]["answered"])
         bad = dict(lead, what_looks_true=lead["what_looks_true"].replace(f"{gain:.4f}", "1.2345"))
         lead_file.write_text(yaml.safe_dump(bad, sort_keys=False))
         step("a lead that quotes a number no look printed is refused", "1.2345" in tool("explore.py", "lead", *E, "--by", me, "--file", lead_file, expect=2))
@@ -228,6 +242,7 @@ def main() -> int:
         tool("explore.py", "lead", *E, "--by", me, "--file", lead_file)
         recorded = json.loads((x / "lead.json").read_text())
         step("the lead says it is exploring and is not a finding", "not a finding" in (x / "lead.md").read_text() and recorded["tried"]["looks"] == 3)
+        step("the lead shows what the scientist told the agent", "the sensor was fouled" in (x / "lead.md").read_text())
         step("the lead shows the figure and the order of looks and choices: the one choice was written down after three looks",
              "](figures/residual.svg)" in (x / "lead.md").read_text() and recorded["order"]["choices"]["CHOICE-001"]["after_looks"] == 3
              and "Written down after LOOK-003" in (x / "lead.md").read_text())

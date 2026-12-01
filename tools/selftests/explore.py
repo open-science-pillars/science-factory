@@ -165,6 +165,14 @@ def selftest() -> int:
             """A person's so what, typed (practice), on the lead as it stands."""
             return said(cmd_so_what, x_, A(**{"by": PERSON, "answer": answer, "read_lead": sf.sha_file(x_.d / "lead.json"), "local_practice": True, **kw}))
 
+        def judged(x_: Exploration, choice: str) -> None:
+            """The judgement call on a choice that would change the answer, put to the scientist and answered (definition 0.46.0)."""
+            cf_ = x_.d.parent / f"call-{x_.d.name}-{choice}.yaml"
+            cf_.write_text(yaml.safe_dump({**RC_CALL, "choices": [choice]}))
+            quiet(cmd_ask_the_scientist, x_, A(by="agent:tester-coordinating", file=str(cf_)))
+            quiet(cmd_told_the_agent, x_, A(by="agent:tester-coordinating", about="judgement-call", call=f"CALL-{count(x_.events(), 'judgement.asked'):03d}",
+                                            told_by=RC_PERSON, in_words="drop the degraded passes, they are noise"))
+
         def end_rounds(x_: Exploration) -> None:
             """The scientist ends the review rounds, told to the agent (definition 0.46.0), so that the so what is asked on a lead
             whose last review found holes."""
@@ -635,6 +643,7 @@ def selftest() -> int:
         ok("a choice without an alternative is refused", "alternative" in said(cmd_choice, y, A(choice="pair within 15 minutes", alternative=[], rests_on="x")))
         quiet(cmd_choice, y, A(choice="pair within 15 minutes", alternative=["60 minutes", "nearest reading"], rests_on="the gauge reports every 15 minutes", look="LOOK-001"))
         quiet(cmd_choice, y, A(choice="drop passes flagged degraded", alternative=["keep all"], rests_on="one degraded pass at low stage", look="LOOK-001"))
+        judged(y, "CHOICE-002")
         ok("a choice is logged with its alternatives and what it rests on",
            last(y.events(), "choice.recorded")["data"]["alternatives"] == ["keep all"])
         quiet(cmd_note, y, A(kind="missing", about="the A product", text="the flag is not described", evidence="receipts/LOOK-001.json"))
@@ -943,6 +952,7 @@ def selftest() -> int:
            and "review/ folder" in said(cmd_recheck, w, A(look="LOOK-001", variant="looks/variant.py")) and len(w.events()) == n_before)
         ok("a look says how many comparisons it held", e["data"]["comparisons_declared"] == 9)
         quiet(cmd_choice, w, A(choice="keep every row", alternative=["drop the first"], rests_on="LOOK-001", look="LOOK-001"))
+        judged(w, "CHOICE-002")
         ok("a choice is logged with the looks that had run when it was written down",
            last(w.events(), "choice.recorded")["data"]["after_looks"] == 1 and last(w.events(), "choice.recorded")["data"]["after"] == "LOOK-001")
         quiet(cmd_note, w, A(kind="missing", about="the A product", text="no page says what the flag values mean", evidence=None))
@@ -2139,6 +2149,9 @@ def _rc_fixture(tmp: Path, name: str, quiet):
     quiet(cmd_reviewer, x, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
     quiet(cmd_known, x, A(bundle=[str(wiki)], question=None))
     quiet(cmd_read, x, A(concept=str(page), takes="score changes, not levels"))
+    fit = tmp / f"fit-{name}.yaml"
+    fit.write_text(yaml.safe_dump(RC_FIT))
+    quiet(cmd_fit, x, A(by="agent:tester-coordinating", file=str(fit)))
     (x.d / "looks" / "rate.py").write_text("print('rate 0.25 low -0.14 high 0.64 level 0.95 rows 12 of 42 lag 0.46')\n")
     quiet(cmd_look, x, A(argv=["--", "{python}", "looks/rate.py"], why="how fast A rises", by="agent:tester-analysis"))
     quiet(cmd_choice, x, A(choice="errors as lag-one", alternative=["independent errors", "block bootstrap"], rests_on="monthly data", look="LOOK-001"))
@@ -2252,8 +2265,79 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
        or "never numbers" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", tidy="REVIEW-001:1")))
 
 
+RC_FIT = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "judgement", "person_must_supply": "the rate that matters",
+          "verdict": "fit-with-a-person-steering", "why": "the rate is a number, and its interval rests on a model of the errors",
+          "taste_needed": "judgement about how the errors of A hang together from month to month"}
+RC_CALL = {"choices": ["CHOICE-001"], "question": "Which model of the month-to-month errors of A should the interval rest on?",
+           "why_it_decides": "the interval includes zero under one model and excludes it under another",
+           "options": [{"option": "errors as lag-one", "effect_on_the_answer": "the interval runs from -0.14 to 0.64"},
+                       {"option": "independent errors", "effect_on_the_answer": "the interval is narrower and may exclude zero"}]}
+
+
 def _rc_ready(x, quiet) -> None:
-    """What a lead needs before it is recorded from definition 0.46.0 on, beyond the fixture: nothing yet (later checks add to it)."""
+    """What a lead needs before it is recorded from definition 0.46.0 on, beyond the fixture: the judgement call on the choice that
+    would change it, put to the scientist and answered."""
+    f = x.d.parent / f"call-{x.d.name}.yaml"
+    f.write_text(yaml.safe_dump(RC_CALL))
+    quiet(cmd_ask_the_scientist, x, A(by="agent:tester-coordinating", file=str(f)))
+    quiet(cmd_told_the_agent, x, A(by="agent:tester-coordinating", about="judgement-call", call="CALL-001", told_by=RC_PERSON,
+                                   in_words="use lag-one errors, months are not independent", chose="errors as lag-one"))
 
 
-ROUND_C = (_selftest_reviews_by_consequence,)
+def _selftest_judgement_calls(tmp: Path, ok) -> None:
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-JC", quiet)
+    ok("0.46 judgement calls: a lead whose choice would change the answer is refused until that call is put to the scientist and answered",
+       "is the scientist's call" in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))) and not count(x.events(), "lead.recorded"))
+    cf = tmp / "call.yaml"
+    cf.write_text(yaml.safe_dump(RC_CALL))
+    ok("0.46 judgement calls: the agent that did the exploring does not put the call",
+       "did part of this exploration" in said(cmd_ask_the_scientist, x, A(by="agent:tester-analysis", file=str(cf))))
+    cf.write_text(yaml.safe_dump({**RC_CALL, "options": RC_CALL["options"][:1]}))
+    ok("0.46 judgement calls: a call gives two or more options, each with its effect on the answer",
+       "effect_on_the_answer" in said(cmd_ask_the_scientist, x, A(by="agent:tester-coordinating", file=str(cf))))
+    cf.write_text(yaml.safe_dump({**RC_CALL, "choices": ["CHOICE-009"]}))
+    ok("0.46 judgement calls: a call is about recorded choices", "not in the log" in said(cmd_ask_the_scientist, x, A(by="agent:tester-coordinating", file=str(cf))))
+    cf.write_text(yaml.safe_dump(RC_CALL))
+    quiet(cmd_ask_the_scientist, x, A(by="agent:tester-coordinating", file=str(cf)))
+    page = (x.d / "judgement" / "CALL-001.md").read_text()
+    ok("0.46 judgement calls: the first call is written in plain words with its options and their effect, and carries what the fit note said "
+       "the work needs from a person", "how the errors of A hang together" in page and "the interval runs from -0.14 to 0.64" in page
+       and "never chooses for you" in page)
+    ok("0.46 judgement calls: asked and not answered, the lead is still refused",
+       "is the scientist's call" in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))))
+    ok("0.46 judgement calls: the answer is the scientist's word, recorded by an agent", "agent:" in said(
+        cmd_told_the_agent, x, A(by="human:throwaway-placeholder", about="judgement-call", call="CALL-001", told_by=RC_PERSON, in_words="use lag one errors")))
+    quiet(cmd_told_the_agent, x, A(by="agent:tester-coordinating", about="judgement-call", call="CALL-001", told_by=RC_PERSON,
+                                   in_words="use lag-one errors, months are not independent", chose="errors as lag-one"))
+    ok("0.46 judgement calls: a call is answered once", "answered already" in said(
+        cmd_told_the_agent, x, A(by="agent:tester-coordinating", about="judgement-call", call="CALL-001", told_by=RC_PERSON, in_words="no, use independent errors")))
+    ok("0.46 judgement calls: status lists the call and that it is answered",
+       stage_of(x)["judgement_calls"] == [{"call": "CALL-001", "choices": ["CHOICE-001"], "answered": True, "question": RC_CALL["question"]}])
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    md = (x.d / "lead.md").read_text()
+    ok("0.46 judgement calls: the lead is recorded once answered, before its first review, and shows the call under What you told the agent",
+       "## What you told the agent" in md and "Which model of the month-to-month errors" in md and "months are not independent" in md
+       and not count(x.events(), "review.verdict"))
+    quiet(cmd_review, x, A(by="agent:tester-review", verdict="no-holes-found", file=_rc_review(tmp, "none", "nohole.md"), read_lead=sf.sha_file(x.d / "lead.json")))
+    quiet(cmd_so_what, x, A(by="human:throwaway-placeholder", answer="worth-confirming", read_lead=sf.sha_file(x.d / "lead.json"), local_practice=True))
+    quiet(cmd_end, x, A(by="agent:tester-analysis", outcome="lead", summary="A rises; worth a test"))
+    quiet(cmd_hand_over, x, A(by="agent:tester-coordinating", study_id="STUDY-JC", local_practice=True))
+    handed = (x.d / "hand-over" / "request.md").read_text()
+    stub = yaml.safe_load((x.d / "hand-over" / "analysis-plan.stub.yaml").read_text())
+    ok("0.46 judgement calls: the hand-over's request and the plan stub show what the scientist told the agent",
+       "## What you told the agent" in handed and "months are not independent" in handed
+       and "months are not independent" in str(stub.get("what_you_told_the_agent")))
+    ok("0.46 judgement calls: the log checks out", check_log(x) == [])
+
+
+ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls)

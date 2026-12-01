@@ -625,8 +625,15 @@ def from_the_request(study: Study, ev: list) -> dict:
     except OSError:
         text = ""
     pick = lambda label: next((ln.split("**", 2)[2].strip() for ln in text.splitlines() if ln.startswith(f"**{label}.**")), None)  # noqa: E731
+    told, inside = [], False
+    for ln in text.splitlines():  # what the scientist told the agent during the exploration, as the hand-over wrote it
+        if ln.startswith("## "):
+            inside = ln.strip() == f"## {common.TOLD}"
+        elif inside and ln.startswith("- *") and "* " in ln[3:]:
+            q, _, ans = ln[3:].partition("* ")
+            told.append((f"In the exploration: {q}", ans.strip()))
     return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the lead"), "so_what": pick("The so what"),
-            "fit": pick("The fit note"), "text": text}
+            "fit": pick("The fit note"), "text": text, "told": told}
 
 
 def conds_text(conds: list) -> str:
@@ -1128,7 +1135,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
         wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
-        asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
+        asked=list(asked) + came["told"], figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
         verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
                  "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),
         tried=(f"{len(runs)} runs of the plan's tests and rehearsals, {sum(1 for e in runs if e['data']['exit'] != 0)} of them failed. "

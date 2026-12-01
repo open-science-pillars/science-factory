@@ -340,7 +340,7 @@ NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.name
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
 KEPT_FILES = ("exploration-log.jsonl", "set-aside.json", "request.md", "lead.json", "lead.md", "curation-list.json", "contribution.md", "contribution.json")
-KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request")  # where a look leaves nothing
+KEPT_PLACES = ("receipts", "verdicts", "notes", "leads", "hand-over", "review", "outside", "so-what", "so-what-request", "judgement")  # where a look leaves nothing
 PLACES_OF_THE_LAUNCHER = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR", "UV_PYTHON_BIN_DIR",
                           "UV_CONFIG_FILE", "UV_PYTHON", "UV_INSTALL_DIR")  # variables whose whole purpose is to name a path
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/opt", "/nix", "/proc", "/sys",
@@ -1335,6 +1335,9 @@ def cmd_hand_over(x: Exploration, a) -> None:
                                                              sf.PRACTICE: " (handed over in practice: the so what was typed)"}.get(
             standing, " (a so what an older log holds, read as the steer it was)")) + ".", "",
         f"**The fit note.** {' '.join(sf.fit_in_words(last(ev, 'fit.noted'))[:2])}", "",
+        "## What you told the agent", "",
+        *([f"- *{q}* {t}" for q, t in told_in_words(ev)] or ["Nothing besides the so what: no judgement call was put to the scientist, and the "
+                                                             "review rounds were not ended by them."]), "",
         f"Lead checksum (lead.json): {sf.sha_file(x.d / 'lead.json')}. Exploration log fingerprint: {ev[-1]['seq']}:{ev[-1]['hash']}.", ""])
     (out / "request.md").write_text(request)
     held = {"pair": sa["subject"], "why_this_window": sa.get("why")}
@@ -1357,7 +1360,8 @@ def cmd_hand_over(x: Exploration, a) -> None:
                           + ": already seen, never held out.", "held_out": held},
                  "from_the_lead": {k: v for k, v in stub.items() if k not in ("question", "quantity_estimated")},
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
-                 "pitfalls_to_make_hard_cases": lead["pitfalls"]}
+                 "pitfalls_to_make_hard_cases": lead["pitfalls"],
+                 "what_you_told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)]}
     (out / "analysis-plan.stub.yaml").write_text(
         f"# Exploring: a stub from {start['data']['id']}, not an analysis plan. The study tool will not read this file.\n"
         "# The analysis agent writes analysis-plan.yaml from factory/templates/analysis-plan.yaml at the plan stage and takes\n"
@@ -1600,6 +1604,9 @@ def stage_of(x: Exploration) -> dict:
     if given:
         counts["so_whats"] = [{"seq": e["seq"], "answer": e["data"]["answer"], "by": e["actor"], "of_lead_version": e["data"]["of_lead_version"],
                                "standing": so_what_standing(ev, e)} for e in given]
+    if count(ev, "judgement.asked"):
+        counts["judgement_calls"] = [{"call": j["asked"]["data"]["id"], "choices": j["asked"]["data"]["choices"],
+                                      "answered": bool(j["answered"]), "question": j["asked"]["data"]["question"]} for j in judgement_calls(ev)]
     counts["looks_by_fence"] = fence_counts(ev)
     counts["working_data_declared"] = (start["set_aside"].get("working") or {}).get("places") or []
     counts["fit"] = " ".join(sf.fit_in_words(last(ev, "fit.noted"))[:2])
@@ -1655,6 +1662,11 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
             p.append(f"{d['id']} is missing or was changed (the log keeps its words)")
         elif e["kind"] == "so-what.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
             p.append(f"the so-what question {d['file']} is missing or was changed")
+        elif e["kind"] == "judgement.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
+            p.append(f"the judgement call {d['file']} is missing or was changed")
+        elif e["kind"] == "lead.corrected" and d.get("tidy") and not any(
+                r["kind"] == "review.verdict" and r["data"]["n"] == d["tidy"]["review"] and r["seq"] < e["seq"] for r in ev):
+            p.append(f"correction {d['n']} says it takes a tidy of REVIEW-{d['tidy']['review']:03d}, which the log does not hold before it")
     for e in ev:
         if e["kind"] == "look.run":
             for fig in e["data"].get("figures") or []:
@@ -1939,6 +1951,7 @@ def build_parser() -> argparse.ArgumentParser:
             "note": "something missing or wrong, with evidence", "lead": "what looks true, with its numbers checked against the looks",
             "correct": "a one-phrase correction of a lead's wording", "reviewer": "the coordinating agent names the reviewer, before any lead",
             "review": "the named reviewer's verdict on the lead it read", "ask-so-what": "the question to a person about a reviewed lead",
+            "ask-the-scientist": "a judgement call that decides the answer, put to the scientist with its options",
             "told-the-agent": "what the person told the agent, in their words: the so what, the end of the review rounds, a judgement call", "so-what": "the person's so what, typed (practice)",
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
@@ -1948,7 +1961,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
         ("For agents:", ["start", "fit", "known", "read", "look", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+                         "ask-so-what", "ask-the-scientist", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
                          "check-log", "fingerprint", "contribution"]),
         ("For people (an agent may not):", ["so-what --local-practice"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -2041,6 +2054,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                      "review rounds; the lead goes to the so what with the last review's open points), "
                                                      "or judgement-call (their answer to a question put with ask-the-scientist)"}),
         (["--answer"], {"default": None, "help": "for the so what: " + ", ".join(SO_WHAT)}),
+        (["--call"], {"default": None, "help": "for judgement-call: the call answered, such as CALL-001"}),
+        (["--chose"], {"default": None, "help": "for judgement-call: the option the person chose, in their words (optional)"}),
         (["--told-by"], {"required": True, "dest": "told_by", "help": "the person's name or login in words, as they gave it; checked by nothing"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),
         (["--direction"], {"default": None, "help": "for try-instead: the direction, in the person's words"}),
@@ -2048,6 +2063,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--expertise"], {"default": None, "help": "for needs-an-expert: the kind of expertise wanted"}),
         (["--read-lead"], {"default": None, "dest": "read_lead", "help": "for the so what and end-reviews: the sha256 of the lead.json the "
                                                                          "person read; `status` prints it"}), factory)
+    add("ask-the-scientist", cmd_ask_the_scientist, by, (["--file"], {"required": True, "help": "the judgement call (YAML): " + ", ".join(CALL_KEYS)}))
     add("end", cmd_end, by, (["--outcome"], {"required": True, "help": ", ".join(OUTCOMES)}), (["--summary"], {"required": True}),
         (["--file"], {"default": None}))
     add("hand-over", cmd_hand_over, by, (["--study-id"], {"required": True, "dest": "study_id"}),

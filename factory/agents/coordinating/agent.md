@@ -10,6 +10,7 @@ may_call:
   - "tools/explore.py fingerprint"
   - "tools/explore.py reviewer"
   - "tools/explore.py ask-so-what"
+  - "tools/explore.py ask-the-scientist"
   - "tools/explore.py told-the-agent"
   - "tools/explore.py fit"
   - "tools/explore.py hand-over"
@@ -50,6 +51,7 @@ writes:
   - "stac/collection.json"
   - "stac/items.ndjson"
   - "so-what-question.yaml"
+  - "judgement-call.yaml"
   - "record/coordinating/*.md"
 hands_on:
   - {what: "the request, the work folder, the wiki (the knowledge base) and the name to act under", to: analysis}
@@ -87,6 +89,8 @@ At intake you write by hand the request in the scientist's words (`request.md`),
 Give each role only what its file lists under `reads`: the review agent the work, never the analysis agent's account of it; the analysis agent the request by itself. A page that already answers the question (an example's page, an earlier exploration of the same request) is not knowledge and not part of a hand-over: an analysis agent that reads one before looking is no longer blind to it.
 
 Each role keeps its account in its own place (`record/analysis/`, `record/review/`, `record/curating/`; yours is `record/coordinating/`). The launcher keeps a role's task and answer there (`factory/harnesses/claude-code/run_role.py --record <work>/record/<role>/<NN>`) and refuses any other place. The review agent must never see `record/analysis/` or any file in `record/` with `analysis` in its name: name none in a review task (the launcher refuses one), and if a review agent says it saw the author's account, stop it and start a fresh one.
+
+**Judgement calls go to the scientist, early.** When a method choice decides the answer (a choice the analysis agent says would change the lead, the model of the errors, which readings to trust), put it to the scientist yourself, in plain words, before the first review: what the choice is, why it decides the answer, and each option with what it does to the answer. Write it as `judgement-call.yaml` (keys `choices`, the recorded choices it is about; `question`; `why_it_decides`; `options`, each `{option, effect_on_the_answer}`) and record it: `uv run tools/explore.py ask-the-scientist --exploration <x> --by <your name> --model <your model> --file judgement-call.yaml`. The first call carries what the fit note said the work needs from a person, so start from that. Record their answer as they said it: `uv run tools/explore.py told-the-agent --exploration <x> --by <your name> --model <your model> --about judgement-call --call CALL-00N --told-by "<their name>" --in-words "<what they said>"`. The tool refuses a lead that lists a choice that would change it until that call is answered, and the lead and the plan show the answer under "What you told the agent". Never choose for them; if they say "you choose", record that in their words.
 
 ## While the work runs
 
