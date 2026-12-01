@@ -270,7 +270,12 @@ def run_argv(study: Study, plan: dict, argv: list, passes=(), network: bool = Fa
         except fence.Cannot as why:
             print(f"this command was not run: {why}", file=sys.stderr)
             return 127
-        words = [study.expand(t, plan, study_dir=work) for t in argv[at:]]
+        seed = study_seed(study.events()) if any("{seed}" in str(w) for w in argv) else None
+        if seed is None and any("{seed}" in str(w) for w in argv):
+            print("this command was not run: it passes `{seed}`, and the study has no seed yet. The tool draws it at the first run "
+                  "of the known-answer tests; run them first", file=sys.stderr)
+            return 127
+        words = [study.expand(t, plan, study_dir=work, seed=seed) for t in argv[at:]]
         bound, listed, why_not = step_reach(study, plan)
         if why_not:
             print("this command was not run: " + "; ".join(why_not[:3]), file=sys.stderr)
@@ -445,6 +450,11 @@ def cmd_test(study: Study, a) -> None:
         raise Refused(f"the plan passes {', '.join(not_set(spec))} to this test (`passes_environment`) and it is not set in "
                       "the environment; set it and run again. Nothing was run")
     passes = spec.get("passes_environment") or ()
+    seed = study_seed(study.events())
+    if a.what == "known-answers" and seed is None:  # drawn once, before the first run, and never again for this study
+        seed = secrets.randbelow(9 * 10 ** 9) + 10 ** 9  # ten digits: never read as a date by the fence
+        study.append(a.by, "seed.drawn", {"seed": seed, "how": "drawn by the study tool from the operating system's entropy, once, "
+                                          "at the first run of the known-answer tests; every later run is given the same seed"})
     rp = clear_outputs(study, spec)  # a pass is a receipt this run wrote, never one left behind
     mark = len(RUNS)
     code, problem, identity = run_step(study, plan, [spec["command"]], passes)
@@ -453,14 +463,59 @@ def cmd_test(study: Study, a) -> None:
     drawn, undrawn = figures_drawn(study, spec)
     if code == 0 and undrawn:
         code, problem = 94, "the plan declares figures this test did not draw: " + ", ".join(undrawn)
+    rates = None
+    if a.what == "known-answers" and code == 0:
+        code, problem, rates = same_rates_again(study, plan, spec, rp, seed, identity)
     study.append(a.by, "test.run", {"test": a.what, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
                                     "code": identity, "receipt_sha": sha_file(rp), "problem": problem,
                                     "env": env_stamp(study, plan), "env_names": given_names(passes),
-                                    "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark)})
+                                    "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark),
+                                    **({"seed": seed, "rates": rates} if a.what == "known-answers" else {})})
     name = TEST_NAMES.get(a.what, a.what)
     print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
     if code != 0:
         raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
+
+
+def study_seed(ev: list) -> int | None:
+    """The study's seed: drawn once, at the first run of its known-answer tests (`seed.drawn`), or None before that."""
+    e = next((e for e in ev if e["kind"] == "seed.drawn"), None)
+    return e["data"]["seed"] if e else None
+
+
+def rates_of(plan: dict, known: dict) -> dict:
+    """What the known-answer tests measured for each rule, at its evidence path, without the rule they echo."""
+    out = {}
+    for r in plan.get("rules") or []:
+        with contextlib.suppress(KeyError, TypeError):
+            block = dig(known, r["power_evidence"]["path"])
+            out[r["id"]] = {k: v for k, v in block.items() if k != "tested_rule"} if isinstance(block, dict) else block
+    return out
+
+
+def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, identity: dict) -> tuple:
+    """(exit, problem, rates) for a known-answer run that exited 0: its receipt records the seed it was given, when its command
+    passes `{seed}`, and its rates are those of an earlier passing run on the same plan, code and seed, when there was one."""
+    try:
+        known = json.loads(rp.read_text())
+    except (OSError, ValueError):
+        return 95, "the known-answers receipt is not JSON", None
+    if any("{seed}" in str(w) for w in spec["command"]) and str((known if isinstance(known, dict) else {}).get("seed")) != str(seed):
+        return 92, (f"the receipt does not record the seed it was given ({seed}) as `seed`: a receipt records its seed, so that anyone "
+                    "can run the simulation again and get the same rates"), None
+    rates = rates_of(plan, known if isinstance(known, dict) else {})
+    psha = study.plan_sha()
+    for e in reversed(study.events()):
+        d = e["data"]
+        if (e["kind"] == "test.run" and d.get("test") == "known-answers" and d.get("exit") == 0 and d.get("seed") == seed
+                and d.get("plan_sha") == psha and d.get("code") == identity and d.get("rates") is not None):
+            if d["rates"] != rates:
+                return 93, (f"the same code, plan and seed gave other rates than the run at log event {e['seq']} (then "
+                            f"{json.dumps(d['rates'], sort_keys=True)[:300]}; now {json.dumps(rates, sort_keys=True)[:300]}): the tests draw "
+                            "randomness that the seed does not fix. Find it (the plan check names what it can read) and draw from the "
+                            "seed"), rates
+            break
+    return 0, None, rates
 
 
 def rule_fields(plan: dict) -> list:

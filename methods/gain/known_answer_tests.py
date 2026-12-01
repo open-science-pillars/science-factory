@@ -104,7 +104,7 @@ from pathlib import Path
 
 # Whatever sits in a __pycache__ folder beside the files loaded below is never read in their place: Python is
 # pointed at a cache folder that does not exist. (Run by the study tool, it already is.)
-sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "sf-no-bytecode-" + secrets.token_hex(16))
+sys.pycache_prefix = os.path.join(tempfile.gettempdir(), "sf-no-bytecode-" + secrets.token_hex(16))  # unseeded on purpose: a folder name, never a rate
 HERE = Path(__file__).resolve().parent
 
 
@@ -217,7 +217,7 @@ def deal(configs: list, jobs: int = 1) -> list:
     job that runs at once. The shuffle decides only which process works on which case: results are put back
     by configuration and case number, so the numbers do not depend on it."""
     cards = [(i, w) for i, (_, _, n) in enumerate(configs) for w in range(n)]
-    random.SystemRandom().shuffle(cards)
+    random.SystemRandom().shuffle(cards)  # unseeded on purpose: which process works on which case, never a rate
     size = min(BATCH, max(50, -(-len(cards) // (4 * max(jobs, 1)))))
     return [cards[k:k + size] for k in range(0, len(cards), size)]
 
@@ -233,7 +233,7 @@ def method_batch(job: tuple) -> list:
     sampling = _SAMPLING.get(sampling_path)
     with tempfile.TemporaryDirectory(prefix="known-answer-cases-") as tmp:
         tmp = Path(tmp)
-        given, back, work = tmp / f"{secrets.token_hex(8)}.jsonl", tmp / f"{secrets.token_hex(8)}.jsonl", tmp / "work"
+        given, back, work = tmp / f"{secrets.token_hex(8)}.jsonl", tmp / f"{secrets.token_hex(8)}.jsonl", tmp / "work"  # unseeded on purpose: file names, never a rate
         work.mkdir()
         with given.open("w") as f:
             for index, w in cards:

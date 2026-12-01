@@ -19,6 +19,8 @@
 # Placeholders, filled in by the tool wherever a command or the code list uses them.
 #   {python}   the Python the study tool itself runs under
 #   {study}    this study directory
+#   {seed}     the study's seed: a number the tool draws once, at the first run of the known-answer tests,
+#              records, and gives to every run, so a re-run on the same code and plan gives the same rates
 #   {name}     a folder you name under `roots`
 # A relative path in a command or in `code` is read from the study directory, wherever the tool is called
 # from.
@@ -87,8 +89,11 @@ tests:
   # The two tests that run before the lock, as often as you like. Each needs `command` and `receipt`.
   known-answers:                  # synthetic data with the truth put in; its receipt carries the criteria (see rules)
     command: ["{python}", "{study}/trend_cases.py", "--plan", "{study}/analysis-plan.yaml",
-              "--out", "{study}/receipts/known-answers.json"]
-    receipt: receipts/known-answers.json
+              "--seed", "{seed}", "--out", "{study}/receipts/known-answers.json"]
+    receipt: receipts/known-answers.json   # records the seed it was given as `seed`. Its Python files draw randomness only
+                                  #   from a generator made from that seed; the plan check refuses a draw from the operating
+                                  #   system's entropy, a generator with no seed, or an unseeded shared generator, unless the
+                                  #   line says `# unseeded on purpose: <why>` (it changes no rate), which the lock lists
   working-data:                   # the same method on data already seen
     command: ["{python}", "{study}/trend.py", "--inputs", "{study}/working/gauge_1990_2004.json",
               "--out", "{study}/receipts/working-data.json"]

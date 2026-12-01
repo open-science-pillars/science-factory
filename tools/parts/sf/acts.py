@@ -860,6 +860,15 @@ def lock_evidence(study: Study, a) -> dict:
     say("decision rules, each criterion with the rate the known-answer tests measured beside it:")
     for line in shown:
         say(line)
+    drew = next((e for e in ev if e["kind"] == "seed.drawn"), None)
+    if any("{seed}" in str(w) for w in plan["tests"]["known-answers"]["command"]):
+        say(f"the known-answer tests ran with seed {drew['data']['seed']}, drawn by the tool once, at their first run (log event {drew['seq']}), "
+            "and given to every run; a re-run on the same code, plan and seed gives the same rates, or the run fails")
+    else:
+        say("the known-answer tests' command passes no seed: the plan check found no randomness in their Python files, and a re-run "
+            "on the same code and plan gives the same rates, or the run fails")
+    for word, line, why in unseeded_on_purpose(study, plan):
+        say(f"  {word}, line {line}, draws randomness without the seed, on purpose: {why}")
     say("openings allowed: " + ", ".join(f"{t} {study.allowed(plan, t)}" for t in HELD_OUT_TESTS if t in plan["tests"]))
     history = held_out_history(study, ev, plan)
     fresh = fresh_data_of(study, plan)

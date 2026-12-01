@@ -157,15 +157,17 @@ class Study:
     def plan_sha(self) -> str:
         return sha_file(self.plan_path)
 
-    def expand(self, token, plan: dict, study_dir: Path | None = None) -> str:
+    def expand(self, token, plan: dict, study_dir: Path | None = None, seed: int | None = None) -> str:
         """A word of a command with its roots filled in. `study_dir` stands in for the study when the command runs
-        in a scratch copy of it; a plan's other roots are always the real folders, which a command only reads."""
+        in a scratch copy of it; a plan's other roots are always the real folders, which a command only reads. `{seed}`
+        is the study's seed (study_seed) when a command is run, and stays as written everywhere else."""
         roots = plan.get("roots") if isinstance(plan.get("roots"), dict) else {}
         roots = {str(k): str((self.d / str(v)).resolve()) for k, v in roots.items()}
         try:
-            return str(token).format(study=str(study_dir or self.d), python=sys.executable, **roots)
+            return str(token).format(study=str(study_dir or self.d), python=sys.executable,
+                                     seed="{seed}" if seed is None else str(seed), **roots)
         except (KeyError, IndexError, ValueError):
-            known = ", ".join("{" + k + "}" for k in ["study", "python", *roots])
+            known = ", ".join("{" + k + "}" for k in ["study", "python", "seed", *roots])
             raise Refused(f"`{token}` names a root the analysis plan does not define (it can use {known})")
 
     def word(self, token, plan: dict) -> Path:
@@ -282,8 +284,8 @@ class Study:
             for word in argv:
                 word = str(word)
                 for tok in ([word] + ([word.split("=", 1)[1]] if word.startswith("-") and "=" in word else [])):
-                    if tok in tokens or tok == "{python}" or not tok:
-                        continue
+                    if tok in tokens or tok == "{python}" or "{seed}" in tok or not tok:
+                        continue  # the seed is a number the tool gives, never a file
                     f = self.word(tok, plan)
                     if f.resolve() in outputs:
                         continue

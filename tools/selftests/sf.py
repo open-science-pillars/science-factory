@@ -644,6 +644,107 @@ def _selftest_fit(tmp: Path, check) -> None:
           and "No fit note was written at intake" in (study2.d / "lock-request" / "EVIDENCE.md").read_text())
 
 
+SEEDED = """import json, random, sys
+from pathlib import Path
+import yaml
+args = sys.argv[1:]
+out = args[args.index("--out") + 1]
+seed = int(args[args.index("--seed") + 1]) if "--seed" in args else 0
+rng = random.Random(seed)
+here = Path(__file__).resolve().parent
+plan = yaml.safe_load((here / "analysis-plan.yaml").read_text())
+rule = plan["rules"][0]
+DRAW
+block = {"power_to_refute_when_false": round(0.85 + 0.1 * rng.random(), 6), "false_confirm_when_false": 0.0,
+         "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04, "coverage_when_true": 0.93,
+         "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
+receipt = {"rules": {"r": block}}
+if "--no-echo" not in args:
+    receipt["seed"] = seed
+json.dump(receipt, open(out, "w"))
+"""
+
+
+def _seeded_plan(command_tail=("--seed", "{seed}")) -> dict:
+    plan = copy_of(PLAN)
+    plan["code"] = ["{study}/toy.py", "{study}/ka.py"]
+    plan["tests"]["known-answers"]["command"] = ["{python}", "{study}/ka.py", "--out", "{study}/receipts/known-answers.json", *command_tail]
+    return plan
+
+
+def _seeded(tmp: Path, name: str, draw: str = "", command_tail=("--seed", "{seed}"), plan: dict | None = None) -> Study:
+    study = _fresh(tmp, name, plan=plan or _seeded_plan(command_tail))
+    (study.d / "ka.py").write_text(SEEDED.replace("DRAW", draw))
+    return study
+
+
+def _selftest_seeds(tmp: Path, check) -> None:
+    """Seeded simulations (definition 0.45.0): the tool draws one seed for a study at the first run of its known-answer tests,
+    records it, and gives it to every run as `{seed}`; a run whose receipt does not record it fails, a re-run on the same code,
+    plan and seed must give the same rates, and the plan check refuses a test file that draws randomness without the seed."""
+    def refusal_of(study: Study) -> str:
+        return "; ".join(check_plan(study.plan(), study))
+
+    no_seed = _seeded(tmp, "seed-not-passed", command_tail=())
+    check("the plan check refuses known-answer tests whose file draws randomness when the command does not pass the tool's seed `{seed}`",
+          "{seed}" in refusal_of(no_seed) and "ka.py" in refusal_of(no_seed))
+    glob = _seeded(tmp, "seed-global", draw="noise = random.random()")
+    check("the plan check refuses a test file that draws from Python's shared generator without seeding it, naming the file and the line",
+          "ka.py, line 11" in refusal_of(glob) and "random.random" in refusal_of(glob))
+    entropy = _seeded(tmp, "seed-entropy", draw="noise = random.SystemRandom().random()")
+    check("the plan check refuses a test file that draws from the operating system's entropy",
+          "ka.py, line 11" in refusal_of(entropy) and "operating system" in refusal_of(entropy))
+    unseeded = _seeded(tmp, "seed-unseeded", draw="rng = random.Random()")
+    check("the plan check refuses a generator made with no seed", "ka.py, line 11" in refusal_of(unseeded))
+    marked = _seeded(tmp, "seed-marked", draw="order = random.SystemRandom().random()  # unseeded on purpose: it orders the work and no rate")
+    check("a line marked `# unseeded on purpose:` with its reason is taken by the plan check", refusal_of(marked) == "")
+    study = _seeded(tmp, "seed-happy")
+    check("a test file that draws only from a generator made from the seed it is given passes the plan check", refusal_of(study) == "")
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    drawn = study.last("seed.drawn")
+    first = study.last("test.run", test="known-answers")
+    receipt = json.loads(study.path("receipts/known-answers.json").read_text())
+    check("the first run of the known-answer tests draws a seed, records it before the run, gives it to the command and records it "
+          "with the run, and the receipt records it too",
+          drawn is not None and drawn["seq"] < first["seq"] and isinstance(drawn["data"]["seed"], int)
+          and first["data"]["seed"] == drawn["data"]["seed"] == receipt["seed"] and first["data"]["exit"] == 0)
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    again = json.loads(study.path("receipts/known-answers.json").read_text())
+    check("a re-run with the same code and plan is given the same seed and gives the same rates",
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"]
+          and again == receipt and study.last("test.run", test="known-answers")["data"]["exit"] == 0)
+    plan = study.plan()
+    plan["limitations"] = ["toy", "a second limitation"]
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    check("a changed plan keeps the seed: it is drawn once for the study and never again",
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"])
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    check("the lock request says the seed, drawn by the tool once, and that a re-run on the same code and plan gives the same rates",
+          f"seed {drawn['data']['seed']}" in asked and "same rates" in asked)
+    quiet = _seeded(tmp, "seed-no-echo", command_tail=("--seed", "{seed}", "--no-echo"))
+    check("a run whose receipt does not record the seed it was given fails",
+          _refuses(cmd_test, quiet, A(what="known-answers", by="agent:analysis"))
+          and "seed" in str(quiet.last("test.run", test="known-answers")["data"]["problem"]))
+    hidden = _seeded(tmp, "seed-hidden", draw='rng = getattr(random, "System" + "Random")()')
+    cmd_test(hidden, A(what="known-answers", by="agent:analysis"))
+    second = _refusal(cmd_test, hidden, A(what="known-answers", by="agent:analysis"))
+    check("randomness the plan check cannot see is caught at the re-run: the same code, plan and seed giving other rates fails the run",
+          hidden.last("test.run", test="known-answers")["data"]["exit"] != 0 and "same code, plan and seed" in second)
+    shown = _seeded(tmp, "seed-shown", draw="order = random.SystemRandom().random()  # unseeded on purpose: it orders the work and no rate")
+    cmd_test(shown, A(what="known-answers", by="agent:analysis"))
+    cmd_test(shown, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(shown, A(by="agent:coordinating"))
+    check("the lock request lists every line marked unseeded on purpose, with its reason",
+          "it orders the work and no rate" in (shown.d / "lock-request" / "EVIDENCE.md").read_text())
+    template = yaml.safe_load((FACTORY / "templates" / "analysis-plan.yaml").read_text())
+    kit = json.dumps(yaml.safe_load((REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml").read_text())["tests"]["known-answers"])
+    check("the plan template's and the stand-alone example's known-answer tests pass the tool's seed",
+          "{seed}" in template["tests"]["known-answers"]["command"] and "{seed}" in kit)
+
+
 def copy_of(obj):
     return json.loads(json.dumps(obj))
 
@@ -3209,6 +3310,8 @@ def selftest() -> int:
         _selftest_overclaiming(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fit(Path(t).resolve(), check)
+    with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+        _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_release(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):

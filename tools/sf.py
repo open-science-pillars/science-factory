@@ -197,6 +197,7 @@ _start = __file__.replace("\\", "/").rpartition("/")[0] + "/_start.py"
 exec(compile(open(_start, encoding="utf-8").read(), _start, "exec", dont_inherit=True), globals())
 
 import argparse  # noqa: E402
+import ast  # noqa: E402
 import contextlib  # noqa: E402
 import datetime as dt  # noqa: E402
 import getpass  # noqa: E402
