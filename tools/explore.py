@@ -632,6 +632,9 @@ def cmd_start(x: Exploration, a) -> None:
                           "working data is in, and nothing wider")
         if any(Path(p).resolve() == q or Path(p).resolve().is_relative_to(q) or q.is_relative_to(Path(p).resolve()) for p in paths):
             raise Refused(f"`--working-data {given}` is, holds or lies in a set-aside path: data that is set aside is not working data")
+        inside = sf.working_data_problem(x.d.parent, q)
+        if inside:
+            raise Refused(f"`--working-data {given}`: {inside}")
         places.append(os.path.relpath(q, x.d.resolve()))
     mine = bound_files([Path(os.path.normpath(x.d.resolve() / q)) for q in places]) if places else []
     for ln in record_lines(record):  # a release another exploration set aside is bound to the data, whatever the subject is called

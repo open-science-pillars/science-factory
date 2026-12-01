@@ -3912,3 +3912,25 @@ def _selftest_local_words(tmp: Path, check) -> None:
 
 
 ROUND_D += (_selftest_local_words,)
+
+
+def _selftest_data_outside(tmp: Path, check) -> None:
+    """Definition 0.47.0: a start that names working data inside the repository that holds the work is refused, as the validator would
+    refuse it at the close; the shipped examples, a fixtures folder and data outside the repository are not."""
+    repo = tmp / "repo"
+    (repo / "studies").mkdir(parents=True)
+    common.git("init", "-q", str(repo), policy="no-git-variables")
+    for rel in ("data/monthly.csv", "tests/fixtures/small.csv", "examples/record.csv"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("date,value\n2024-01-15,1\n")
+    (tmp / "outside.csv").write_text("date,value\n2024-01-15,1\n")
+    said = working_data_problem(repo / "studies", repo / "data" / "monthly.csv") or ""
+    check("0.47 data outside: working data inside the repository is refused at the start, saying where data belongs",
+          "inside the repository" in said and "outside the repository" in said)
+    check("0.47 data outside: a fixtures folder, the shipped examples and data outside the repository are not",
+          working_data_problem(repo / "studies", repo / "tests" / "fixtures" / "small.csv") is None
+          and working_data_problem(repo / "studies", repo / "examples" / "record.csv") is None
+          and working_data_problem(repo / "studies", tmp / "outside.csv") is None)
+
+
+ROUND_D += (_selftest_data_outside,)

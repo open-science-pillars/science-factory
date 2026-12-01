@@ -456,3 +456,30 @@ def resolve_note(work: Study, ev: list, a, append, where: str, guard=None) -> di
     if a.disposition == "declined" and not str(a.comment or "").strip():
         raise Refused("a declined note says why (`--comment`)")
     return append(a.by, "note.resolved", {"id": a.note, "disposition": a.disposition, "ref": a.ref, "comment": a.comment})
+
+
+def working_data_problem(holder: Path, given: Path) -> str | None:
+    """Why working data named at a start may not be used, or None (definition 0.47.0): a data file inside the repository that holds the
+    work (`holder`), where the definition forbids it (tools/check_factory.py, rule D1), outside the places data may be there (the
+    shipped examples, a test's fixtures folder) and not ignored by git. Said at the start, so it is not found at the close."""
+    cf = definition_tool()
+    top = git("-C", str(holder), "rev-parse", "--show-toplevel") if Path(holder).is_dir() else None
+    if top is None or top.returncode != 0 or not top.stdout.strip():
+        return None
+    top = Path(top.stdout.strip()).resolve()
+    given = Path(given).resolve()
+    if not given.is_relative_to(top):
+        return None
+    for f in ([given] if given.is_file() else sorted(p for p in given.rglob("*") if p.is_file())):
+        rel = f.relative_to(top).as_posix()
+        parts = rel.split("/")
+        if parts[0] in cf.DATA_PLACES or any(x.casefold() in cf.FIXTURE_FOLDERS for x in parts[:-1]) or ".git" in parts:
+            continue
+        ignored = git("-C", str(top), "check-ignore", "-q", rel)
+        if ignored is not None and ignored.returncode == 0:
+            continue
+        if cf.is_data_name(rel) or f.stat().st_size > cf.DATA_BYTES:
+            return (f"`{rel}` is a data file inside the repository ({top}), where the definition allows none, and the validator would "
+                    f"say INVALID at the close: {cf.WHERE_DATA_BELONGS}. Move the working data to a folder outside the repository (such as "
+                    "one beside it) and name that. Nothing was started")
+    return None

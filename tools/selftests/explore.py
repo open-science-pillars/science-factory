@@ -2506,3 +2506,33 @@ def _selftest_not_a_date(tmp: Path, ok) -> None:
 
 
 ROUND_D = (_selftest_not_a_date,)
+
+
+def _selftest_data_outside(tmp: Path, ok) -> None:
+    """Definition 0.47.0: working data stays outside the repository; an exploration that names a data file inside the repository that
+    holds it is refused at its start, saying where data belongs, not found by the validator at the close."""
+    import io
+    work = tmp / "repo"
+    (work / "explorations").mkdir(parents=True)
+    (work / "data").mkdir()
+    common.git("init", "-q", str(work), policy="no-git-variables")
+    rows = "date,value\n" + "".join(f"2024-{m:02d}-15,{m}\n" for m in range(1, 13))
+    (work / "data" / "monthly.csv").write_text(rows)
+    outside = tmp / "outside-data"
+    outside.mkdir()
+    (outside / "monthly.csv").write_text(rows)
+    req = tmp / "request.md"
+    req.write_text("# Request\n\nHow does the value change over the year?\n")
+
+    def start(name: str, data: Path) -> str:
+        x = Exploration(work / "explorations" / name)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(_start_typed, x, A(by="agent:tester-analysis", request=str(req), id=name, subject=f"record=toy,case={name}",
+                                               set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="How does it change?"))
+    inside = start("E-IN", work / "data")
+    ok("0.47 data outside: an exploration whose working data is a data file inside the repository is refused at its start, saying where "
+       "data belongs", "inside the repository" in inside and "outside the repository" in inside and not (work / "explorations" / "E-IN" / "exploration-log.jsonl").exists())
+    ok("0.47 data outside: the same data in a folder outside the repository starts", start("E-OUT", outside) == "")
+
+
+ROUND_D += (_selftest_data_outside,)
