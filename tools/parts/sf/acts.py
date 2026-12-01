@@ -2096,11 +2096,17 @@ def cmd_review(study: Study, a) -> None:
                           "or a word approves, with its tidies listed. Nothing was recorded")
         if a.verdict == "approve" and changes:
             raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is block. Nothing was recorded")
+    page = result_written(ev)  # the result page is reviewed with the finding (definition 0.49.0)
+    if page and a.verdict == "approve":
+        why = result_in_force_problem(study, study.plan(), ev, getattr(a, "factory", None))
+        if why:
+            raise Refused(why + ". The review covers the page as it was written; nothing was recorded")
     (study.d / "verdicts").mkdir(exist_ok=True)
     dest = study.d / "verdicts" / f"{len(ev):03d}-{f.name}"  # never overwrites an earlier verdict
     shutil.copyfile(f, dest)
     study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest),
-                                          **({"points": points} if points is not None else {})})
+                                          **({"points": points} if points is not None else {}),
+                                          **({"result_sha": page["data"]["sha"]} if page else {})})
     live = last_live_opening(ev)
     attached = any(e["kind"] == "finding.attached" and live and e["seq"] > live["seq"] for e in ev)
     print(f"review: {a.verdict}" + ("" if attached else " (recorded before any finding was attached: the study is ready for the "
