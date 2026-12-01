@@ -812,6 +812,23 @@ def problems(path, studies=None, seed=None) -> list:
     return out
 
 
+def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
+    """(whether the fresh data exists already, a sentence for the person). Data that does not exist yet (a release not out, a later
+    period that has not begun, forecasts scored later) cannot be in any model's training; data that exists already may be, however
+    carefully this work kept it unopened. Read from the proposal and the date, never from data."""
+    today = today or dt.date.today()
+    rule = p.get("rule") or {}
+    kind = p.get("kind")
+    later = kind == "later-period" and str(rule.get("from") or "") > today.isoformat()
+    future = (kind == "next-release" and not p.get("members")) or kind == "forecasts-scored-later" or later
+    if future:
+        return False, ("**Whether it exists yet.** It does not exist yet, so no model can have seen it in training: the test is out of "
+                       "sample for this work and for what the model knows.")
+    return True, ("**Whether it exists yet.** It exists already. This work kept it unopened, but a model trained on public data may "
+                  "have seen it, so the test is out of sample for this work and not for what the model knows. Where there is a choice, "
+                  "data that does not exist yet (the next release, a later period, forecasts scored later) avoids this.")
+
+
 def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -> list:
     """A proposal as a person reads it before approving the lock."""
     size = p.get("test_size") or {}
@@ -836,6 +853,7 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                   f"Working: {n(size.get('working_items'))} items, {n(size.get('working_observations'))} observations."
                   + (f" In neither (they cross the boundary, and nothing protects them): {', '.join(size['items_in_neither'])}." if size.get("items_in_neither") else "")]
     lines += [f"Counted here: {size.get('computed_here')}. Not computed here: {size.get('not_computed_here')}.", ""]
+    lines += [exists_yet(p)[1], ""]
     if p.get("kind") == "later-period":
         what = f"from {rule.get('from')}" + (f" to {rule.get('until')}" if rule.get("until") else " onward")
     elif p.get("kind") == "another-site":

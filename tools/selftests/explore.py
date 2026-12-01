@@ -1275,7 +1275,8 @@ def selftest() -> int:
         ff.write_text(yaml.safe_dump({"answer_is": "a judgement", "data_at_hand": "partly", "mostly": "judgement",
                                       "person_must_supply": "what would make agreement between A and B surprising",
                                       "verdict": "fit-with-a-person-steering", "why": "the counting is easy and the question is what matters",
-                                      "taste_needed": "someone who knows how A and B are maintained"}))
+                                      "taste_needed": "someone who knows how A and B are maintained",
+                                      "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}))
         quiet(cmd_fit, sw, A(by="agent:tester-coordinating", file=str(ff)))
         ok("the coordinating agent's fit note is recorded at intake and shown in status, and writing it does not make it part of the work",
            "fit-with-a-person-steering" in stage_of(sw)["fit"] and "agent:tester-coordinating" not in did_the_work(sw.events()))
@@ -2268,7 +2269,8 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
 
 RC_FIT = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "judgement", "person_must_supply": "the rate that matters",
           "verdict": "fit-with-a-person-steering", "why": "the rate is a number, and its interval rests on a model of the errors",
-          "taste_needed": "judgement about how the errors of A hang together from month to month"}
+          "taste_needed": "judgement about how the errors of A hang together from month to month",
+          "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}
 RC_CALL = {"choices": ["CHOICE-001"], "question": "Which model of the month-to-month errors of A should the interval rest on?",
            "why_it_decides": "the interval includes zero under one model and excludes it under another",
            "options": [{"option": "errors as lag-one", "effect_on_the_answer": "the interval runs from -0.14 to 0.64"},

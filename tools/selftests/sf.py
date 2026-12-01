@@ -61,6 +61,7 @@ PLAN = {
     "study": "STUDY-TEST", "question": "Is the gain within ten percent of one?",
     "quantity_estimated": "gain", "independence": "synthetic", "overturn": "an interval outside the band",
     "limitations": ["toy"], "openings_allowed": 1, "code": ["{study}/toy.py"],
+    "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training",
     "headline": {"estimate": "gain.estimate", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95}, "units": "times the reference"},
     "data": {"working": "toy", "held_out": {"window": {"start": "2031-01-01", "end": "2031-12-31"},
                                             "withheld_values": ["value"], "path": "data/held-out.json"}},
@@ -627,7 +628,8 @@ def _selftest_fit(tmp: Path, check) -> None:
     good = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
             "person_must_supply": "the difference that matters and what has been looked at",
             "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test, and the screen needs someone who knows the flags",
-            "taste_needed": "someone who knows what a degraded flag means at low stage"}
+            "taste_needed": "someone who knows what a degraded flag means at low stage",
+            "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}
     f = tmp / "fit.yaml"
     study = _fresh(tmp, "fit-1", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
     for change, words in (({"verdict": "maybe"}, "`verdict` is one of"), ({"why": "ok"}, "`why` is a sentence"),
@@ -3678,4 +3680,39 @@ def _selftest_suggest(tmp: Path, check) -> None:
           attached_finding(study.events()) and "plainer: leave the word out" in out.getvalue())
 
 
-ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first, _selftest_suggest)
+def _selftest_model_knows(tmp: Path, check) -> None:
+    """Definition 0.46.0: every fit note and lock request says, in one plain sentence, what the model may already know from training;
+    the proposal of the fresh data says whether it exists yet."""
+    good = yaml.safe_load((FACTORY / "agents" / "coordinating" / "skills" / "note-the-fit" / "fit-template.yaml").read_text())
+    good.update(answer_is="checkable", data_at_hand="yes", mostly="computation", verdict="good-fit")
+    check("0.46 model knows: a fit note that does not say what the model may already know is refused",
+          any("`model_may_already_know` is missing" in q for q in fit_problems({k: v for k, v in good.items() if k != "model_may_already_know"})))
+    check("0.46 model knows: it is one plain sentence",
+          any("one plain sentence" in q for q in fit_problems({**good, "model_may_already_know": "It may know. It may not know either."}))
+          and not fit_problems(good))
+    study = _fresh(tmp, "mk-1")
+    f = tmp / "fit.yaml"
+    f.write_text(yaml.safe_dump({**good, "model_may_already_know": "The record is public, so the model may know how it behaved."}))
+    cmd_fit(study, A(by="agent:coordinating", file=str(f)))
+    check("0.46 model knows: the fit note shows the sentence wherever it is read",
+          any("What the model may already know from training: The record is public" in w for w in fit_in_words(study.last("fit.noted"))))
+    check("0.46 model knows: a plan not yet locked says it too, in one plain sentence",
+          any("missing `model_may_already_know`" in q for q in check_plan({k: v for k, v in copy_of(PLAN).items() if k != "model_may_already_know"}))
+          and any("one plain sentence" in q for q in check_plan({**copy_of(PLAN), "model_may_already_know": "Maybe."})))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    check("0.46 model knows: the lock request shows the plan's sentence first, above the thirty seconds",
+          text.index("**What the model may already know.** " + PLAN["model_may_already_know"]) < text.index("## What you are deciding"))
+    fd = fresh_tool()
+    past = {"kind": "later-period", "rule": {"from": "2001-01-01"}}
+    future = {"kind": "later-period", "rule": {"from": "2999-01-01"}}
+    check("0.46 model knows: the proposal of the fresh data says whether it exists yet, and prefers data that does not",
+          fd.exists_yet(past)[0] and "a model trained on public data may have seen it" in fd.exists_yet(past)[1]
+          and "does not exist yet" in fd.exists_yet(past)[1] and not fd.exists_yet(future)[0]
+          and not fd.exists_yet({"kind": "next-release", "rule": {}})[0] and fd.exists_yet({"kind": "another-site", "rule": {}})[0]
+          and any("Whether it exists yet" in ln for ln in fd.in_words({**past, "what": "w", "why_it_suits": "y", "what_would_make_it_unfair": "u"})))
+
+
+ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first, _selftest_suggest, _selftest_model_knows)

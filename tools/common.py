@@ -365,17 +365,19 @@ def _clip(text: str, words: int) -> str:
 
 def layered_summary(*, title: str, deciding: str, recommend: str, why: str, leads_to: dict, wrong: str, asked=(), figures=(),
                     verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "", local: bool = False,
-                    alert: str = "") -> list:
+                    alert: str = "", model_knows: str = "") -> list:
     """The top of a request's EVIDENCE.md and of its pull request's body, as Markdown lines. `leads_to` maps each of
     RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
     them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
     wrote the request), and it is said to be that one's view and not the decision. `alert`, when given, is a paragraph under the title,
     the first thing read, above the thirty seconds: a criterion the plan changed after its simulations first ran, with the usual
-    value, when and why."""
+    value, when and why. `model_knows`, when given, is the plan's one sentence on what the model may already know of the data and
+    the question from its training, shown there too, above the thirty seconds."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
     words = LOCAL_RECOMMENDATIONS if local else RECOMMENDATIONS  # local mode: the act is one command the person runs outside the agent's sandbox
     out = [f"# {title}", ""]
     out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the thirty seconds: a criterion changed after the tests ran
+    out += [f"**What the model may already know.** {' '.join(str(model_knows).split())}", ""] if str(model_knows or "").strip() else []
     out += [f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
             f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
            f"**{words[recommend][0].upper() + words[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",

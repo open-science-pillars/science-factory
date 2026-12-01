@@ -243,6 +243,7 @@ def _check_plan(plan, study: Study | None) -> list:
     if not is_text(plan["question"]) or not plan["question"].strip().endswith("?"):
         p.append("`question`: the question is not a question (it is one sentence of text ending in a question mark)")
     p += headline_problems(plan, study)
+    p += model_knows_problems(plan, study)
     if "published" in plan:  # what is published that bears on the question, for people; missing is said in the lock request, not refused
         p += common.published_problems(plan["published"])
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
@@ -1076,3 +1077,18 @@ def first_sentence(text: str, skip=()) -> str:
             continue
         return re.split(r"(?<=[.!?])\s+(?=[A-Z(*])", t)[0]
     return ""
+
+
+def model_knows_problems(plan: dict, study: "Study | None") -> list:
+    """`model_may_already_know`, required from definition 0.46.0 on for a plan not yet locked (a system trial apart): one plain
+    sentence, written by the agent, on what the model may know about the data and the question from its training. The lock request
+    shows it first."""
+    if is_system_trial(plan):
+        return []
+    locked = study is not None and any(e["kind"] == "lock.recorded" for e in study.events())
+    if "model_may_already_know" not in plan:
+        return [] if locked else ["missing `model_may_already_know`: one plain sentence on what the model may already know about this data "
+                                  "and this question from its training (for example: that the years held out are public and the model "
+                                  "may know how warm they were)"]
+    return [] if one_plain_sentence(plan["model_may_already_know"]) else [
+        "`model_may_already_know` is one plain sentence, five words or more, with one full stop at its end"]

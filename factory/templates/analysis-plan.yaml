@@ -65,6 +65,11 @@ headline:                         # required (for a plan not yet locked): the es
                                   #   primary estimate gives the rest). The finding's first sentence carries the estimate and its
                                   #   interval in these units, then the verdict; the tool refuses one that does not.
 
+model_may_already_know: "The gauge's record is public, so the model may know roughly how fast it rose before 2005."
+                                  # required (for a plan not yet locked): one plain sentence, written by the agent, on what the
+                                  #   model may already know about this data and this question from its training; the lock request
+                                  #   shows it first. Fresh data that does not exist yet is the one kind no model can know.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

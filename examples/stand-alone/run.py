@@ -140,6 +140,7 @@ def main() -> int:
         fit.write_text(yaml.safe_dump({"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
                                        "person_must_supply": "what the scientist has already looked at, and the difference that matters",
                                        "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test; which readings to trust needs someone who knows the gauge",
+                                       "model_may_already_know": "the record is synthetic and made for this run, so no model can know it from training",
                                        "taste_needed": "someone who knows what a degraded flag means at low stage, and which result would be unremarkable"}))
         tool("explore.py", "fit", *E, "--by", coordinator, "--file", fit)
         step("before any look the coordinating agent writes a fit note: a verdict and what the work needs from a person, shown in status as advice",
@@ -441,7 +442,8 @@ def main() -> int:
         fit.write_text(yaml.safe_dump({"answer_is": "exact", "data_at_hand": "yes", "mostly": "computation",
                                        "person_must_supply": "nothing but the lock and the reading of the sealed answer",
                                        "verdict": "good-fit", "why": "a system trial on a synthetic case: the answer is a number the sealed truth settles",
-                                       "taste_needed": "a person who looks at the rehearsal's figure before the lock"}))
+                                       "taste_needed": "a person who looks at the rehearsal's figure before the lock",
+                                       "model_may_already_know": "the blind case is made at its opening, so no model can know it from training"}))
         tool("sf.py", "fit", *S, "--by", coordinator, "--file", fit)
         step("a second study, a system trial on a synthetic record, is started and its plan is complete",
              "the analysis plan is complete" in tool("sf.py", "check-plan", *S))
@@ -536,7 +538,8 @@ def main() -> int:
                                     "estimate": "gain.gain", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
                                     "coverage_evidence": {"path": "estimates.gain",
                                                           "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.90}]}}])
-        est_plan["headline"] = {"units": "times the reference"}  # the estimate and its interval in these units lead the requests and the finding
+        est_plan["headline"] = {"units": "times the reference"}
+        est_plan["model_may_already_know"] = "The blind case is made at its opening, so no model can know it from training."  # the estimate and its interval in these units lead the requests and the finding
         known_cmd = est_plan["tests"]["known-answers"]["command"]
         known_cmd[known_cmd.index("--cases") + 1] = "400"  # fewer cases than the trial's, to keep the example short
         (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))

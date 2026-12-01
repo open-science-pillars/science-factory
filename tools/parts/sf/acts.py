@@ -1126,20 +1126,20 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local=local, 
         title=f"Lock request: {plan['study']}",
-        deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} "
-                  + ("Locked, its fresh data opens once" + (": an estimate registered in advance, with no verdict." if is_estimate(plan) else ".")
+        deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
+                  + ("Locked, its fresh data opens once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
                      if headline_of(plan) else
                      f"Locked, its fresh data ({what}) opens once, "
                      + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
                         "judged by fixed rules."))),
-        alert=criteria_alert(ev),
+        alert=criteria_alert(ev), model_knows=plan.get("model_may_already_know") or "",
         recommend=recommend, why=why,
         leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
                            + "the fresh data opens once when it arrives, and you are told the "
                            + ("estimate and its interval." if is_estimate(plan) else "result."),
                   "change": "Nothing is locked; the agent changes the plan and asks again.",
                   "close": "Nothing is locked; the fresh data stays unopened."},
-        wrong="A weak plan locked spends the fresh data, which opens once. Holding back a sound plan costs only time.",
+        wrong="A weak plan locked spends the fresh data, which opens once; holding back a sound one costs only time.",
         asked=list(asked) + came["told"], figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
         verdict=(f"Of the lead this study comes from: {reviewed}" if reviewed else
                  "No reviewer has read this plan: a study is reviewed after its opening, and the lead it came from, if any, before it."),

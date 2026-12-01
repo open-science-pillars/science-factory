@@ -4,7 +4,8 @@
 # ---- the fit note: how well a question suits agents, written at intake ----------
 FIT_KEYS = {"answer_is": ("exact", "checkable", "a judgement"), "data_at_hand": ("yes", "partly", "no"),
             "mostly": ("computation", "reading", "judgement"), "person_must_supply": None,
-            "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None}
+            "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None,
+            "model_may_already_know": None}  # one plain sentence: what the model may know of the data and the question from training
 FIT_WORK_STARTED = ("look.run", "test.run", "rehearsal.run")  # a fit note is written before any of these
 
 
@@ -28,7 +29,16 @@ def fit_problems(fit) -> list:
             p.append(f"`{k}` is one of {', '.join(allowed)}")
         elif not allowed and (not isinstance(fit[k], str) or len(fit[k].split()) < 3):
             p.append(f"`{k}` is a sentence, in words")
+    if isinstance(fit.get("model_may_already_know"), str) and not one_plain_sentence(fit["model_may_already_know"]):
+        p.append("`model_may_already_know` is one plain sentence (five words or more, one full stop at its end): what the model may "
+                 "already know about this data and this question from its training")
     return p
+
+
+def one_plain_sentence(text) -> bool:
+    """Five words or more, and no sentence ends before the last: one plain sentence."""
+    t = " ".join(str(text or "").split())
+    return len(t.split()) >= 5 and not re.search(r"[.!?]\s+[A-Z]", t)
 
 
 def record_fit(log_owner, ev: list, by: str, file: str) -> dict:
@@ -56,6 +66,8 @@ def fit_in_words(e: dict | None) -> list:
     return [f"**{d['verdict']}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
+            *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
+              ["What the model may already know from training: the note does not say (written before definition 0.46.0)."]),
             "This is advice from intake; it blocked nothing."]
 
 

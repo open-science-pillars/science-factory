@@ -1365,6 +1365,8 @@ def cmd_hand_over(x: Exploration, a) -> None:
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
                  "pitfalls_to_make_hard_cases": lead["pitfalls"],
                  "what_you_told_the_agent": [{"question": q, "answer": t} for q, t in told_in_words(ev)],
+                 **({"model_may_already_know": last(ev, "fit.noted")["data"]["model_may_already_know"]}
+                    if (last(ev, "fit.noted") or {}).get("data", {}).get("model_may_already_know") else {}),
                  **({"published": lead["published"]} if lead.get("published") else {})}
     (out / "analysis-plan.stub.yaml").write_text(
         f"# Exploring: a stub from {start['data']['id']}, not an analysis plan. The study tool will not read this file.\n"

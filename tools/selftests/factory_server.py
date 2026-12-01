@@ -69,7 +69,7 @@ def selftest() -> int:
                                    set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="Does y follow x?"))
             fit = tmp / "fit.yaml"
             fit.write_text("answer_is: checkable\ndata_at_hand: 'yes'\nmostly: computation\nperson_must_supply: the difference that matters\n"
-                           "verdict: fit-with-a-person-steering\nwhy: a ratio a rule can test, on a toy record\ntaste_needed: which months to trust\n")
+                           "verdict: fit-with-a-person-steering\nwhy: a ratio a rule can test, on a toy record\ntaste_needed: which months to trust\nmodel_may_already_know: the record is public, so the model may already know roughly how it behaves from training\n")
             explore.cmd_fit(x, A(by="agent:coordinating-x", file=str(fit)))
             explore.cmd_reviewer(x, A(by="agent:coordinating-x", reviewer="agent:review-x"))
             explore.cmd_known(x, A(by="agent:analysis-x", bundle=[]))
