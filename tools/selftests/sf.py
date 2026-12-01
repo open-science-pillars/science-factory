@@ -604,6 +604,21 @@ def _selftest_overclaiming(tmp: Path, check) -> None:
           and "`remarkable`" in (study.d / "signature-request" / "EVIDENCE.md").read_text())
 
 
+def _selftest_study_review_points(tmp: Path, check) -> None:
+    """Definition 0.46.0: a study's review may list its points by consequence; then a block needs one that changes the conclusion."""
+    study = _fresh(tmp, "points-1")
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    tidy = tmp / "tidy.md"
+    tidy.write_text("BLOCK\n\n```points\n- tidies: the gain is given to more decimals than it needs\n```\n")
+    check("0.46 reviews: a study's review that blocks with only tidies is refused, and nothing is recorded",
+          "only when at least one point changes the conclusion" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(tidy)))
+          and not study.last("review.verdict"))
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tidy)))
+    check("0.46 reviews: a study's review that approves with its tidies listed records them",
+          [q["weight"] for q in study.last("review.verdict")["data"]["points"]] == ["tidies"])
+
+
 def _selftest_fit(tmp: Path, check) -> None:
     """The fit note at intake: complete or refused, shown in status and on the lock request, refused once work has started, and
     never a reason to stop: a study with none still reaches its lock."""
@@ -3523,6 +3538,9 @@ def selftest() -> int:
         _selftest_overclaiming(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fit(Path(t).resolve(), check)
+    for fn in ROUND_C:  # definition 0.46.0: how the work is done
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            fn(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3566,3 +3584,6 @@ def selftest() -> int:
     good = all(ok for _, ok in results)
     print(f"selftest: {'PASS' if good else 'FAIL'} ({sum(ok for _, ok in results)} of {len(results)})")
     return 0 if good else 1
+
+
+ROUND_C = (_selftest_study_review_points,)

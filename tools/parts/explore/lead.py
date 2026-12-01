@@ -239,8 +239,11 @@ def render_lead(lead: dict) -> str:
                   f"*Figure, drawn by {fig.get('look')} (sha256 {str(fig.get('sha256'))[:12]}): {fig['shows']}*", ""]
     if lead.get("corrections"):
         lines += ["## Corrections of wording since this version was recorded", "",
-                  "No number was changed by any of these; a correction that changed one would have been refused.", ""]
-        lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}" for c in lead["corrections"]] + [""]
+                  "No number was changed by any of these, except where a correction says it took a tidy a review named: such a "
+                  "correction may add a count's wording or put right a copying error the review named, and its numbers are checked "
+                  "against the looks.", ""]
+        lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}"
+                  + (f" (taking tidy {c['tidy']['point']} of REVIEW-{c['tidy']['review']:03d})" if c.get("tidy") else "") for c in lead["corrections"]] + [""]
     lines += ["## The order of looks and choices, from the log", "",
               (", then ".join(order["sequence"]) or "nothing yet") + ".", "",
               f"{order['choices_recorded_after_looks']} of {order['choices_in_all']} choices were written into the log after one or "
@@ -371,9 +374,19 @@ def cmd_correct(x: Exploration, a) -> None:
     if max(len(old), len(new)) > 300:
         raise Refused("a correction is one phrase (300 characters at most); a larger change is a new version of the lead")
     digits = lambda t: re.findall(r"\d+|[.,](?=\d)|(?<=\d)[eE](?=[+-]?\d)|(?<=[eE])[+-](?=\d)|%|\bper ?cent\b", t)  # noqa: E731
+    tidy = tidy_named(ev, getattr(a, "tidy", None))
     if digits(old) != digits(new):
-        raise Refused("a correction changes words, never numbers: the numbers in `--old` and `--new` differ. A changed number "
-                      "is a new version of the lead, which is reviewed again")
+        ce = (tidy or {}).get("point", {}).get("copying_error")
+        if ce and ce["lead_says"] in old and digits(new) == digits(old.replace(ce["lead_says"], ce["printed"])):
+            pass  # the copying error the review named, put right; the corrected lead's numbers are checked against the looks below
+        elif tidy and added_counts_only(digits(old), digits(new)):
+            pass  # a count's wording, as the tidy asked ("in 6" to "in 6 of the 42"): every number that stood still stands
+        else:
+            raise Refused("a correction changes words, never numbers: the numbers in `--old` and `--new` differ. A changed number "
+                          "is a new version of the lead, which is reviewed again"
+                          + ("; under `--tidy` a correction may add a count's wording, or put right the copying error the point names "
+                             "(`copying-error` in the review's points)" if tidy else
+                             ". A tidy the review that stands named may change a count's wording (`--tidy REVIEW-NNN:POINT`)"))
     for rx, instead in MISLEADING:
         if rx.search(new):
             raise Refused(f"the new words say `{rx.search(new).group(0)}`: {instead}")
@@ -402,16 +415,54 @@ def cmd_correct(x: Exploration, a) -> None:
             lead[k] = swap(lead[k])
     if spots != 1:
         raise Refused(f"the words in `--old` stand {spots} time(s) in the lead's own words; a correction names words that stand there exactly once")
+    if tidy:
+        loose = unbacked_numbers(x, lead, ev)
+        if loose:
+            raise Refused("the corrected lead would quote numbers that none of the looks it cites printed: " + "; ".join(loose[:6])
+                          + ". Nothing was corrected")
     n = len(lead.get("corrections") or []) + 1
-    lead["corrections"] = list(lead.get("corrections") or []) + [{"n": n, "old": old, "new": new, "why": why, "by": a.by, "at": sf.now()}]
+    took = {"review": tidy["review"], "point": tidy["point"]["n"]} if tidy else None
+    lead["corrections"] = list(lead.get("corrections") or []) + [{"n": n, "old": old, "new": new, "why": why, "by": a.by, "at": sf.now(),
+                                                                   **({"tidy": took} if took else {})}]
     sha = write_json(x.d / "lead.json", lead)
     (x.d / "lead.md").write_text(render_lead(lead))
     version = lead_ev["data"]["version"]
     shutil.copyfile(x.d / "lead.json", x.d / "leads" / f"lead-v{version}-correction-{n}.json")
     shutil.copyfile(x.d / "lead.md", x.d / "leads" / f"lead-v{version}-correction-{n}.md")
     x.add(a.by, "lead.corrected", {"version": version, "n": n, "old": old, "new": new, "why": why, "json_sha": sha,
-                                   "md_sha": sf.sha_file(x.d / "lead.md")})
-    print(f"lead version {version} corrected ({WAY}; correction {n}): one phrase, no number changed. The lead file you wrote "
-          "(lead.yaml) is yours to bring in line, so a later version starts from the corrected words."
+                                   "md_sha": sf.sha_file(x.d / "lead.md"), **({"tidy": took} if took else {})})
+    print(f"lead version {version} corrected ({WAY}; correction {n}): one phrase, "
+          + (f"taking tidy {took['point']} of REVIEW-{took['review']:03d}, which still stands. " if took else "no number changed. ")
+          + "The lead file you wrote (lead.yaml) is yours to bring in line, so a later version starts from the corrected words."
           + (" A review recorded before this correction no longer covers the lead: it is reviewed again before the exploration "
-             "ends as a lead." if any(e["kind"] == "review.verdict" and e["seq"] > lead_ev["seq"] for e in ev) else ""))
+             "ends as a lead." if not took and any(e["kind"] == "review.verdict" and e["seq"] > lead_ev["seq"] for e in ev) else ""))
+
+
+def tidy_named(ev: list, named) -> dict | None:
+    """{review, point} for `--tidy REVIEW-NNN:POINT`: a tidy of the review that stands on the lead as it stands, or a refusal."""
+    if not named:
+        return None
+    m = re.fullmatch(r"(?:REVIEW-)?0*(\d+):(\d+)", str(named).strip(), re.I)
+    if not m:
+        raise Refused("`--tidy` names the review and its point as REVIEW-NNN:POINT, such as REVIEW-003:2")
+    n, k = int(m.group(1)), int(m.group(2))
+    r = standing_review(ev)
+    if not r or r["data"]["n"] != n or r["seq"] < last(ev, "lead.recorded")["seq"]:
+        raise Refused(f"REVIEW-{n:03d} is not the review that covers the lead as it stands: a tidy is taken from the review that stands")
+    point = next((p for p in points_of(r) if p["n"] == k), None)
+    if not point:
+        raise Refused(f"REVIEW-{n:03d} has no point {k}")
+    if point["weight"] != common.TIDIES:
+        raise Refused(f"point {k} of REVIEW-{n:03d} changes the conclusion: it is answered by a new version of the lead, not a correction")
+    return {"review": n, "point": point}
+
+
+def added_counts_only(old: list, new: list) -> bool:
+    """Every number of the old words stands in the new, in order, and what is added is whole numbers only (a count's wording)."""
+    it = iter(new)
+    if not all(any(t == u for u in it) for t in old):
+        return False
+    rest = list(new)
+    for t in old:
+        rest.remove(t)
+    return all(t.isdigit() for t in rest)

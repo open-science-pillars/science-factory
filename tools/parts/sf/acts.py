@@ -2017,10 +2017,23 @@ def cmd_review(study: Study, a) -> None:
     f = Path(a.file).resolve()
     if not f.is_file():
         raise Refused("the verdict file does not exist")
+    text = f.read_text(errors="replace")
+    points = None
+    if common.POINTS_FENCE in [ln.strip() for ln in text.splitlines()]:  # a study's review may sort its points by consequence, as a lead's must
+        points, problem = common.review_points(text)
+        if problem:
+            raise Refused(problem + ". Nothing was recorded")
+        changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
+        if a.verdict == "block" and not changes:
+            raise Refused("a block is given only when at least one point changes the conclusion; a review whose points only tidy a number "
+                          "or a word approves, with its tidies listed. Nothing was recorded")
+        if a.verdict == "approve" and changes:
+            raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is block. Nothing was recorded")
     (study.d / "verdicts").mkdir(exist_ok=True)
     dest = study.d / "verdicts" / f"{len(ev):03d}-{f.name}"  # never overwrites an earlier verdict
     shutil.copyfile(f, dest)
-    study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest)})
+    study.append(a.by, "review.verdict", {"verdict": a.verdict, "file": f"verdicts/{dest.name}", "sha": sha_file(dest),
+                                          **({"points": points} if points is not None else {})})
     live = last_live_opening(ev)
     attached = any(e["kind"] == "finding.attached" and live and e["seq"] > live["seq"] for e in ev)
     print(f"review: {a.verdict}" + ("" if attached else " (recorded before any finding was attached: the study is ready for the "

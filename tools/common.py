@@ -495,3 +495,61 @@ def approved_phrase(one: bool) -> str:
 if __name__ == "__main__":
     print("common.py is used by the tools of this package; it has no commands of its own", file=sys.stderr)
     sys.exit(2)
+
+
+# ---------------------------------------------------------------- the points a review raises, sorted by consequence
+CHANGES, TIDIES = "changes-the-conclusion", "tidies"  # a point that would change what the work concludes; one that tidies a number or a word
+COPYING_ERROR = "copying-error"  # on a tidy: the lead says one number where the look printed another, which a correction may put right
+POINTS_FENCE = "```points"
+
+
+def review_points(text: str) -> tuple:
+    """(the points, a problem in words or None) from a review's file: the block that opens with a line ```points and closes
+    with ```. Each point is a line `- changes-the-conclusion: <words>` or `- tidies: <words>`, read as plain words (no quoting
+    is needed), which may go on over indented lines; a tidy may add an indented line `copying-error: {lead-says: N, printed: M}`.
+    Each point comes back as {n, weight, point} (and `copying_error`), numbered from 1 in the order written. No block at all is
+    a problem: a review says what it raises, and the block holds `none` (or nothing) when it raises nothing."""
+    lines = str(text or "").splitlines()
+    starts = [i for i, ln in enumerate(lines) if ln.strip() == POINTS_FENCE]
+    shape = (f"a review lists the points it raises in a block that opens with a line {POINTS_FENCE} and closes with ```, one point to "
+             f"a line: `- {CHANGES}: <the point in words>` or `- {TIDIES}: <the point in words>` (a tidy may add an indented line "
+             f"`{COPYING_ERROR}: {{lead-says: N, printed: M}}`), or `none` when it raises none")
+    if len(starts) != 1:
+        return [], (("the review has no points block: " if not starts else "the review has more than one points block: ") + shape)
+    end = next((i for i in range(starts[0] + 1, len(lines)) if lines[i].strip() == "```"), None)
+    if end is None:
+        return [], "the points block is not closed with ```: " + shape
+    body = [ln for ln in lines[starts[0] + 1:end] if ln.strip()]
+    if [ln.strip().lower() for ln in body] in ([], ["none"], ["[]"]):
+        return [], None
+    head = re.compile(r"^-\s*(" + re.escape(CHANGES) + "|" + re.escape(TIDIES) + r")\s*:\s*(.*)$")
+    copy = re.compile(r"^" + re.escape(COPYING_ERROR) + r"\s*:\s*\{?\s*lead-says\s*:\s*['\"]?([^,'\"}]+?)['\"]?\s*,\s*printed\s*:\s*"
+                      r"['\"]?([^,'\"}]+?)['\"]?\s*\}?\s*$")
+    out = []
+    for ln in body:
+        m = head.match(ln.strip())
+        if m and not ln[:1].isspace():
+            out.append({"n": len(out) + 1, "weight": m.group(1), "point": m.group(2).strip()})
+            continue
+        if not out or not ln[:1].isspace():
+            return [], f"the line `{ln.strip()[:60]}` is not a point: " + shape
+        c = copy.match(ln.strip())
+        if c:
+            if out[-1]["weight"] != TIDIES or c.group(1).strip() == c.group(2).strip() or "copying_error" in out[-1]:
+                return [], (f"point {out[-1]['n']}: `{COPYING_ERROR}` goes once on a tidy, as {{lead-says: the number as the lead gives "
+                            "it, printed: the number as the look printed it}}, the two different")
+            out[-1]["copying_error"] = {"lead_says": c.group(1).strip(), "printed": c.group(2).strip()}
+        elif ln.strip().startswith(COPYING_ERROR):
+            return [], f"point {out[-1]['n']}: `{COPYING_ERROR}` is written {{lead-says: N, printed: M}}"
+        else:
+            out[-1]["point"] += " " + ln.strip()
+    for q in out:
+        q["point"] = " ".join(q["point"].split())
+        if len(q["point"].split()) < 3:
+            return [], f"point {q['n']} says what it is in words (three or more): " + shape
+    return out, None
+
+
+def points_in_words(points: list) -> list:
+    """Each point as a line a person reads: its number, whether it changes the conclusion or tidies, and its words."""
+    return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'tidies'}) {p['point']}" for p in points]

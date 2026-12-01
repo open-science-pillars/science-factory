@@ -165,6 +165,12 @@ def selftest() -> int:
             """A person's so what, typed (practice), on the lead as it stands."""
             return said(cmd_so_what, x_, A(**{"by": PERSON, "answer": answer, "read_lead": sf.sha_file(x_.d / "lead.json"), "local_practice": True, **kw}))
 
+        def end_rounds(x_: Exploration) -> None:
+            """The scientist ends the review rounds, told to the agent (definition 0.46.0), so that the so what is asked on a lead
+            whose last review found holes."""
+            quiet(cmd_told_the_agent, x_, A(by="agent:tester-coordinating", about="end-reviews", told_by=RC_PERSON,
+                                            in_words="enough review rounds, I will weigh the holes", read_lead=sf.sha_file(x_.d / "lead.json")))
+
         def RA(x_: Exploration, **kw) -> A:
             """The arguments of a review, with the lead the reviewer read: the one on file, unless a check says otherwise."""
             return A(**{"read_lead": sf.sha_file(x_.d / "lead.json"), **kw})
@@ -687,13 +693,16 @@ def selftest() -> int:
         ok("the hand-over is refused before the exploration has ended as a lead",
            "has not ended as a lead" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T")))
         vf = tmp / "verdict.md"
-        vf.write_text("# Review (exploring)\n\nHoles: the gain rests on one year.\n")
+        vf.write_text("# Review (exploring)\n\nHoles: the gain rests on one year.\n\n```points\n- changes-the-conclusion: the gain rests on one year only\n```\n")
+        nvf = tmp / "verdict-no-holes.md"  # from definition 0.46.0 a review lists its points; this one raises none
+        nvf.write_text("# Review (exploring)\n\nNo holes: the gain holds on every check I ran.\n\n```points\nnone\n```\n")
         ok("the agent that explored cannot review its own lead", "did part of this exploration" in said(cmd_review, y, RA(y, verdict="holes-found", file=str(vf))))
         ok("the same agent under another case of its name cannot either",
            "did part of this exploration" in said(cmd_review, y, RA(y, by="agent:TESTER-analysis", verdict="holes-found", file=str(vf))))
         ok("a verdict outside the two is refused", "one of" in said(cmd_review, y, RA(y, by="agent:tester-review", verdict="approve", file=str(vf))))
         quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="holes-found", file=str(vf)))
-        ok("status after a review asks a person for the so what", stage_of(y)["stage"] == "so-what" and stage_of(y)["who"] == "people")
+        ok("status after a review that found holes changing the conclusion sends the lead back to be revised or ended, not to the so "
+           "what (definition 0.46.0; before it, the so what)", stage_of(y)["stage"] == "revise-or-end" and stage_of(y)["who"] == "analysis agent")
         quiet(cmd_lead, y, A(file=str(lf)))
         ok("a revised lead is a new version, and the first is kept", (y.d / "leads/lead-v1.json").is_file() and json.loads((y.d / "lead.json").read_text())["version"] == 2)
         ok("ending as a lead is refused until the latest lead has been reviewed",
@@ -701,7 +710,7 @@ def selftest() -> int:
         ok("status names the review agent when the latest lead is not reviewed", stage_of(y)["who"] == "review agent")
         ok("a note is not resolved while the lead can still be revised: the curating agent waits for the end",
            "has not ended" in said(cmd_resolve, y, A(by="agent:tester-curating", note="NOTE-001", disposition="drafted", ref="knowledge-queue/gotchas/a-flag.md")))
-        quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         ok("ending as a lead is refused until a person has said the reviewed lead is worth confirming",
            "worth confirming" in said(cmd_end, y, A(outcome="lead", summary="A follows B on changes; worth a test")))
         so_what(y)
@@ -787,7 +796,7 @@ def selftest() -> int:
                  "what_looks_true": "The series rises through the year."}
         (xh.d / "lead.yaml").write_text(yaml.safe_dump(hlead))
         quiet(cmd_lead, xh, A(file=str(xh.d / "lead.yaml")))
-        quiet(cmd_review, xh, RA(xh, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, xh, RA(xh, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         so_what(xh)
         quiet(cmd_end, xh, A(outcome="lead", summary="the series rises; worth a test on the next update"))
         quiet(cmd_hand_over, xh, A(by="agent:tester-coordinating", study_id="STUDY-REL", local_practice=True))
@@ -1011,7 +1020,7 @@ def selftest() -> int:
            and "\"looks as if it follows B\" now reads" in (w.d / "lead.md").read_text() and (w.d / "leads/lead-v1-correction-1.md").is_file())
         ok("a corrected lead checks out, and still says it is not a finding", check_log(w) == [] and "not a finding" in (w.d / "lead.md").read_text())
         ok("status counts the corrections made to the latest lead", stage_of(w)["wording_corrections_to_the_latest_lead"] == 1)
-        quiet(cmd_review, w, RA(w, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        quiet(cmd_review, w, RA(w, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         so_what(w)
         quiet(cmd_end, w, A(outcome="lead", summary="A rises and falls with B; worth a test"))
         ok("once the exploration has ended a note can be resolved",
@@ -1217,12 +1226,12 @@ def selftest() -> int:
         quiet(cmd_reviewer, r, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
         quiet(cmd_lead, r, A(file=str(rf)))
         ok("a review under a fresh name, never named as a reviewer, is refused",
-           "was not named as a reviewer" in said(cmd_review, r, RA(r, by="agent:review-b", verdict="no-holes-found", file=str(vf))))
+           "was not named as a reviewer" in said(cmd_review, r, RA(r, by="agent:review-b", verdict="no-holes-found", file=str(nvf))))
         quiet(cmd_reviewer, r, A(by="agent:tester-coordinating", reviewer="agent:review-late"))
         ok("a reviewer named after the lead was recorded cannot review that lead",
-           "was not named as a reviewer of this exploration before lead version 1" in said(cmd_review, r, RA(r, by="agent:review-late", verdict="no-holes-found", file=str(vf))))
+           "was not named as a reviewer of this exploration before lead version 1" in said(cmd_review, r, RA(r, by="agent:review-late", verdict="no-holes-found", file=str(nvf))))
         ok("the reviewer named before the lead may review it, and status lists who is named",
-           said(cmd_review, r, RA(r, by="agent:tester-review", verdict="no-holes-found", file=str(vf))) == ""
+           said(cmd_review, r, RA(r, by="agent:tester-review", verdict="no-holes-found", file=str(nvf))) == ""
            and stage_of(r)["reviewers_named"] == ["agent:review-late", "agent:tester-review"])
         rs = fresh("E-12", subject="reach_id=R16,gauge=G16", reviewer=None)
         quiet(cmd_reviewer, rs, A(by="agent:sock-coordinating", reviewer="agent:sock-review"))
@@ -1230,7 +1239,7 @@ def selftest() -> int:
         quiet(cmd_note, rs, A(by="agent:sock-coordinating", kind="dead-end", about="x", text="the namer now does part of the work", evidence=None))
         quiet(cmd_end, rs, A(outcome="note", summary="ended as a note"))
         ok("a reviewer named by a name that then did part of the work is not taken",
-           "who did part of this exploration" in said(cmd_review, rs, RA(rs, by="agent:sock-review", verdict="no-holes-found", file=str(vf))))
+           "who did part of this exploration" in said(cmd_review, rs, RA(rs, by="agent:sock-review", verdict="no-holes-found", file=str(nvf))))
 
         # S5: a correction made after the review undoes the review
         ok("a correction made after the review is taken, and says the lead must be reviewed again",
@@ -1238,6 +1247,7 @@ def selftest() -> int:
         ok("after it the lead is no longer reviewed: the exploration does not end as a lead, and status names the review agent",
            "corrected after it was reviewed" in said(cmd_end, r, A(outcome="lead", summary="x")) and stage_of(r)["stage"] == "review")
         quiet(cmd_review, r, RA(r, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        end_rounds(r)
         so_what(r)
         quiet(cmd_end, r, A(outcome="lead", summary="A follows B; worth a test"))
         quiet(cmd_hand_over, r, A(by="agent:tester-coordinating", study_id="STUDY-R", local_practice=True))
@@ -1276,6 +1286,7 @@ def selftest() -> int:
         ok("a so what before the lead is reviewed is refused, and so is the question",
            "has not been reviewed" in so_what(sw) and "has not been reviewed" in said(cmd_ask_so_what, sw, A(file=str(qf), read_lead=sf.sha_file(sw.d / "lead.json"))))
         quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="holes-found", file=str(vf)))
+        end_rounds(sw)
         asked_q = yaml.safe_load(qf.read_text())
         qf.write_text(yaml.safe_dump({**asked_q, "options": "test one idea"}))
         ok("the question's options are a list of ways on, in words", "`options` is a list" in said(
@@ -1327,12 +1338,12 @@ def selftest() -> int:
         quiet(cmd_lead, sw, A(file=str(swf)))
         ok("a new version of the lead has no so what until it is reviewed and answered again",
            so_what_now(sw.events()) is None and stage_of(sw)["stage"] == "review")
-        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         so_what(sw)
         quiet(cmd_correct, sw, A(old="follows B closely", new="follows B on changes", why="wording"))
         ok("a correction after the so what undoes it with the review: the person answered other words",
            so_what_now(sw.events()) is None and "worth confirming" in str(so_what_problems(sw.events())))
-        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         so_what(sw)
         quiet(cmd_end, sw, A(outcome="lead", summary="A follows B on changes; a person says it is worth confirming"))
         quiet(cmd_hand_over, sw, A(by="agent:tester-coordinating", study_id="STUDY-SO-WHAT", local_practice=True))
@@ -1407,7 +1418,7 @@ def selftest() -> int:
         look(no, ["{python}", script(no, "rows.py", "import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n"), str(data)])
         (no.d / "lead.yaml").write_text(yaml.safe_dump(rl))
         quiet(cmd_lead, no, A(file=str(no.d / "lead.yaml")))
-        quiet(cmd_review, no, RA(no, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, no, RA(no, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         ok("no agent ends an exploration as a lead noted", "no agent ends one so" in said(cmd_end, no, A(outcome="lead-noted", summary="x")))
         so_what(no, "not-interesting", reason="the agreement is what a shared source would give, so nothing new is learned")
         ok("not-interesting ends the exploration as a lead noted, with the reason, and nothing is handed over",
@@ -1447,7 +1458,7 @@ def selftest() -> int:
            "`confirms` always, since a lead is tested on nothing",
            count(pc.events(), "lead.recorded") == 1 and any("`clearly`" in f and f.startswith("lead.md, line ") for f in over)
            and any("`confirms`" in f for f in over))
-        quiet(cmd_review, pc, RA(pc, by="agent:tester-review", verdict="no-holes-found", file=str(vf)))
+        quiet(cmd_review, pc, RA(pc, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         words_pc = "Yes, that is worth a proper test on next year's data."
 
         def told(**kw) -> str:
@@ -1682,7 +1693,7 @@ def selftest() -> int:
         n7f.write_text(yaml.safe_dump({**rl, "what_looks_true": "A looks as if it follows B with a gain of 1.4826 over the whole year."}))
         quiet(cmd_lead, n7, A(file=str(n7f)))
         read_sha = sf.sha_file(n7.d / "lead.json")
-        (n7.d / "review" / "r.md").write_text("holes: none found\n")
+        (n7.d / "review" / "r.md").write_text("holes: none found\n\n```points\nnone\n```\n")
         quiet(cmd_correct, n7, A(old="a gain of", new="a proven, final and certain gain of", why="wording"))
         ok("N7: a review that names no lead is refused, and so is one that names the lead as it stood before a correction",
            "--read-lead" in said(cmd_review, n7, A(by="agent:tester-review", verdict="no-holes-found", file=str(n7.d / "review" / "r.md")))
@@ -2088,6 +2099,9 @@ def selftest() -> int:
            and not parses(["note", "--exploration", "x", "--b", "agent:review-9", "--kind", "missing", "--about", "a", "--text", "b"])
            and not parses(["note", "--exploration", "x", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
            and not parses(["status", "--explor", "x"]))
+        for check in ROUND_C:  # definition 0.46.0: how the work is done, each in a folder of its own
+            (tmp / check.__name__).mkdir()
+            check(tmp / check.__name__, ok)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     sf.Study.default_model = None
@@ -2096,3 +2110,150 @@ def selftest() -> int:
         print("FAIL:", n)
     print(f"selftest: {'PASS' if not failed else 'FAIL'} ({len(results) - len(failed)} of {len(results)})")
     return 0 if not failed else 1
+
+
+# ---- definition 0.46.0: how the work is done -------------------------------------------------------------------------------
+# Each check below was seen to fail before its change. The fixture is an exploration of its own: one look that prints an
+# estimate with its interval and a few counts, two choices, a reviewer named, and a lead ready to record.
+RC_PERSON = "Throwaway Placeholder"  # the person's name as an agent is told it, in a scratch folder: no one
+
+
+def _rc_fixture(tmp: Path, name: str, quiet):
+    """(the exploration, its lead as a mapping, the lead file) in a workspace of its own under `tmp`."""
+    work = tmp / f"work-{name}"
+    (work / "explorations").mkdir(parents=True, exist_ok=True)
+    req = tmp / f"request-{name}.md"
+    req.write_text("# Request\n\nHow fast is A rising, and how sure can we be?\n")
+    wiki = tmp / f"wiki-{name}"
+    (wiki / "gotchas").mkdir(parents=True, exist_ok=True)
+    (wiki / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# toy wiki\n')
+    page = wiki / "gotchas" / "rising.md"
+    page.write_text("---\ntype: dataset-gotcha\nspheres: [hydrosphere]\ntitle: \"A rises in steps\"\ndescription: \"how fast A rises\"\n"
+                    "tags: [a, rising]\ngenerated: { by: claude-code/test, at: 2026-01-01T00:00:00Z }\n"
+                    "verified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\nstatus: stable\n---\n\n# A\n\nScore changes, not levels.\n")
+    data = tmp / f"a-{name}.json"
+    data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
+                                "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "a": m * 1.0} for m in range(1, 13)]}))
+    x = Exploration(work / "explorations" / name)
+    quiet(_start_typed, x, A(request=str(req), id=name, working_data=[str(data)], subject=f"reach_id=R-{name},gauge=G-{name}"))
+    quiet(cmd_reviewer, x, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
+    quiet(cmd_known, x, A(bundle=[str(wiki)], question=None))
+    quiet(cmd_read, x, A(concept=str(page), takes="score changes, not levels"))
+    (x.d / "looks" / "rate.py").write_text("print('rate 0.25 low -0.14 high 0.64 level 0.95 rows 12 of 42 lag 0.46')\n")
+    quiet(cmd_look, x, A(argv=["--", "{python}", "looks/rate.py"], why="how fast A rises", by="agent:tester-analysis"))
+    quiet(cmd_choice, x, A(choice="errors as lag-one", alternative=["independent errors", "block bootstrap"], rests_on="monthly data", look="LOOK-001"))
+    quiet(cmd_choice, x, A(choice="all twelve months", alternative=["drop the first"], rests_on="LOOK-001", look="LOOK-001"))
+    lead = {"summary": {"looks_true": "A seems to rise at 0.25 a month in 6 rows here.", "how_strong": "One look on one year of working data.",
+                        "cannot_settle": "Whether the rate holds in another year."},
+            "what_looks_true": "A rises at 0.25 a month, with an interval from -0.14 to 0.64, in 6 rows.",
+            "how_it_was_found": "By fitting one line to the twelve months of A.", "evidence": ["LOOK-001"],
+            "choices_that_would_change_it": [{"choice": "CHOICE-001", "how": "independent errors narrow the interval"}],
+            "choices_that_would_not": [{"choice": "CHOICE-002", "why": "the first month is ordinary"}], "pitfalls": [],
+            "proposed_plan": {"question": "Is A rising faster than 0.1 a month?", "quantity_estimated": "the rate of A",
+                              "difference_that_matters": "0.1 a month", "rule_sketch": "interval above 0.1"}}
+    lf = x.d / "lead.yaml"
+    lf.write_text(yaml.safe_dump(lead))
+    return x, lead, lf
+
+
+def _rc_review(tmp: Path, points: str, name: str = "review.md") -> str:
+    f = tmp / name
+    f.write_text("# Review (exploring)\n\nWhat I checked, and what I found.\n\n```points\n" + points + "\n```\n")
+    return str(f)
+
+
+def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-RC1", quiet)
+    _rc_ready(x, quiet)
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    RA = lambda **kw: A(**{"by": "agent:tester-review", "read_lead": sf.sha_file(x.d / "lead.json"), **kw})  # noqa: E731
+    bare = tmp / "bare-review.md"
+    bare.write_text("# Review\n\nHoles: the interval rests on one year.\n")
+    ok("0.46 reviews: a review that lists no points block is refused, and says the shape",
+       "no points block" in said(cmd_review, x, RA(verdict="holes-found", file=str(bare))) and not count(x.events(), "review.verdict"))
+    tidies_only = _rc_review(tmp, '- tidies: "in 6 rows" reads as a share; say how many of the 42')
+    ok("0.46 reviews: holes-found is refused when every point only tidies a number or a word",
+       "only when at least one point changes the conclusion" in said(cmd_review, x, RA(verdict="holes-found", file=tidies_only)))
+    changes = _rc_review(tmp, "- changes-the-conclusion: independent errors were never tried, and they would narrow the interval\n"
+                              '- tidies: "in 6 rows" reads as a share; say how many of the 42', "changes.md")
+    ok("0.46 reviews: no-holes-found is refused when a point changes the conclusion",
+       "change the conclusion, so the verdict is holes-found" in said(cmd_review, x, RA(verdict="no-holes-found", file=changes)))
+    quiet(cmd_review, x, RA(verdict="holes-found", file=changes))
+    st = stage_of(x)
+    ok("0.46 reviews: the review records each point and its weight",
+       [p["weight"] for p in last(x.events(), "review.verdict")["data"]["points"]] == ["changes-the-conclusion", "tidies"])
+    ok("0.46 reviews: after holes-found that change the conclusion, the next step is revise-or-end, not the so what",
+       st["stage"] == "revise-or-end" and st["who"] == "analysis agent" and "independent errors" in " ".join(st["points_that_change_the_conclusion"]))
+    sha = sf.sha_file(x.d / "lead.json")
+    ok("0.46 reviews: while such points are open the so what is neither asked nor taken",
+       "change the conclusion" in said(cmd_so_what, x, A(by="human:throwaway-placeholder", answer="worth-confirming", read_lead=sha, local_practice=True))
+       and "change the conclusion" in said(cmd_told_the_agent, x, A(by="agent:tester-coordinating", answer="worth-confirming", told_by=RC_PERSON,
+                                                                   in_words="yes, worth confirming", read_lead=sha)))
+    ok("0.46 reviews: ending the rounds is the scientist's word, recorded by an agent with their name in words",
+       "agent:" in said(cmd_told_the_agent, x, A(by="human:throwaway-placeholder", about="end-reviews", told_by=RC_PERSON,
+                                                 in_words="enough rounds, I will weigh it", read_lead=sha))
+       and "no actor's id" in said(cmd_told_the_agent, x, A(by="agent:tester-coordinating", about="end-reviews", told_by="human:x",
+                                                            in_words="enough rounds, I will weigh it", read_lead=sha)))
+    quiet(cmd_told_the_agent, x, A(by="agent:tester-coordinating", about="end-reviews", told_by=RC_PERSON,
+                                   in_words="enough rounds, I will weigh the open point myself", read_lead=sha))
+    st = stage_of(x)
+    ok("0.46 reviews: once the scientist ends the rounds the lead goes to the so what, with the open points shown plainly",
+       st["stage"] == "so-what" and "enough rounds" in st["review_rounds_ended"]
+       and any("changes the conclusion" in p for p in st["open_points_of_the_last_review"]))
+    qf = tmp / "q.yaml"
+    qf.write_text(yaml.safe_dump({"what_the_lead_shows": "A seems to rise over the year of working data.",
+                                  "why_it_might_matter": "A rising would change how the gauge is read.",
+                                  "what_would_make_it_unremarkable": "If the rise were the usual seasonal swing of A."}))
+    quiet(cmd_ask_so_what, x, A(by="agent:tester-coordinating", file=str(qf), read_lead=sha))
+    question = (x.d / "so-what" / "QUESTION-001.md").read_text()
+    ok("0.46 reviews: the so-what question shows what the last review left open, in plain words",
+       "What the last review left open" in question and "independent errors were never tried" in question and "You ended the review rounds" in question)
+    ok("0.46 reviews: a correction that adds a count's wording is refused without a tidy, as before",
+       "never numbers" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="say of how many")))
+    ok("0.46 reviews: a tidy is taken only from the review that stands, and only a tidy",
+       "changes the conclusion" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", tidy="REVIEW-001:1"))
+       and "not the review" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", tidy="REVIEW-009:2")))
+    ok("0.46 reviews: a tidy that changes a count's wording is taken without a new version, and the review still stands",
+       said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows here", new="in 6 of the 42 rows here", why="the review's tidy", tidy="REVIEW-001:2")) == ""
+       and review_stands(x.events()) and stage_of(x)["stage"] == "so-what" and json.loads((x.d / "lead.json").read_text())["version"] == 1
+       and "taking tidy 2 of REVIEW-001" in (x.d / "lead.md").read_text())
+    ok("0.46 reviews: a tidy still refuses a changed number the review does not name as a copying error",
+       "never numbers" in said(cmd_correct, x, A(by="agent:tester-analysis", old="0.25 a month, with", new="0.26 a month, with", why="x", tidy="REVIEW-001:2")))
+    ok("0.46 reviews: a log with a tidy correction checks out", check_log(x) == [])
+    # a copying error a review names, put right by a tidy: the new number must be one the look printed
+    y, _lead, yf = _rc_fixture(tmp, "E-RC2", quiet)
+    _rc_ready(y, quiet)
+    quiet(cmd_lead, y, A(by="agent:tester-analysis", file=str(yf)))
+    copying = _rc_review(tmp, "- tidies: the interval's top is copied as 0.64 where the look printed 0.46 for the lag\n"
+                              "  copying-error: {lead-says: '0.64', printed: '0.46'}", "copying.md")
+    ok("0.46 reviews: a tidies-only review is recorded as no-holes-found with its tidies listed",
+       said(cmd_review, y, A(by="agent:tester-review", verdict="no-holes-found", file=copying, read_lead=sf.sha_file(y.d / "lead.json"))) == ""
+       and any("tidies" in p for p in stage_of(y)["open_points_of_the_last_review"]))
+    ok("0.46 reviews: a tidy that puts right the copying error the review named is taken",
+       said(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", tidy="REVIEW-001:1")) == ""
+       and "0.46," in json.loads((y.d / "lead.json").read_text())["what_looks_true"] and review_stands(y.events()))
+    bad = _rc_review(tmp, "- tidies: the top is copied wrongly as 0.46 and should read 0.47\n  copying-error: {lead-says: '0.46', printed: '0.47'}", "bad.md")
+    z, _lead, zf = _rc_fixture(tmp, "E-RC3", quiet)
+    _rc_ready(z, quiet)
+    quiet(cmd_lead, z, A(by="agent:tester-analysis", file=str(zf)))
+    quiet(cmd_review, z, A(by="agent:tester-review", verdict="no-holes-found", file=bad, read_lead=sf.sha_file(z.d / "lead.json")))
+    ok("0.46 reviews: a copying error put right to a number no look printed is refused",
+       "none of the looks it cites printed" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", tidy="REVIEW-001:1"))
+       or "never numbers" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", tidy="REVIEW-001:1")))
+
+
+def _rc_ready(x, quiet) -> None:
+    """What a lead needs before it is recorded from definition 0.46.0 on, beyond the fixture: nothing yet (later checks add to it)."""
+
+
+ROUND_C = (_selftest_reviews_by_consequence,)

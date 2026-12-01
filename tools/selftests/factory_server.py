@@ -89,8 +89,11 @@ def selftest() -> int:
             lf.write_text(json.dumps(lead))
             explore.cmd_lead(x, A(by="agent:analysis-x", file=str(lf)))
             rv = tmp / "review.md"
-            rv.write_text("# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n")
+            rv.write_text("# Review (exploring)\n\nChecked the log and the look. One hole: one year only.\n\n"
+                          "```points\n- changes-the-conclusion: one year only, so the ratio may not hold in another\n```\n")
             explore.cmd_review(x, A(by="agent:review-x", verdict="holes-found", file=str(rv), read_lead=sf.sha_file(x.d / "lead.json")))
+            explore.cmd_told_the_agent(x, A(by="agent:coordinating-x", about="end-reviews", told_by="Throwaway Placeholder",
+                                            in_words="enough review rounds, I will weigh the hole", read_lead=sf.sha_file(x.d / "lead.json")))
             s1 = sf._fresh(alpha / "studies", "S1", start=SA(id="S1", question=sf.PLAN["question"], by="agent:coordinating"))
             sf.cmd_test(s1, SA(what="known-answers", by="agent:analysis"))
             sf.cmd_test(s1, SA(what="working-data", by="agent:analysis"))

@@ -240,7 +240,8 @@ def main() -> int:
              "has not been reviewed" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2)
              and "has not ended" in tool("explore.py", "resolve", *E, "--by", curator, "--note", "NOTE-001", "--disposition", "declined", "--comment", "x", expect=2))
         review = work / "review.md"
-        review.write_text("# Review (exploring)\n\nChecked the log and both looks. One hole: one year only.\n")
+        review.write_text("# Review (exploring)\n\nChecked the log and both looks. One hole: one year only.\n\n"
+                          "```points\n- changes-the-conclusion: one year only, so the gain may not hold in another\n```\n")
         step("the agent that explored cannot review its own lead",
              "did part of this exploration" in tool("explore.py", "review", *E, "--by", me, "--verdict", "no-holes-found", "--file", review, expect=2))
         step("a review under a name nobody named as a reviewer before the lead existed is refused",
@@ -250,7 +251,8 @@ def main() -> int:
         step("a review that does not say which lead the reviewer read is refused",
              "--read-lead" in tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", review, expect=2))
         loose = work / "review-loose.md"
-        loose.write_text("# Review (exploring)\n\nThe gain clearly holds, in good agreement with the wiki. One hole: one year only.\n")
+        loose.write_text("# Review (exploring)\n\nThe gain clearly holds, in good agreement with the wiki. One hole: one year only.\n\n"
+                         "```points\n- changes-the-conclusion: one year only, so the gain may not hold in another\n```\n")
         said = tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", loose, "--read-lead", lead_read())
         step("a review that claims more than an exploration can show is recorded, and the overclaiming check names each phrase and its line",
              "overclaiming check (a warning, not a refusal): verdicts/REVIEW-001.md, line 3: `clearly`" in said and "`good agreement`" in said)
@@ -258,6 +260,15 @@ def main() -> int:
         step("a correction made after the review undoes the review: the exploration does not end as a lead until the corrected lead is reviewed",
              "corrected after it was reviewed" in tool("explore.py", "end", *E, "--by", me, "--outcome", "lead", "--summary", "x", expect=2))
         tool("explore.py", "review", *E, "--by", reviewer, "--verdict", "holes-found", "--file", review, "--read-lead", lead_read())
+        step("a review whose point changes the conclusion sends the lead back to be revised or ended, and no so what is asked yet",
+             json.loads(tool("explore.py", "status", *E, answer=True))["stage"] == "revise-or-end"
+             and "change the conclusion" in tool("explore.py", "so-what", *E, "--by", "human:throwaway-placeholder", "--answer", "worth-confirming",
+                                                 "--read-lead", lead_read(), "--local-practice", expect=2))
+        tool("explore.py", "told-the-agent", *E, "--by", coordinator, "--about", "end-reviews", "--told-by", "a scientist", "--in-words",
+             "One year is what we have; I will weigh that hole myself, no more review rounds.", "--read-lead", lead_read())
+        step("the scientist ends the review rounds, told to the agent, and the lead goes to the so what with the open point shown",
+             (lambda st: st["stage"] == "so-what" and "one year only" in " ".join(st["open_points_of_the_last_review"]))(
+                 json.loads(tool("explore.py", "status", *E, answer=True))))
 
         def waiting_now() -> dict:
             return json.loads(tool("waiting.py", "--workspace", work, "--json", answer=True))

@@ -35,6 +35,56 @@ def so_what_now(ev: list):
     return given[-1] if given else None
 
 
+OLD_HOLES = ("the review found holes (it was recorded before definition 0.46.0, which sorts a review's points by consequence; read "
+             "the review for them)")
+
+
+def points_of(e: dict | None) -> list:
+    """The points a review raised, each {n, weight, point}. A review recorded before definition 0.46.0 carries none: its holes-found
+    is read as one point that changes the conclusion, and its no-holes-found as none."""
+    if not e:
+        return []
+    if "points" in e["data"]:
+        return list(e["data"]["points"] or [])
+    return [{"n": 1, "weight": common.CHANGES, "point": OLD_HOLES}] if e["data"].get("verdict") == "holes-found" else []
+
+
+def standing_review(ev: list):
+    """The review that covers the lead as it stands, or None."""
+    return last(ev, "review.verdict") if review_stands(ev) else None
+
+
+def rounds_ended(ev: list):
+    """The scientist's word, told to the agent, that ended the review rounds on the review that stands, or None."""
+    r = standing_review(ev)
+    return next((e for e in reversed(ev) if r and e["kind"] == "reviews.ended" and e["seq"] > r["seq"]
+                 and e["data"].get("of_review") == r["data"]["n"]), None)
+
+
+def open_changes(ev: list) -> list:
+    """The points of the review that stands that change the conclusion, while the scientist has not ended the rounds: while
+    there are any, the next step is to revise the lead or end the exploration, not the so what."""
+    return [] if rounds_ended(ev) else [p for p in points_of(standing_review(ev)) if p["weight"] == common.CHANGES]
+
+
+def open_points(ev: list) -> list:
+    """Every point of the review that stands that is still open: those that change the conclusion (left open when the scientist
+    ended the rounds) and the tidies no correction has taken."""
+    r = standing_review(ev)
+    taken = {(e["data"]["tidy"]["review"], e["data"]["tidy"]["point"]) for e in ev if e["kind"] == "lead.corrected" and e["data"].get("tidy")}
+    return [p for p in points_of(r) if (r["data"]["n"], p["n"]) not in taken] if r else []
+
+
+def refuse_open_changes(ev: list) -> None:
+    changes = open_changes(ev)
+    if changes:
+        r = standing_review(ev)
+        raise Refused(f"the last review (REVIEW-{r['data']['n']:03d}) raised point(s) that change the conclusion: "
+                      + " ".join(common.points_in_words(changes)) + " The analysis agent revises the lead (a new version, reviewed again) "
+                      "or ends the exploration as a note or a stop; or the scientist ends the review rounds, told to the agent "
+                      "(`told-the-agent --about end-reviews`), and the so what is then asked with these points shown plainly")
+
+
 def so_what_in_words(ev: list, e: dict | None) -> str:
     if not e:
         return "no person has said whether the lead as it stands is worth confirming"
@@ -84,6 +134,18 @@ def figures_for_the_question(lead: dict, x: Exploration) -> list:
     return out + [""]
 
 
+def open_points_for_the_question(ev: list, verdict: dict) -> list:
+    """The last review's open points, shown plainly to the person asked the so what: those that change the conclusion, left open
+    because the scientist ended the review rounds, and the tidies no correction has taken."""
+    pts = open_points(ev)
+    ended = rounds_ended(ev)
+    if not pts:
+        return [f"**What the last review left open.** Nothing: REVIEW-{verdict['data']['n']:03d} raised no point that is still open.", ""]
+    out = [f"**What the last review left open (REVIEW-{verdict['data']['n']:03d}).**"
+           + (f" You ended the review rounds (\"{ended['data']['in_words']}\"), so the points that change the conclusion were not answered." if ended else ""), ""]
+    return out + [f"- {line}" for line in common.points_in_words(pts)] + [""]
+
+
 def repo_path(x: Exploration) -> str:
     """The exploration's path from the top of the repository that holds it, for text a person or a comment reads: never a
     path of the machine the command ran on (G4). Outside a repository, `explorations/<name>` where it sits in such a folder."""
@@ -117,6 +179,7 @@ def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
                                                                        "They type it themselves; no agent records it. ") + "The lead was reviewed "
         f"(verdict `{verdict['data']['verdict']}`, `{verdict['data']['file']}`). Read the lead (`lead.md`) and look at its figures yourself before you answer.", "",
         *figures_for_the_question(lead, x),
+        *open_points_for_the_question(x.events(), verdict),
         f"**What the lead shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
         f"**Why it might matter.** {' '.join(str(q['why_it_might_matter']).split())}", "",
         f"**What would make it unremarkable.** {' '.join(str(q['what_would_make_it_unremarkable']).split())}", ""]
@@ -139,6 +202,7 @@ def cmd_ask_so_what(x: Exploration, a) -> None:
         raise Refused("no lead is recorded; a so what is asked about a lead")
     if not review_stands(ev):
         raise Refused("the lead as it stands has not been reviewed: a person is asked about a lead after a reviewer has picked holes in it")
+    refuse_open_changes(ev)
     if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
         raise Refused(f"`--read-lead` gives the sha256 of the lead.json the question is about, and the lead on file is {on['data']['json_sha']}")
     try:
@@ -181,6 +245,7 @@ def cmd_so_what(x: Exploration, a) -> None:
         raise Refused("no lead is recorded; a so what answers a lead")
     if not review_stands(ev):
         raise Refused("the lead as it stands has not been reviewed: a person answers a lead after a reviewer has picked holes in it")
+    refuse_open_changes(ev)
     declared = so_what_declared(getattr(a, "factory", None))
     if not str(a.by).startswith("human:") or str(a.by).lower() in sf.PLACEHOLDER_ACTORS:
         raise Refused("the so what is a person's answer, typed under human:<their id> for practice. An agent records it only as the "
@@ -253,6 +318,13 @@ def cmd_told_the_agent(x: Exploration, a) -> None:
     study's lock is still the person's own act."""
     ev = x.events()
     x.started()
+    about = getattr(a, "about", None) or "so-what"
+    if about not in TOLD_ABOUT:
+        raise Refused(f"`--about` is one of {', '.join(TOLD_ABOUT)}")
+    if about != "so-what":
+        return TOLD_ABOUT[about](x, a, ev)
+    if not getattr(a, "answer", None):
+        raise Refused("the so what told to the agent gives the person's answer (`--answer`): " + ", ".join(SO_WHAT))
     declared = so_what_declared(getattr(a, "factory", None))
     if declared.get("route") != TOLD_ROUTE:
         raise Refused(f"this factory takes the so what as {declared.get('route') or 'nothing it names'}, not as the person's word to the agent: "
@@ -284,8 +356,46 @@ def so_what_wanting(x: Exploration, ev: list) -> tuple:
         raise Refused("no lead is recorded; a so what answers a lead")
     if not review_stands(ev):
         raise Refused("the lead as it stands has not been reviewed: a person answers a lead after a reviewer has picked holes in it")
+    refuse_open_changes(ev)
     now = so_what_now(ev)
     if now is not None and now["data"]["answer"] != "needs-an-expert":
         raise Refused(f"a so what already stands on the lead as it stands ({now['data']['answer']}, by {now['actor']}): a new one is "
                       "asked on a new version of the lead, after its review")
     return on, last(ev, "review.verdict")
+
+
+# ---- what the scientist tells the agent besides the so what: the end of the review rounds, a judgement call ----------
+def told_by_and_words(a) -> tuple:
+    """(the person's name as they gave it, their words) for anything told to the agent, or a refusal."""
+    if not str(a.by).startswith("agent:") or str(a.by).lower() in sf.PLACEHOLDER_ACTORS:
+        raise Refused("what a person tells the agent is recorded by that agent, under agent:<its name>; a person types none")
+    told_by = " ".join(str(getattr(a, "told_by", None) or "").split())
+    if not told_by or re.match(r"(?i)(human|agent|platform):", told_by):
+        raise Refused("`--told-by` is the person's name or login in words, as they gave it (such as Dana Lee or dlee): it is shown as given "
+                      "and checked by nothing, so it is no actor's id")
+    return told_by, person_words(a)
+
+
+def told_end_reviews(x: Exploration, a, ev: list) -> None:
+    """The scientist ends the review rounds on the lead as it stands, told to the agent in their words: the lead goes to the so
+    what with the last review's open points shown plainly."""
+    told_by, words = told_by_and_words(a)
+    if breached(ev) or last(ev, "exploration.ended"):
+        raise Refused("this exploration has ended or is spoiled; there are no review rounds to end")
+    on = lead_on_file(ev)
+    if not on or not review_stands(ev):
+        raise Refused("the lead as it stands has not been reviewed: the rounds are ended after a review, on the points it raised")
+    if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
+        raise Refused(f"`--read-lead` gives the sha256 of the lead.json the person read; the lead on file is {on['data']['json_sha']}")
+    changes = open_changes(ev)
+    if not changes:
+        raise Refused("the review that stands raised nothing open that changes the conclusion, so there are no rounds to end: the so "
+                      "what can be asked now")
+    r = standing_review(ev)
+    x.add(a.by, "reviews.ended", {"of_review": r["data"]["n"], "of_lead_version": on["data"]["version"], "of_lead_json_sha": on["data"]["json_sha"],
+                                  "told_by": told_by, "in_words": words, "route": TOLD_ROUTE, "told_at": sf.now(), "open_points": changes})
+    print(f"review rounds ended ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The lead goes to the so what with these points "
+          "of REVIEW-" + f"{r['data']['n']:03d} left open, shown plainly: " + " ".join(common.points_in_words(changes)))
+
+
+TOLD_ABOUT = {"so-what": None, "end-reviews": told_end_reviews}
