@@ -3953,3 +3953,15 @@ def _selftest_python_packages(tmp: Path, check) -> None:
 
 
 ROUND_D += (_selftest_python_packages,)
+
+
+def _selftest_request_local(tmp: Path, check) -> None:
+    """Definition 0.47.0: `--local` typed on a request gets a plain word, not a bare usage error."""
+    got = subprocess.run([sys.executable, "-B", str(TOOL), "request-lock", "--study", str(tmp / "s"), "--by", "agent:coordinating", "--model", "m",
+                          "--recommend", "merge", "--why", "w", "--local"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                         env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")})
+    check("0.47 request --local: `--local` on a request is refused with a plain word naming the person's short command",
+          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py approve" in got.stderr)
+
+
+ROUND_D += (_selftest_request_local,)

@@ -1646,10 +1646,20 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse, with a plain word where a person is likely to slip: `--local` given to a request (definition 0.47.0)."""
+
+    def error(self, message):
+        if "--local" in message and any(str(w).startswith("request-") for w in sys.argv[1:2]):
+            message += (". A request takes no `--local`: the definition says the mode. In local mode the person then makes the act with "
+                        "one short command, `uv run tools/sf.py approve`, `sign` or `retry-opening`")
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Every command and every option, spelled out. No abbreviation is taken (`--b` is not `--by`): a check that
     reads a command before it runs must see the same options the tool will."""
-    ap = argparse.ArgumentParser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
+    ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "criteria-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
@@ -1662,7 +1672,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>", parser_class=_Parser)
 
     def add(name, fn, *args):
         p = sub.add_parser(name, allow_abbrev=False, description=DESCRIBE.get(name))
