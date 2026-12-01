@@ -117,7 +117,7 @@ class Study:
         body = {"seq": len(ev), "at": now(), "actor": actor, "kind": kind, "data": data}
         if str(actor).startswith("agent:"):
             body["model"] = self.check_writer(actor)
-            if self.cost:
+            if self.cost and kind not in ("criteria.fixed", "seed.drawn"):  # the tool's own records at a step carry none of its cost
                 body["cost"] = dict(self.cost)
         e = {**body, "prev": prev, "hash": self._digest(prev, body)}
         f.write(json.dumps(e, sort_keys=True) + "\n")

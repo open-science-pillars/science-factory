@@ -124,8 +124,8 @@ def models_and_cost(ev: list, ps: list) -> tuple:
     """The models agents' events recorded, and the cost they declared, by the stage each event falls in (by its place in the log)."""
     models, cost = {}, {}
     for e in ev:
-        if not str(e.get("actor", "")).startswith("agent:"):
-            continue
+        if not str(e.get("actor", "")).startswith("agent:") or e["kind"] in ("criteria.fixed", "seed.drawn"):
+            continue  # the study tool's own records at the first known-answer run are no agent's work
         stage = next((p["stage"] for p in reversed(ps) if p["first_event"] <= e["seq"]), ps[0]["stage"] if ps else "before any stage")
         m = models.setdefault(stage, {})
         m[e.get("model") or "none recorded"] = m.get(e.get("model") or "none recorded", 0) + 1
@@ -161,7 +161,7 @@ def study_report(d: Path, ws: Path, factory: Path, made_at: str) -> dict:
         stage = f"cannot be read ({r})"
     closed = first(ev, "study.closed")
     opened = first(ev, "opening.started")
-    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "test.run", "rehearsal.run")),
+    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "criteria.fixed", "seed.drawn", "test.run", "rehearsal.run")),
              ("lock (waiting on people)", first(ev, "lock.requested")), ("open", first(ev, "lock.recorded")),
              ("review", first(ev, "opening.finished") if opened else None),
              ("signature (waiting on people)", first(ev, "signature.requested")), ("learn and close", first(ev, "signature.recorded"))]
