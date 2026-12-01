@@ -4,7 +4,7 @@
 
 A confirming study tests one claim, stated in advance, once, on fresh data. Make your first the **system trial**: every stage, both acts as real GitHub pull requests, on a blind test case the tool seals at the opening, so nobody knows the answer until the steward has decided. It tests the factory, not the world, and needs no data of your own; the last section says what changes in a study of your own.
 
-**What has been run** (definition 0.43.0, in scratch repositories): the set-up and block 1, with a local bare repository standing in for GitHub, and the required check run by hand on the pushed branch with GitHub's shapes written by hand, which said "Waiting on your approval: nothing is wrong". The local variant ran on Linux from the start to the signature and the verdict. Everything on GitHub after the push has never run: this page is that first run.
+**What has been run** (in scratch repositories): the set-up and block 1 at 0.48.0, with a local bare repository standing in for GitHub (and, at 0.43.0, the required check run by hand on the pushed branch with GitHub's shapes written by hand, which said "Waiting on your approval: nothing is wrong"); the local variant at 0.48.0 on Linux, from the set-up to `system-trial-accepted`. Everything on GitHub after the push has never run: this page is that first run.
 
 ## What you need
 
@@ -84,11 +84,11 @@ sf request-lock --study $W --by agent:coordinating --model $M --recommend merge 
   --why "The tests and the rehearsal passed on this plan and code." \
   --asked "What difference would matter to you?=The sealed answer, exactly: this is a system trial."
 git add -- $W
-git commit -m "Lock request: TRIAL-1" -m "Request-Body: $W/lock-request/EVIDENCE.md"
+git commit -m "Request to register the plan: TRIAL-1" -m "Request-Body: $W/lock-request/EVIDENCE.md"
 git push -u origin agent/lock-TRIAL-1
 ```
 
-`fit.yaml` is the coordinating agent's fit note, from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml` (`good-fit`: the answer is exact). Expect `started TRIAL-1`, `fit note recorded`, `plan check: the analysis plan is complete`, `known-answer tests: pass (exit 0)` after a minute or two (that first run fixes the plan's criteria and draws the study's seed, which the plan passes as `--seed {seed}`), `working data: pass (exit 0)`, `rehearsal opening-path: pass (exit 0)`, `note NOTE-001 recorded`, `curation list: 1 open note(s) across 1 subject(s)` and `lock request written`, and the agent's route: the branch, commit and push above, as the tool prints them. The `Request-Body:` line makes the evidence summary the pull request's description. The App opens the pull request from `agent/lock-TRIAL-1` into `main` and turns auto-merge on; without the App, open it yourself. Until a person approves, the check `request-check` stands `action_required`, "Waiting on your approval: nothing is wrong".
+`fit.yaml` is the coordinating agent's fit note, from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml` (`good-fit`: the answer is exact). Expect `started TRIAL-1`, `fit note recorded`, `plan check: the analysis plan is complete`, `known-answer tests: pass (exit 0)` after a minute or two (that first run fixes the plan's criteria and draws the study's seed, which the plan passes as `--seed {seed}`; when the rates miss the criteria it says so instead of `pass`, and the lock request is refused), `working data: pass (exit 0)`, `rehearsal opening-path: pass (exit 0)`, `note NOTE-001 recorded`, `curation list: 1 open note(s) across 1 subject(s)` and `lock request written`, and the agent's route: the branch, commit and push above, as the tool prints them. The `Request-Body:` line makes the evidence summary the pull request's description. The App opens the pull request from `agent/lock-TRIAL-1` into `main` and turns auto-merge on; without the App, open it yourself. Until a person approves, the check `request-check` stands `action_required`, "Waiting on your approval: nothing is wrong".
 
 ## 2. You: read and approve. That is the lock.
 
@@ -113,7 +113,7 @@ git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "TRIAL-1: the opening"
 ```
 
-For `LOCKSEQ:HASH` put the fingerprint from the tracking issue; for `OPENSEQ:HASH` the one the opening prints (post it too). The opening asks GitHub whether people approved the lock's merge, and refuses, unspent, without a token or network. It prints `held-out data opened (held-out, opening 1)` and the outcome: `supported`, `refuted` or `inconclusive`.
+For `LOCKSEQ:HASH` put the fingerprint from the tracking issue; for `OPENSEQ:HASH` the one the opening prints (post it too). The opening asks GitHub whether people approved the lock's merge, and refuses, unspent, without a token or network. It prints `Unblinded: the hold-out data (held-out) was opened once (unblinding 1). Outcome under the registered rules: ...`, with `supported`, `refuted` or `inconclusive`.
 
 The analysis agent writes `$D/writeup.md` from `$W/receipts/held-out.json` only; a fresh review agent that did none of this writes `$D/verdict.md`:
 
@@ -128,7 +128,7 @@ git commit -m "Signature request: TRIAL-1" -m "Request-Body: $W/signature-reques
 git push -u origin agent/signature-TRIAL-1
 ```
 
-Expect `confirmatory study, ready for the steward's signature`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace opening it.
+Expect `signature request written`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace opening it.
 
 ## 4. You: decide, then reveal the answer
 
@@ -168,15 +168,15 @@ Done when `sf status --study $W` says `closed` (the close asked GitHub about bot
 
 ## In local mode
 
-On one machine there is no App, CODEOWNERS, token or second person. What changes, as run on Linux at 0.44.0:
+On one machine there is no App, CODEOWNERS, token, second person or posted fingerprint: the tools find the log's fingerprints themselves, so no command below takes `--anchor`. What changes, as run on Linux at 0.48.0:
 
 - **Set-up.** In `procedure.platform` keep only `harness: local`; in `acts_by_people` set each `route: local` and the lock's `opening_needs: confirmed-on-this-machine`; give the version a `+local.1` and record it with `log-change` ([the local harness](../factory/harnesses/local/README.md)). Render the Claude Code files, start every agent session with `uv run factory/harnesses/local/sandboxed.py -- claude`, and run `uv run tools/doctor.py --repo .`: with the files rendered it says the settings deny the agent writes to the ledger's folder.
 - **The requests.** The same commands, `--why` and all. The thirty seconds may take 150 words; over that the request is refused with the words it takes and how many `--why` may have. The tool prints the command for the person instead of a branch and a push.
-- **The lock.** The person, in a terminal of their own and outside the sandbox, in the repository: `uv run tools/sf.py approve`. It shows the thirty seconds, says the name it records (from git's settings) and asks `Approve? [y/N]`; a yes prints the act's checksum and `confirmed on this machine`. Inside the sandbox it refuses before anything is recorded. Then commit the study and the ledger (`git add -A && git commit`): the opening refuses a lock that is not in a commit.
+- **The lock.** The person, in a terminal of their own and outside the sandbox, in the repository: `uv run tools/sf.py approve`. It shows the thirty seconds, says the name it records (from git's settings) and asks `Approve? [y/N]`; a yes prints the act's checksum and `confirmed on this machine`. Inside the sandbox it refuses before anything is recorded. Then commit the study and the ledger (`git add -A && git commit`): the opening refuses a lock that is not in a commit, and says so.
 - **The opening** needs no token: `sf open-held-out --study $W --by agent:coordinating --model $M`.
 - **The finding's first line** must be, word for word, `LOCAL: this study's approvals were made on one machine, outside the agent's sandbox, and kept in its record of approvals; nobody else has verified them.`
-- **The signature**, by the person: `uv run tools/sf.py sign`, which finds the log fingerprints itself and asks `Sign off? [y/N]`; then the verdict as in block 4.
-- **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted --anchor $LOCK --anchor $OPEN`, which needs no token and is marked local too.
+- **The signature**, by the person: `uv run tools/sf.py sign`, which asks `Sign off? [y/N]`; then the verdict, `st verdict --study $W --by $ME`.
+- **The close.** A study of your own closes as `finding-signed`, marked local. The trial, with the verdict `right`: `sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted`, which needs no token and is marked local too.
 
 ## A study of your own: the fresh data proposed
 

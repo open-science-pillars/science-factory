@@ -14,7 +14,7 @@ The factory speaks two vocabularies. What a scientist reads (the requests, refus
 | **sign-off**: the decision of the scientist who signs off on the finding, or not to | the **signature**: `sf.py sign` (local mode), `sf.py signature`, `signature.recorded`, `signature-request/` |
 | **the scientist who signs off** (the responsible scientist) | the **steward** (`stewards` in `hub.yaml`) |
 | **scientist**: who asks, approves the plan and the hold-out data at registration, and receives the result first | scientist |
-| **Approve**, **Sign off**, **Ask for changes**, **Not now**: the answers of a request in local mode | `--recommend merge`, `change`, `close` |
+| **Approve**, **Sign off**, **Ask for changes**, **Not now**: the answers of a request in local mode (**Go on** in the report of what came out of an unblinding, where nothing is approved) | `--recommend merge`, `change`, `close` |
 | **the top of a request**: what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to, what being wrong would cost | **the thirty seconds** (`common.layered_summary`) |
 | **unblindings allowed**: one | `openings_allowed` |
 | **inconclusive**: a result, and final for that data | `inconclusive` |

@@ -43,7 +43,7 @@ uv run tools/fresh_data.py propose --metadata examples/stand-alone/stac/collecti
   --by $ME --out $X/fresh-data.yaml --studies $W/studies
 ```
 
-The description is a STAC Collection with one Item for each month, metadata only: each 2024 Item names the record's file by checksum, and 2025 has no file yet. The tool reads STAC and nothing else; `uv run tools/fresh_data.py describe --csv <file> --date-column <dates> --stac <a new folder>` writes one for data of your own (the skill `propose-fresh-data` says more). It prints the proposal in words, with the test size the metadata allows (12 months, 52 passes). Start, setting aside exactly that; the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside:
+The description is a STAC Collection with one Item for each month, metadata only: each 2024 Item names the record's file by checksum, and 2025 has no file yet. The tool reads STAC and nothing else; `uv run tools/fresh_data.py describe --csv <file> --date-column <dates> --stac <a new folder>` writes one for data of your own (the skill `propose-fresh-data` says more). It prints the proposal in words, with the test size the metadata allows (12 items, 52 observations). Start, setting aside exactly that; the start takes the window, the subject and the reason from the proposal, and nothing else names what is set aside:
 
 ```
 uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \
@@ -176,7 +176,7 @@ uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --mode
   --in-words "One year is what we have; I will weigh that myself." --read-lead $SHA
 ```
 
-## 8. The so what: is it worth confirming?
+## 8. The so what: is it worth testing?
 
 A reviewed lead is often right and unremarkable, so a person who knows the field says so what. It steers the work and spends nothing: the person tells the agent. The coordinator writes the question from `factory/agents/analysis/skills/write-up-a-lead/so-what-question.yaml`, the person reads the lead and its figures and answers in plain words, and the coordinator records it as they said it, with the name they gave:
 
@@ -201,6 +201,6 @@ uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M
 
 Both are refused until a person said `worth-confirming` on the lead as it stands; after a so what told to the agent, run them without `--local-practice`, which is only for one that was typed. The hand-over writes into `$X/hand-over/` the request for a confirming study, a plan stub and a copy of the fresh-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploration may also end, honestly, as a note, a method, a stop or a lead noted. A look worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `looks/gain.py`.
 
-`explore.py status` says where it stands, in the tool's words:
+`explore.py status` says where it stands: in sentences at a terminal, and as JSON to a script or an agent (`--json` at a terminal), which is what the picture shows:
 
 ![The status of EXPLORATION-1 after the hand-over, as explore.py prints it: ended as a lead handed over to STUDY-1, two looks, one choice, the reviewer named, the so what worth-confirming with the standing told the agent, both looks under the kernel fence, the models as declared, and 2025 set aside as a later period.](screenshots/terminal-explore-status.png)
