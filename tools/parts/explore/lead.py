@@ -1,7 +1,7 @@
 # Part of tools/explore.py: the lead: its numbers checked against the looks, its words, and a correction. Not a tool and not a module of its own: explore.py runs this file from its source
 # text in its own globals at the place it stood (`_part("lead")`), so every name here is the tool's and the tool's are its.
 
-def lead_problems(lead, ev: list) -> list:
+def lead_problems(lead, ev: list, x=None) -> list:
     if not isinstance(lead, dict):
         return ["the lead file is not a mapping"]
     p = [f"`{k}` is missing" for k in LEAD_KEYS if k not in lead]
@@ -33,6 +33,7 @@ def lead_problems(lead, ev: list) -> list:
                      f"{sum(len(summ[k].split()) for k in SUMMARY_KEYS)}")
     looks = {e["data"]["id"]: e for e in ev if e["kind"] == "look.run"}
     cited = lead["evidence"] if isinstance(lead["evidence"], list) else []
+    p += estimate_problems(lead["estimate"], cited, looks, x)
     if not cited:
         p.append("`evidence` lists the looks the lead rests on (LOOK-001, ...): a lead with no look behind it is a guess")
     for lid in cited:
@@ -199,6 +200,50 @@ def unbacked_numbers(x: Exploration, lead: dict, ev: list | None = None) -> list
     return sorted(loose)
 
 
+def estimate_problems(est, cited: list, looks: dict, x=None) -> list:
+    """The lead's `estimate`: its value and the two ends of its interval, each a number the named look printed, the interval's level,
+    and the units in words; or `{none: why}`, when what the lead found has no estimate with an interval (a count, a description)."""
+    shape = ("`estimate` is the lead's headline: {value: N, low: N, high: N, level: 0.95, units: words, look: LOOK-00N}, each number "
+             "as the look printed it; or {none: why the lead has no estimate with an interval, in words}")
+    if isinstance(est, dict) and set(est) == {"none"}:
+        return [] if len(str(est["none"] or "").split()) >= 5 else ["`estimate.none` says in words (five or more) why there is no estimate"]
+    if not isinstance(est, dict) or set(est) != set(ESTIMATE_KEYS):
+        return [shape]
+    p = []
+    if est["look"] not in cited or est["look"] not in looks:
+        return [f"`estimate.look` names a look the lead cites under `evidence` ({est['look']} is not one)"]
+    if not all(isinstance(est[k], (int, float)) and not isinstance(est[k], bool) for k in ("value", "low", "high", "level")):
+        return ["`estimate`: `value`, `low`, `high` and `level` are numbers"]
+    if not est["low"] <= est["value"] <= est["high"]:
+        p.append("`estimate`: the value lies inside its interval (low, value, high)")
+    if not 0 < est["level"] < 1:
+        p.append("`estimate.level` is the interval's level, between 0 and 1, such as 0.95")
+    if len(str(est["units"] or "").split()) < 1:
+        p.append("`estimate.units` gives the units in words")
+    if x is not None:
+        shown = printed_by(x, est["look"])
+        p += [f"`estimate.{k}` is {est[k]}, which {est['look']} did not print" for k in ("value", "low", "high") if float(est[k]) not in shown]
+    return p
+
+
+def printed_by(x, lid: str) -> set:
+    """Every number a look printed, with its sign, as a float."""
+    f = x.d / f"receipts/{lid}.out.txt"
+    text = f.read_text(errors="replace") if re.fullmatch(r"LOOK-\d{3,}", str(lid)) and f.is_file() else ""
+    return {float(m) for m in re.findall(r"-?\d*\.?\d+(?:[eE][+-]?\d+)?", text.replace("\u2212", "-"))}
+
+
+def estimate_line(lead: dict) -> str:
+    """The lead's headline in words: the estimate and its interval first."""
+    est = lead.get("estimate")
+    if not isinstance(est, dict):
+        return ""
+    if "none" in est:
+        return f"**The estimate.** None with an interval: {' '.join(str(est['none']).split())}"
+    return (f"**The estimate.** {est['value']:g} {est['units']} ({est['level'] * 100:g} percent interval {est['low']:g} to {est['high']:g}), "
+            f"from {est['look']}.")
+
+
 def render_lead(lead: dict) -> str:
     sa, tried = lead["set_aside"], lead["tried"]
     w = sa.get("window")
@@ -211,7 +256,7 @@ def render_lead(lead: dict) -> str:
     summ = lead.get("summary") or {}
     lines = [f"# Lead from {lead['exploration']} (exploring; version {lead['version']})", "", BANNER, ""]
     if summ:
-        lines += ["## In short", "", f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
+        lines += ["## In short", "", *([estimate_line(lead), ""] if lead.get("estimate") else []), f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
                   f"**How strong the evidence is.** {' '.join(str(summ.get('how_strong')).split())}", "",
                   f"**What it cannot settle.** {' '.join(str(summ.get('cannot_settle')).split())}", "",
                   "The rest of this page is the lead in full, with every choice and number behind it.", ""]
@@ -310,7 +355,7 @@ def cmd_lead(x: Exploration, a) -> None:
         given = yaml.safe_load(src.read_text())
     except yaml.YAMLError as err:
         raise Refused(f"the lead file does not parse as YAML: {err}")
-    problems = lead_problems(given, ev)
+    problems = lead_problems(given, ev, x)
     if problems:
         raise Refused("the lead is not complete: " + "; ".join(problems))
     loose = unbacked_numbers(x, given, ev)

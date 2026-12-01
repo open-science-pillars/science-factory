@@ -180,6 +180,7 @@ def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
         f"(verdict `{verdict['data']['verdict']}`, `{verdict['data']['file']}`). Read the lead (`lead.md`) and look at its figures yourself before you answer.", "",
         *figures_for_the_question(lead, x),
         *open_points_for_the_question(x.events(), verdict),
+        *([estimate_line(lead), ""] if lead.get("estimate") else []),
         f"**What the lead shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
         f"**Why it might matter.** {' '.join(str(q['why_it_might_matter']).split())}", "",
         f"**What would make it unremarkable.** {' '.join(str(q['what_would_make_it_unremarkable']).split())}", ""]

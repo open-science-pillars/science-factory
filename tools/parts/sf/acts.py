@@ -1126,9 +1126,12 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local=local, 
         title=f"Lock request: {plan['study']}",
-        deciding=f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} Locked, its fresh data ({what}) opens once, "
-                 + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
-                    "judged by fixed rules."),
+        deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 12)} "
+                  + ("Locked, its fresh data opens once" + (": an estimate registered in advance, with no verdict." if is_estimate(plan) else ".")
+                     if headline_of(plan) else
+                     f"Locked, its fresh data ({what}) opens once, "
+                     + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
+                        "judged by fixed rules."))),
         alert=criteria_alert(ev),
         recommend=recommend, why=why,
         leads_to={"merge": ("Locked here, in a ledger the agent cannot write; " if local else "Locked; ")
@@ -1146,6 +1149,20 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
                     f"{d['definition']['version']}, and its tools, which must not change before the opening."),
         record=[("The analysis plan", "../analysis-plan.yaml"), ("What the lock binds, by checksum", "manifest.json"),
                 ("The study log", "../study-log.jsonl")] + ([("The request", f"../{d['request']['file']}")] if d.get("request") else []))
+
+
+def working_headline(study: Study, plan: dict) -> str:
+    """The first words of a lock request: the estimate and its interval in the plan's units on the data already seen, from the
+    working-data receipt (the fresh data is not open yet), or a plain word that the receipt gives none."""
+    if not headline_of(plan):
+        return ""
+    try:
+        receipt = json.loads((study.d / plan["tests"]["working-data"]["receipt"]).read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        receipt = None
+    hv = headline_values(plan, receipt)
+    return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
+            "The working data's receipt gives no estimate with its interval. ")
 
 
 def cmd_request_lock(study: Study, a) -> None:

@@ -79,7 +79,7 @@ def selftest() -> int:
                                                       f"base64.b64decode({base64.b64encode(PNG).decode()!r}))\nprint('drawn')\n")
             explore.cmd_look(x, A(by="agent:analysis-x", argv=["--", "{python}", "looks/ratio.py", str(data)], why="how many rows there are"))
             explore.cmd_look(x, A(by="agent:analysis-x", argv=["--", "{python}", "looks/picture.py"], why="a picture of one dot, for the self-test"))
-            lead = {"summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+            lead = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
                                 "cannot_settle": "Whether it holds in 2025, which was set aside."},
                     "what_looks_true": "y looks as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
                     "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],

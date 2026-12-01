@@ -348,8 +348,9 @@ SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"
 CONFINED_BY_THE_KERNEL = "kernel"   # the kernel fence (Landlock or Seatbelt) was applied and tried: the script could open the system's folders, its interpreter and its scratch folder, nothing else
 SCRATCH_ONLY = "scratch-only"       # no kernel fence here: the script ran in a scratch folder and could still open a path it built itself
 AFTER_END = ("note.resolved", "handed.over", "review.verdict", "method.promoted")
-LEAD_KEYS = ("summary", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
+LEAD_KEYS = ("summary", "estimate", "what_looks_true", "how_it_was_found", "evidence", "choices_that_would_change_it", "choices_that_would_not",
              "pitfalls", "proposed_plan")
+ESTIMATE_KEYS = ("value", "low", "high", "level", "units", "look")  # the lead's headline: the estimate and its interval, from one look
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
 SUMMARY_WORDS = 150
 LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures", "published")  # published: missing is a warning, never a refusal
@@ -1300,6 +1301,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
     request = (x.d / "request.md").read_text().rstrip() + "\n\n---\n\n" + "\n".join([
         f"## From {start['data']['id']} (exploring, not a finding)", "",
         f"This request was first explored. The exploration ended in a lead, version {lead['version']}, which is {LEAD_STATUS}.", "",
+        *([estimate_line(lead), ""] if lead.get("estimate") else []),
         f"**The lead.** {lead['what_looks_true'].strip()}", "",
         f"**How it was found.** {lead['how_it_was_found'].strip()} {lead['tried']['looks']} looks were run, "
         f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
@@ -1600,6 +1602,7 @@ def stage_of(x: Exploration) -> dict:
                                                               sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
+        counts["estimate"] = estimate_line(json.loads((x.d / "lead.json").read_text())).replace("**", "")
     if lead:
         counts["overclaiming"] = sf.flags_in_words(lead_overclaiming(x, ev))[:20]
         if "published" not in json.loads((x.d / "lead.json").read_text()):

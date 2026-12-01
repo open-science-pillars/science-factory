@@ -38,29 +38,30 @@ elif mode == "silent":  # exits 0 and writes nothing at all
     pass
 elif mode == "environment":  # what a command the tool runs can see
     token = os.environ.get("EARTHDATA_TOKEN")
-    json.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04},
+    json.dump({"gain": {"estimate": 1.0, "ci_low": 0.96, "ci_high": 1.04},
                "seen": sorted(k for k in os.environ if k.startswith(("PYTHON", "SF_"))),
                "names": sorted(os.environ), "token_sha": hashlib.sha256(token.encode()).hexdigest() if token else None,
                "data": {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 else None},
               open(out, "w"))
 elif mode == "scribble":  # writes a file its command names and the plan does not declare
     json.dump({"note": "left behind"}, open(sys.argv[3], "w"))
-    json.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04}}, open(out, "w"))
+    json.dump({"gain": {"estimate": 1.0, "ci_low": 0.96, "ci_high": 1.04}}, open(out, "w"))
 elif mode == "blind":  # a method that looks for the answer in what it was given
     text = open(sys.argv[3]).read()
-    json.dump({"gain": {"ci_low": 0.99, "ci_high": 1.01}, "answer_seen": "put_in" in text or '"gain"' in text,
+    json.dump({"gain": {"estimate": 1.0, "ci_low": 0.99, "ci_high": 1.01}, "answer_seen": "put_in" in text or '"gain"' in text,
                "data": {"sha256": hashlib.sha256(text.encode()).hexdigest()}}, open(out, "w"))
 elif mode == "decline":
     json.dump({"refused": "too few pairs", "data": {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()}}, open(out, "w"))
 else:
     src = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {"value": 1.0}
     read = {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 and mode != "deaf" else None
-    json.dump({"gain": {"ci_low": src["value"] - 0.04, "ci_high": src["value"] + 0.04}, "data": read}, open(out, "w"))
+    json.dump({"gain": {"estimate": src["value"], "ci_low": src["value"] - 0.04, "ci_high": src["value"] + 0.04}, "data": read}, open(out, "w"))
 '''
 PLAN = {
     "study": "STUDY-TEST", "question": "Is the gain within ten percent of one?",
     "quantity_estimated": "gain", "independence": "synthetic", "overturn": "an interval outside the band",
     "limitations": ["toy"], "openings_allowed": 1, "code": ["{study}/toy.py"],
+    "headline": {"estimate": "gain.estimate", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95}, "units": "times the reference"},
     "data": {"working": "toy", "held_out": {"window": {"start": "2031-01-01", "end": "2031-12-31"},
                                             "withheld_values": ["value"], "path": "data/held-out.json"}},
     "tests": {"known-answers": {"command": ["{python}", "{study}/toy.py", "known-answers", "{study}/receipts/known-answers.json"],
@@ -81,6 +82,7 @@ PLAN = {
                                                                     {"field": "coverage_when_true", "op": ">=", "value": 0.9}]}}],
 }
 URL = "https://example.invalid/review/1"
+HS = "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06)."  # a finding's first sentence: the estimate and its interval in the plan's units (definition 0.46.0)
 
 
 class A:  # a tiny argparse stand-in for the selftest
@@ -290,7 +292,7 @@ def _selftest_local(tmp: Path, check) -> None:
         check("local mode: the fresh data opens on the local lock, with no word of practice", bool(study.last("opening.finished"))
               and study.last("opening.started")["data"]["lock_standing"] == want)
         (tmp / "local-bare.md").write_text("SUPPORTED, from the receipts\n")
-        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\nSUPPORTED, from the receipts\n")
+        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         check("local mode: the finding is refused until its first line says it is local",
               "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
@@ -529,7 +531,7 @@ def _selftest_figures(tmp: Path, check) -> None:
     cmd_lock(study, A(by="human:throwaway-placeholder", evidence=URL))
     cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
     check("the opening records the figure its test declares", study.last("opening.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
-    (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\na finding drafted from receipts\n")
+    (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f-finding.md")))
     (tmp / "f-v.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "f-v.md")))
@@ -586,12 +588,12 @@ def _selftest_overclaiming(tmp: Path, check) -> None:
     study = _fresh(tmp, "over-1")
     _to_lock(study, by="human:throwaway-placeholder")
     cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    (tmp / "over-finding.md").write_text(PRACTICE_WORDS + "\n\nThe gain clearly sits inside the band, a remarkable result.\n")
+    (tmp / "over-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\nThe gain clearly sits inside the band, a remarkable result.\n")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "over-finding.md")))
     check("attaching a finding with such words warns, names the phrase and the line, and attaches it all the same",
-          "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 3: `clearly`" in out.getvalue() and attached_finding(study.events()))
+          "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 4: `clearly`" in out.getvalue() and attached_finding(study.events()))
     (tmp / "over-v.md").write_text("APPROVE: excellent work\n")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "over-v.md")))
     card = run_checks(study, FACTORY, _posted(study))
@@ -848,7 +850,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
     (tmp / "est-verdict.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, so the idea is supported.\n")
     check("a finding of an estimate that carries a verdict is refused, naming the word",
           "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
-    (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, with a 95 percent interval from 0.98 to 1.06.\n")
+    (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
@@ -942,7 +944,7 @@ def _selftest_criteria(tmp: Path, check) -> None:
           "criterion power_to_refute_when_false >= 0.25: measured 0.3; the factory's usual value >= 0.8; CHANGED" in asked)
     _to_lock(weak)
     cmd_open_held_out(weak, A(test="held-out", by="agent:coordinating"))
-    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\nthe gain from the receipt\n")
+    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The gain from the receipt.\n")
     cmd_attach(weak, A(by="agent:analysis", file=str(tmp / "crit-finding.md")))
     attached = (weak.d / weak.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached shows the criteria beside the factory's usual values, with the change, when and why",
@@ -1718,7 +1720,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
               and not study.last("opening.started"))
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", local_practice=True))
         (tmp / "bare-finding.md").write_text("SUPPORTED, from the receipts\n")
-        (tmp / "practice-finding.md").write_text(PRACTICE_WORDS + "\n\nSUPPORTED, from the receipts\n")
+        (tmp / "practice-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         (tmp / "buried-finding.md").write_text("SUPPORTED, from the receipts\n\n" + PRACTICE_WORDS + "\n")
         check("the finding of a practice study is refused until its first line says, word for word, that the lock was practice",
               "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "bare-finding.md")))
@@ -1929,7 +1931,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
             (tmp / "r3-bare.md").write_text("SUPPORTED, from the receipts\n")
             (tmp / "r3-buried.md").write_text("SUPPORTED, from the receipts\n\n" + UNVERIFIED_WORDS + "\n")
-            (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\nSUPPORTED, from the receipts\n")
+            (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
             check("the finding of a study whose lock is not verified is refused until its first line says so, word for word",
                   "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-bare.md")))
                   and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-buried.md"))))
@@ -2152,7 +2154,7 @@ def selftest() -> int:
         tmp = Path(t).resolve()
         (tmp / "v.md").write_text("APPROVE")
         (tmp / "b.md").write_text("BLOCK")
-        (tmp / "finding.md").write_text(PRACTICE_WORDS + "\n\na finding drafted from receipts\n")
+        (tmp / "finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
         approve = lambda who: A(by=who, verdict="approve", file=str(tmp / "v.md"))  # noqa: E731
         block = lambda who: A(by=who, verdict="block", file=str(tmp / "b.md"))  # noqa: E731
         finding = lambda who="agent:analysis": A(by=who, file=str(tmp / "finding.md"))  # noqa: E731
@@ -2821,7 +2823,7 @@ def selftest() -> int:
 
         # what Python loads must be what was hashed
         runner = ("import hashlib, json, sys\nimport helper\nsrc = json.load(open(sys.argv[3]))\n"
-                  "json.dump({'gain': {'ci_low': src['value'] - helper.HALF, 'ci_high': src['value'] + helper.HALF},\n"
+                  "json.dump({'gain': {'estimate': src['value'], 'ci_low': src['value'] - helper.HALF, 'ci_high': src['value'] + helper.HALF},\n"
                   "           'data': {'sha256': hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest()}}, open(sys.argv[2], 'w'))\n")
         imports = with_plan(lambda p: p["tests"]["held-out"].update(
             command=["{python}", "{study}/run.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json"]))
@@ -3607,4 +3609,39 @@ def _selftest_plan_published(tmp: Path, check) -> None:
           "A. Author (2011), <https://doi.org/10.0000/example>" in (study.d / "lock-request" / "EVIDENCE.md").read_text())
 
 
-ROUND_C = (_selftest_study_review_points, _selftest_plan_published)
+def _selftest_estimate_first(tmp: Path, check) -> None:
+    """Definition 0.46.0: the estimate and its interval in the plan's units lead the lock request, the finding and the signature request."""
+    bare = {k: v for k, v in copy_of(PLAN).items() if k != "headline"}
+    check("0.46 estimate first: a plan not yet locked names its headline, the estimate and its interval in its units",
+          any("missing `headline`" in q for q in check_plan(bare)) and not any("headline" in q for q in check_plan(copy_of(PLAN))))
+    check("0.46 estimate first: a headline gives its units in words",
+          any("`headline`" in q for q in check_plan({**copy_of(PLAN), "headline": {"estimate": "gain.estimate", "interval": {"low": "gain.ci_low",
+                                                                                                                         "high": "gain.ci_high", "level": 0.95}}})))
+    study = _fresh(tmp, "head-1")
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
+    check("0.46 estimate first: the lock request's thirty seconds lead with the estimate on the data already seen, in the plan's units",
+          top.split("\n")[2].startswith("Estimate so far (data already seen): 1 times the reference (95 percent interval 0.96 to 1.04)."))
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    for text, why in (("The gain sits inside the band, so the rule is supported.", "the estimate (1.02)"),
+                      ("SUPPORTED: the estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06).", "the estimate before the verdict"),
+                      ("The estimate is 1.02 (95 percent interval 0.98 to 1.06), supported.", "the plan's units")):
+        (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n# Finding\n\n" + text + "\n")
+        said = _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "f.md")))
+        check(f"0.46 estimate first: a finding whose first sentence lacks {why} is refused, with a first sentence to use",
+              why in said and "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the result is supported." in said
+              and not attached_finding(study.events()))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the "
+                              "result is supported.\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    check("0.46 estimate first: a finding that leads with the estimate and its interval, then the verdict, is attached", attached_finding(study.events()))
+    (tmp / "v.md").write_text("APPROVE\n")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    top = common.thirty_seconds((study.d / "signature-request" / "EVIDENCE.md").read_text())
+    check("0.46 estimate first: the signature request's thirty seconds lead with the opening's estimate, then the verdict",
+          top.split("\n")[2].startswith("The opening's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule: r supported."))
+
+
+ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first)

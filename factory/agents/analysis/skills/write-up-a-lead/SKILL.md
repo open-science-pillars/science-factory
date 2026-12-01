@@ -11,7 +11,8 @@ A lead is something that looks true and is worth testing: right more often than 
 
 1. **Check where you stand.** `uv run tools/explore.py status --exploration <x>`: looks, failures, refusals, choices, open notes.
 
-2. **Write the lead file**, `<x>/lead.yaml`, from `lead-template.yaml` beside this skill. Eight keys are required and four more may be added.
+2. **Write the lead file**, `<x>/lead.yaml`, from `lead-template.yaml` beside this skill. Nine keys are required and four more may be added.
+   - `estimate`: the headline, which leads `lead.md`: the estimate and its interval in its units, `{value, low, high, level, units, look}`, each number as the look (cited under `evidence`) printed it; or `{none: why}` when what was found has no estimate with an interval. Lead with the effect size, then what it means: a scientist wants "0.25 C per decade (95 percent interval -0.14 to 0.64)" before any label.
    - `summary`: the lead in a minute, for whoever says so what: `looks_true`, `how_strong` and `cannot_settle`, a sentence or two each, under 150 words in all. The tool puts it atop `lead.md` and checks its numbers. Write it last, claiming no more than the lead.
    - `what_looks_true`: a short paragraph with the numbers, units, counts, and the place and period. Say "looks", not "is".
    - `what_does_not_hold` (optional): what a reader might expect that the looks do not bear out, and what an earlier version claimed that this one withdraws, under its own key so a cut-back is easy to find and hard to skip.
@@ -33,6 +34,10 @@ A lead is something that looks true and is worth testing: right more often than 
    **When to end.** After `explore.py lead`, do not call `end`: status names the review agent, and you stop. When the review comes back, answer it; a revised lead is a new version and is reviewed again, and so is a lead whose wording was corrected after its review. Call `end --outcome lead` only when the lead as it stands has been reviewed, a person has said it is worth confirming (`status` shows their so what), and you will not revise it further; the tool refuses it earlier. If the person says try instead, their direction is your next question: explore it and write a new version. You never record a so what. An exploration with no lead ends when you choose, as a note, a method or a stop.
 
    The command, when its time comes: `uv run tools/explore.py end --exploration <x> --by <you> --model <your model> --outcome lead --summary "<one sentence>"`.
+
+   **Judgement calls before the lead.** A choice you list under `choices_that_would_change_it` is the scientist's call: the tool refuses the lead until the coordinating agent has put it to them (`explore.py ask-the-scientist`) and recorded their answer. Hand back to the coordinating agent with the choice, its options and what each does to the answer; then record the lead.
+
+   **Answering a review.** A review sorts its points: `changes-the-conclusion` points are answered by a new version (or by ending as a note or a stop, or by the scientist ending the rounds); `tidies` you may take without a new version, one at a time: `uv run tools/explore.py correct --exploration <x> --by <you> --model <your model> --old "..." --new "..." --why "..." --tidy REVIEW-00N:POINT`, which may change a count's wording or put right a copying error the point names, and leaves the review standing.
 
 5. **Put a slip of wording right without a new version.** `uv run tools/explore.py correct --exploration <x> --by <you> --model <your model> --old "<the words as they stand>" --new "<the words to put there>" --why "<why>"`. The old words must stand exactly once, no number may change, and the lead shows old and new under "Corrections of wording"; bring `lead.yaml` in line by hand. Anything that changes a number or the claim is a new version. A correction after a review undoes it, whatever it changes (the tool cannot tell a slip from a stronger claim), so the lead goes back to the reviewer before the exploration can end on it or be handed over.
 

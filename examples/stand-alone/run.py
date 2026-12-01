@@ -199,7 +199,8 @@ def main() -> int:
              "--evidence", "receipts/LOOK-002.json")
 
         # the lead, the review, the end, the hand-over
-        lead = {"summary": {"looks_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
+        lead = {"estimate": {"none": "the look fits the gain by least squares and gives no interval for it, so there is no estimate with an interval yet"},
+                "summary": {"looks_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
                             "how_strong": "Three looks at one year of one pair of sensors, with the flag screen chosen after the first look.",
                             "cannot_settle": "Whether the gain holds in 2025, which was set aside, or for any other pair of sensors."},
                 "what_looks_true": f"With degraded readings left out, the second sensor looks as if it follows the reference with a gain of {gain:.4f} over 2024.",
@@ -535,6 +536,7 @@ def main() -> int:
                                     "estimate": "gain.gain", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95},
                                     "coverage_evidence": {"path": "estimates.gain",
                                                           "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.90}]}}])
+        est_plan["headline"] = {"units": "times the reference"}  # the estimate and its interval in these units lead the requests and the finding
         known_cmd = est_plan["tests"]["known-answers"]["command"]
         known_cmd[known_cmd.index("--cases") + 1] = "400"  # fewer cases than the trial's, to keep the example short
         (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))
@@ -574,6 +576,11 @@ def main() -> int:
         step("a finding of an estimate that carries a verdict is refused, naming the word",
              "`supported`" in tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2))
         draft.write_text(first_line + "\n\n" + sentence + "\n\nThe gain of the blind case is reported below with its interval.\n")
+        said = tool("sf.py", "attach", *C, "--by", me, "--file", draft, expect=2)
+        lead_with = said.split("for example: ")[1].split(" Nothing was attached")[0].strip()
+        step("a finding whose first sentence does not lead with the estimate and its interval in the plan's units is refused, with one to use",
+             "leads with the estimate and its interval" in said and "times the reference (95 percent interval" in lead_with)
+        draft.write_text(first_line + "\n\n" + lead_with + "\n\n" + sentence + "\n\nThe gain of the blind case is reported below with its interval.\n")
         tool("sf.py", "attach", *C, "--by", me, "--file", draft)
         attached_c = next((est / "finding").iterdir()).read_text()
         step("the finding as attached carries the estimate and its interval from the receipt, and the criteria beside the factory's usual values",

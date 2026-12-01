@@ -558,10 +558,13 @@ def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, ident
 def rule_fields(plan: dict) -> list:
     """(id, field) for every receipt field a rule reads, or, for an estimate, the estimate and the two ends of its interval."""
     out = []
+    h = headline_of(plan)
+    if h and all(is_text(h[k]) for k in ("estimate", "low", "high")):  # the headline's fields, read like a rule's: every receipt carries them
+        out += [("headline", h["estimate"]), ("headline", h["low"]), ("headline", h["high"])]
     if is_estimate(plan):
         for e in items_of(plan):
             out += [(e["id"], e["estimate"]), (e["id"], e["interval"]["low"]), (e["id"], e["interval"]["high"])]
-        return out
+        return list(dict.fromkeys(out))
     for r in plan["rules"]:
         for c in list(r["supported_if"]) + [c for g in r["refuted_if"] for c in g]:
             out.append((r["id"], c["field"]))

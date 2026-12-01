@@ -662,7 +662,7 @@ def selftest() -> int:
            and sum(1 for e in y.events() if e["kind"] == "note.raised") == notes_before)
         (y.d / "receipts" / "link-a7-06.json").unlink()
         (y.d / "linked-a7-06").unlink()
-        lead = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+        lead = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
                             "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A follows B closely over the year, on changes.", "how_it_was_found": "By pairing the two records and scoring changes.",
                 "evidence": ["LOOK-001"], "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "keeping all moves the gain"}],
                 "choices_that_would_not": [], "pitfalls": ["levels are on different datums"],
@@ -956,7 +956,7 @@ def selftest() -> int:
         ok("a choice is logged with the looks that had run when it was written down",
            last(w.events(), "choice.recorded")["data"]["after_looks"] == 1 and last(w.events(), "choice.recorded")["data"]["after"] == "LOOK-001")
         quiet(cmd_note, w, A(kind="missing", about="the A product", text="no page says what the flag values mean", evidence=None))
-        wl = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+        wl = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
                             "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A looks as if it follows B with a gain of 1.4826 over the year.",
               "how_it_was_found": "By fitting one line to the twelve paired rows.", "evidence": ["LOOK-001"],
               "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "not tried"}],
@@ -1220,7 +1220,7 @@ def selftest() -> int:
                                       "--kind", "missing", "--about", "a", "--text", "b"], capture_output=True, text=True)
         ok("while a look holds the exploration log, a command that would write to it is refused and does not wait",
            waiting.returncode == 2 and "log is held" in waiting.stderr and not count(r.events(), "note.raised"))
-        rl = {"summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
+        rl = {"estimate": {"none": "the looks count rows and give no estimate with an interval"}, "summary": {"looks_true": "The second record seems to track the first in twelve months.", "how_strong": "One look on one year of working data.",
                             "cannot_settle": "Whether it holds in another year or at another site."}, "what_looks_true": "A follows B closely over the year, on changes, across 12 rows.", "how_it_was_found": "By pairing the two records and counting rows.",
               "evidence": ["LOOK-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": [],
               "proposed_plan": {"question": "Is the gain of A on B within five percent of one?", "quantity_estimated": "the gain",
@@ -2156,7 +2156,8 @@ def _rc_fixture(tmp: Path, name: str, quiet):
     quiet(cmd_look, x, A(argv=["--", "{python}", "looks/rate.py"], why="how fast A rises", by="agent:tester-analysis"))
     quiet(cmd_choice, x, A(choice="errors as lag-one", alternative=["independent errors", "block bootstrap"], rests_on="monthly data", look="LOOK-001"))
     quiet(cmd_choice, x, A(choice="all twelve months", alternative=["drop the first"], rests_on="LOOK-001", look="LOOK-001"))
-    lead = {"summary": {"looks_true": "A seems to rise at 0.25 a month in 6 rows here.", "how_strong": "One look on one year of working data.",
+    lead = {"estimate": {"value": 0.25, "low": -0.14, "high": 0.64, "level": 0.95, "units": "a month", "look": "LOOK-001"},
+            "summary": {"looks_true": "A seems to rise at 0.25 a month in 6 rows here.", "how_strong": "One look on one year of working data.",
                         "cannot_settle": "Whether the rate holds in another year."},
             "what_looks_true": "A rises at 0.25 a month, with an interval from -0.14 to 0.64, in 6 rows.",
             "how_it_was_found": "By fitting one line to the twelve months of A.", "evidence": ["LOOK-001"],
@@ -2392,4 +2393,43 @@ def _selftest_published(tmp: Path, ok) -> None:
        "doi.org/10.0000/example.2011" in (x.d / "hand-over" / "request.md").read_text() and stub.get("published") == RC_PUBLISHED)
 
 
-ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published)
+def _selftest_estimate_first(tmp: Path, ok) -> None:
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-EST", quiet)
+    _rc_ready(x, quiet)
+    lf.write_text(yaml.safe_dump({k: v for k, v in lead.items() if k != "estimate"}))
+    ok("0.46 estimate first: a lead without its estimate is refused, and says the shape",
+       "`estimate` is missing" in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))))
+    for change, words in (({"value": 0.26}, "LOOK-001 did not print"), ({"look": "LOOK-009"}, "a look the lead cites"),
+                          ({"low": 0.3}, "inside its interval"), ({"level": 95}, "between 0 and 1")):
+        lf.write_text(yaml.safe_dump({**lead, "estimate": {**lead["estimate"], **change}}))
+        ok(f"0.46 estimate first: a lead's estimate is refused when {words}", words in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))))
+    lf.write_text(yaml.safe_dump({**lead, "estimate": {"none": "short"}}))
+    ok("0.46 estimate first: a lead with no estimate says why in words", "five or more" in said(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf))))
+    lf.write_text(yaml.safe_dump(lead))
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    md = (x.d / "lead.md").read_text()
+    short = md[md.index("## In short"):]
+    ok("0.46 estimate first: the lead's headline leads with the estimate and its interval in its units, before what looks true",
+       short.split("\n")[2] == "**The estimate.** 0.25 a month (95 percent interval -0.14 to 0.64), from LOOK-001."
+       and short.index("**The estimate.**") < short.index("**What looks true.**"))
+    ok("0.46 estimate first: status gives the estimate", stage_of(x)["estimate"].startswith("The estimate. 0.25 a month (95 percent interval"))
+    quiet(cmd_review, x, A(by="agent:tester-review", verdict="no-holes-found", file=_rc_review(tmp, "none", "nohole.md"), read_lead=sf.sha_file(x.d / "lead.json")))
+    quiet(cmd_so_what, x, A(by="human:throwaway-placeholder", answer="worth-confirming", read_lead=sf.sha_file(x.d / "lead.json"), local_practice=True))
+    quiet(cmd_end, x, A(by="agent:tester-analysis", outcome="lead", summary="A rises; worth a test"))
+    quiet(cmd_hand_over, x, A(by="agent:tester-coordinating", study_id="STUDY-EST", local_practice=True))
+    handed = (x.d / "hand-over" / "request.md").read_text()
+    ok("0.46 estimate first: the hand-over gives the estimate before the lead's words",
+       handed.index("**The estimate.** 0.25 a month") < handed.index("**The lead.**"))
+
+
+ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published, _selftest_estimate_first)

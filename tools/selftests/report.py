@@ -29,7 +29,7 @@ def selftest() -> int:
         sf.cmd_request_lock(s, A(by="agent:coordinating"))
         sf.cmd_lock(s, A(by=person, evidence=sf.URL, local_practice=True))
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
-        (t / "finding.md").write_text(sf.PRACTICE_WORDS + "\n\nThe gain clearly holds.\n")
+        (t / "finding.md").write_text(sf.PRACTICE_WORDS + "\n\n" + sf.HS + " The gain clearly holds.\n")
         sf.cmd_attach(s, A(by="agent:analysis", file=str(t / "finding.md")))
         (t / "v.md").write_text("APPROVE")
         sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(t / "v.md")))
