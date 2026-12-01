@@ -160,6 +160,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A -- '*study-log.jsonl'
+          # the result page refreshed with the sign-off's standing, and the paper draft when the scientist's setting asks for it (0.49.0)
+          git ls-files -mo --exclude-standard -- '*RESULT.md' 'paper-drafts/' | xargs -r git add --
           git diff --cached --quiet && exit 0
           git commit -m "Record the act merged in ${{ github.sha }}"
           git push

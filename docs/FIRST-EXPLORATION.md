@@ -160,7 +160,7 @@ LEAD
 uv run tools/explore.py lead --exploration $X --by $ME --model "$M" --file $X/lead.yaml
 ```
 
-A lead quoting a number no look printed is refused. The tool writes `lead.md`: its first line says it is a lead, not a finding, and the summary sits on top for whoever says so what. The reviewer reads the lead, the log and the looks, writes the holes, and records a verdict on the lead as it stands:
+A lead quoting a number no look printed is refused. The tool writes `lead.md`: its first line says it is a lead, not a finding, and on top sits one phone screen for whoever says so what (the estimate, how it stands, the summary, then what it cannot settle and the choices that would change it as caveats), refused when it is longer than the scientist's settings allow. `uv run tools/explore.py trail --exploration $X` prints, from the log only, a table of what was tried: looks, figures, choices and dead ends. The reviewer reads the lead, the log and the looks, writes the holes, and records a verdict on the lead as it stands:
 
 ```
 SHA=$(uv run tools/explore.py status --exploration $X | uv run python -c "import json,sys; print(json.load(sys.stdin)['lead_json_sha256'])")

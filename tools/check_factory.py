@@ -58,6 +58,11 @@ The rules, by name (the name is printed with each broken rule):
               factory server is for people whatever its name
   knowledge   a skill's front-matter `name` is its folder's; the own
               knowledge base is a folder of pages of its own
+  outputs     the scientist's settings of the final outputs (`outputs`):
+              the result page's words (120 or more), figures (0 or more),
+              caveats (1 or more) and added sections, and whether the paper
+              draft is written at the sign-off; nothing there can drop the
+              number with its interval, the caveat or the standing
 
 What it cannot check is printed with every result: who really merged a
 lock, which model really answered (a model is declared, by the definition
@@ -160,7 +165,7 @@ TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "d
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
-TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared")) + tuple(
+TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs")) + tuple(
     f"parts/explore/{p}.py" for p in ("dates", "looks", "lead", "so_what"))
 
 
@@ -405,6 +410,7 @@ FACTORY = {
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
     "knowledge": {"own": TEXT},
+    "outputs": ANY,  # the scientist's settings of the final outputs; their form is the rule `outputs` below (common.output_settings_problems)
     "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
                             "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
@@ -789,6 +795,10 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", "factory.yaml: `so_what.command` is `tools/explore.py so-what`, the one command that records it")
         if list(so.get("answers") or []) != list(SO_WHAT_ANSWERS):
             bad("acts", f"factory.yaml: `so_what.answers` are the four the exploring tool takes, in order: {', '.join(SO_WHAT_ANSWERS)}")
+
+    # ---- the final outputs: the scientist's settings of the result page and the paper draft (definition 0.49.0)
+    for q in common.output_settings_problems(spec.get("outputs")):
+        bad("outputs", f"factory.yaml: {q}")
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):

@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.48.1                           # the content of this definition; every change to it is in the change log
+version: 0.49.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -231,6 +231,21 @@ scripts:
 # by a reviewed pull request that copies them.
 knowledge:
   own: openwiki
+
+# What a study ends with, as the scientist sets it (docs/FOR-SCIENTISTS.md, "What you get at the end"). The result page is
+# RESULT.md in each study and the top of each preliminary result's lead.md: one phone screen, its numbers and figures filled by the
+# tool from the output record, its plain words written by the agent, refused over these lengths. A setting may change a length or add
+# a section of your own; none can drop the number with its interval, the caveat that changes the conclusion, or the standing. Without
+# this block the values below hold. The paper draft (methods and results, Markdown and LaTeX) is written on demand; with
+# `after_sign_off: true` also once a finding is signed off. The lock binds this file, so set it before registering the plan.
+outputs:
+  result_page:
+    words: 250          # the page's length in words, every line counted
+    figures: 1          # the most figures it shows
+    caveats: 3          # the most caveats, each one that would change the conclusion; one at least is always shown
+    sections: []        # headings of sections of your own, each written by the agent in plain words
+  paper_draft:
+    after_sign_off: false
 
 # The MCP servers an agent may call, each defined once here and named in the agent's own file (`mcp_servers`). A server is
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`

@@ -297,6 +297,7 @@ def _selftest_local(tmp: Path, check) -> None:
         check("local mode: the finding is refused until its first line says it is local",
               "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "local-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         posted = _posted(study)
@@ -349,6 +350,7 @@ def _selftest_local(tmp: Path, check) -> None:
         cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
         cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(trial, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         cmd_review(trial, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         tposted = _posted(trial)
         cmd_request_signature(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
@@ -534,6 +536,7 @@ def _selftest_figures(tmp: Path, check) -> None:
     check("the opening records the figure its test declares", study.last("opening.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
     (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     (tmp / "f-v.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "f-v.md")))
     cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
@@ -593,6 +596,7 @@ def _selftest_overclaiming(tmp: Path, check) -> None:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "over-finding.md")))
+        _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     check("attaching a finding with such words warns, names the phrase and the line, and attaches it all the same",
           "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 4: `clearly`" in out.getvalue() and attached_finding(study.events()))
     (tmp / "over-v.md").write_text("APPROVE: excellent work\n")
@@ -854,6 +858,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
           "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
     (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
           "## The estimate registered in advance, from the output record" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
@@ -1938,6 +1943,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-bare.md")))
                   and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-buried.md"))))
             cmd_attach(r3, A(by="agent:analysis", file=str(tmp / "r3-finding.md")))
+            _result_page(r3, tmp)  # the result page, written at the finding step (definition 0.49.0)
             (tmp / "r3-ok.md").write_text("APPROVE")
             cmd_review(r3, A(by="agent:review", verdict="approve", file=str(tmp / "r3-ok.md")))
             posted3 = _posted(r3)
@@ -3554,6 +3560,12 @@ def selftest() -> int:
     for fn in ROUND_0481:  # definition 0.48.1: what the third documents review found
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
+    for fn in globals().get("ROUND_049", ()):  # definition 0.49.0: the final outputs; a check that cannot run fails, and says why
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.49 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3646,6 +3658,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the "
                               "result is supported.\n")
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
     check("0.46 estimate first: a finding that leads with the estimate and its interval, then the verdict, is attached", attached_finding(study.events()))
     (tmp / "v.md").write_text("APPROVE\n")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
@@ -3832,6 +3845,7 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (tmp / "plain-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "plain-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "plain-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "plain-ok.md")))
         said = io.StringIO()
@@ -3900,6 +3914,7 @@ def _selftest_local_words(tmp: Path, check) -> None:
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "w-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "w-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "w-ok.md")))
         cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
@@ -4046,6 +4061,7 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
               piped.returncode == 0 and json.loads(piped.stdout)["stage"] == "review" and "lock" in json.loads(piped.stdout)["acts"])
         (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
         cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
         (tmp / "ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
         cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
@@ -4184,3 +4200,209 @@ def _selftest_review_3(tmp: Path, check) -> None:
 
 
 ROUND_0481 = (_selftest_review_3,)
+
+
+# ---- definition 0.49.0: the final outputs: the result page, the notebook, the paper draft --------------------------------------
+RESULT_WORDS = {"means": "The two records agree: the gain sits inside the band the plan set, so one can stand in for the other.",
+                "caveats": ["One year of hold-out data only: a drift that shows over several years would change the conclusion."]}
+
+
+def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "agent:analysis", factory=None) -> None:
+    """The analysis agent's words for the page, and the page written (a helper other tools' self-tests use too)."""
+    if "cmd_result" not in globals() or not page_needed(study.plan()):  # a tool before 0.49.0 has none; nor has a system trial
+        return
+    f = tmp / f"{study.d.name}-result-words.yaml"
+    f.write_text(yaml.safe_dump(words or RESULT_WORDS, sort_keys=False))
+    cmd_result(study, A(by=by, file=str(f), **({"factory": str(factory)} if factory else {})))
+
+
+def _outputs_factory(tmp: Path, name: str, change) -> Path:
+    """A copy of this definition whose `outputs` block the scientist changed."""
+    fac = tmp / name / "factory"
+    shutil.copytree(FACTORY, fac, ignore=shutil.ignore_patterns("__pycache__"))
+    (fac / "factory.yaml").write_text(change((fac / "factory.yaml").read_text()))
+    return fac
+
+
+def _selftest_result_page(tmp: Path, check) -> None:
+    """Definition 0.49.0: RESULT.md, one phone screen, its numbers the tool's from the output record and its words the agent's."""
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
+    (tmp / "v.md").write_text("APPROVE")
+    study = _fresh(tmp / "studies", "STUDY-R")
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    words = tmp / "w.yaml"
+    words.write_text(yaml.safe_dump(RESULT_WORDS))
+    check("0.49 result page: it is written at the finding step, and refused before a finding is attached",
+          "after the finding is attached" in _refusal(cmd_result, study, A(by="agent:analysis", file=str(words))))
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    check("0.49 result page: once the finding is attached, status says the page is to be written next, before the review",
+          str(stage_of(study, FACTORY).get("result_page", "")).startswith("not written yet"))
+    for name, change, expect in (
+            ("a number no output record holds", {"means": "The gain is 1.37 times the reference, so the records agree."}, "1.37"),
+            ("no caveat (the one that changes the conclusion is never left off)", {"caveats": []}, "`caveats`"),
+            ("more caveats than the settings show", {"caveats": [f"Caveat number {w} would change it." for w in ("one", "two", "three", "four")]}, "at most 3"),
+            ("more words than one screen", {"means": "The records agree well enough here. " * 60}, "the settings allow 250"),
+            ("a slot of its own for a number or the standing", {"standing": "signed"}, "is not a slot of the page")):
+        words.write_text(yaml.safe_dump({**RESULT_WORDS, **change}))
+        said = _refusal(cmd_result, study, A(by="agent:analysis", file=str(words)))
+        check(f"0.49 result page: a page with {name} is refused" + ("" if expect in said else f" (said: {said[:160]})"),
+              expect in said and not (study.d / RESULT_FILE).exists())
+    words.write_text(yaml.safe_dump({**RESULT_WORDS, "means": "The gain of 1.02 sits inside the band the plan set, so the records agree."}))
+    cmd_result(study, A(by="agent:analysis", file=str(words)))
+    page = (study.d / RESULT_FILE).read_text()
+    lines = page.splitlines()
+    check("0.49 result page: it leads with the number and its interval from the output record, then the verdict, then how it stands, "
+          "the agent's words and the caveat, in one screen (250 words at most)",
+          lines[2] == "**The estimate.** 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule r: supported."
+          and lines[4].startswith("**How it stands.** Not signed off yet.") and "- One year of hold-out" in page
+          and page_words(page) <= 250 and study.last("result.written")["data"]["sha"] == sha_file(study.d / RESULT_FILE))
+    hand = page.replace(lines[2], "**The estimate.** about one.")
+    check("0.49 result page: the validator refuses a page without the number with its interval, without the standing, or with a number "
+          "no output record holds",
+          any("number with its interval" in q for q in result_page_problems(study, study.plan(), study.events(), hand, output_settings_of()))
+          and any("how the study stands" in q for q in result_page_problems(study, study.plan(), study.events(), page.replace("**How it stands.**", "Stands:"), output_settings_of()))
+          and any("2.5" in q for q in result_page_problems(study, study.plan(), study.events(), page + "\nIt is 2.5 times wider.\n", output_settings_of())))
+    (study.d / RESULT_FILE).write_text(page.replace("sits inside", "sits well inside"))
+    check("0.49 result page: a review that approves is refused when the page was edited after it was written",
+          "not the page that was written" in _refusal(cmd_review, study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md"))))
+    (study.d / RESULT_FILE).write_text(page)
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+    check("0.49 result page: the review of the finding records the page it read", study.last("review.verdict")["data"].get("result_sha") == sha_file(study.d / RESULT_FILE))
+    cmd_result(study, A(by="agent:analysis", file=str(words)))
+    sig = lambda: A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None)  # noqa: E731
+    check("0.49 result page: the request to sign off is refused when the review did not cover the page as it was last written",
+          "has not approved the result page" in _refusal(cmd_request_signature, study, sig()))
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+    cmd_request_signature(study, sig())
+    ev_md = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+    check("0.49 result page: the request to sign off shows the page first, above the thirty seconds, and still reads in thirty seconds",
+          ev_md.index("## The result, on one screen") < ev_md.index("## What you are deciding") and "**The estimate.** 1.02" in ev_md
+          and not common.top_problems(ev_md))
+    cmd_signature(study, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(study), comment=None))
+    after = (study.d / RESULT_FILE).read_text()
+    check("0.49 result page: at the sign-off the page is refreshed with its standing, and nothing else on it changes",
+          "**How it stands.** Signed off." in after and after.replace(next(ln for ln in after.splitlines() if ln.startswith("**How it stands.**")), "")
+          == page.replace(lines[4], "") + ("" if page.endswith("\n") else "\n"))
+    bare = _fresh(tmp / "studies", "STUDY-R2")
+    _to_lock(bare, by="human:throwaway-placeholder")
+    cmd_open_held_out(bare, A(test="held-out", by="agent:coordinating"))
+    cmd_attach(bare, A(by="agent:analysis", file=str(tmp / "f.md")))
+    cmd_review(bare, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+    check("0.49 result page: without a result page the request to sign off is refused, and says how to write one",
+          "sf.py result" in _refusal(cmd_request_signature, bare, A(by="agent:coordinating", decision="signed", anchor=_posted(bare),
+                                                                    evidence=None, comment=None)))
+    # an estimate registered in advance shows the estimate first, with no verdict
+    est = _estimate_study(tmp / "studies", "STUDY-RE")
+    _to_lock(est, by="human:throwaway-placeholder")
+    cmd_open_held_out(est, A(test="held-out", by="agent:coordinating"))
+    (tmp / "ef.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\n\n" + ESTIMATE_WORDS + "\n")
+    cmd_attach(est, A(by="agent:analysis", file=str(tmp / "ef.md")))
+    _result_page(est, tmp, {"means": "The gain is close to one, within a narrow interval.", "caveats": ["A single synthetic case cannot speak for real records."]})
+    first = (est.d / RESULT_FILE).read_text().splitlines()[2]
+    check("0.49 result page: a study that ends as an estimate shows the estimate first, with no verdict",
+          first == "**The estimate.** 1.02 times the reference (95 percent interval 0.98 to 1.06); an estimate registered in advance, with no verdict.")
+    # the scientist's settings: lengths changed, a section added; the validator enforces what is set
+    fac = _outputs_factory(tmp, "tailored", lambda t: t.replace("    words: 250 ", "    words: 160 ").replace("    sections: [] ", "    sections: [What we do next] "))
+    sec = _fresh(tmp / "studies", "STUDY-RS")
+    _to_lock(sec, by="human:throwaway-placeholder")
+    cmd_open_held_out(sec, A(test="held-out", by="agent:coordinating"))
+    cmd_attach(sec, A(by="agent:analysis", file=str(tmp / "f.md")))
+    words.write_text(yaml.safe_dump(RESULT_WORDS))
+    check("0.49 result page: a section the scientist's settings add is required of the agent's words",
+          "What we do next" in _refusal(cmd_result, sec, A(by="agent:analysis", file=str(words), factory=str(fac))))
+    words.write_text(yaml.safe_dump({**RESULT_WORDS, "sections": {"What we do next": "Use the second record where the first has gaps."}}))
+    cmd_result(sec, A(by="agent:analysis", file=str(words), factory=str(fac)))
+    check("0.49 result page: with the section given the page carries it under its heading",
+          "## What we do next" in (sec.d / RESULT_FILE).read_text())
+    words.write_text(yaml.safe_dump({**RESULT_WORDS, "means": "The two records agree closely here. " * 12, "sections": {"What we do next": "Use it."}}))
+    check("0.49 result page: a shorter length the scientist sets is enforced", "the settings allow 160" in _refusal(cmd_result, sec, A(by="agent:analysis", file=str(words), factory=str(fac))))
+    trial = _fresh(tmp / "studies", "STUDY-RT", plan={k: v for k, v in copy_of(PLAN).items() if k != "headline"})
+    check("0.49 result page: a plan with no headline (a system trial, or one registered before 0.46.0) has no result page, and says so",
+          not page_needed(trial.plan()) and "has no result page" in _refusal(cmd_result, trial, A(by="agent:analysis", file=str(words))))
+
+
+def _selftest_notebook(tmp: Path, check) -> None:
+    """Definition 0.49.0: `sf.py notebook`, after the unblinding only, outside the study; its first cell reruns the registered number."""
+    study = _fresh(tmp / "studies", "STUDY-N")
+    _to_lock(study, by="human:throwaway-placeholder")
+    check("0.49 notebook: there is none before the unblinding", "only after the hold-out data is unblinded" in _refusal(cmd_notebook, study, A(by="agent:analysis")))
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    before = study.listing()
+    log_before = study.log.read_bytes()
+    cmd_notebook(study, A(by="agent:analysis"))
+    nb = tmp / "notebooks" / "STUDY-N" / "study-n-notebook.py"
+    text = nb.read_text() if nb.is_file() else ""
+    check("0.49 notebook: it is a marimo notebook with a PEP 723 header, written beside the studies and never into the study, and its "
+          "building is logged beside it",
+          text.startswith("# /// script") and "marimo" in text.split("# ///")[1] and "app = marimo.App()" in text and study.listing() == before
+          and study.log.read_bytes() == log_before and json.loads((nb.parent / "runs.jsonl").read_text().splitlines()[0])["kind"] == "built")
+    check("0.49 notebook: its first cell reruns the registered analysis and stops if the number differs; a section headed \"not registered\" "
+          "follows, and the header names marimo's export for Jupyter",
+          text.index("REGISTERED = ") < text.index("## Not registered") and "mo.stop(not same" in text and "marimo export ipynb" in text)
+    check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(study.d / "nb"))))
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    if shutil.which("uv"):
+        ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
+                             stdin=subprocess.DEVNULL, timeout=600)
+        runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
+        check("0.49 notebook: run as a script, its first cell gives the registered number back and logs the run"
+              + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
+              ran.returncode == 0 and runs[-1]["kind"] == "rerun" and runs[-1]["same"] is True and study.listing() == before)
+        nb.write_text(text.replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
+        ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
+                             stdin=subprocess.DEVNULL, timeout=600)
+        runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
+        check("0.49 notebook: when the number differs it stops, says so and logs it", ran.returncode != 0 and "STOPPED" in ran.stdout + ran.stderr
+              and runs[-1]["same"] is False)
+
+
+def _selftest_paper_draft(tmp: Path, check) -> None:
+    """Definition 0.49.0: the paper draft: methods and results as Markdown and LaTeX, citations only from what was read, stamped."""
+    plan = copy_of(PLAN)
+    plan["published"] = [{"cite": "Klemes 1986", "link": "https://example.invalid/klemes-1986",
+                          "says": "a split-sample test checks a model on a period it was not fitted to"}]
+    study = _fresh(tmp / "studies", "STUDY-P", plan=plan)
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    finding = study.d / study.last("finding.attached")["data"]["file"]
+    kept = finding.read_bytes()
+    _result_page(study, tmp)
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    out = tmp / "paper-drafts" / "STUDY-P"
+    md, tx, bib = ((out / n).read_text() if (out / n).is_file() else "" for n in ("draft.md", "draft.tex", "references.bib"))
+    check("0.49 paper draft: methods and results are written as Markdown and LaTeX (.tex and .bib) beside the studies, each stamped as a "
+          "draft with its standing, and the finding is unchanged",
+          "## Methods" in md and "## Results" in md and "\\section*{Methods}" in tx and all("DRAFT" in x and "Not signed off yet" in x for x in (md, tx, bib))
+          and "\\markright{DRAFT" in tx and finding.read_bytes() == kept and not (study.d / "draft.md").exists())
+    check("0.49 paper draft: its numbers are the output record's and its citations only those the plan's record of what is published holds",
+          "1.02 times the reference (95 percent interval 0.98 to 1.06)" in md and bib.count("@misc{") == 1 and "klemes-1986" in bib
+          and "\\cite{klemes1986}" in tx and "[klemes1986]" in md)
+    check("0.49 paper draft: the .tex is well formed by the tool's test, and the test finds a brace left open or an environment not closed",
+          not tex_problems(tx) and tex_problems(tx.replace("\\end{document}", "")) and tex_problems(tx + "{"))
+    if shutil.which("tectonic") or shutil.which("pdflatex"):  # compiled only where TeX is installed; the runners of checks.yml have none
+        cmd_paper_draft(study, A(by="agent:analysis", no_compile=False))
+        check("0.49 paper draft: where TeX is installed the .tex compiles", (out / "draft.pdf").is_file())
+    bare = _fresh(tmp / "studies", "STUDY-P2")
+    _to_lock(bare, by="human:throwaway-placeholder")
+    cmd_open_held_out(bare, A(test="held-out", by="agent:coordinating"))
+    cmd_paper_draft(bare, A(by="agent:analysis", no_compile=True))
+    check("0.49 paper draft: with nothing in the record of what is published it cites nothing and says so",
+          "@misc" not in (tmp / "paper-drafts" / "STUDY-P2" / "references.bib").read_text()
+          and "No published work is cited" in (tmp / "paper-drafts" / "STUDY-P2" / "draft.md").read_text())
+    for on, name in ((False, "STUDY-P3"), (True, "STUDY-P4")):
+        fac = _outputs_factory(tmp, f"paper-{on}", lambda t, on=on: t.replace("    after_sign_off: false", f"    after_sign_off: {str(on).lower()}"))
+        s = _fresh(tmp / "studies", name)
+        _to_lock(s, by="human:throwaway-placeholder")
+        cmd_open_held_out(s, A(test="held-out", by="agent:coordinating"))
+        cmd_attach(s, A(by="agent:analysis", file=str(tmp / "f.md")))
+        cmd_review(s, A(by="agent:review", verdict="approve", file=str(tmp / "f.md")))
+        cmd_signature(s, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(s), comment=None, factory=str(fac)))
+        drafted = (tmp / "paper-drafts" / name / "draft.md").is_file()
+        check(f"0.49 paper draft: after the sign-off it is written only when the scientist's setting turns it on (setting {str(on).lower()})",
+              drafted == on and (not on or "Signed off" in (tmp / "paper-drafts" / name / "draft.md").read_text()))
+
+
+ROUND_049 = (_selftest_result_page, _selftest_notebook, _selftest_paper_draft)

@@ -31,6 +31,7 @@ def selftest() -> int:
         sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", local_practice=True))
         (t / "finding.md").write_text(sf.PRACTICE_WORDS + "\n\n" + sf.HS + " The gain clearly holds.\n")
         sf.cmd_attach(s, A(by="agent:analysis", file=str(t / "finding.md")))
+        sf._result_page(s, t)  # the result page, written at the finding step (definition 0.49.0)
         (t / "v.md").write_text("APPROVE")
         sf.cmd_review(s, A(by="agent:review", verdict="approve", file=str(t / "v.md")))
         sf.cmd_request_signature(s, A(by="agent:coordinating", decision="signed", anchor=sf._posted(s), comment=None, evidence=None))

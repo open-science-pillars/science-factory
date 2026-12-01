@@ -101,6 +101,7 @@ Commands.
   curation-list  open notes, for the curating agent
   resolve        a note is drafted, linked or declined
   status         where the exploration stands and who is next
+  trail          what was tried (looks, figures, choices, dead ends), from the log
   check-log      everything re-checked from the files
   fingerprint    the log's fingerprint, to post outside the workspace
   promote        a look's script that proved useful becomes a method under
@@ -357,7 +358,7 @@ LEAD_KEYS = ("summary", "estimate", "what_looks_true", "how_it_was_found", "evid
 ESTIMATE_KEYS = ("value", "low", "high", "level", "units", "look")  # the lead's headline: the estimate and its interval, from one look
 SUMMARY_KEYS = ("looks_true", "how_strong", "cannot_settle")  # the lead in a minute, at the top of lead.md, for the person's so what
 SUMMARY_WORDS = 150
-LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures", "published")  # published: missing is a warning, never a refusal
+LEAD_OPTIONAL = ("what_does_not_hold", "open_explanations", "figures", "published", "sections")  # sections: those the settings add (0.49.0)  # published: missing is a warning, never a refusal
 # words that mislead the person the lead is for, and what to write in their place
 MISLEADING = (
     (re.compile(r"\bsampling intervals?\b", re.I),
@@ -1692,6 +1693,67 @@ def cmd_status(x: Exploration, a) -> None:
     print(json.dumps(st, indent=1))
 
 
+def trail_of(ev: list) -> dict:
+    """What was tried, from the exploration log only (definition 0.49.0): each look, each figure a look drew, each choice, and each dead
+    end (a look that failed, one refused at the fence, a direction dropped on your answer, an exploration ended without a lead), in order."""
+    rows, out = [], {"looks": [], "figures": [], "choices": [], "dead_ends": []}
+
+    def row(kind, ref, words, seq):
+        rows.append({"n": len(rows) + 1, "kind": kind, "ref": ref, "what": " ".join(str(words).split()), "seq": seq})
+    for e in ev:
+        d = e["data"]
+        if e["kind"] == "look.run":
+            script = next((Path(str(w)).name for w in d.get("argv") or [] if str(w).endswith((".py", ".R", ".jl", ".sh"))), "a script")
+            ran = "ran" if d.get("exit_code") == 0 else f"failed (exit {d.get('exit_code')})"
+            out["looks"].append({"id": d["id"], "script": script, "exit_code": d.get("exit_code"), "why": d.get("why"), "seq": e["seq"]})
+            row("look", d["id"], f"{script}: {ran}" + (f"; {d['why']}" if d.get("why") else ""), e["seq"])
+            for f in d.get("figures") or []:
+                out["figures"].append({"file": f["file"], "look": d["id"], "seq": e["seq"]})
+                row("figure", f["file"], f"drawn by {d['id']}", e["seq"])
+            if d.get("exit_code") != 0:
+                out["dead_ends"].append({"what": "a look that failed", "ref": d["id"], "seq": e["seq"]})
+                row("dead end", d["id"], "the look failed, and nothing rests on it", e["seq"])
+        elif e["kind"] == "look.refused":
+            why = (d.get("refused_because") or ["it reached for what was set aside"])[0]
+            out["dead_ends"].append({"what": "a look refused at the fence", "ref": None, "why": why, "seq": e["seq"]})
+            row("dead end", "-", f"a look refused at the fence: {why}", e["seq"])
+        elif e["kind"] == "choice.recorded":
+            out["choices"].append({k: d.get(k) for k in ("id", "choice", "alternatives", "after_looks")} | {"seq": e["seq"]})
+            row("choice", d["id"], f"{d.get('choice')} (instead of {'; '.join(map(str, d.get('alternatives') or [])) or 'nothing named'}), "
+                f"written down after {d.get('after_looks', 0)} look(s)", e["seq"])
+        elif e["kind"] == "so-what.recorded" and d.get("answer") in ("try-instead", "not-interesting"):
+            said = d.get("direction") or d.get("reason") or ""
+            out["dead_ends"].append({"what": f"preliminary result version {d.get('of_lead_version')}: {common.so_what_label(d['answer'])}",
+                                     "ref": f"lead v{d.get('of_lead_version')}", "said": said, "seq": e["seq"]})
+            row("dead end", f"lead v{d.get('of_lead_version')}", f"{common.so_what_label(d['answer'])}" + (f": {said}" if said else ""), e["seq"])
+        elif e["kind"] == "exploration.ended" and d.get("outcome") not in ("lead", "lead-noted"):
+            out["dead_ends"].append({"what": f"the exploration ended as {d.get('outcome')}", "ref": None, "said": d.get("summary"), "seq": e["seq"]})
+            row("dead end", "-", f"ended as {d.get('outcome')}" + (f": {d['summary']}" if d.get("summary") else ""), e["seq"])
+    out["rows"] = rows
+    return out
+
+
+def trail_in_words(name: str, t: dict) -> list:
+    """The trail as a person reads it at a terminal: one sentence of counts, then a compact table, a short sentence to a row."""
+    head = (f"What was tried in {name}, from its log: {len(t['looks'])} look(s), {len(t['figures'])} figure(s), {len(t['choices'])} "
+            f"choice(s) and {len(t['dead_ends'])} dead end(s).")
+    if not t["rows"]:
+        return [head, "Nothing has been tried yet."]
+    w = max(len(r["ref"]) for r in t["rows"])
+    return [head, "", f"  {'#':>3}  {'what':<8}  {'which':<{w}}  in plain words"] + [
+        f"  {r['n']:>3}  {r['kind']:<8}  {r['ref']:<{w}}  {r['what'][:110]}" for r in t["rows"]]
+
+
+def cmd_trail(x: Exploration, a) -> None:
+    """What was tried (looks, figures, choices, dead ends), from the log only: sentences at a terminal, JSON otherwise or with --json."""
+    t = trail_of(x.events())
+    name = x.started()["data"].get("id") or x.d.name
+    if sys.stdout.isatty() and not getattr(a, "json", False):
+        print("\n".join(trail_in_words(name, t)))
+        return
+    print(json.dumps({"exploration": name, **t}, indent=1))
+
+
 def check_log(x: Exploration, posted: list | None = None) -> list:
     try:
         ev = x.events()
@@ -2028,12 +2090,13 @@ def build_parser() -> argparse.ArgumentParser:
             "end": "the exploration ends: a lead, a stop, or a lead noted", "hand-over": "a lead with its so what handed to a confirming study",
             "promote": "a useful look made a method with its known-answer tests", "check-study": "a confirming study's plan keeps this exploration's fence",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploration stands",
+            "trail": "what was tried, from the log only: looks, figures, choices and dead ends, as a compact table",
             "check-log": "everything re-checked from the files", "fingerprint": "the log's fingerprint, to post outside the workspace",
             "contribution": "who did each step, from the log", "selftest": "the tool tests itself, attacks included"}
     ap = argparse.ArgumentParser(description=_grouped_help("explore.py", "explore: the exploring tool. An agent explores working data freely, "
                                                            "every look fenced and logged, after setting aside the data a later test will need.", [
         ("For agents:", ["start", "fit", "known", "read", "look", "recheck", "choice", "note", "lead", "correct", "reviewer", "review",
-                         "ask-so-what", "ask-the-scientist", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status",
+                         "ask-so-what", "ask-the-scientist", "told-the-agent", "end", "hand-over", "promote", "check-study", "curation-list", "resolve", "status", "trail",
                          "check-log", "fingerprint", "contribution"]),
         ("For people (an agent may not):", ["so-what --local-practice"]),
         ("For maintainers:", ["selftest"])], said), formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -2145,6 +2208,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("curation-list", cmd_curation_list)
     add("resolve", cmd_resolve, by, *sf.RESOLVE_OPTIONS)
     add("status", cmd_status, (["--json"], {"action": "store_true", "help": "the JSON, also at a terminal (it is the output wherever stdout is not a terminal)"}))
+    add("trail", cmd_trail, (["--json"], {"action": "store_true", "help": "the JSON, also at a terminal (it is the output wherever stdout is not a terminal)"}))
     add("check-log", cmd_check_log, (["--anchor"], {"action": "append", "default": None, "help": "SEQ:HASH posted outside the workspace; repeatable"}))
     add("fingerprint", cmd_fingerprint)
     add("contribution", cmd_contribution, (["--print-only"], {"action": "store_true", "dest": "print_only",

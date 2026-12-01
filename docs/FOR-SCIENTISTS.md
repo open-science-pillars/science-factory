@@ -90,6 +90,14 @@ There is nothing to look up or copy. The command finds the request that waits, s
 
 After registration you wait. The hold-out data is unblinded once, when it has arrived; you are told what came out; the finding is written, reviewed by an agent that did none of the work, and comes to you as a request to sign off.
 
+## What you get at the end
+
+**The result, on one screen**: `RESULT.md` in the study's folder, first in the request to sign off. The estimate with its interval, the verdict (none for an estimate registered in advance), how it stands, one figure and the caveats that would change the conclusion, in about 250 words. The tool fills every number from the output record; the agent writes only the plain words, which the review checks. A preliminary result opens with the same screen.
+
+**On request**, none of which changes the finding: a marimo notebook beside your studies that reruns the registered number first, stops if it differs, then leaves a section headed "not registered" for your variations (`marimo export ipynb` for Jupyter); a table of what the exploring tried; a draft of the methods and results in Markdown and LaTeX, citing only what the work read.
+
+Tailor these under `outputs` in `factory/factory.yaml`, before registering the plan: lengths, sections of your own, and `paper_draft.after_sign_off: true` for a draft at the sign-off. No setting drops the number, the caveat or the standing.
+
 ## How your decisions stand
 
 Working alone (`home.audience: one-scientist` in the definition, or a CODEOWNERS file naming only you), you read "approved by you" and "you told the agent", and Claude names no standing unless something does not check out. The record, a group's views and public findings keep how each decision stands, one of five:

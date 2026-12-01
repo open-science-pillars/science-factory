@@ -55,6 +55,17 @@ def selftest() -> int:
              "carries no `schemaVersion`")
         case("a file that cannot be read as text is not validated", lambda d: (d / "runners/local.yaml").write_bytes(b"\xff\xfe\x00bad"),
              "cannot be read", "not validated")
+        # outputs (definition 0.49.0): the scientist's settings of the result page and the paper draft
+        for name, old_, new_, expect in (
+                ("a result page set below the words that hold the number, the standing and the caveat is refused", "    words: 250 ", "    words: 40 ", "`outputs.result_page.words`"),
+                ("a result page set to show no caveat is refused: the caveat that changes the conclusion is never dropped", "    caveats: 3 ", "    caveats: 0 ", "`outputs.result_page.caveats`"),
+                ("a setting the result page does not have (one that would drop the standing) is refused", "    sections: [] ", "    standing: false\n    sections: [] ", "`outputs.result_page.standing` is not a setting"),
+                ("the paper draft's setting is true or false", "    after_sign_off: false", "    after_sign_off: sometimes", "`outputs.paper_draft.after_sign_off`")):
+            case(f"0.49 outputs: {name}", lambda d, o=old_, n=new_: edit(d, "factory.yaml", o, n), expect)
+        d = copy("outputs-tailored")
+        edit(d, "factory.yaml", "    words: 250 ", "    words: 400 ")
+        edit(d, "factory.yaml", "    sections: [] ", "    sections: [What we do next] ")
+        results.append(("0.49 outputs: a tailoring that lengthens the page and adds a section of the scientist's own is valid", result(d)[0] == "valid"))
         # form
         case("an unknown key in factory.yaml is refused", lambda d: edit(d, "factory.yaml", "alias: built-in-example", "alias: built-in-example\nnickname: x"),
              "the key `nickname` is not one this schema has")
@@ -454,7 +465,8 @@ def selftest() -> int:
         st = stamp(a)
         results.append(("the stamp of a definition carries its checksum, the model each agent declares and each skill used by checksum",
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
-                        and set(st["skills"]) == {"read-what-is-known", "propose-fresh-data", "explore-a-record", "write-up-a-lead", "review-work", "draft-a-knowledge-page", "note-the-fit"}
+                        and set(st["skills"]) == {"read-what-is-known", "propose-fresh-data", "explore-a-record", "write-up-a-lead", "review-work", "draft-a-knowledge-page", "note-the-fit",
+                                                 "write-the-result-page", "write-a-paper-draft"}
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to

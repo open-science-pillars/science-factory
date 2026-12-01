@@ -107,6 +107,12 @@ Commands, by stage. Each has one name.
   Review, sign and learn
     attach                the written finding joins the record; its first
                           line says so when the lock is not verified
+    result                the result page (RESULT.md), one phone screen:
+                          the numbers the tool's, the plain words the agent's
+    notebook              after the unblinding: a marimo notebook outside
+                          the study that reruns the registered number first
+    paper-draft           methods and results as Markdown and LaTeX, beside
+                          the studies, stamped as a draft; never the finding
     review                a review agent that did none of the study
                           records approve or block, after the finding
     request-signature     write the signature request into the study:
@@ -563,6 +569,9 @@ _part("acts")  # tools/parts/sf/acts.py: the two acts by people: standings, requ
 _part("shared")  # tools/parts/sf/shared.py: what explore.py uses too: the fit note, the overclaiming check, the contribution statement
 
 
+_part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result page, the notebook after the unblinding, the paper draft
+
+
 def cmd_attach(study: Study, a) -> None:
     """The drafted finding (or negative result) joins the record, by hash."""
     ev = study.events()
@@ -716,6 +725,7 @@ def cmd_signature(study: Study, a) -> None:
     factory = Path(getattr(a, "factory", None) or FACTORY)
     if getattr(a, "record_merge", None):
         record_merged_act(study, a, "signature", factory)
+        after_the_sign_off(study, factory)
         return
     if a.decision not in ("signed", "declined"):
         raise Refused("the decision is signed or declined")
@@ -733,6 +743,15 @@ def cmd_signature(study: Study, a) -> None:
             raise Refused(f"a request to sign off is prepared only for a study whose log check says it is ready (this one is: {status_in_words(rep['status'])})")
         recommend, why, asked = recommendation_of(a)
         plan = checked_plan(study)
+        if a.decision == "signed" and page_needed(plan):  # the result page, reviewed with the finding, comes first (definition 0.49.0)
+            problem = result_in_force_problem(study, plan, ev, factory)
+            page = result_written(ev)
+            if not problem and not any(e["kind"] == "review.verdict" and e["data"].get("verdict") == "approve" and e["seq"] > page["seq"]
+                                       and e["data"].get("result_sha") == page["data"]["sha"] for e in ev):
+                problem = ("the review agent has not approved the result page as it was written: it reads the page with the finding "
+                           "and records its verdict again")
+            if problem:
+                raise Refused(problem + ". A request to sign off shows the result page first; nothing was written")
         manifest = manifest_now(study, plan, ev, factory, "signature")
         manifest.update(decision=a.decision, log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "at": now()},
                         status_at_request=rep["status"], anchors=list(a.anchor or []),
@@ -741,6 +760,8 @@ def cmd_signature(study: Study, a) -> None:
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
         body = signature_summary(study, plan, ev, rep, att, a.decision, local_declared(factory))
         top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)), why)
+        if (study.d / RESULT_FILE).is_file() and result_written(ev):
+            top = top[:2] + result_for_the_request(study) + top[2:]
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest, a.by)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
         print(f"signature request written: {study.d.name}/signature-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). "
@@ -775,10 +796,12 @@ def cmd_signature(study: Study, a) -> None:
             "finding": {"file": att["data"]["file"], "sha": att["data"]["sha"]} if att else None}
     if local:
         record_local_act(study, a, "signature.recorded", data, factory)
+        after_the_sign_off(study, factory)
         print((f"Signed off on this machine: the finding {att['data']['file']}." if a.decision == "signed" and att else
                "Your decision not to sign off is recorded on this machine." if a.decision == "declined" else f"Recorded on this machine: {a.decision}."))
         return
     study.append(a.by, "signature.recorded", {**data, "route": PRACTICE})
+    after_the_sign_off(study, factory)
     print(f"The sign-off: {a.decision} (practice: typed at a command line)" + (f", on the finding {att['data']['file']}." if att else "."))
 
 
@@ -1105,7 +1128,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
             "audience": "one-scientist" if one else "group", "in_plain_words": plain,
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
-            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study),
+            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **result_page_status(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
@@ -1207,6 +1230,8 @@ def status_in_plain_words(st: dict) -> list:
         out.append(status_in_words(line[0].upper() + line[1:]).rstrip(".") + ".")
     if st.get("fit"):
         out.append("Fit note: " + str(st["fit"]).replace("**", ""))
+    if st.get("result_page"):
+        out.append("The result page: " + re.sub(r"\s*\([^)]*\)", "", str(st["result_page"])).replace("`", "").rstrip(".") + ".")
     out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
     return out
 
@@ -1721,6 +1746,9 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'approve': "the lock, in local mode, made by the person in a terminal of their own in the repository; it finds the lock request that waits, shows its thirty seconds and asks `Approve? [y/N]`",
     'sign': "the signature, in local mode, made by the person in a terminal of their own; it finds the signature request that waits, shows its thirty seconds and asks `Sign? [y/N]`",
     'retry-opening': "the void of an opening whose fetch failed and read nothing, in local mode, made by the person; it finds the void request, shows its thirty seconds and asks, and the opening may then be tried once more",
+    'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
+    'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell reruns the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
+    'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): methods and results paragraphs as Markdown and LaTeX (.tex and .bib) beside the studies, citations only from the plan's record of what is published, every page stamped as a draft with its standing; it never edits the finding",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1740,7 +1768,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
-                         "held-out-change", "criteria-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
         ("For people (an agent may not): in local mode one short command each, in your own terminal", ["approve", "sign", "retry-opening"]),
         ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
@@ -1818,6 +1846,10 @@ def build_parser() -> argparse.ArgumentParser:
         recommend, why, asked)
     add("review", cmd_review, by, (["--verdict"], {"required": True}), (["--file"], {"required": True}))
     add("attach", cmd_attach, by, (["--file"], {"required": True}))
+    add("result", cmd_result, by, proc, (["--file"], {"required": True, "help": "the agent's words for the page (YAML): means, caveats, and sections when the settings add any"}))
+    add("notebook", cmd_notebook, by, (["--out"], {"default": None, "help": "the folder to write it in (default: notebooks/<STUDY>/ beside the studies); never inside the study"}))
+    add("paper-draft", cmd_paper_draft, by, proc, (["--out"], {"default": None, "help": "the folder to write it in (default: paper-drafts/<STUDY>/ beside the studies); never inside the study"}),
+        (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}))
     add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
         (["--decision"], {"default": None, "help": "signed or declined; a recorded merge takes it from the merged request"}))
     add("note", cmd_note, by, *NOTE_OPTIONS)
