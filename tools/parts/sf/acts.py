@@ -1238,7 +1238,8 @@ def cmd_lock(study: Study, a) -> None:
         e = record_local_act(study, a, "lock.recorded", {**got["data"], "evidence": None,
                                                           "lock_request": {"manifest_sha": sha_file(study.d / "lock-request" / "manifest.json")}},
                              factory, local_random_value(study, got["plan"]))
-        print("The plan is registered: the plan and its code are fixed on this machine, and the hold-out data can now be unblinded once.")
+        print("The plan is registered: the plan and its code are fixed on this machine. Once the study and acts/ are in a commit (the agent may "
+              "make it), the hold-out data can be unblinded once.")
         return
     need_person(a, "the lock")
     refuse_typed_act(a, "lock", factory)
@@ -1518,7 +1519,7 @@ def cmd_show_finding(study: Study, a) -> None:
     if not att:
         raise Refused("no finding is attached")
     rep = check_log(study)
-    print(rep["finding_first_line"])
+    print(status_in_words(rep["finding_first_line"]))  # the scientist's words for the steward (0.48.1); the JSON keeps the record's
     print()
     print((study.d / att["data"]["file"]).read_text(), end="")
 
@@ -1744,6 +1745,9 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     if rewritten:
         raise Refused(rewritten[0] + "; nothing is opened from a log that was rewritten")
     if in_git and lock["hash"] not in (committed or ""):
+        if route_of(lock) == LOCAL:  # local mode in its own words (row 1.71; 0.48.1)
+            raise Refused("the registration of the plan is not in a commit yet: commit the study and acts/ (`git add -A && git commit`), "
+                          "then unblind. Nothing was opened")
         raise Refused("the lock is not committed: it lands as a commit (the approved pull request) before the held-out data is opened")
     disagree = record_problems(study, ev)
     if disagree:
@@ -1813,7 +1817,7 @@ def start_opening(study: Study, plan: dict, test: str, by: str, f, factory=None,
     return n, prior, before, data_rel
 
 
-def opening_report(study: Study, test: str) -> list:
+def opening_report(study: Study, test: str, factory=None) -> list:
     """What came out of the last opening of `test`, in the layered shape, for the person. Nothing is asked of the person yet: the finding, its review and the signature request come next."""
     plan = checked_plan(study)
     ev = study.events()
@@ -1827,7 +1831,8 @@ def opening_report(study: Study, test: str) -> list:
     ran = d.get("exit") == 0
     failed = d.get("fetch_exit") not in (0, None)
     figs = [{"file": f["file"], "caption": f["shows"]} for f in d.get("figures") or []]
-    lines = common.layered_summary(
+    local = local_declared(factory)  # in local mode the answers are the local ones, never a merge (row 1.71; 0.48.1)
+    lines = common.layered_summary(local="report" if local else False,
         title=f"What came out: {plan['study']}, unblinding {d.get('n')} of {test}",
         deciding=("Nothing yet. The hold-out data was unblinded once" + ((f"; the estimate registered in advance, with no verdict: {words_of(outcomes, 14)}"
                                                                      if is_estimate(plan) else f"; under the registered rules: {words_of(outcomes, 10)}") if ran else
@@ -1836,8 +1841,10 @@ def opening_report(study: Study, test: str) -> list:
         recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
         leads_to={"merge": "The finding is written and reviewed, then the scientist who signs off is asked to sign off.",
-                  "change": "A failed fetch that left nothing can be tried once more, on a request you approve.",
-                  "close": "The study closes on what the unblinding gave."},
+                  "change": ("Tell the agent what to look at again in the write-up; the unblinding itself is not run again." if ran else
+                             "A failed fetch that read nothing can be tried once more, on a request you approve."),
+                  "close": ("Nothing is asked of you now; the finding comes to you at the sign-off." if local else
+                            "The study closes on what the unblinding gave.")},
         wrong=("Nothing can be undone here: the estimate is final for this data." if is_estimate(plan) else
                "Nothing can be undone here: the outcome is final for this data, and inconclusive is a result."),
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
@@ -1849,7 +1856,7 @@ def opening_report(study: Study, test: str) -> list:
 
 
 def cmd_opening_report(study: Study, a) -> None:
-    text = "\n".join(opening_report(study, a.test)).rstrip() + "\n"
+    text = "\n".join(opening_report(study, a.test, getattr(a, "factory", None))).rstrip() + "\n"
     if a.out:
         Path(a.out).write_text(text)
     print(text, end="")

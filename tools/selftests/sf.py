@@ -1020,7 +1020,7 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
           "suits the question, what would make it unfair with the tool's caution, the size of the test and what is not computed, who "
           "proposed it from which metadata, and where it stands on the record; the manifest binds the proposal by checksum",
           all(w in words for w in ("A later period.", "**Exactly what.** the year 2031 at every site", "**Why it suits the question.**",
-                                   "a new sensor in 2031 would make it unfair", "The tool adds, for this kind:", "Fresh: 10 items, 300 observations",
+                                   "a new sensor in 2031 would make it unfair", "The tool adds, for this kind:", "Hold-out: 10 items, 300 observations",
                                    "Not computed here:", "Proposed by agent:analysis", "on the record beside the studies, byte for byte"))
           and manifest["fresh_data"]["sha256"] == sha_file(later) and manifest["fresh_data"]["seed_sha256"] is None)
     check("the held-out block is shown in words, not as a line of JSON",
@@ -3551,6 +3551,9 @@ def selftest() -> int:
     for fn in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
+    for fn in ROUND_0481:  # definition 0.48.1: what the third documents review found
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            fn(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -4090,3 +4093,90 @@ def _selftest_plain_words(tmp: Path, check) -> None:
 
 
 ROUND_048 = (_selftest_two_vocabularies, _selftest_plain_refusal, _selftest_plain_words)
+
+
+# ---- definition 0.48.1: what the third documents review found a scientist would meet ---------------------------------------------
+def _selftest_review_3(tmp: Path, check) -> None:
+    """Definition 0.48.1, from the third documents review (a scientist's reading of the docs against the tools at 0.48.0): a simulation
+    check that misses the plan's criteria does not print "pass"; local mode's unblinding report and its refusal of an uncommitted
+    registration speak of this machine, never a merge or a pull request; the person's command after registering says to commit; the
+    contribution statement does not call a local act a typed name; the finding's first line and the estimate's sentence use the
+    scientist's words; and status gives the fit note a hand-over carried from the exploration."""
+    import io
+    weak = _fresh(tmp, "weak-0481", power=0.04)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    check("0.48.1 words: a simulation check whose rates miss the plan's criteria does not print `pass`; it says which rate missed, in words"
+          + ("" if "does not meet" in said.getvalue() else f" (said: {said.getvalue().strip()[:160]})"),
+          ": pass" not in said.getvalue() and "does not meet the plan's criteria" in said.getvalue()
+          and "power 0.04 (needs 0.80)" in said.getvalue() and "Registering the plan will be refused" in said.getvalue())
+    good = io.StringIO()
+    with contextlib.redirect_stdout(good):
+        cmd_test(_fresh(tmp, "good-0481"), A(what="known-answers", by="agent:analysis"))
+    check("0.48.1 words: a simulation check that meets the plan's criteria still prints `pass`", "known-answer tests: pass (exit 0)" in good.getvalue())
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    g = lambda *args: subprocess.run(["git", "-C", str(ws), *args], check=True, capture_output=True,  # noqa: E731
+                                     env={**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_CONFIG_NOSYSTEM": "1",
+                                          "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                                          "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+    g("init", "-q")
+    (ws / "readme.txt").write_text("a repository for the selftest\n")
+    g("add", "-A"), g("commit", "-q", "-m", "first")
+    saved = Study.default_route
+    Study.default_route = None
+    try:
+        study = _fresh(ws / "studies", "LOCAL-0481")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_lock(study, A(by="human:throwaway-placeholder", local=True, factory=str(lf)))
+        check("0.48.1 local words: after a local registration the person is told it can be unblinded once it is in a commit",
+              "in a commit" in said.getvalue() and "can now be unblinded" not in said.getvalue())
+        refused = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        check("0.48.1 local words: an unblinding before the local registration is committed is refused in this machine's words, with no "
+              "pull request" + ("" if "commit" in refused else f" (said: {refused[:160]})"),
+              "not in a commit" in refused and "pull request" not in refused and "git add -A && git commit" in refused)
+        g("add", "-A"), g("commit", "-q", "-m", "registered")
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        try:
+            report = "\n".join(opening_report(study, "held-out", str(lf)))
+        except TypeError:  # a tool before 0.48.1, whose report took no definition: this check is to fail there, not to crash
+            report = "\n".join(opening_report(study, "held-out"))
+        top = report.split("## What being wrong would cost")[0]
+        check("0.48.1 local words: what came out of a local unblinding answers Go on, Ask for changes and Not now, never a merge, and "
+              "does not offer a retry of a fetch that worked",
+              "**Go on**" in top and "- **Not now:**" in top and "merge" not in top.lower() and "tried once more" not in top)
+        roles = tuple(p.name for p in (lf / "agents").iterdir() if p.is_dir())
+        who = who_in_words(study.last("lock.recorded"), roles)
+        check("0.48.1 words: the contribution statement does not call a local registration a typed name, as it calls practice",
+              "by the name typed" not in who and "on this machine" in who)
+        (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            cmd_show_finding(study, A(factory=str(lf)))
+        first = shown.getvalue().splitlines()[0]
+        check("0.48.1 words: the finding's first line, as a person is shown it, says the scientist who signs off, not the steward"
+              + ("" if "steward" not in first else f" (said: {first[:120]})"),
+              "steward" not in first and "the scientist who signs off has not decided" in first)
+    finally:
+        Study.default_route = saved
+    check("0.48.1 words: the sentence a finding of an estimate carries says the hold-out data was unblinded, and the sentence of 0.48.0 "
+          "is still taken", "the hold-out data was unblinded" in ESTIMATE_WORDS and "fresh data" not in ESTIMATE_WORDS
+          and "the fresh data was opened" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
+    req = tmp / "handed.md"
+    req.write_text("# Request\n\n**The fit note.** Fits agents, with you steering: the screen needs a person.\n")
+    handed = _fresh(tmp, "handed-0481", start=A(id="STUDY-H", question=PLAN["question"], by="human:tester", request=str(req)))
+    fit = stage_of(handed, FACTORY)["fit"]
+    check("0.48.1 words: status gives a study handed over from an exploration the fit note its hand-over carries, not \"no fit note\""
+          + ("" if fit.startswith("From the exploration") else f" (said: {fit[:120]})"),
+          fit.startswith("From the exploration: Fits agents, with you steering"))
+    check("0.48.1 words: a study with no fit note at all still says so", "No fit note was written" in stage_of(_fresh(tmp, "none-0481"), FACTORY)["fit"])
+
+
+ROUND_0481 = (_selftest_review_3,)

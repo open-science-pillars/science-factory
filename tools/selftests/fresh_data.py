@@ -339,6 +339,13 @@ def selftest() -> int:
         check("0.47 release: a release the metadata dates in the past is not said to be not out: it may be out already, and it exists already",
               "is not out" not in due_words and "may be out already" in due_words and exists_yet(due)[0]
               and "is not out" in coming_words and not exists_yet(coming)[0])
+        check("0.48.1 words: a release the metadata dates in the past is not headed \"wait for it\", and one still to come is",
+              "wait for it" not in due_words and "(it may be out already)" in due_words and "(wait for it)" in coming_words)
+        check("0.48.1 words: what would make the hold-out data unfair, in the agent's words, ends before the tool's caution begins",
+              "**What would make it unfair.** u. The tool adds" in due_words
+              and "**What would make it unfair.** Already a sentence! The tool adds" in " ".join(in_words({**due, "what_would_make_it_unfair": "Already a sentence!"})))
+        check("0.48.1 words: the proposal is headed in the scientist's words, the kind of hold-out data",
+              "**What kind of hold-out data.**" in due_words and "fresh data" not in due_words.split("**Exactly what.**")[0])
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

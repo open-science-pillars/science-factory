@@ -1337,7 +1337,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         + (f", who was named as a reviewer by {reviewers(ev, len(ev)).get(verdict['actor'].casefold())} before the lead was recorded"
            if verdict["actor"].casefold() in reviewers(ev, len(ev)) else "")
         + (lambda before, since: (f". The lead's wording was corrected {before} time(s) before that review" if before else "")
-           + (f"{'' if before else '. The lead'}{', and' if before else ''} {since} time(s) since, each taking a tidy that review named"
+           + (f"{'' if before else '. The lead was corrected'}{', and' if before else ''} {since} time(s) since, each taking a tidy that review named"
               if since else (", and not since" if before else "")))(
             sum(1 for c in lead.get("corrections") or [] if not c.get("tidy")), sum(1 for c in lead.get("corrections") or [] if c.get("tidy")))
         + f"; the exploring was done under {', '.join(sorted({e['actor'] for e in ev if e['kind'] in ('look.run', 'lead.recorded')}))}. "
@@ -1639,8 +1639,56 @@ def stage_of(x: Exploration) -> dict:
             "says": "nothing here is a finding; an exploration ends in a lead, a note, a method or a stop"}
 
 
+# the stages of an exploration as a person reads them at a terminal (0.48.1); the JSON keeps the names
+EXPLORE_STAGE_WORDS = {"set-aside": "not started: the data a later test will need is held out first",
+                       "read-what-is-known": "reading what is known, before the first look",
+                       "explore": "exploring", "review": "the preliminary result waits for a review by an agent that did none of the work",
+                       "revise-or-end": "the preliminary result is being revised, or the exploration ended",
+                       "so-what": "is it worth testing? (it waits on a person)", "hand-over": "ready to hand over to a confirming study",
+                       "learn": "ended; its open notes wait for the curating agent", "ended": "ended",
+                       "spoiled": "spoiled: held-out data reached it; it ends as a stop"}
+OUTCOME_WORDS = {"lead": "a preliminary result", "lead-noted": "a preliminary result, not worth testing, noted"}
+
+
+def status_in_plain_words(st: dict, one: bool) -> list:
+    """`explore.py status` for a person at a terminal: short sentences in the scientist's words, no JSON (0.48.1; --json, and any
+    output that is not a terminal, gives the JSON as it was)."""
+    stage = EXPLORE_STAGE_WORDS.get(st.get("stage"), str(st.get("stage")))
+    if st.get("outcome"):
+        stage = f"ended, as {OUTCOME_WORDS.get(st['outcome'], st['outcome'])}" + (f", handed over to {st['handed_over_to']}" if st.get("handed_over_to") else "")
+    out = [f"{st.get('exploration', 'The exploration')}: {stage}.", f"The question: {st.get('question')}"]
+    sa = st.get("set_aside") or {}
+    w = sa.get("window") or {}
+    if sa.get("how") and sa["how"] != "nothing":
+        out.append(f"Held out: {sa['how']}" + (f", {w.get('start')} to {w.get('end') or 'onward'}" if w else "")
+                   + (f", after the cut-off {sa['cut_off']}" if sa.get("cut_off") else "") + ".")
+    if "looks" in st:
+        calls = st.get("judgement_calls") or []
+        out.append(f"Looks: {st['looks']} ({st.get('looks_failed', 0)} failed, {st.get('looks_refused_at_the_fence', 0)} refused at the fence); "
+                   f"choices recorded: {st.get('choices', 0)}" + (f"; judgement calls put to the scientist: {len(calls)}, "
+                                                                  f"{sum(1 for c in calls if c.get('answered'))} answered" if calls else "") + ".")
+    if st.get("estimate"):
+        out.append("The preliminary result. " + str(st["estimate"]).removeprefix("The estimate. ").strip())
+    if st.get("open_points_of_the_last_review") or st.get("points_that_change_the_conclusion"):
+        out.append("Open points of the last review: " + str(st.get("points_that_change_the_conclusion") or st.get("open_points_of_the_last_review")))
+    given = st.get("so_whats") or []
+    if given:
+        g = given[-1]
+        out.append(sf.common.plain_standing(f"Is it worth testing? {common.so_what_label(g['answer']).capitalize()}", g.get("standing"), one) + ".")
+    if st.get("who") and st.get("stage") not in ("ended",):
+        out.append("Who acts next: " + ("a person." if st["who"] == "people" else f"the {st['who']}."))
+    if st.get("fit"):
+        out.append("Fit note: " + str(st["fit"]).replace("**", ""))
+    out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
+    return out
+
+
 def cmd_status(x: Exploration, a) -> None:
-    print(json.dumps(stage_of(x), indent=1))
+    st = stage_of(x)
+    if sys.stdout.isatty() and not getattr(a, "json", False):  # a person at a terminal reads sentences; a script or an agent the JSON
+        print("\n".join(status_in_plain_words(st, sf.one_scientist(x))))
+        return
+    print(json.dumps(st, indent=1))
 
 
 def check_log(x: Exploration, posted: list | None = None) -> list:
@@ -2095,7 +2143,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("check-study", cmd_check_study, (["--study"], {"required": True}))
     add("curation-list", cmd_curation_list)
     add("resolve", cmd_resolve, by, *sf.RESOLVE_OPTIONS)
-    add("status", cmd_status)
+    add("status", cmd_status, (["--json"], {"action": "store_true", "help": "the JSON, also at a terminal (it is the output wherever stdout is not a terminal)"}))
     add("check-log", cmd_check_log, (["--anchor"], {"action": "append", "default": None, "help": "SEQ:HASH posted outside the workspace; repeatable"}))
     add("fingerprint", cmd_fingerprint)
     add("contribution", cmd_contribution, (["--print-only"], {"action": "store_true", "dest": "print_only",

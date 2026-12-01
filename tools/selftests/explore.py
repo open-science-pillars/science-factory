@@ -2572,3 +2572,49 @@ def _selftest_two_vocabularies(tmp: Path, ok) -> None:
 
 
 ROUND_048 = (_selftest_two_vocabularies,)
+
+
+def _selftest_review_3(tmp: Path, ok) -> None:
+    """Definition 0.48.1, from the third documents review: `explore.py status` at a terminal reads as sentences in the scientist's
+    words (its JSON is unchanged for a script or an agent); the lead and the hand-over request do not run a sentence of the agent's
+    into the tool's, and say "the lead was corrected" with its verb."""
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    y, _lead, yf = _rc_fixture(tmp, "E-R3", quiet)
+    _rc_ready(y, quiet)
+    quiet(cmd_lead, y, A(by="agent:tester-analysis", file=str(yf)))
+    lead_md = (y.d / "lead.md").read_text()
+    ok("0.48.1 words: the lead ends the agent's description of what was explored before the tool's sentence on working data",
+       "Working data outside the exploration" in lead_md and not re.search(r"[^.!?] Working data outside the exploration", lead_md))
+    copying = _rc_review(tmp, "- tidies: the interval's top is copied as 0.64 where the look printed 0.46 for the lag\n"
+                              "  copying-error: {lead-says: '0.64', printed: '0.46'}", "copying.md")
+    sha = sf.sha_file(y.d / "lead.json")
+    quiet(cmd_review, y, A(by="agent:tester-review", verdict="no-holes-found", file=copying, read_lead=sha))
+    quiet(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", tidy="REVIEW-001:1"))
+    sha = sf.sha_file(y.d / "lead.json")
+    quiet(cmd_told_the_agent, y, A(by="agent:tester-coordinating", answer="worth-confirming", told_by=RC_PERSON,
+                                   in_words="yes, worth a proper test", read_lead=sha))
+    st = stage_of(y)
+    plain = globals().get("status_in_plain_words")  # absent before 0.48.1, where this check is to fail and not to crash
+    words = "\n".join(plain(st, False)) if plain else json.dumps(st)
+    piped = io.StringIO()
+    with contextlib.redirect_stdout(piped):
+        cmd_status(y, A(json=False))
+    ok("0.48.1 plain: `explore.py status` for a person reads as sentences in the scientist's words, with no JSON; to a script it is the JSON"
+       + ("" if "Is it worth testing? Worth testing" in words else f" (said: {words[:200]})"),
+       words.startswith("E-R3: ") and "{" not in words and "Is it worth testing? Worth testing" in words and "preliminary result" in words
+       and not re.search(r"\b(lead|so what|fresh data|set aside)\b", words.split("Fit note:")[0].split("\n", 2)[-1], re.I)
+       and json.loads(piped.getvalue())["stage"] == st["stage"])
+    quiet(cmd_end, y, A(by="agent:tester-analysis", outcome="lead", summary="A looks to rise", file=None))
+    quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-R3", local_practice=False))
+    handed = (y.d / "hand-over" / "request.md").read_text()
+    ok("0.48.1 words: the hand-over says the lead was corrected since its review, with the verb"
+       + ("" if "The lead was corrected 1 time(s) since" in handed else f" (said: {[ln for ln in handed.splitlines() if 'since' in ln][:1]})"),
+       "The lead was corrected 1 time(s) since, each taking a tidy that review named" in handed)
+
+
+ROUND_048 += (_selftest_review_3,)

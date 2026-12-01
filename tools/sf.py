@@ -319,7 +319,9 @@ USUAL_ESTIMATE_CRITERIA = {"coverage_when_true": (">=", 0.90)}
 # put in is what makes the estimate worth reporting.
 ESTIMATE_CRITERIA = {"coverage_when_true": ("at least", "how often the interval covers the value that was put in")}
 ESTIMATE_WORDS = ("This is an estimate registered in advance: the plan fixed what would be estimated, how, and how it would be "
-                  "reported before the fresh data was opened, and it gives no verdict.")
+                  "reported before the hold-out data was unblinded, and it gives no verdict.")
+# the sentence as definition 0.48.0 and before asked for it, in the factory's words: a finding written then still carries it
+ESTIMATE_WORDS_BEFORE = ESTIMATE_WORDS.replace("the hold-out data was unblinded", "the fresh data was opened")
 VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inconclusive|the idea is (?:true|false))\b", re.I)
 
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
@@ -586,7 +588,7 @@ def cmd_attach(study: Study, a) -> None:
     finished = [e for e in ev if e["kind"] == "opening.finished"]
     if is_estimate(plan):  # an estimate registered in advance says so, and carries no verdict
         text = f.read_text(errors="replace")
-        if ESTIMATE_WORDS not in " ".join(text.split()):
+        if not any(w in " ".join(text.split()) for w in (ESTIMATE_WORDS, ESTIMATE_WORDS_BEFORE)):
             raise Refused("this study is an estimate registered in advance, and its finding has to say so plainly. Put this sentence in the "
                           f"finding, word for word, and attach again: {ESTIMATE_WORDS}")
         said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)})
@@ -651,7 +653,7 @@ def headline_first(study: Study, plan: dict, finished: list, text: str) -> None:
     hv = opening_headline(study, plan, finished)
     if not hv:
         return
-    first = first_sentence(text, (PRACTICE_WORDS, UNVERIFIED_WORDS, LOCAL_WORDS, ESTIMATE_WORDS))
+    first = first_sentence(text, (PRACTICE_WORDS, UNVERIFIED_WORDS, LOCAL_WORDS, ESTIMATE_WORDS, ESTIMATE_WORDS_BEFORE))
     lacks = leads_with_estimate(first, hv)
     if lacks:
         outcomes = (finished[-1]["data"].get("outcomes") or {}) if finished else {}
@@ -1103,7 +1105,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
             "audience": "one-scientist" if one else "group", "in_plain_words": plain,
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
-            "done": done, **(here or {"stage": "complete"}), "fit": " ".join(fit_in_words(study.last("fit.noted"))[:2]),
+            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
@@ -1207,6 +1209,16 @@ def status_in_plain_words(st: dict) -> list:
         out.append("Fit note: " + str(st["fit"]).replace("**", ""))
     out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
     return out
+
+
+def fit_of_the_study(study: Study) -> str:
+    """The fit note as status says it: the study's own, or, for a study handed over from an exploration, the one its hand-over
+    carries from the exploration's intake, as the lock request shows it (0.48.1)."""
+    fit = study.last("fit.noted")
+    if fit:
+        return " ".join(fit_in_words(fit)[:2])
+    came = from_the_request(study, study.events()).get("fit")
+    return f"From the exploration: {came}" if came else " ".join(fit_in_words(None)[:2])
 
 
 def cmd_status(study: Study, a) -> None:
@@ -1794,7 +1806,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "lock or signature"}))
     add("lock", cmd_lock, by, evidence, proc, practice, local, record_merge, platform_rec)
     add("open-held-out", cmd_open_held_out, held_out, by, proc, practice)
-    add("opening-report", cmd_opening_report, held_out, (["--out"], {"default": None, "help": "also write it to this file"}))
+    add("opening-report", cmd_opening_report, held_out, proc, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
         (["--report-only"], {"action": "store_true", "dest": "report_only", "help": "ask and print, and write nothing into the study log"}))
     add("held-out-change", cmd_held_out_change, by, (["--reason"], {"required": True, "help": "why what is held out changed; the lock shows it"}))

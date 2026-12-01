@@ -1,6 +1,12 @@
 # Part of tools/explore.py: the lead: its numbers checked against the looks, its words, and a correction. Not a tool and not a module of its own: explore.py runs this file from its source
 # text in its own globals at the place it stood (`_part("lead")`), so every name here is the tool's and the tool's are its.
 
+def a_sentence(text) -> str:
+    """Text the agent gave, ended with a full stop when it has none, so a sentence of the tool's after it does not run on (0.48.1)."""
+    s = " ".join(str(text or "").split())
+    return s if not s or s[-1] in ".!?" else s + "."
+
+
 def lead_problems(lead, ev: list, x=None) -> list:
     if not isinstance(lead, dict):
         return ["the lead file is not a mapping"]
@@ -278,7 +284,7 @@ def render_lead(lead: dict) -> str:
               f"**What was held out, and never looked at.** {aside}. Why: {sa.get('why')}"
               + (f" Neither explored nor held out, and so protected by nothing: {sa['in_neither']['start']} to {sa['in_neither']['end']}."
                  if sa.get("in_neither") else ""), "",
-              f"**What was explored.** {sa['working'].get('description') or 'see the log'}"
+              f"**What was explored.** {a_sentence(sa['working'].get('description') or 'see the log')}"
               + (" Working data outside the exploration, as declared at its start: " + ", ".join(f"`{q}`" for q in sa["working"]["places"]) + "."
                  if sa["working"].get("places") else ""), ""]
     for fig in lead.get("figures") or []:

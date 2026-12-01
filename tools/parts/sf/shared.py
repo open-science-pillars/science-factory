@@ -257,6 +257,8 @@ def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
         name = actor[6:]
         role = next((r for r in roles if name == r or name.startswith((r + "-", r + "_"))), None)
         return f"{actor} (an AI agent{', the ' + role + ' role' if role else ''}, model {e.get('model') or 'not recorded'} as declared)"
+    if d.get("route") == "local":  # an act made on this machine, outside the agent's sandbox: not a typed name (0.48.1)
+        return f"{actor} (a person, by an act recorded as made on this machine outside the agent's sandbox, which nobody else has verified)"
     return f"{actor} (a person, by the name typed)"
 
 
