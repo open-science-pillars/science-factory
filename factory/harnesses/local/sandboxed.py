@@ -11,9 +11,11 @@
 It becomes COMMAND with the ledger's guard on (tools/fence.py, `ledger_command`: read and run anything, write anything but the
 ledger's folder, acts/ at the repository's top), so the session and everything it starts can read the ledger and never write
 it. The guard is the kernel's: Landlock on Linux, Seatbelt on macOS (sandbox-exec with a profile that denies writing the
-ledger's folder). The act commands (`sf.py lock --local` and the like) refuse unless they can write the ledger, so none of
+ledger's folder). The act commands (`sf.py approve`, `sign`, `retry-opening` and the long forms) refuse unless they can write the ledger, so none of
 them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts the command
-all the same: then the rendered Claude Code settings are the only guard, and every local standing says so.
+all the same: then the rendered Claude Code settings are the only guard, and every local standing says so. Before the guard
+goes on it makes the folders the agents write in (harness.yaml, `folders_made_at_start`): nothing new can be made at the
+repository's top inside the session.
 """
 import sys
 

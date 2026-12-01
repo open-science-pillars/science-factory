@@ -97,6 +97,13 @@ Commands, by stage. Each has one name.
                           that request (--record-merge), made on this
                           machine in local mode (--local), or typed for
                           practice (--local-practice)
+  Local mode, for the person (one short command each, in the repository,
+  in a terminal of their own; each finds the request that waits, takes
+  the name from git's settings, shows the thirty seconds and asks y/N)
+    approve               the lock
+    sign                  the signature, or the decision not to sign
+    retry-opening         the void of an opening whose fetch failed and
+                          read nothing, so it may be tried once more
   Review, sign and learn
     attach                the written finding joins the record; its first
                           line says so when the lock is not verified
