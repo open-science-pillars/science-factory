@@ -92,10 +92,11 @@ After registration you wait. The hold-out data is unblinded once, when it has ar
 
 ## What you get at the end
 
-- **The result, on one screen.** `RESULT.md` in the study's folder: the estimate with its interval, the verdict (none for an estimate registered in advance), how it stands, one figure and the caveats that would change the conclusion, in about 250 words. The tool fills every number and figure from the output record; the agent writes only the plain words, and the review checks them with the finding. It is the first thing in the request to sign off, and it says how the sign-off stands once you decide. A preliminary result begins its page with the same screen.
-- **On request**: a notebook (marimo, `notebooks/` beside your studies; `marimo export ipynb` for Jupyter) that reruns the registered number first and stops if it differs, then a section headed "not registered" for your own variations; a table of what the exploring tried; and a paper draft of the methods and results (Markdown and LaTeX, `paper-drafts/`), citing only what the work read and stamped as a draft. None of them changes the finding.
+**The result, on one screen**: `RESULT.md` in the study's folder, first in the request to sign off. The estimate with its interval, the verdict (none for an estimate registered in advance), how it stands, one figure and the caveats that would change the conclusion, in about 250 words. The tool fills every number from the output record; the agent writes only the plain words, which the review checks. A preliminary result opens with the same screen.
 
-You tailor these in `factory/factory.yaml`, under `outputs`: the page's words, figures, caveats and sections of your own, and `paper_draft.after_sign_off: true` to have the draft written when you sign off. No setting can drop the number with its interval, the caveat that changes the conclusion, or the standing. Set them before registering the plan, which binds that file.
+**On request**, none of which changes the finding: a marimo notebook beside your studies that reruns the registered number first, stops if it differs, then leaves a section headed "not registered" for your variations (`marimo export ipynb` for Jupyter); a table of what the exploring tried; a draft of the methods and results in Markdown and LaTeX, citing only what the work read.
+
+Tailor these under `outputs` in `factory/factory.yaml`, before registering the plan: lengths, sections of your own, and `paper_draft.after_sign_off: true` for a draft at the sign-off. No setting drops the number, the caveat or the standing.
 
 ## How your decisions stand
 
