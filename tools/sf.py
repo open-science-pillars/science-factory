@@ -569,6 +569,7 @@ def cmd_attach(study: Study, a) -> None:
                           + ", ".join(f"`{w}`" for w in said) + ". Report the estimate and its interval, and what they mean, without a "
                           "verdict; nothing was attached")
     headline_first(study, plan, finished, f.read_text(errors="replace"))
+    beyond_the_receipt(plan, finished, f.read_text(errors="replace"), Path(getattr(a, "factory", None) or FACTORY))
     (study.d / "finding").mkdir(exist_ok=True)
     dest = study.d / "finding" / f"{len(ev):03d}-{f.name}"
     shutil.copyfile(f, dest)
@@ -601,6 +602,22 @@ def opening_headline(study: Study, plan: dict, finished: list) -> dict | None:
     except (OSError, ValueError, KeyError):
         return None
     return headline_values(plan, receipt)
+
+
+def beyond_the_receipt(plan: dict, finished: list, text: str, factory: Path) -> None:
+    """Refuse a finding that claims more than the receipt shows: a confirmation where the locked rules did not give `supported`.
+    Every other word the overclaiming check takes is a suggestion, printed after the attach."""
+    _name, listing = overclaiming_listing(factory, "study")
+    if not listing:
+        return
+    outcomes = (finished[-1]["data"].get("outcomes") or {}) if finished else {}
+    primary = [r["id"] for r in items_of(plan) if r.get("role", "secondary") == "primary"]
+    supported = bool(primary) and all(outcomes.get(r) == "supported" for r in primary)
+    blocks = [f for f in overclaiming_flags(text, listing, supported, "the finding") if f.get("blocks")]
+    if blocks:
+        raise Refused("the finding claims more than the receipt shows: " + "; ".join(flags_in_words(blocks)[:4])
+                      + ". The locked rules gave " + (", ".join(f"{k} {v}" for k, v in sorted(outcomes.items())) or "no outcome")
+                      + "; say what the receipt shows. Nothing was attached")
 
 
 def headline_first(study: Study, plan: dict, finished: list, text: str) -> None:

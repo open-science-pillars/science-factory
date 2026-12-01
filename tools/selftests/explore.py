@@ -2432,4 +2432,26 @@ def _selftest_estimate_first(tmp: Path, ok) -> None:
        handed.index("**The estimate.** 0.25 a month") < handed.index("**The lead.**"))
 
 
-ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published, _selftest_estimate_first)
+def _selftest_suggest(tmp: Path, ok) -> None:
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-SUG", quiet)
+    _rc_ready(x, quiet)
+    lf.write_text(yaml.safe_dump({**lead, "what_looks_true": "A clearly rises at 0.25 a month, with an interval from -0.14 to 0.64, which "
+                                                             "confirms the idea; it is worth confirming in a confirming study."}))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_lead(x, A(by="agent:tester-analysis", file=str(lf)))
+    said = stage_of(x)["overclaiming"]
+    ok("0.46 suggest: a lead's loose words are suggestions with plainer words, and the lead is recorded",
+       count(x.events(), "lead.recorded") == 1 and any("`clearly`" in w and "plainer:" in w for w in said)
+       and any("`confirms`" in w and "plainer: is consistent with, or shows" in w for w in said) and "plainer:" in out.getvalue())
+    ok("0.46 suggest: the factory's own words in a lead (worth confirming, a confirming study) are never taken",
+       [w.split("`")[1].lower() for w in said if "line" in w and "`" in w and "onfirm" in w.split("`")[1].lower()] == ["confirms"])
+
+
+ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published, _selftest_estimate_first, _selftest_suggest)

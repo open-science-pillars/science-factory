@@ -3644,4 +3644,38 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
           top.split("\n")[2].startswith("The opening's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule: r supported."))
 
 
-ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first)
+def _selftest_suggest(tmp: Path, check) -> None:
+    """Definition 0.46.0: the overclaiming check suggests plainer words, never takes the factory's own terms, and blocks only a claim
+    that exceeds what the receipt shows."""
+    import io
+    _name, listing = overclaiming_listing(FACTORY, "study")
+    flags = overclaiming_flags("The fit is clearly good.\nThe gain is 1.02811 ± 0.012.\n", listing, False, "finding.md")
+    said = flags_in_words(flags)
+    check("0.46 suggest: each phrase the check takes comes with plainer words, and a number too fine comes rounded",
+          any("`clearly`" in w and "plainer: leave the word out and give the number" in w for w in said)
+          and any("plainer: 1.028 ± 0.012" in w for w in said))
+    own = ("Lock standing: confirmed on this machine. The signature stands confirmed on this machine; the agent's sandbox is not enforced by the "
+           "kernel here.\nThe person said worth-confirming, for a confirming study.\nUnder the locked rule the result is supported.\n")
+    check("0.46 suggest: the factory's own terms (the standings, a confirming study, worth-confirming, the verdict words) are never taken",
+          overclaiming_flags(own, listing, False, "finding.md") == [])
+    check("0.46 suggest: a claim of confirmation outside those terms is still taken where the rules did not support it",
+          [f["phrase"].lower() for f in overclaiming_flags("Confirmed on this machine. The opening confirms the idea.", listing, False, "f.md")] == ["confirms"])
+    strict = copy_of(PLAN)
+    strict["rules"][0]["supported_if"] = [{"field": "gain.ci_low", "op": ">=", "value": 1.0}, {"field": "gain.ci_high", "op": "<=", "value": 1.1}]
+    study = _fresh(tmp, "sugg-1", plan=strict)
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The result is inconclusive.\nThe opening confirms the idea, clearly.\n")
+    said = _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    check("0.46 suggest: a finding that claims a confirmation the receipt does not show is refused, with plainer words",
+          study.last("opening.finished")["data"]["outcomes"] == {"r": "inconclusive"} and "claims more than the receipt shows" in said
+          and "plainer: is consistent with, or shows" in said and not attached_finding(study.events()))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The result is inconclusive.\nThe estimate is clearly not far from one.\n")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    check("0.46 suggest: a word that is only a suggestion does not block; it is printed with its plainer words",
+          attached_finding(study.events()) and "plainer: leave the word out" in out.getvalue())
+
+
+ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first, _selftest_suggest)
