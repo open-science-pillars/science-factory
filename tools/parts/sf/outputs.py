@@ -207,6 +207,20 @@ def result_in_force_problem(study: Study, plan: dict, ev: list, factory=None) ->
     return ("the result page is not one the settings allow: " + "; ".join(problems)) if problems else None
 
 
+def result_page_status(study: Study) -> dict:
+    """For `status`, once a finding is in force on a plan with a headline: whether its result page is written, and what comes next."""
+    ev = study.events()
+    try:
+        plan = study.plan()
+    except (OSError, ValueError, Refused, yaml.YAMLError):
+        return {}
+    if not attached_finding(ev) or not page_needed(plan):
+        return {}
+    if result_written(ev):
+        return {"result_page": f"written: {RESULT_FILE}, which the review reads with the finding and the request to sign off shows first"}
+    return {"result_page": "not written yet: the analysis agent writes it now (`sf.py result`, the skill write-the-result-page), before the review"}
+
+
 def cmd_result(study: Study, a) -> None:
     """Write RESULT.md at the finding step: one phone screen, every number and figure filled from the output record, the agent's words
     in the slots, refused over the settings' lengths or without the number, the standing or the caveat that changes the conclusion."""

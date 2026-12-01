@@ -4236,6 +4236,8 @@ def _selftest_result_page(tmp: Path, check) -> None:
     check("0.49 result page: it is written at the finding step, and refused before a finding is attached",
           "after the finding is attached" in _refusal(cmd_result, study, A(by="agent:analysis", file=str(words))))
     cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    check("0.49 result page: once the finding is attached, status says the page is to be written next, before the review",
+          str(stage_of(study, FACTORY).get("result_page", "")).startswith("not written yet"))
     for name, change, expect in (
             ("a number no output record holds", {"means": "The gain is 1.37 times the reference, so the records agree."}, "1.37"),
             ("no caveat (the one that changes the conclusion is never left off)", {"caveats": []}, "`caveats`"),

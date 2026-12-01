@@ -1128,7 +1128,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
             "audience": "one-scientist" if one else "group", "in_plain_words": plain,
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
-            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study),
+            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **result_page_status(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
@@ -1230,6 +1230,8 @@ def status_in_plain_words(st: dict) -> list:
         out.append(status_in_words(line[0].upper() + line[1:]).rstrip(".") + ".")
     if st.get("fit"):
         out.append("Fit note: " + str(st["fit"]).replace("**", ""))
+    if st.get("result_page"):
+        out.append("The result page: " + re.sub(r"\s*\([^)]*\)", "", str(st["result_page"])).replace("`", "").rstrip(".") + ".")
     out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
     return out
 
