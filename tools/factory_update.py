@@ -582,14 +582,14 @@ def update_top(p: dict, check: dict, a=None) -> list:
     else:
         valid = check["result"] == "valid"
         recommend, who = ("merge" if valid else "change"), "update tool"
-        why = ("The definition it writes is valid, and no locked study is changed under it." if valid else
+        why = ("The definition it writes is valid, and no study with a registered plan is changed under it." if valid else
                f"The definition it writes is {check['result']}: it is not ready to merge.")
     carried = [s for s in p["locked_studies"] if s["carried"]]
     asked, problem = sf.common.parse_asked(getattr(a, "asked", None))
     return sf.common.layered_summary(
         title=f"Update the factory from {frm['version']} to {to['version']}", recommend=recommend, why=why, who=who,
-        deciding=f"Whether to bring this repository's factory from version {frm['version']} to {to['version']}: the rules every new study is locked to.",
-        leads_to={"merge": "New studies run under the new version; a study locked before keeps its own" + (" (carried on the old one)." if carried else "."),
+        deciding=f"Whether to bring this repository's factory from version {frm['version']} to {to['version']}: the rules every new study's plan is registered under.",
+        leads_to={"merge": "New studies run under the new version; a study registered before keeps its own" + (" (carried on the old one)." if carried else "."),
                   "change": "Nothing changes; the update is made again with what you ask kept.",
                   "close": "Nothing changes; next week the workflow offers the update again."},
         wrong="A bad update changes the rules of every later study until another update. Holding back a fix leaves its fault in place.",
@@ -605,8 +605,8 @@ def body_of(p: dict, summary: str, check: dict, a=None) -> str:
     lines = update_top(p, check, a) + [
              f"This pull request brings the definition and the tools of the science factory from version {frm['version']} (commit "
              f"{frm['commit'][:12]}) to version {to['version']} (commit {to['commit'][:12]}) of {p['pin']['source']}, as version "
-             f"{p['version_after']} here. Merging it changes the definition every new study is locked to; it is reviewed like any change to "
-             "`factory/`. Nothing in it opens, locks or signs anything.", "",
+             f"{p['version_after']} here. Merging it changes the definition every new study's plan is registered under; it is reviewed like any change to "
+             "`factory/`. Nothing in it unblinds, registers or signs off anything.", "",
              "## What this change does to the definition", "", "From `check_factory.py --summary` of the definition here against the one this "
              "pull request writes:", "", summary.strip() or "(no summary was written)", "",
              "## The change-log records between the two versions", ""]
