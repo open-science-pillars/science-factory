@@ -203,7 +203,8 @@ def read_pin(repo: Path) -> dict:
 
 def pin_text(pin: dict) -> str:
     head = ("# Where this repository's factory came from. tools/factory_update.py writes this file; nobody edits it by hand.\n"
-            "# source: the science factory's repository; version and commit: what factory/ and tools/ were copied or last updated\n"
+            "# source: the science factory's repository; clone: the local clone of it they were copied from, when there was one;\n"
+            "# version and commit: what factory/ and tools/ were copied or last updated\n"
             "# from; definition_sha256 and tools_sha256: the checksums of those trees there (the change log apart), so the base of\n"
             "# the next update can be checked; carried_on_old_version: studies a person chose to keep on the definition they\n"
             "# were locked to, each opened from a checkout of the commit before the update.\n")
@@ -227,9 +228,12 @@ def cmd_pin(a) -> dict:
         differ = sorted(k for k in set(files(up / "tools")) | set(files(repo / "tools")) if files(up / "tools").get(k) != files(repo / "tools").get(k))
     pin = {"source": source_name(clone), "version": sums["version"], "commit": commit, "definition_sha256": sums["definition_sha256"],
            "tools_sha256": sums["tools_sha256"], "pinned_at": sf.now(), "carried_on_old_version": []}
+    if pin["source"] != str(clone):  # copied from a local clone of that repository: the clone is named too, since its commit may be only there
+        pin["clone"] = str(clone)
     (repo / PIN).write_text(pin_text(pin))
     return {"schema": SCHEMA, "repository": str(repo), "pin": pin, "tools_differ_here": differ,
             "says": f"pinned to version {pin['version']} at {commit[:12]} of {pin['source']}"
+                    + (f", copied from the local clone {pin['clone']} (a commit made there and not pushed is only in that clone)" if pin.get("clone") else "")
                     + (f"; tools/ here differs from that commit in {', '.join(differ[:5])}: those count as edits made here" if differ else "")}
 
 

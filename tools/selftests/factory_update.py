@@ -278,6 +278,16 @@ def selftest() -> int:
                              capture_output=True, text=True, env=tool_env())
         check("the command prints the JSON, and says the source has not moved since the update", cli.returncode == 0
               and json.loads(cli.stdout)["schema"] == SCHEMA and json.loads(cli.stdout)["moved"] is False)
+        # definition 0.47.0: a pin made from a local clone names that clone, as well as the repository it was cloned from
+        g(up, "remote", "add", "origin", "https://example.invalid/the-factory.git")
+        r = t / "from-a-clone"
+        for part in ("factory", "tools", "methods"):
+            shutil.copytree(up / part, r / part)
+        g(r, "init", "-q", "-b", "main")
+        got = cmd_pin(argparse.Namespace(repo=str(r), source=str(up), at=None))
+        check("0.47 pin: a pin made from a local clone records the clone's path it was copied from, beside the repository the clone came "
+              "from, and says both", got["pin"].get("clone") == str(up.resolve()) and got["pin"]["source"] == "https://example.invalid/the-factory.git"
+              and str(up.resolve()) in got["says"] and "the-factory.git" in got["says"])
     failed = [n for n, ok in results if not ok]
     for n, ok in results:
         print(("PASS  " if ok else "FAIL  ") + n)
