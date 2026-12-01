@@ -426,7 +426,7 @@ def selftest(only: str | None = None) -> int:
                and s2.last("opening.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.opening_report(s2, "held-out"))
             ok("the opening report tells the person what came out, in the layered shape, readable in thirty seconds",
-               rep.startswith("# What came out: STUDY-TEST, opening 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
+               rep.startswith("# What came out: STUDY-TEST, unblinding 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
 
         finally:
             sf.Study.default_model = sf.Study.default_route = None

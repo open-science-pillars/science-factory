@@ -171,25 +171,25 @@ def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
                f"--answer <answer> --in-words \"<what the person said>\" --read-lead {sha}", "```", "",
                "with `--direction`, `--reason` or `--expertise` in their words for the other three answers."]
     else:
-        how = ["On this factory the so what is typed (practice):", "", practice]
+        how = ["On this factory the answer is typed (practice):", "", practice]
     return "\n".join([
-        f"# The so what: is lead version {lead['version']} of {lead['exploration']} worth confirming?", "",
+        f"# Is it worth testing? Version {lead['version']} of the preliminary result from {lead['exploration']}", "",
         "An agent drafted this question; the answer is a person's. " + ("They tell the agent, which records it in their words and "
                                                                        "never chooses it. " if route == TOLD_ROUTE else
-                                                                       "They type it themselves; no agent records it. ") + "The lead was reviewed "
-        f"(verdict `{verdict['data']['verdict']}`, `{verdict['data']['file']}`). Read the lead (`lead.md`) and look at its figures yourself before you answer.", "",
+                                                                       "They type it themselves; no agent records it. ") + "The preliminary result was reviewed "
+        f"(verdict: {str(verdict['data']['verdict']).replace('-', ' ')}). Read it (`lead.md`) and look at its figures yourself before you answer.", "",
         *figures_for_the_question(lead, x),
         *open_points_for_the_question(x.events(), verdict),
         *([estimate_line(lead), ""] if lead.get("estimate") else []),
-        f"**What the lead shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
+        f"**What the preliminary result shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
         f"**Why it might matter.** {' '.join(str(q['why_it_might_matter']).split())}", "",
         f"**What would make it unremarkable.** {' '.join(str(q['what_would_make_it_unremarkable']).split())}", ""]
-        + ((["**The options the lead sets out, none chosen.**", ""] + [f"{chr(97 + i)}. {' '.join(str(o).split())}" for i, o in enumerate(q["options"])] + [""])
+        + ((["**The options it sets out, none chosen.**", ""] + [f"{chr(97 + i)}. {' '.join(str(o).split())}" for i, o in enumerate(q["options"])] + [""])
            if q.get("options") else []) + [
         "## How to answer", "",
-        "One of four: `worth-confirming` (it goes to a confirming study); `try-instead` with the direction in words (the exploration "
-        "goes on, with that as its next question); `not-interesting` with a reason (the exploration ends as a lead noted, which is not "
-        "a failure); `needs-an-expert` with the kind of expertise wanted.", "", *how, "",
+        "One of four: worth testing (it goes to a confirming study, on hold-out data); try something else first, with the direction in "
+        "words (the exploration goes on, with that as its next question); not worth testing, with a reason (the exploration ends, noted, "
+        "which is not a failure); needs an expert, with the kind of expertise wanted.", "", *how, "",
         f"For trying the tools out, typed (practice): {practice}" if route != sf.PRACTICE else "", ""])
 
 
@@ -483,7 +483,7 @@ def cmd_ask_the_scientist(x: Exploration, a) -> None:
     dest.write_text("\n".join([
         f"# A judgement call for you, from {x.d.name} (exploring): {q}", "",
         "An agent drafted this question; the answer is yours. Tell the agent in your own words; it records them as you said them and "
-        "never chooses for you. The work follows your answer, and the lead and the plan show it under \"What you told the agent\".", "",
+        "never chooses for you. The work follows your answer, and the preliminary result and the plan show it under \"What you told the agent\".", "",
         *([f"**What the fit note at intake said this work needs from a person.** {taste}", ""] if taste else
           ["**The fit note at intake.** None was written, so nothing says what this work needs from a person.", ""] if n == 1 else []),
         f"**Why this choice decides the answer.** {why}", "",
