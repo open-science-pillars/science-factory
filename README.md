@@ -1,8 +1,8 @@
 # Science Factory
 
-A science factory tests a scientific claim the honest way: the plan is locked before anyone opens the fresh data that will check it, and the data is opened once. Agents do the labor (exploring, building the method, reviewing, drafting what was learned). A tool with no language model in it keeps the order of events. A person makes the few decisions that cannot be undone: the lock, the void of a failed opening, the signature. On GitHub each is an approval of a pull request an agent opened; on your own machine (a Mac, or Linux) it is a command you run outside the agent's sandbox. What a person says of a lead, the agent records in their words.
+A science factory tests a scientific claim the honest way: the plan is registered before anyone looks at the hold-out data that will check it, and the data is unblinded once. Agents do the labor (exploring, building the method and its simulation check, reviewing, drafting what was learned). A tool with no language model in it keeps the order of events. A person makes the few decisions that cannot be undone: registering the plan, the retry of a failed unblinding, the sign-off. On GitHub each is an approval of a pull request an agent opened; on your own machine (a Mac, or Linux) it is a command you run outside the agent's sandbox. Whether a preliminary result is worth testing is a person's answer, which the agent records in their words. What a scientist reads uses those words; the commands and the record keep the factory's own names (the lock, the opening, a lead), and [the words](docs/WORDS.md) set the two side by side.
 
-It is for an Earth scientist who wants a result that holds up, and for whoever must decide whether to trust it. It runs end to end on a synthetic record whose answer is known. No real study has been locked or signed with it yet.
+It is for an Earth scientist who wants a result that holds up, and for whoever must decide whether to trust it. It runs end to end on a synthetic record whose answer is known. No real study has been registered or signed off with it yet.
 
 ## See it work
 
@@ -14,9 +14,9 @@ uv run tools/sf.py selftest
 uv run examples/stand-alone/run.py
 ```
 
-The first says the definition is valid (a second). The second has the study tool test itself and ends `selftest: PASS` (about a minute). The third explores a small record, proposes the fresh data from a description of it, drafts what it learned, and takes a study to its lock; it ends `stand-alone example: PASS` (about five minutes) and prints the scratch folder holding what it made. Nothing is left in the repository.
+The first says the definition is valid (a second). The second has the study tool test itself and ends `selftest: PASS` (about a minute). The third explores a small record, proposes the hold-out data from a description of it, drafts what it learned, and takes a study to the registration of its plan; it ends `stand-alone example: PASS` (about five minutes) and prints the scratch folder holding what it made. Nothing is left in the repository.
 
-![Exploring on the left, confirming on the right, and the wall between them: a lead and the data kept unopened are all that cross.](docs/diagrams/two-ways-of-working.svg)
+![Exploring on the left, confirming on the right, and the wall between them: a preliminary result and the hold-out data, unopened, are all that cross.](docs/diagrams/two-ways-of-working.svg)
 
 ## Where to go next
 

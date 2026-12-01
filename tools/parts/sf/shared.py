@@ -63,7 +63,7 @@ def fit_in_words(e: dict | None) -> list:
     if not e:
         return ["No fit note was written at intake: nothing records how well the question suits agents or what it needs from a person."]
     d = e["data"]
-    return [f"**{d['verdict']}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
+    return [f"**{common.fit_label(d['verdict'])}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {d['why']}",
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
             *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
@@ -212,16 +212,16 @@ def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> d
 WORK = (  # (the kind of work, in words; the kinds of event that are that work)
     ("asking the question", ("study.started", "exploration.started")),
     ("the fit note at intake", ("fit.noted",)),
-    ("choosing the fresh data", ("fresh-data.proposed",)),
+    ("choosing the hold-out data", ("fresh-data.proposed",)),
     ("exploring", ("knowledge.listed", "knowledge.read", "look.run", "look.refused", "choice.recorded", "lead.recorded", "lead.corrected")),
-    ("planning and testing the method", ("test.run", "rehearsal.run", "held-out.changed")),
+    ("planning the method and its simulation check", ("test.run", "rehearsal.run", "held-out.changed")),
     ("reviewing", ("review.verdict",)),
-    ("the so what", ("so-what.asked", "so-what.recorded")),
+    ("deciding whether it is worth testing", ("so-what.asked", "so-what.recorded")),
     ("coordinating", ("reviewer.named", "handed.over", "lock.requested", "signature.requested", "exploration.ended", "study.closed")),
-    ("the lock", ("lock.recorded",)),
-    ("the opening", ("opening.started", "opening.finished", "opening.voided")),
+    ("registering the plan", ("lock.recorded",)),
+    ("unblinding the hold-out data", ("opening.started", "opening.finished", "opening.voided")),
     ("writing the finding", ("finding.attached",)),
-    ("the signature", ("signature.recorded",)),
+    ("signing off", ("signature.recorded",)),
     ("raising notes and drafting knowledge", ("note.raised", "note.resolved")),
     ("asking the platform", ("act.verification", "so-what.verification")),
 )

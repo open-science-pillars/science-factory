@@ -254,12 +254,12 @@ def render_lead(lead: dict) -> str:
                   "file(s), and a look at a file that changed or holds a later date is refused)")
     order = lead.get("order") or {"sequence": [], "choices": {}, "choices_recorded_after_looks": 0, "choices_in_all": 0}
     summ = lead.get("summary") or {}
-    lines = [f"# Lead from {lead['exploration']} (exploring; version {lead['version']})", "", BANNER, ""]
+    lines = [f"# Preliminary result from {lead['exploration']} (exploring; version {lead['version']})", "", BANNER, ""]
     if summ:
         lines += ["## In short", "", *([estimate_line(lead), ""] if lead.get("estimate") else []), f"**What looks true.** {' '.join(str(summ.get('looks_true')).split())}", "",
                   f"**How strong the evidence is.** {' '.join(str(summ.get('how_strong')).split())}", "",
                   f"**What it cannot settle.** {' '.join(str(summ.get('cannot_settle')).split())}", "",
-                  "The rest of this page is the lead in full, with every choice and number behind it.", ""]
+                  "The rest of this page is the preliminary result in full, with every choice and number behind it.", ""]
     lines += [f"**The question.** {lead['question']}", "",
              f"**What looks true.** {lead['what_looks_true'].strip()}", ""]
     if lead.get("what_does_not_hold"):
@@ -268,22 +268,22 @@ def render_lead(lead: dict) -> str:
         lines += [f"**Open explanations, not things seen.** {lead['open_explanations'].strip()}", ""]
     lines += [f"**How it was found.** {lead['how_it_was_found'].strip()}", "",
               f"**How many things were tried.** {tried['looks']} looks were run and logged, {tried['failed']} of them failed, and "
-              f"{tried['refused']} more were refused at the fence. The lead rests on {', '.join(lead['evidence'])}. The count is "
+              f"{tried['refused']} more were refused at the fence. The preliminary result rests on {', '.join(lead['evidence'])}. The count is "
               "taken from the exploration log, not from memory."
               + (f" The looks themselves declare {tried['comparisons_declared']} comparisons inside them (fits, cuts, groups)."
                  if tried.get("comparisons_declared") else "")
               + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence: on that "
                  "machine a script could open any file its user can, and the tool would not have seen it."
                  if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else ""), "",
-              f"**What was set aside, and never looked at.** {aside}. Why: {sa.get('why')}"
-              + (f" Neither explored nor set aside, and so protected by nothing: {sa['in_neither']['start']} to {sa['in_neither']['end']}."
+              f"**What was held out, and never looked at.** {aside}. Why: {sa.get('why')}"
+              + (f" Neither explored nor held out, and so protected by nothing: {sa['in_neither']['start']} to {sa['in_neither']['end']}."
                  if sa.get("in_neither") else ""), "",
               f"**What was explored.** {sa['working'].get('description') or 'see the log'}"
               + (" Working data outside the exploration, as declared at its start: " + ", ".join(f"`{q}`" for q in sa["working"]["places"]) + "."
                  if sa["working"].get("places") else ""), ""]
     for fig in lead.get("figures") or []:
         lines += [f"[Open the notebook page: {fig['shows']}]({fig['file']})" if str(fig["file"]).endswith(PAGE) else f"![{fig['shows']}]({fig['file']})", "",
-                  f"*Figure, drawn by {fig.get('look')} (sha256 {str(fig.get('sha256'))[:12]}): {fig['shows']}*", ""]
+                  f"*Figure, drawn by {fig.get('look')}: {fig['shows']}*", ""]
     if lead.get("corrections"):
         lines += ["## Corrections of wording since this version was recorded", "",
                   "No number was changed by any of these, except where a correction says it took a tidy a review named: such a "
@@ -294,7 +294,7 @@ def render_lead(lead: dict) -> str:
     if "told_the_agent" in lead:
         lines += ["## What you told the agent", ""]
         lines += [f"- *{t['question']}* {t['answer']}" for t in lead["told_the_agent"]] or [
-            "Nothing: no judgement call was put to the scientist before this version, because the lead names no choice that would change the answer."]
+            "Nothing: no judgement call was put to the scientist before this version, because the preliminary result names no choice that would change the answer."]
         lines += [""]
     lines += ["## The order of looks and choices, from the log", "",
               (", then ".join(order["sequence"]) or "nothing yet") + ".", "",
@@ -333,8 +333,8 @@ def render_lead(lead: dict) -> str:
               f"- **Question:** {stub['question']}", f"- **Quantity estimated:** {stub['quantity_estimated']}",
               f"- **The difference that matters:** {stub['difference_that_matters']}", f"- **Rule, sketched:** {stub['rule_sketch']}"]
     lines += [f"- **{k.replace('_', ' ').capitalize()}:** {v}" for k, v in stub.items() if k not in PLAN_STUB_KEYS]
-    lines += ["", f"Held-out data for that study: only what this exploration set aside ({aside}). The explored data is working data there.",
-              "", f"*Exploration log fingerprint when this lead was recorded: {lead['log_fingerprint']}. Status: {LEAD_STATUS}.*", ""]
+    lines += ["", f"Hold-out data for that study: only what this exploration held out ({aside}). The explored data is working data there.",
+              "", f"*Status: {LEAD_STATUS_WORDS}. The exploration log's fingerprint when it was recorded is in lead.json.*", ""]
     return "\n".join(lines)
 
 

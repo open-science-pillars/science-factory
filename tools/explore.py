@@ -282,10 +282,14 @@ common = sf.common  # what the tools share, the study tool's one copy
 Refused = sf.Refused
 
 WAY = "exploring"
-LEAD_STATUS = "a lead, not a finding: found by exploring, tested on nothing, and it cannot be signed"
-BANNER = ("**Exploring.** This is a lead, not a finding. It was found by looking at data, every choice in it was made "
-          "after looking, and it has been tested on nothing. It cannot be signed. To become a finding it goes through "
-          "a confirming study on the data that was set aside.")
+LEAD_STATUS = "a lead, not a finding: found by exploring, tested on nothing, and it cannot be signed"  # the record's (lead.json)
+# what a person reads (definition 0.48.0): the scientist's word, a preliminary result; LEAD_STATUS and OLD_BANNER stay so that a
+# lead written before is still known for one
+LEAD_STATUS_WORDS = "a preliminary result, not a finding: found by exploring, tested on nothing, and it cannot be signed off"
+OLD_BANNER = "**Exploring.** This is a lead, not a finding."
+BANNER = ("**Exploring.** This is a preliminary result, not a finding. It was found by looking at data, every choice in it was made "
+          "after looking, and it has been tested on nothing. It cannot be signed off. To become a finding it goes through "
+          "a confirming study on the hold-out data.")
 OPEN_END = "9999-12-31"
 TOOLS = ("sf.py", "explore.py", "knowledge.py", "system_trial.py")  # a look does not run these
 TIME_KEYS = ("time", "t", "date", "datetime", "timestamp")
@@ -737,13 +741,13 @@ def cmd_start(x: Exploration, a) -> None:
             rec.write(json.dumps(ln, sort_keys=True) + "\n")
         rec.flush()
         os.fsync(rec.fileno())
-    print(f"started {a.id} ({WAY}). Set aside: {how}"
+    print(f"started {a.id} ({WAY}). Held out (the hold-out data, set aside): {how}"
           + (f", {'from ' + window['start'] + ' onward' if window.get('open_ended') else window['start'] + ' to ' + window['end']}" if window else "")
-          + (f", sites {sites}" if sites else "") + (f", {releases}" if releases else "")
+          + (", sites " + ", ".join(map(str, sites)) if sites else "") + (", " + ", ".join(map(str, releases)) if releases else "")
           + (f", after the cut-off {cut}, with {len(bound)} working file(s) bound by checksum" if cut else "")
           + f". Written to {rel_record}. Next: `known` and `read`, then look.")
     if gap:
-        print(f"Note: {gap['start']} to {gap['end']} is neither explored nor set aside. Nothing protects it: a later study "
+        print(f"Note: {gap['start']} to {gap['end']} is neither explored nor held out. Nothing protects it: a later study "
               "cannot hold it out as unseen unless nobody looks at it, and this tool will not stop a look there.")
 
 
@@ -1309,9 +1313,9 @@ def cmd_hand_over(x: Exploration, a) -> None:
     w = sa.get("window")
     request = (x.d / "request.md").read_text().rstrip() + "\n\n---\n\n" + "\n".join([
         f"## From {start['data']['id']} (exploring, not a finding)", "",
-        f"This request was first explored. The exploration ended in a lead, version {lead['version']}, which is {LEAD_STATUS}.", "",
+        f"This request was first explored. The exploration ended in a preliminary result, version {lead['version']}, which is {LEAD_STATUS_WORDS}.", "",
         *([estimate_line(lead), ""] if lead.get("estimate") else []),
-        f"**The lead.** {lead['what_looks_true'].strip()}", "",
+        f"**The preliminary result.** {lead['what_looks_true'].strip()}", "",
         f"**How it was found.** {lead['how_it_was_found'].strip()} {lead['tried']['looks']} looks were run, "
         f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
         + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence."
@@ -1321,14 +1325,14 @@ def cmd_hand_over(x: Exploration, a) -> None:
         "**What is published, as the lead cites it.**", "", *common.published_lines(lead.get("published")), "",
         f"**The difference that matters, as proposed.** {stub['difference_that_matters']}", "",
         "**Already looked at (working data from now on).** " + str(sa["working"].get("description") or "see the exploration log") + "", "",
-        *([f"**The fresh data, as proposed.** {sa['fresh_data']['kind_in_words'].capitalize()}, proposed by {sa['fresh_data']['proposed_by']} "
-           f"at {sa['fresh_data']['proposed_at']} from metadata only; the proposal is `hand-over/fresh-data.yaml`, and the lock shows it in words.", ""]
+        *([f"**The hold-out data, as proposed.** {sa['fresh_data']['kind_in_words'].capitalize()}, proposed by {sa['fresh_data']['proposed_by']} "
+           f"at {sa['fresh_data']['proposed_at']} from metadata only; the proposal is `hand-over/fresh-data.yaml`, and the request to register the plan shows it in words.", ""]
           if sa.get("fresh_data") else []),
-        "**Held out.** Only what the exploration set aside: " + (f"{w['start']} to {'onward' if w.get('open_ended') else w['end']}" if w
+        "**Held out.** Only what the exploration held out: " + (f"{w['start']} to {'onward' if w.get('open_ended') else w['end']}" if w
                                                                else ", ".join(sa.get("sites") or sa.get("releases") or []))
         + (f", after the cut-off {sa['cut_off']}; the study takes the cut-off and the working data's checksums from this exploration's "
            "start" if sa.get("cut_off") else "") + f". {sa.get('why')}", "",
-        f"**The review of the lead.** {verdict['data']['verdict']} ({verdict['data']['file']} in the exploration), recorded "
+        f"**The review of the preliminary result.** {verdict['data']['verdict']} ({verdict['data']['file']} in the exploration), recorded "
         f"under the name {verdict['actor']}"
         + (f", who was named as a reviewer by {reviewers(ev, len(ev)).get(verdict['actor'].casefold())} before the lead was recorded"
            if verdict["actor"].casefold() in reviewers(ev, len(ev)) else "")
@@ -1342,15 +1346,15 @@ def cmd_hand_over(x: Exploration, a) -> None:
              "Points of the last review left open: " + " ".join(common.points_in_words(rounds_ended(ev)['data']['open_points'])), ""] if rounds_ended(ev) else []),
         *([f"**Tidies of the last review not taken.** " + " ".join(common.points_in_words([q for q in open_points(ev) if q['weight'] == common.TIDIES])), ""]
           if [q for q in open_points(ev) if q["weight"] == common.TIDIES] else []),
-        f"**The so what.** {so_what_in_words(ev, said)}" + ({TOLD: " (the person's word to the agent: it starts the plan, and the lock is "
-                                                             "still the person's approval, verified with the platform)",
-                                                             sf.PRACTICE: " (handed over in practice: the so what was typed)"}.get(
-            standing, " (a so what an older log holds, read as the steer it was)")) + ".", "",
+        f"**Is it worth testing?** {so_what_in_words(ev, said)}" + ({TOLD: " (the person's word to the agent: it starts the plan, and "
+                                                             "registering the plan is still the person's approval)",
+                                                             sf.PRACTICE: " (handed over in practice: the answer was typed)"}.get(
+            standing, " (an answer an older log holds, read as the steer it was)")) + ".", "",
         f"**The fit note.** {' '.join(sf.fit_in_words(last(ev, 'fit.noted'))[:2])}", "",
         "## What you told the agent", "",
-        *([f"- *{q}* {t}" for q, t in told_in_words(ev)] or ["Nothing besides the so what: no judgement call was put to the scientist, and the "
+        *([f"- *{q}* {t}" for q, t in told_in_words(ev)] or ["Nothing besides whether it is worth testing: no judgement call was put to the scientist, and the "
                                                              "review rounds were not ended by them."]), "",
-        f"Lead checksum (lead.json): {sf.sha_file(x.d / 'lead.json')}. Exploration log fingerprint: {ev[-1]['seq']}:{ev[-1]['hash']}.", ""])
+        "The preliminary result's checksum and the exploration log's fingerprint are in `hand-over/hand-over.json`.", ""])
     (out / "request.md").write_text(request)
     held = {"pair": sa["subject"], "why_this_window": sa.get("why")}
     fd = sa.get("fresh_data")
@@ -1485,7 +1489,7 @@ def study_problems(x: Exploration, study_dir: Path) -> list:
             sha = e["data"].get("sha") or e["data"].get("sha256")
             f = study.d / str(e["data"].get("file") or e["data"].get("path") or "")
             text = f.read_text(errors="replace") if f.is_file() else ""
-            if sha in lead_shas or LEAD_STATUS in text or BANNER[:40] in text:
+            if sha in lead_shas or LEAD_STATUS in text or LEAD_STATUS_WORDS in text or BANNER[:40] in text or OLD_BANNER in text:
                 p.append("the finding attached to the study is the exploration's lead: a lead is never a finding")
     return p
 
@@ -1609,7 +1613,8 @@ def stage_of(x: Exploration) -> dict:
             here["open_points_of_the_last_review"] = common.points_in_words(open_points(ev))
         if said:
             here["so_what"] = so_what_in_words(ev, said)
-            here["in_plain_words"] = sf.common.plain_standing(f"the so what ({said['data']['answer']})", so_what_standing(ev, said),
+            here["in_plain_words"] = sf.common.plain_standing(f"your answer to \"is it worth testing?\" ({common.so_what_label(said['data']['answer'])})",
+                                                              so_what_standing(ev, said),
                                                               sf.one_scientist(x))
     if lead:
         counts["lead_json_sha256"] = lead_on_file(ev)["data"]["json_sha"]
@@ -1941,7 +1946,7 @@ def cmd_contribution(x: Exploration, a) -> None:
         model = yaml.safe_load(Path(fresh["file"]).read_text())["proposed"]["model"]
     extra = [{"kind": "fresh-data.proposed", "actor": fresh["proposed_by"], "model": model, "data": {}}] if fresh.get("proposed_by") else []
     c = sf.contribution([(f"the exploration {start['data']['id']}", ev)], sf.roles_of(sf.FACTORY), extra, {})
-    lines = sf.contribution_lines(c, f"{start['data']['id']} ({WAY}; a lead, not a finding)")
+    lines = sf.contribution_lines(c, f"{start['data']['id']} ({WAY}; a preliminary result, not a finding)")
     if not getattr(a, "print_only", False):  # --print-only: the same statement, and no file written (the factory server's read tool)
         (x.d / "contribution.md").write_text("\n".join(lines))
         write_json(x.d / "contribution.json", c)

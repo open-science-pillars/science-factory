@@ -90,7 +90,7 @@ def selftest() -> int:
         sf.cmd_request_void(s, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7"))
         got = items("void-request-not-merged", "studies/LOCKING")
         check("once the agent writes the void request it waits on a person, with its thirty-second summary, in place of the failed opening",
-              len(got) == 1 and got[0]["who"] == "people" and "Whether to void opening 1" in got[0]["details"]["summary"]
+              len(got) == 1 and got[0]["who"] == "people" and "Whether to let unblinding 1" in got[0]["details"]["summary"]
               and not items("opening-fetch-failed", "studies/LOCKING"))
         sf.cmd_void_unread(s, A(test="held-out", by=person, evidence=sf.URL, reason="the provider was down"))
         check("and leaves once a person voids it", not items("opening-fetch-failed", "studies/LOCKING") and not items("void-request-not-merged", "studies/LOCKING"))

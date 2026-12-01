@@ -87,19 +87,19 @@ def refuse_open_changes(ev: list) -> None:
 
 def so_what_in_words(ev: list, e: dict | None) -> str:
     if not e:
-        return "no person has said whether the lead as it stands is worth confirming"
+        return "no person has said whether the preliminary result as it stands is worth testing"
     d = e["data"]
     words = d.get(SO_WHAT_NEEDS.get(d["answer"], ""), "")
     st = so_what_standing(ev, e)
     m = d.get("merge") or {}
-    return (f"{d['answer']}" + (f" ({SO_WHAT_NEEDS[d['answer']]}: {words})" if words else "")
+    return (f"{common.so_what_label(d['answer'])}" + (f" ({SO_WHAT_NEEDS[d['answer']]}: {words})" if words else "")
             + (f", told to {e['actor']} by {d.get('told_by')}" if st == TOLD else f", by {e['actor']}")
             + (f" (a comment by {d['comment'].get('author')}, recorded before definition 0.41.0, which took comments; nothing asks about it now)"
                if d.get("comment") else "")
             + (f" (pull request {m.get('pull_request')}, merged as {str(m.get('commit'))[:12]}, recorded before definition 0.42.0; "
                "nothing asks the platform about it now)" if m else "")
             + (f" (in their words: \"{d['in_words']}\")" if d.get("in_words") else "")
-            + f", on lead version {d['of_lead_version']}; standing: {st}")
+            + f", on version {d['of_lead_version']} of the preliminary result; standing: {st}")
 
 
 def so_what_problems(ev: list) -> list:
@@ -282,7 +282,8 @@ def record_so_what(x: Exploration, by: str, ev: list, on: dict, answer: str, wor
             "try-instead": f"the exploration goes on, with this as its next question: {words}. A new lead is reviewed and answered again",
             "not-interesting": "the exploration has ended as a lead noted: not a failure, and nothing is handed over",
             "needs-an-expert": f"the lead waits for someone with this expertise: {words}. Their so what, on the same lead, decides"}[answer]
-    print(f"so what recorded ({WAY}): {answer}" + (" (practice: typed at a command line)" if route == sf.PRACTICE else
+    print(f"answer to \"is it worth testing?\" recorded ({WAY}): {common.so_what_label(answer)} (the so what `{answer}`)"
+          + (" (practice: typed at a command line)" if route == sf.PRACTICE else
                                                    f" (told the agent by {extra.get('told_by')}; standing `{TOLD}`)") + f". Next: {then}")
     return e
 

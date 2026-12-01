@@ -471,7 +471,7 @@ def _selftest_figures(tmp: Path, check) -> None:
     check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable at a glance, the "
           "agent's recommendation labelled as its view, then what the person told the agent, the five-minute version with the figures inline, "
           "the full record as links, and the details below",
-          text.startswith("# Lock request: STUDY-TEST\n") and not common.top_problems(text) and len(top.split()) <= 150
+          text.startswith("# Request to register the plan: STUDY-TEST\n") and not common.top_problems(text) and len(top.split()) <= 150
           and "**Ask for changes** (the agent's view, not the decision). The figure of the residual shows a bend" in top
           and [text.index(h) for h in ("## What you are deciding", "## What the agent recommends, and why", "## What each answer leads to",
                                         "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
@@ -518,7 +518,7 @@ def _selftest_figures(tmp: Path, check) -> None:
           "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
           and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)
     check("the lock request shows the person's so what that came with the hand-over",
-          "A person's so what on the lead (is it worth confirming?): worth-confirming, by human:throwaway-placeholder" in text)
+          "A person's answer on the preliminary result (is it worth testing?): worth-confirming, by human:throwaway-placeholder" in text)
     check("the lock request links an exported notebook page as an interactive figure, with its caption and checksum",
           "[Open the notebook page: the gain, in a notebook](../exploration-figures/LOOK-003-gain_nb-LOOK-003.html)" in text
           and "an interactive notebook page exported by the exploration's LOOK-003" in text)
@@ -545,12 +545,12 @@ def _selftest_figures(tmp: Path, check) -> None:
     cmd_contribution(study, A(factory=str(FACTORY)))
     table = (study.d / "contribution.md").read_text()
     check("the contribution statement of a study is a paragraph and a table by kind of work, with counts",
-          table.startswith("# Who did what: F1") and "| the lock | human:throwaway-placeholder (a person, by the name typed) | 1 |" in table
+          table.startswith("# Who did what: F1") and "| registering the plan | human:throwaway-placeholder (a person, by the name typed) | 1 |" in table
           and "| writing the finding | agent:analysis (an AI agent, the analysis role, model selftest-model as declared) | 1 |" in table
           and "Contributions, from the logs." in table and "The request names nobody as having asked" in table)
     sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
     check("the signature request shows the opening's figure with its caption and binds it",
-          "## The figures the opening drew: look at each one yourself" in sig and "](../figures/held-out.svg)" in sig
+          "## The figures the unblinding drew: look at each one yourself" in sig and "](../figures/held-out.svg)" in sig
           and "figures/held-out.svg" in json.loads((study.d / "signature-request" / "manifest.json").read_text())["figures"])
 
 
@@ -647,7 +647,7 @@ def _selftest_fit(tmp: Path, check) -> None:
     f.write_text(yaml.safe_dump(good))
     cmd_fit(study, A(by="agent:coordinating", file=str(f)))
     check("a fit note is recorded with its verdict and shown in status, as advice",
-          study.last("fit.noted")["data"]["verdict"] == "fit-with-a-person-steering" and "fit-with-a-person-steering" in stage_of(study, FACTORY)["fit"]
+          study.last("fit.noted")["data"]["verdict"] == "fit-with-a-person-steering" and "Fits agents, with you steering" in stage_of(study, FACTORY)["fit"]
           and "blocks nothing" in study.last("fit.noted")["data"]["is"])
     _to_lock(study, by="human:throwaway-placeholder")
     study2 = _fresh(tmp, "fit-2")
@@ -827,7 +827,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
     cmd_test(poor, A(what="known-answers", by="agent:analysis"))
     cmd_test(poor, A(what="working-data", by="agent:analysis"))
     check("the lock refuses an estimate whose interval the known-answer tests show covering too rarely",
-          "coverage when true: measured 0.5" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
+          "interval coverage 0.50 (needs 0.90)" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
     study = _estimate_study(tmp, "est-1")
     cmd_test(study, A(what="known-answers", by="agent:analysis"))
     cmd_test(study, A(what="working-data", by="agent:analysis"))
@@ -943,7 +943,7 @@ def _selftest_criteria(tmp: Path, check) -> None:
           "usual" in top and "0.8" in top and "0.25" in top and changed["at"][:10] in top
           and "weaker test for a first look" in top and not common.top_problems(asked))
     check("and in its details each criterion beside the factory's usual value",
-          "criterion power_to_refute_when_false >= 0.25: measured 0.3; the factory's usual value >= 0.8; CHANGED" in asked)
+          "power 0.30 (needs 0.25), measured by the simulation check; the factory's usual value 0.80; CHANGED" in asked)
     _to_lock(weak)
     cmd_open_held_out(weak, A(test="held-out", by="agent:coordinating"))
     (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The gain from the receipt.\n")
@@ -1010,7 +1010,7 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
 
     def section(study: Study) -> str:
         text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-        return text.split("## The fresh data that will check the idea, and why it was chosen", 1)[-1].split("## The known-answer tests", 1)[0]
+        return text.split("## The hold-out data that will check the idea, and why it was chosen", 1)[-1].split("## The simulation check", 1)[0]
 
     later = propose("later", kind="later-period", from_="2031-01-01")
     f1 = study_with("F1", later)
@@ -1112,7 +1112,7 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
     f5 = study_with("F5", None)
     cmd_request_lock(f5, A(by="agent:coordinating"))
     check("a plan that names no proposal says so at the lock, plainly: nothing records who chose the fresh data or why",
-          "names no proposal of the fresh data" in section(f5) and "Ask before you approve" in section(f5))
+          "names no proposal of the hold-out data" in section(f5) and "Ask before you approve" in section(f5))
 
 
 def _selftest_release(tmp: Path, check) -> None:
@@ -1768,8 +1768,8 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             summary = (study.d / "lock-request" / "EVIDENCE.md").read_text()
             manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
             check("a lock request is an evidence summary in plain words and a manifest of checksums, and records nothing as locked",
-                  all(h in summary for h in ("## The question", "## What would count for and against", "## The fresh data that will check the idea, and why it was chosen",
-                                             "## The known-answer tests", "## The code this lock would bind", "## The factory that made this study",
+                  all(h in summary for h in ("## The question", "## What would count for and against", "## The hold-out data that will check the idea, and why it was chosen",
+                                             "## The simulation check", "## The code this registration would bind", "## The factory that made this study",
                                              "## Open notes", "## The exploration that led here"))
                   and manifest["plan_sha"] == study.plan_sha() and manifest["definition"]["sha256"] == definition_tool().tree_checksum(FACTORY)["sha256"]
                   and manifest["code"] == study.code_hashes(study.plan()) and not study.last("lock.recorded")
@@ -1945,7 +1945,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             g("checkout", "-q", "-b", "sign/R3")
             cmd_request_signature(r3, A(by="agent:coordinating", decision="signed", anchor=posted3, evidence=None, comment=None))
             check("the signature request tells the steward how the lock stands",
-                  "Standing of the lock: **merge found, people not verified**" in (r3.d / "signature-request" / "EVIDENCE.md").read_text())
+                  "Standing of the registration (the lock): **merge found, people not verified**" in (r3.d / "signature-request" / "EVIDENCE.md").read_text())
             g("add", "-A"), g("commit", "-q", "-m", "signature request")
             shead3 = sha()
             g("checkout", "-q", "main")
@@ -3078,8 +3078,8 @@ def selftest() -> int:
         printed = said(cmd_lock, study, lock())
         check("the lock prints each rule, each criterion with the measured rate beside it, and the openings allowed",
               "supported if gain.ci_low >= 0.9 and gain.ci_high <= 1.1" in printed
-              and "criterion power_to_refute_when_false >= 0.8: measured 0.9" in printed
-              and "criterion coverage_when_true >= 0.9: measured 0.93" in printed and "openings allowed: held-out 1" in printed)
+              and "power 0.90 (needs 0.80), measured by the simulation check" in printed
+              and "interval coverage 0.93 (needs 0.90), measured by the simulation check" in printed and "openings allowed: held-out 1" in printed)
 
         def without(name):
             def change(p):
@@ -3548,6 +3548,9 @@ def selftest() -> int:
     for fn in ROUND_D:  # definition 0.47.0: plain acts, and the local-mode faults
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
+    for fn in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            fn(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3646,7 +3649,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
     top = common.thirty_seconds((study.d / "signature-request" / "EVIDENCE.md").read_text())
     check("0.46 estimate first: the signature request's thirty seconds lead with the opening's estimate, then the verdict",
-          top.split("\n")[2].startswith("The opening's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule: r supported."))
+          top.split("\n")[2].startswith("The unblinding's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule: r supported."))
 
 
 def _selftest_suggest(tmp: Path, check) -> None:
@@ -3795,7 +3798,7 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         lock_e = Study(study.d).last("lock.recorded")
         check("0.47 plain: a yes makes the lock on this machine, under the name git's settings give (user.email first), and says which it used",
               code == 0 and lock_e is not None and lock_e["actor"] == person and lock_e["data"]["route"] == LOCAL
-              and "user.email" in shown and person in shown and ledger.is_file())
+              and "user.email" in shown and person.partition(":")[2] in shown and ledger.is_file())
         two = [_fresh(ws / "studies", n) for n in ("PLAIN-2", "PLAIN-3")]
         for s in two:
             cmd_test(s, A(what="known-answers", by="agent:analysis"))
@@ -3837,8 +3840,8 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
               asked == "" and "uv run tools/sf.py sign" in said.getvalue() and "--anchor" not in said.getvalue())
         code, shown = run(["sign"], ["y"])
         sig = Study(study.d).last("signature.recorded")
-        check("0.47 plain: `sf.py sign` shows the thirty seconds, asks `Sign? [y/N]`, and a yes signs on this machine with no --anchor typed",
-              code == 0 and "Sign? [y/N]" in shown and sig is not None and sig["actor"] == person and sig["data"]["decision"] == "signed"
+        check("0.47 plain: `sf.py sign` shows the thirty seconds, asks `Sign off? [y/N]`, and a yes signs on this machine with no --anchor typed",
+              code == 0 and "Sign off? [y/N]" in shown and sig is not None and sig["actor"] == person and sig["data"]["decision"] == "signed"
               and check_log(study, factory=lf)["status"] == LOCAL_SIGNED)
         # the void: an opening whose fetch failed, tried once more
         down = _fresh(ws / "studies", "PLAIN-4")
@@ -3889,7 +3892,7 @@ def _selftest_local_words(tmp: Path, check) -> None:
         waits = stage_of(study, lf)["acts"]["signature"]
         lock_top_ = common.five_minutes((study.d / "lock-request" / "EVIDENCE.md").read_text())
         check("0.47 local words: the lock request a person reads first speaks of no pull request, merge or token in local mode",
-              not github.search(lock_top_) and "**Approve it**" in lock_top_)
+              not github.search(lock_top_) and "**Approve**" in lock_top_)
         cmd_lock(study, A(by=person, local=True, factory=str(lf)))
         cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
@@ -3965,3 +3968,125 @@ def _selftest_request_local(tmp: Path, check) -> None:
 
 
 ROUND_D += (_selftest_request_local,)
+
+
+# ---- definition 0.48.0: two vocabularies, and plain output ----------------------------------------------------------------------
+# the factory's names a scientist should not meet in what a tool writes for them (they stay the names of commands, files and the record)
+FACTORY_WORDS = re.compile(r"\b(lock|locked|locks|fresh data|opening|openings|known-answer|receipts?|steward|so what|make it in your terminal|"
+                           r"fit-with-a-person-steering|good-fit|poor-fit)\b", re.I)
+PLUMBING = re.compile(r"\{'|'\}|\{\"|log fingerprint|\b\d+:[0-9a-f]{64}\b")  # a Python dictionary, a log fingerprint
+
+
+def _selftest_two_vocabularies(tmp: Path, check) -> None:
+    """Definition 0.48.0: what a scientist reads uses the standard words of science (register the plan, hold-out data, unblinding,
+    simulation check, power, sign-off, the scientist who signs off) and plain labels (Approve, a plain fit verdict); and no tool output a
+    person reads holds a Python dictionary, a log fingerprint or a hash, except the one checksum they must post, on its own line after
+    a sentence saying why."""
+    import io
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    home = tmp / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text("[user]\n\temail = throwaway-placeholder\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "GIT_", "SF_"))}
+    env.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
+    run = lambda words, answers: _on_a_terminal([sys.executable, "-B", str(TOOL), *words, "--factory", str(lf)], ws, env, answers)  # noqa: E731
+    saved = Study.default_route
+    Study.default_route = None
+    try:
+        study = _fresh(ws / "studies", "WORDS-48")
+        fit = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
+               "person_must_supply": "the difference that matters and what has been looked at",
+               "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test, and the screen needs a person",
+               "taste_needed": "someone who knows what a degraded flag means at low stage",
+               "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}
+        (tmp / "fit.yaml").write_text(yaml.safe_dump(fit))
+        cmd_fit(study, A(by="agent:coordinating", file=str(tmp / "fit.yaml")))
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+        top = common.five_minutes(text)
+        check("0.48 words: the lock request's top reads in the scientist's words (register the plan, hold-out data, unblinded) and none of the "
+              "factory's names (lock, fresh data, opening, known-answer, receipt, steward)" + (f" (found: {FACTORY_WORDS.findall(top)})" if FACTORY_WORDS.search(top) else ""),
+              "register the plan" in top and "hold-out data" in top and "unblinded" in top and not FACTORY_WORDS.search(top))
+        check("0.48 labels: in local mode the lock request's recommendation reads **Approve**, not \"Make it in your terminal\"",
+              "**Approve** (the agent's view" in top and "- **Approve:**" in top and "terminal" not in top.lower())
+        check("0.48 labels: the fit note's verdict reads as a plain label in the request, not a hyphenated tag",
+              "**Fits agents, with you steering**" in text and "fit-with-a-person-steering" not in text)
+        details = text.split("# The details", 1)[1].split("## The record", 1)[0]
+        check("0.48 words: the request's details speak of the simulation check, power and the hold-out data, with rates as words",
+              "## The simulation check" in details and "power 0.90 (needs 0.80)" in details and "## The hold-out data that will check" in details
+              and not PLUMBING.search(details))
+        code, shown = run(["approve"], ["y"])
+        lines = [ln.strip() for ln in shown.splitlines()]
+        posted = next((i for i, ln in enumerate(lines) if re.fullmatch(r"[0-9a-f]{64}", ln)), None)
+        check("0.48 plain: `sf.py approve` prints short sentences, no dictionary and no log fingerprint; the one checksum, to post, is on its own "
+              "line after a sentence saying why",
+              code == 0 and posted is not None and "post this checksum" in lines[posted - 1] and lines[posted - 1].endswith(":")
+              and not PLUMBING.search(shown) and "The plan is registered" in shown
+              and sum(1 for ln in lines if re.search(r"\b[0-9a-f]{16,}\b", ln)) == 1)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_open_held_out(Study(study.d), A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        check("0.48 plain: the unblinding prints its outcome as words, never a dictionary, and no log fingerprint in local mode",
+              "Outcome under the registered rules: r: supported" in said.getvalue() and not PLUMBING.search(said.getvalue())
+              and not re.search(r"\b[0-9a-f]{16,}\b", said.getvalue()))
+        code, shown = run(["status", "--study", str(study.d)], [])
+        check("0.48 plain: `sf.py status` at a terminal prints sentences in the scientist's words, no JSON",
+              code == 0 and "The registration of the plan: confirmed on this machine" in shown and "{" not in shown and "The sign-off: not made" in shown
+              and not FACTORY_WORDS.search(shown.split("Fit note:")[0]))
+        piped = subprocess.run([sys.executable, "-B", str(TOOL), "status", "--study", str(study.d), "--factory", str(lf)], cwd=str(ws),
+                               env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        check("0.48 plain: `sf.py status` to a script or an agent (no terminal) is the JSON it was, with the factory's names in its fields",
+              piped.returncode == 0 and json.loads(piped.stdout)["stage"] == "review" and "lock" in json.loads(piped.stdout)["acts"])
+        (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
+        (tmp / "ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
+        sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+        sig_top = common.five_minutes(sig)
+        check("0.48 words: the signature request asks for the sign-off in the scientist's words, with no steward, lock or opening at its top"
+              + (f" (found: {FACTORY_WORDS.findall(sig_top)})" if FACTORY_WORDS.search(sig_top) else ""),
+              "sign off" in sig_top.lower() and "**Sign off**" in sig_top and not FACTORY_WORDS.search(sig_top))
+        check("0.48 words: a lock made on this machine is not called a practice lock in the signature request",
+              "Registered on this machine, outside the agent's sandbox" in sig and "PRACTICE" not in sig.split("## The registration this rests on")[1].split("##")[0])
+    finally:
+        Study.default_route = saved
+
+
+def _selftest_plain_refusal(tmp: Path, check) -> None:
+    """Definition 0.48.0: a rule the simulation check shows cannot decide is refused with each rate in words, "power 0.04 (needs 0.80)",
+    never a dictionary of rates."""
+    weak = _fresh(tmp, "weak-48", power=0.04)
+    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
+    cmd_test(weak, A(what="working-data", by="agent:analysis"))
+    said = _refusal(cmd_request_lock, weak, A(by="agent:coordinating"))
+    check("0.48 plain: the refusal of a rule that cannot decide says each rate as words, \"power 0.04 (needs 0.80)\", with no dictionary"
+          + ("" if "power 0.04 (needs 0.80)" in said else f" (said: {said[:200]})"),
+          "power 0.04 (needs 0.80)" in said and "simulation check" in said and not PLUMBING.search(said) and "_" not in said.split("Three ways")[0])
+
+
+def _selftest_plain_words(tmp: Path, check) -> None:
+    """Definition 0.48.0: the vocabulary is held once (common.py): rates, outcomes, the fit note's verdicts and the answers to "is it
+    worth testing?" each have one scientist's word."""
+    check("0.48 words: each rate the simulation check measures has its scientist's name",
+          [common.rate_name(f) for f in REQUIRED_CRITERIA] == ["false-positive rate", "false-negative rate", "power", "interval coverage"])
+    check("0.48 words: a rate reads as \"power 0.04 (needs 0.80)\", and an upper bound as \"(needs at most 0.05)\"",
+          common.rate_in_words("power_to_refute_when_false", 0.043, ">=", 0.8) == "power 0.04 (needs 0.80)"
+          and common.rate_in_words("false_confirm_at_edge_max", 0.137, "<=", 0.05) == "false-positive rate 0.14 (needs at most 0.05)")
+    check("0.48 words: outcomes read as words, never a dictionary",
+          common.outcomes_in_words({"excess-rate": "inconclusive"}) == "excess-rate: inconclusive"
+          and "ruled out" in common.outcomes_in_words({"r": "refuted"}))
+    check("0.48 words: every fit verdict and every answer to \"is it worth testing?\" has a plain label",
+          all(common.fit_label(v) != v and "-" not in common.fit_label(v) for v in FIT_KEYS["verdict"])
+          and all(common.so_what_label(v) != v for v in ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")))
+    check("0.48 words: a hyphenated word such as hold-out is one word in the thirty seconds' count, and a list's dash is no word",
+          common.counted_words("- the hold-out data") == 3)
+    check("0.48 words: a status reads in the scientist's words",
+          status_in_words(READY) == "confirmatory study, ready for sign-off" and "steward" not in status_in_words(LOCAL_SIGNED))
+
+
+ROUND_048 = (_selftest_two_vocabularies, _selftest_plain_refusal, _selftest_plain_words)
