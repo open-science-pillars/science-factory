@@ -885,6 +885,8 @@ def cmd_look(x: Exploration, a) -> None:
     files = {script: x.d / script, **{c: f for _i, c, f in named}, **{w: x.d / w for w in also if (x.d / w).is_file()}}
     for tok, f in files.items():
         problems += file_problems(f, sa, tok)
+    not_a_date = [{"file": tok, "line": n} for tok, f in files.items() if f.suffix.lower() not in (".json", ".parquet")
+                  for n in not_a_date_lines(f.read_text(errors="replace"))]  # each line a look's own file marks as not data
     for tok, f in files.items():  # the data a look is given; its own script, a Python file, may be a shared one from elsewhere
         if not (tok == script and script.endswith(".py")):
             problems += [q for q in [place_problem(x, tok, f)] if q]
@@ -992,7 +994,7 @@ def cmd_look(x: Exploration, a) -> None:
                              "exit_code": code, "output_sha": receipt["output"]["sha256"], "receipt_sha": sha,
                              "streams": "separate", "err_sha": receipt["standard_error"]["sha256"] if err.strip() else None,
                              "figures": figures, "comparisons_declared": declared,
-                             "wrote": wrote, "ran_in": how, "out_head": out[:1500]})
+                             "wrote": wrote, "ran_in": how, "out_head": out[:1500], **({"not_a_date": not_a_date} if not_a_date else {})})
     if crossing:
         x.add(a.by, "fence.breached", {"look": lid, "what": crossing})
     print(out, end="" if out.endswith("\n") or not out else "\n")

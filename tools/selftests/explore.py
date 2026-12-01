@@ -2113,6 +2113,9 @@ def selftest() -> int:
         for check in ROUND_C:  # definition 0.46.0: how the work is done, each in a folder of its own
             (tmp / check.__name__).mkdir()
             check(tmp / check.__name__, ok)
+        for check in ROUND_D:  # definition 0.47.0: plain acts, and the local-mode faults
+            (tmp / check.__name__).mkdir()
+            check(tmp / check.__name__, ok)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     sf.Study.default_model = None
@@ -2457,3 +2460,49 @@ def _selftest_suggest(tmp: Path, ok) -> None:
 
 
 ROUND_C = (_selftest_reviews_by_consequence, _selftest_judgement_calls, _selftest_published, _selftest_estimate_first, _selftest_suggest)
+
+
+def _selftest_not_a_date(tmp: Path, ok) -> None:
+    """Definition 0.47.0: a look's own files may hold a number or a date that is not data (a seed, a release's date in a comment), said
+    so on its line with the marker `fence: not a date`; the date check skips that line, the look records it, and nothing else changes."""
+    import io
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+    work = tmp / "work"
+    (work / "explorations").mkdir(parents=True)
+    data = tmp / "rows.json"
+    data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
+                                "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "y": m * 1.0} for m in range(1, 13)]}))
+    req = tmp / "request.md"
+    req.write_text("# Request\n\nHow does y change over the year?\n")
+    x = Exploration(work / "explorations" / "E-ND")
+    with contextlib.redirect_stdout(io.StringIO()):
+        _start_typed(x, A(by="agent:tester-analysis", request=str(req), id="E-ND", subject="record=toy,case=nd",
+                          set_aside_window="2025-01-01:2025-12-31", working_data=[str(data)], question="How does y change?"))
+        cmd_reviewer(x, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
+        cmd_known(x, A(by="agent:tester-analysis", bundle=[]))
+    (x.d / "looks").mkdir(exist_ok=True)
+    plain = ('"""Monthly rows of the release of 2025-02-01."""\nimport json, random, sys\nrandom.seed(20250315)\n'
+             "print('rows', len(json.load(open(sys.argv[1]))['rows']))\n")
+    (x.d / "looks" / "seeded.py").write_text(plain)
+    LA = lambda s: A(by="agent:tester-analysis", argv=["--", "{python}", s, str(data)], why="how many rows there are")  # noqa: E731
+    first = said(cmd_look, x, LA("looks/seeded.py"))
+    ok("0.47 not a date: a seed and a release's date in a docstring, unmarked, are refused, and the refusal says how to mark a line that is not data",
+       "date inside the set-aside window" in first and "fence: not a date" in first)
+    marked = ('"""Monthly rows of the release of 2025-02-01."""  # fence: not a date\nimport json, random, sys\n'
+              "random.seed(20250315)  # fence: not a date\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n")
+    (x.d / "looks" / "marked.py").write_text(marked)
+    ran = said(cmd_look, x, LA("looks/marked.py"))
+    e = last(x.events(), "look.run")
+    ok("0.47 not a date: with each line marked the look runs, and its event records the marked lines, file and line number",
+       ran == "" and e is not None and e["data"].get("not_a_date") == [{"file": "looks/marked.py", "line": 1}, {"file": "looks/marked.py", "line": 3}])
+    (x.d / "looks" / "both.py").write_text("START = '2025-05-01'  # fence: not a date\nprint('rows', 12)\nEND = '2025-06-01'\n")
+    ok("0.47 not a date: the marker covers its own line only; an unmarked date on another line is still refused",
+       "date inside the set-aside window" in said(cmd_look, x, LA("looks/both.py")))
+    ok("0.47 not a date: a date the look prints is data, marker or not, and is checked as before",
+       "fence: not a date" in (HERE / "parts" / "explore" / "dates.py").read_text() and not text_problems("2025-05-01  # fence: not a date", x.set_aside(), "what the look printed") == [])
+
+
+ROUND_D = (_selftest_not_a_date,)

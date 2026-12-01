@@ -407,8 +407,23 @@ def names_token(low: str, tok: str, sa: dict) -> bool:
     return False
 
 
-def text_problems(text: str, sa: dict, what: str) -> list:
-    """Why a piece of text (a word of a command, a script, a text file) crosses the fence."""
+# A line of a look's own file that holds a number or a date which is not data (a seed, a version, the date of a release in a comment)
+# says so with this marker, in a comment on that line (definition 0.47.0). The date check skips that line only; the names of
+# set-aside sites, releases and paths are still checked on it; the look records each marked line; and nothing a look prints or
+# writes is ever skipped. It is a declaration, kept in the record, and not a hole: a date computed in a script was never caught.
+NOT_A_DATE = "fence: not a date"
+NOT_A_DATE_HINT = (f"if that line is not data (a seed, a version, a date in a comment), end it with the comment `# {NOT_A_DATE}`: the "
+                   "date check then skips that line, and the look records it")
+
+
+def not_a_date_lines(text: str) -> list:
+    """The numbers (from 1) of the lines that carry the marker in a comment."""
+    return [i for i, ln in enumerate(str(text).splitlines(), 1) if re.search(r"#[^\n]*" + re.escape(NOT_A_DATE), ln)]
+
+
+def text_problems(text: str, sa: dict, what: str, marked: bool = False) -> list:
+    """Why a piece of text (a word of a command, a script, a text file) crosses the fence. With `marked` (a look's own file), the
+    lines that carry the marker are skipped by the date check, and a refusal of a date says how to mark a line."""
     p, low = [], text.casefold()
     for tok in tokens_of(sa):
         if names_token(low, tok, sa):
@@ -416,10 +431,12 @@ def text_problems(text: str, sa: dict, what: str) -> list:
     for path in sa.get("paths") or []:
         if str(path).casefold() in low or Path(path).name.casefold() in low:
             p.append(f"{what} names the set-aside path `{path}`")
-    inside = sorted({d.isoformat() for d in dates_in(text) if in_any(d, sa)})
+    skip = set(not_a_date_lines(text)) if marked else set()
+    dated = "\n".join("" if i in skip else ln for i, ln in enumerate(text.splitlines(), 1)) if skip else text
+    inside = sorted({d.isoformat() for d in dates_in(dated) if in_any(d, sa)})
     if inside:
         p.append(f"{what} names a date inside the set-aside window ({', '.join(inside[:3])}"
-                 + (f", and {len(inside) - 3} more" if len(inside) > 3 else "") + ")")
+                 + (f", and {len(inside) - 3} more" if len(inside) > 3 else "") + ")" + (f"; {NOT_A_DATE_HINT}" if marked else ""))
     return p
 
 
@@ -613,7 +630,7 @@ def file_problems(f: Path, sa: dict, shown: str, figure: bool = False, written: 
             return json_problems(json.loads(text), sa, f"`{shown}`")
         except ValueError:
             pass
-    return text_problems(text, sa, f"`{shown}`")
+    return text_problems(text, sa, f"`{shown}`", marked=not written)
 
 
 def set_aside_present(sa: dict) -> list:
