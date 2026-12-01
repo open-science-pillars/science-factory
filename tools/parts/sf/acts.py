@@ -1158,11 +1158,11 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
         alert=criteria_alert(ev), model_knows=plan.get("model_may_already_know") or "",
         recommend=recommend, why=why,
         leads_to={"merge": ("Registered here, in a record the agent cannot write; " if local else "Registered; ")
-                           + "the hold-out data is unblinded when available, and you are told the "
+                           + "the hold-out data is unblinded when available; you are told the "
                            + ("estimate and its interval." if is_estimate(plan) else "result."),
                   "change": "Nothing is registered; the agent changes the plan and asks again.",
                   "close": "Nothing is registered; the hold-out data stays unopened."},
-        wrong="A weak plan registered uses up the hold-out data, unblinded only once; holding back a sound one costs only time.",
+        wrong="A weak plan registered uses up the hold-out data; holding back a sound one costs only time.",
         asked=list(asked) + came["told"], figures=[{"file": f["file"], "caption": f["caption"]} for f in got["figures"]], up="../",
         verdict=(f"Of the preliminary result this study comes from: {reviewed}" if reviewed else
                  "No reviewer has read this plan: a study is reviewed after its unblinding, and the preliminary result it came from, if any, before it."),

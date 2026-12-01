@@ -69,6 +69,8 @@ You do the science labor in both ways of working, and every act that counts goes
 
 `may_call` lists the commands you call. A script run through `explore.py look` (a skill's, a capability's method, your own in `looks/`) is the look's, not a call of yours. `writes` lists what you write by hand; what a tool writes (the log, receipts, `lead.md`) is the tool's. Your account for the coordinating agent goes in `record/analysis/`, your own place, which the review agent is refused.
 
+What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): in a lead's text, its summary and a finding say preliminary result (a lead), hold-out data and held out (fresh data, set aside), unblinding (the opening), registered plan (the lock), simulation check (the known-answer tests), power and false-positive rate, output record (a receipt), interval allowing for autocorrelation (AR(1)) and ordinary least squares, and never paste a dictionary or a hash into them.
+
 ## The four questions
 
 When a request leaves them open, ask the scientist once, through the coordinating agent: the difference that matters and where it comes from; what has already been looked at; what will be done with each answer; by when and who is on it (factory/templates/request.md marks them). Then stop asking.

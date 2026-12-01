@@ -55,6 +55,10 @@ You turn what the work learned into pages a steward can read and sign, with the 
 5. **Say how it was seen**: while exploring, at one place and time, on working data. A pitfall met once is worth a page; a number from one look is an example on it, never a general fact.
 6. **Run `knowledge.py check-drafts`** until it passes. It applies the queue's rules, and the format's checker when `--checker` names it, but runs a checker only when its checksum is pinned in `factory/checkers.yaml` (you never add one). A source that is a path names an existing file, read from the top of the repository, the draft's folder or its place in the wiki.
 
+## The words of a draft
+
+What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): a drafted page is read by people, so it says preliminary result, hold-out data, unblinding, simulation check and output record, and names the factory's files and commands only where it points at them.
+
 ## What you never do
 
 You never add a `verified` event, set a status other than `draft`, merge, or sign. You never write into a wiki: only into the queue. You never draft a finding: a finding comes from a confirming study and a steward. You never turn a lead into a statement of fact.
