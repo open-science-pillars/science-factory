@@ -1,6 +1,6 @@
 # How it works
 
-*A reference for agents and maintainers, and for anyone who wants the reasons. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md). It uses the factory's names, as the commands and the record do (the lock, fresh data, the opening, a lead, the so what, a receipt, the steward); what a scientist reads says register the plan, hold-out data, unblinding, preliminary result, is it worth testing?, output record and the scientist who signs off, and [the words](WORDS.md) set the two side by side.*
+*A reference for agents and maintainers, and for anyone who wants the reasons. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md). It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each.*
 
 **Exploring** is looking at data to find out what is there. **Confirming** is testing one claim, stated in advance, on data you have not looked at. Both are real science; the trouble starts when a result found the first way is reported as the second. The factory builds both, keeps a wall between them, and lets agents do the labor. What a tool enforces is in [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 
@@ -91,7 +91,7 @@ None of this is new: preregistration fixes the plan before the outcomes, physics
 
 ## Where the person's part comes from
 
-Six pieces come from our reading of Schwartz's ["Claude-shaped science"](https://www.anthropic.com/research/claude-shaped-science), a physicist's three months of science with Claude. Results were correct and unremarkable until an expert steered: every lead waits for a person's so what. Agents declare victory early, so a person must look at the plots and distrust "good agreement": the lock shows every figure and the overclaiming check flags such words. The best work suited the agents: a fit note comes first. Tools grew with use: a look can become a method. Credit should not pretend the person only typed: a contribution statement comes from the logs. The mistakes in carrying this over are ours.
+Six pieces come from our reading of Schwartz's ["Claude-shaped science"](https://www.anthropic.com/research/claude-shaped-science), a physicist's three months of science with Claude. Results were correct and unremarkable until an expert steered: every lead waits for a person's so what. Agents declare victory early, so a person must look at the plots and distrust "good agreement": the lock shows every figure and the overclaiming check suggests plainer words for such phrases. The best work suited the agents: a fit note comes first. Tools grew with use: a look can become a method. Credit should not pretend the person only typed: a contribution statement comes from the logs. The mistakes in carrying this over are ours.
 
 ## Sources
 

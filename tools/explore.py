@@ -1668,7 +1668,8 @@ def status_in_plain_words(st: dict, one: bool) -> list:
                    f"choices recorded: {st.get('choices', 0)}" + (f"; judgement calls put to the scientist: {len(calls)}, "
                                                                   f"{sum(1 for c in calls if c.get('answered'))} answered" if calls else "") + ".")
     if st.get("estimate"):
-        out.append("The preliminary result. " + str(st["estimate"]).removeprefix("The estimate. ").strip())
+        est = str(st["estimate"]).removeprefix("The estimate. ").strip()
+        out.append("The preliminary result. " + est + ("" if est.endswith((".", "!", "?")) else "."))
     if st.get("open_points_of_the_last_review") or st.get("points_that_change_the_conclusion"):
         out.append("Open points of the last review: " + str(st.get("points_that_change_the_conclusion") or st.get("open_points_of_the_last_review")))
     given = st.get("so_whats") or []

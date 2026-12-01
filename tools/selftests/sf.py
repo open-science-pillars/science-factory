@@ -4177,6 +4177,10 @@ def _selftest_review_3(tmp: Path, check) -> None:
           + ("" if fit.startswith("From the exploration") else f" (said: {fit[:120]})"),
           fit.startswith("From the exploration: Fits agents, with you steering"))
     check("0.48.1 words: a study with no fit note at all still says so", "No fit note was written" in stage_of(_fresh(tmp, "none-0481"), FACTORY)["fit"])
+    noted = {"actor": "agent:coordinating", "model": "m", "data": {"verdict": "good-fit", "why": "the answer is a number a rule can test",
+             "answer_is": "exact", "data_at_hand": "yes", "mostly": "computation", "person_must_supply": "p", "taste_needed": "t"}}
+    check("0.48.1 words: the fit note's reason, given without a full stop, ends before the tool's next sentence",
+          "a rule can test. The answer is exact" in " ".join(fit_in_words(noted)[:2]))
 
 
 ROUND_0481 = (_selftest_review_3,)
