@@ -68,7 +68,7 @@ uv run tools/explore.py read --exploration $X --by $ME \
   --concept compare-changes-not-levels.md --takes "fit with an intercept: the mounting offset is not surveyed"
 ```
 
-The first look is refused until a page is recorded as read; add `--depth skimmed` for one only skimmed.
+The first look is refused until a page is recorded as read, unless `known` listed none; add `--depth skimmed` for one only skimmed.
 
 ## 5. Look, as often as you like
 
@@ -160,7 +160,7 @@ LEAD
 uv run tools/explore.py lead --exploration $X --by $ME --model "$M" --file $X/lead.yaml
 ```
 
-A lead quoting a number no look printed is refused. The tool writes `lead.md`: its first line says it is a lead, not a finding, and on top sits one phone screen for whoever says so what (the estimate, how it stands, the summary, then what it cannot settle and the choices that would change it as caveats), refused when it is longer than the scientist's settings allow. `uv run tools/explore.py trail --exploration $X` prints, from the log only, a table of what was tried: looks, figures, choices and dead ends. The reviewer reads the lead, the log and the looks, writes the holes, and records a verdict on the lead as it stands:
+A lead quoting a number no look printed is refused. The tool writes `lead.md`: its first line says it is a lead, not a finding, and on top sits one phone screen for whoever says so what (the estimate, how it stands, the summary, then what it cannot settle and the choices that would change it as caveats), refused when it is longer than the scientist's settings allow. `uv run tools/explore.py trail --exploration $X` prints, from the log only, a table of what was tried at a terminal (JSON to an agent): looks, figures, choices and dead ends. The reviewer reads the lead, the log and the looks, writes the holes, and records a verdict on the lead as it stands:
 
 ```
 SHA=$(uv run tools/explore.py status --exploration $X | uv run python -c "import json,sys; print(json.load(sys.stdin)['lead_json_sha256'])")
