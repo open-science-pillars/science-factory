@@ -3,9 +3,12 @@
 # unless they can write it, so a recorded act was made by a process outside that sandbox. factory.yaml selects it with
 # `harness: local` in its `procedure.platform` block, which then names no repository, branch, approvals or merge methods.
 description: "Local mode: the acts by people are written by the person's own process into a ledger (acts/ledger.jsonl) the agent's sandbox cannot write, standing `confirmed on this machine`."
-starts: "no agent: sandboxed.py starts the agent's whole session (Claude Code, or any command) with the ledger's folder denied to it by the kernel where a backend exists; the person runs `sf.py lock --local` and the like in a terminal of their own"
+starts: "no agent: sandboxed.py starts the agent's whole session (Claude Code, or any command) with the ledger's folder denied to it by the kernel where a backend exists; the person runs one short command per act in a terminal of their own (`uv run tools/sf.py approve`, `sign`, `retry-opening`), which asks them there"
 models: any                         # no model runs here
 status: "built, not exercised"      # tested as programs on this machine's Landlock; no study has run in local mode yet
+# Inside the session nothing new can be made at the repository's top (the kernel grants writing below it, never the top that
+# holds acts/), so the launcher makes these first; the intake files (the request, the fit note) go in intake/.
+folders_made_at_start: [intake, explorations, studies, record, knowledge-queue]
 ledger:
   path: acts/ledger.jsonl           # from the top of the repository (or of the workspace): its folder is what the sandbox denies
   claude_code_settings:             # rendered by factory/harnesses/claude-code/render.py into .claude/settings.json in local mode
@@ -17,7 +20,7 @@ ledger:
       filesystem:
         denyWrite: ["./acts"]
 holds:
-  - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py lock, signature and void-unread with --local)"
+  - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py approve, sign and retry-opening, or lock, signature and void-unread with --local)"
   - "that an act stands `confirmed on this machine` only while the ledger holds its entry, chained by hash, naming the act's event in the study log by sequence and hash"
   - "that, where the kernel has a backend (Landlock on Linux, Seatbelt on macOS), a session started by sandboxed.py cannot write the ledger's folder (tools/fence.py, ledger_command)"
 by_instruction_only:

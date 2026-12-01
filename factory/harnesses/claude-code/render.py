@@ -71,7 +71,8 @@ MCP = {"mcpServers": {"openwiki": {"command": "uv", "args": ["run", "--no-config
 # What no agent runs: the person's acts and their practice forms (the lock, the signature, the void, a so what typed,
 # an acceptance typed). On GitHub the act is a person's approval; in local mode it is a command in the person's own
 # terminal, outside Claude. Denied in every session in the repository, and in each agent's own file.
-PERSON_ONLY = ("tools/sf.py lock", "tools/sf.py signature", "tools/sf.py void-unread", "tools/explore.py so-what", "tools/knowledge.py accept")
+PERSON_ONLY = ("tools/sf.py lock", "tools/sf.py signature", "tools/sf.py void-unread", "tools/sf.py approve", "tools/sf.py sign",
+               "tools/sf.py retry-opening", "tools/explore.py so-what", "tools/knowledge.py accept")
 # What the tools keep and no agent edits by hand: the definition, the tools, the methods at the top, the wiki, the workflows,
 # the rendered files, the acts ledger, the logs, and the folders of receipts, verdicts, requests and hand-overs.
 NO_AGENT_EDITS = ("./factory/**", "./tools/**", "./methods/**", "./openwiki/**", "./.github/**", "./.claude/**", "./acts/**",
@@ -343,6 +344,7 @@ def selftest() -> int:
                         "acceptance), with or without uv's --no-config, and the repository's settings deny them to every session",
                         all({"Bash(uv run tools/sf.py lock:*)", "Bash(uv run --no-config tools/sf.py lock:*)", "Bash(uv run tools/sf.py signature:*)",
                              "Bash(uv run tools/sf.py void-unread:*)", "Bash(uv run tools/explore.py so-what:*)",
+                             "Bash(uv run tools/sf.py approve:*)", "Bash(uv run tools/sf.py sign:*)", "Bash(uv run tools/sf.py retry-opening:*)",
                              "Bash(uv run tools/knowledge.py accept:*)"} <= set(d) for d in denied.values())
                         and "Bash(uv run tools/sf.py lock:*)" in json.loads((tmp / ".claude/settings.json").read_text())["permissions"]["deny"]))
         results.append(("ASK 8: no agent edits the definition, the tools, the wiki, the workflows, the rendered files, the ledger, a log, "

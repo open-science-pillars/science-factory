@@ -133,6 +133,9 @@ def release_at_start(study: Study, a, src: Path | None) -> dict | None:
         p = Path(os.path.abspath(g))
         if not p.is_file():
             raise Refused(f"`--working-data {g}` is not a file: name each file of the working data")
+        inside = working_data_problem(study.d.parent, p)
+        if inside:
+            raise Refused(f"`--working-data {g}`: {inside}")
         later = explore_tool().past_cut_off_in_file(p, rule["cut_off"], keys)
         if later:
             raise Refused(f"{p.name} already holds dates past the cut-off of the release ({rule['cut_off']}): {', '.join(later[:3])}. "

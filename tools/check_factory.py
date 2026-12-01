@@ -416,6 +416,8 @@ HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("o
            "holds": STRINGS, "by_instruction_only": STRINGS,
            # a harness that keeps the acts in a ledger on one machine (local mode) says where the ledger is and what Claude Code is told
            "ledger": {"path!": TEXT, "claude_code_settings!": ANY},
+           # and which folders at the repository's top its launcher makes before the guard goes on (nothing new can be made there inside)
+           "folders_made_at_start": STRINGS,
            # a harness that carries the acts by people says where its platform answers and what a verification asks it
            "platform": {"name!": TEXT, "api!": TEXT, "token_from!": STRINGS, "token_needs!": STRINGS, "asks!": STRINGS, "proves!": STRINGS,
                         "does_not_prove!": STRINGS}}

@@ -70,7 +70,15 @@ Then what you told the agent, a five-minute version (the figures that carry the 
 | **Signature** | Sign this finding as the steward, or decline? | the steward |
 | **Factory update** (GitHub) | Bring the factory's definition and tools to a newer version? | the steward |
 
-**On your machine,** Claude tells you a request is ready and names the one command. If the decision is yours, run it in a terminal of your own, not in Claude's session, for example `uv run tools/sf.py lock --study studies/<study> --by human:<you> --local` (the signature adds `--decision signed` or `declined`). Inside the sandbox the command refuses, so an act in the record was made outside it. Then let the agent commit it: the fresh data opens only on a lock that is in a commit. To ask for changes, say so; to say no, leave it undone.
+**On your machine,** Claude tells you a request is ready. If the decision is yours, run one short command in a terminal of your own, in the repository, not in Claude's session:
+
+```
+uv run tools/sf.py approve          # the lock
+uv run tools/sf.py sign             # the signature (or your decision not to sign, if that is what the request asks)
+uv run tools/sf.py retry-opening    # the void: an opening whose fetch failed and read nothing is tried once more
+```
+
+There is nothing to look up or copy. The command finds the request that waits (if several wait, it lists them by number and you pick one), shows you its thirty seconds, says which name it records you under (from git's own settings, `user.email`, else `user.name`; `--by human:<your-id>` to say another), and asks `Approve? [y/N]` (or `Sign? [y/N]`) on your terminal. Only a yes records anything. It refuses where there is no terminal, so an agent cannot answer it, and inside the agent's sandbox, so an act in the record was made outside it. Then let the agent commit it: the fresh data opens only on a lock that is in a commit. To ask for changes, say so; to say no, leave it undone.
 
 **On GitHub,** use GitHub's own **Approve** in the review. That is the decision: GitHub merges once the required checks pass (auto-merge). Until you approve, the check `request-check` says "Waiting on your approval: nothing is wrong". To ask for changes, comment on the pull request; to say no, close it.
 

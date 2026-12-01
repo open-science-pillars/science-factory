@@ -3524,7 +3524,7 @@ def selftest() -> int:
           and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
-    people = build_parser().format_help().split("For people")[1].split("For workflows")[0]
+    people = build_parser().format_help().split("For workflows")[0].split("For people", 1)[1]
     check("`sf.py --help` lists the person's acts in local mode (`lock --local`, `signature --local`, `void-unread --local`) beside "
           "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
                                     for act in ("lock", "signature", "void-unread")))
@@ -3543,6 +3543,9 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fit(Path(t).resolve(), check)
     for fn in ROUND_C:  # definition 0.46.0: how the work is done
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            fn(Path(t).resolve(), check)
+    for fn in ROUND_D:  # definition 0.47.0: plain acts, and the local-mode faults
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3716,3 +3719,249 @@ def _selftest_model_knows(tmp: Path, check) -> None:
 
 
 ROUND_C = (_selftest_study_review_points, _selftest_plan_published, _selftest_estimate_first, _selftest_suggest, _selftest_model_knows)
+
+
+def _on_a_terminal(argv: list, cwd: Path, env: dict, answers: list, timeout: float = 300) -> tuple:
+    """(exit code, what it printed) of a command run on a terminal of its own (a pseudo-terminal), as a person runs it in theirs;
+    each answer is typed when the next question shows ("[y/N]" or "Which one?")."""
+    import pty
+    import select
+    import time
+    pid, fd = pty.fork()
+    if pid == 0:
+        try:
+            os.chdir(str(cwd))
+            os.execve(argv[0], argv, env)
+        finally:
+            os._exit(127)
+    out, sent, end = b"", 0, time.time() + timeout
+    while time.time() < end:
+        ready, _, _ = select.select([fd], [], [], 0.5)
+        if ready:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        asked = out.count(b"[y/N]") + out.count(b"Which one?")
+        if sent < len(answers) and asked > sent:
+            os.write(fd, (answers[sent] + "\n").encode())
+            sent += 1
+    else:
+        os.kill(pid, 9)
+    _, status = os.waitpid(pid, 0)
+    os.close(fd)
+    return os.waitstatus_to_exitcode(status), out.decode(errors="replace").replace("\r\n", "\n")
+
+
+def _selftest_plain_acts(tmp: Path, check) -> None:
+    """Definition 0.47.0: in local mode each act is one short command with nothing to look up (`sf.py approve`, `sign`,
+    `retry-opening`): it finds what waits, takes the person's name from git's settings, shows the thirty seconds, and asks on
+    the person's terminal; with no terminal it is refused, so an agent cannot answer it."""
+    import io
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    home = tmp / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text("[user]\n\temail = throwaway-placeholder\n\tname = Someone Else\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "GIT_", "SF_"))}
+    env.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
+    ledger = ws / "acts" / "ledger.jsonl"
+    person = "human:throwaway-placeholder"
+    run = lambda words, answers: _on_a_terminal([sys.executable, "-B", str(TOOL), *words, "--factory", str(lf)], ws, env, answers)  # noqa: E731
+    saved = Study.default_route
+    Study.default_route = None
+    try:
+        study = _fresh(ws / "studies", "PLAIN-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        check("0.47 plain: in local mode the lock request names the one short command, `uv run tools/sf.py approve`, with nothing to fill in",
+              "uv run tools/sf.py approve" in said.getvalue() and "--by human:<you>" not in said.getvalue())
+        bare = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)], cwd=str(ws), env=env,
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        check("0.47 plain: `sf.py approve` with no terminal (an agent's shell) is refused, and nothing is recorded",
+              bare.returncode == 2 and "terminal" in bare.stderr and not Study(study.d).last("lock.recorded") and not ledger.exists())
+        code, shown = run(["approve"], ["n"])
+        check("0.47 plain: on a terminal it shows the thirty seconds and asks `Approve? [y/N]`; a no records nothing",
+              code == 0 and "What you are deciding" in shown and "Approve? [y/N]" in shown and "Nothing was recorded" in shown
+              and not Study(study.d).last("lock.recorded"))
+        code, shown = run(["approve"], ["y"])
+        lock_e = Study(study.d).last("lock.recorded")
+        check("0.47 plain: a yes makes the lock on this machine, under the name git's settings give (user.email first), and says which it used",
+              code == 0 and lock_e is not None and lock_e["actor"] == person and lock_e["data"]["route"] == LOCAL
+              and "user.email" in shown and person in shown and ledger.is_file())
+        two = [_fresh(ws / "studies", n) for n in ("PLAIN-2", "PLAIN-3")]
+        for s in two:
+            cmd_test(s, A(what="known-answers", by="agent:analysis"))
+            cmd_test(s, A(what="working-data", by="agent:analysis"))
+            cmd_request_lock(s, A(by="agent:coordinating", factory=str(lf)))
+        code, shown = run(["approve"], ["2", "y"])
+        check("0.47 plain: when two requests wait it lists them by number, and the person picks one",
+              code == 0 and "1. PLAIN-2" in shown and "2. PLAIN-3" in shown
+              and Study(two[1].d).last("lock.recorded") and not Study(two[0].d).last("lock.recorded"))
+        (home / ".gitconfig").write_text("[user]\n\tname = Throwaway Placeholder\n")
+        code, shown = run(["approve"], ["y"])
+        check("0.47 plain: with no user.email it takes user.name, made into an id, and says so",
+              code == 0 and Study(two[0].d).last("lock.recorded")["actor"] == person and "user.name" in shown)
+        (home / ".gitconfig").write_text("")
+        cmd_request_lock(two[0], A(by="agent:coordinating", factory=str(lf)))
+        code, shown = run(["approve"], ["y"])
+        check("0.47 plain: with no name in git's settings it is refused, saying how to set it or to pass `--by`",
+              code == 2 and "git config" in shown and "--by" in shown)
+        (home / ".gitconfig").write_text("[user]\n\temail = throwaway-placeholder\n")
+        guard = fence.ledger_guard()
+        if guard["kernel"]:
+            cmd, why = fence.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)])
+            code, shown = _on_a_terminal(cmd, ws, env, ["y"])
+            check(f"0.47 plain: inside the agent's sandbox ({guard['backend']}) `sf.py approve` is refused before it asks anything",
+                  why is None and code == 2 and "agent's sandbox" in shown and "[y/N]" not in shown
+                  and Study(two[0].d).last("lock.recorded")["seq"] < Study(two[0].d).last("lock.requested")["seq"])
+        # the signature: the agent writes the request with no fingerprints, and the tool finds them itself
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "plain-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "plain-finding.md"), factory=str(lf)))
+        (tmp / "plain-ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "plain-ok.md")))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            asked = _refusal(cmd_request_signature, study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None,
+                                                             factory=str(lf)))
+        check("0.47 plain: in local mode the signature request needs no fingerprints typed: the tool finds the lock's and the "
+              "openings' itself, and names `uv run tools/sf.py sign`",
+              asked == "" and "uv run tools/sf.py sign" in said.getvalue() and "--anchor" not in said.getvalue())
+        code, shown = run(["sign"], ["y"])
+        sig = Study(study.d).last("signature.recorded")
+        check("0.47 plain: `sf.py sign` shows the thirty seconds, asks `Sign? [y/N]`, and a yes signs on this machine with no --anchor typed",
+              code == 0 and "Sign? [y/N]" in shown and sig is not None and sig["actor"] == person and sig["data"]["decision"] == "signed"
+              and check_log(study, factory=lf)["status"] == LOCAL_SIGNED)
+        # the void: an opening whose fetch failed, tried once more
+        down = _fresh(ws / "studies", "PLAIN-4")
+        cmd_test(down, A(what="known-answers", by="agent:analysis"))
+        cmd_test(down, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(down, A(by="agent:coordinating", factory=str(lf)))
+        cmd_lock(down, A(by=person, local=True, factory=str(lf)))
+        (down.d / "fetch-is-down").write_text("")
+        cmd_open_held_out(down, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (down.d / "fetch-is-down").unlink()
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            cmd_request_void(down, A(test="held-out", by="agent:coordinating", reason="the provider was down", factory=str(lf)))
+        check("0.47 plain: in local mode the void request names `uv run tools/sf.py retry-opening`, and speaks of no pull request",
+              "uv run tools/sf.py retry-opening" in said.getvalue() and "pull request" not in said.getvalue())
+        code, shown = run(["retry-opening"], ["y"])
+        check("0.47 plain: `sf.py retry-opening` asks on the terminal, and a yes voids the failed opening on this machine, so it may be tried once more",
+              code == 0 and "[y/N]" in shown and Study(down.d).last("opening.voided") is not None
+              and Study(down.d).last("opening.voided")["actor"] == person)
+        code, shown = run(["sign"], [])
+        check("0.47 plain: when nothing waits it says so plainly and records nothing", code == 0 and "Nothing waits" in shown)
+        gh = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(FACTORY)], cwd=str(ws), env=env,
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        check("0.47 plain: outside local mode `sf.py approve` is refused, and says the act there is a pull request a person approves",
+              gh.returncode == 2 and "pull request" in gh.stderr)
+    finally:
+        Study.default_route = saved
+
+
+ROUND_D = (_selftest_plain_acts,)
+
+
+def _selftest_local_words(tmp: Path, check) -> None:
+    """Definition 0.47.0: in local mode nothing a person reads speaks of pull requests, merges or tokens, and the log check does not
+    call a local act practice."""
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    person = "human:throwaway-placeholder"
+    saved = Study.default_route
+    Study.default_route = None
+    github = re.compile(r"pull request|merg|GH_TOKEN|token|protected branch", re.I)
+    try:
+        study = _fresh(ws / "studies", "WORDS-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["signature"]
+        lock_top_ = common.five_minutes((study.d / "lock-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the lock request a person reads first speaks of no pull request, merge or token in local mode",
+              not github.search(lock_top_) and "**Approve it**" in lock_top_)
+        cmd_lock(study, A(by=person, local=True, factory=str(lf)))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "w-finding.md"), factory=str(lf)))
+        (tmp / "w-ok.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "w-ok.md")))
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["signature"]
+        check("0.47 local words: before the signature, status in local mode says the request waits for the person's `sf.py sign`, not a pull request",
+              isinstance(waits, str) and "pull request" not in waits and "sf.py sign" in waits)
+        sig_top = common.five_minutes((study.d / "signature-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the signature request a person reads first speaks of no pull request, merge or token in local mode",
+              not github.search(sig_top))
+        rep = check_log(study, factory=lf)
+        lock_remarks = [r for r in rep["remarks"] if "lock.recorded" in r]
+        check("0.47 local words: the log check does not call a local lock practice; it says it was made on this machine",
+              not any("practice" in r for r in rep["remarks"]) and lock_remarks and "on this machine" in lock_remarks[0])
+    finally:
+        Study.default_route = saved
+
+
+ROUND_D += (_selftest_local_words,)
+
+
+def _selftest_data_outside(tmp: Path, check) -> None:
+    """Definition 0.47.0: a start that names working data inside the repository that holds the work is refused, as the validator would
+    refuse it at the close; the shipped examples, a fixtures folder and data outside the repository are not."""
+    repo = tmp / "repo"
+    (repo / "studies").mkdir(parents=True)
+    common.git("init", "-q", str(repo), policy="no-git-variables")
+    for rel in ("data/monthly.csv", "tests/fixtures/small.csv", "examples/record.csv"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("date,value\n2024-01-15,1\n")
+    (tmp / "outside.csv").write_text("date,value\n2024-01-15,1\n")
+    said = working_data_problem(repo / "studies", repo / "data" / "monthly.csv") or ""
+    check("0.47 data outside: working data inside the repository is refused at the start, saying where data belongs",
+          "inside the repository" in said and "outside the repository" in said)
+    check("0.47 data outside: a fixtures folder, the shipped examples and data outside the repository are not",
+          working_data_problem(repo / "studies", repo / "tests" / "fixtures" / "small.csv") is None
+          and working_data_problem(repo / "studies", repo / "examples" / "record.csv") is None
+          and working_data_problem(repo / "studies", tmp / "outside.csv") is None)
+
+
+ROUND_D += (_selftest_data_outside,)
+
+
+def _selftest_python_packages(tmp: Path, check) -> None:
+    """Definition 0.47.0: `{python}` is the tool's own Python, with the tool's packages only. A plan whose `{python}` command runs a
+    script that imports a package it lacks is refused by the plan check, which says to run it with `uv run` and name the package."""
+    plan = json.loads(json.dumps(PLAN))
+    study = _fresh(tmp, "py-1", plan=plan)
+    (study.d / "toy.py").write_text("import json, sys\nimport numpy as np\ntry:\n    import scipy\nexcept ImportError:\n    scipy = None\n"
+                                    + (study.d / "toy.py").read_text())
+    said = " ".join(check_plan(study.plan(), study))
+    check("0.47 packages: a `{python}` command whose script imports a package the tool's Python lacks is refused at the plan check, naming "
+          "it and saying to use `uv run` with the package in the script's `# /// script` block",
+          "numpy" in said and "uv run" in said and "# /// script" in said and "scipy" not in said)
+    (study.d / "toy.py").write_text((study.d / "toy.py").read_text().replace("import numpy as np\n", ""))
+    check("0.47 packages: a script that imports only what the tool's Python has (yaml, json) passes, and an import guarded for its absence is not counted",
+          not any("uv run" in q and "imports" in q for q in check_plan(study.plan(), study)))
+
+
+ROUND_D += (_selftest_python_packages,)
+
+
+def _selftest_request_local(tmp: Path, check) -> None:
+    """Definition 0.47.0: `--local` typed on a request gets a plain word, not a bare usage error."""
+    got = subprocess.run([sys.executable, "-B", str(TOOL), "request-lock", "--study", str(tmp / "s"), "--by", "agent:coordinating", "--model", "m",
+                          "--recommend", "merge", "--why", "w", "--local"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                         env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")})
+    check("0.47 request --local: `--local` on a request is refused with a plain word naming the person's short command",
+          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py approve" in got.stderr)
+
+
+ROUND_D += (_selftest_request_local,)

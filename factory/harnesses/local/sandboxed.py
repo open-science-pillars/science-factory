@@ -11,9 +11,11 @@
 It becomes COMMAND with the ledger's guard on (tools/fence.py, `ledger_command`: read and run anything, write anything but the
 ledger's folder, acts/ at the repository's top), so the session and everything it starts can read the ledger and never write
 it. The guard is the kernel's: Landlock on Linux, Seatbelt on macOS (sandbox-exec with a profile that denies writing the
-ledger's folder). The act commands (`sf.py lock --local` and the like) refuse unless they can write the ledger, so none of
+ledger's folder). The act commands (`sf.py approve`, `sign`, `retry-opening` and the long forms) refuse unless they can write the ledger, so none of
 them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts the command
-all the same: then the rendered Claude Code settings are the only guard, and every local standing says so.
+all the same: then the rendered Claude Code settings are the only guard, and every local standing says so. Before the guard
+goes on it makes the folders the agents write in (harness.yaml, `folders_made_at_start`): nothing new can be made at the
+repository's top inside the session.
 """
 import sys
 
@@ -33,6 +35,16 @@ import yaml  # noqa: E402
 HERE = Path(__file__).resolve().parent
 
 
+def working_folders() -> tuple:
+    """The folders at the repository's top that the agents write in, as harness.yaml names them. Inside the session nothing new can
+    be made at the top itself (the kernel's guard grants writing below it and never the top, which holds the ledger's folder), so
+    the launcher makes them first."""
+    return tuple(yaml.safe_load((HERE / "harness.yaml").read_text()).get("folders_made_at_start") or ())
+
+
+WORKING_FOLDERS = working_folders()
+
+
 def ledger_dir(repo: Path) -> Path:
     """The folder of the ledger, as this harness names it, from the repository's top."""
     spec = yaml.safe_load((HERE / "harness.yaml").read_text())
@@ -49,6 +61,12 @@ def main(argv: list) -> int:
         print("usage: sandboxed.py [--repo DIR] -- COMMAND [ARGS...]", file=sys.stderr)
         return 2
     fence = neighbour("fence")
+    made = [f for f in WORKING_FOLDERS if not (Path(repo) / f).exists()]
+    for f in made:
+        (Path(repo) / f).mkdir()
+    print("sandboxed: nothing new can be made at the repository's top inside the session; the agents write in "
+          + ", ".join(f"{f}/" for f in WORKING_FOLDERS) + " (the intake files, the request and the fit note, go in intake/)"
+          + (f"; made now: {', '.join(made)}" if made else ""), file=sys.stderr)
     command, why = fence.ledger_command(ledger_dir(repo), argv[1:])
     print("sandboxed: " + (f"NOT ENFORCED BY THE KERNEL: {why}" if why else fence.ledger_guard()["words"]) + f"; the ledger: {ledger_dir(repo)}",
           file=sys.stderr)
@@ -81,6 +99,19 @@ def selftest() -> int:
             pass
         results.append(("outside the sandbox the same ledger can be written", True))
         results.append(("the launcher refuses to start without a command", main(["--repo", str(repo)]) == 2))
+    with tempfile.TemporaryDirectory() as t:  # definition 0.47.0: the folders the agents write in are made before the guard goes on
+        repo = Path(t).resolve()
+        (repo / "acts").mkdir()
+        probe = ("import sys, os\nfor p in sys.argv[1:]:\n    try:\n        os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').close(); print(p.rsplit('/', 2)[-2], 'made')\n"
+                 "    except PermissionError:\n        print(p.rsplit('/', 2)[-2], 'denied')\n")
+        done = subprocess.run([sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "--repo", str(repo), "--", sys.executable, "-I", "-c", probe,
+                               str(repo / "intake" / "request.md"), str(repo / "intake" / "fit.yaml"), str(repo / "studies" / "x.txt")],
+                              capture_output=True, text=True)
+        made = [f for f in WORKING_FOLDERS if (repo / f).is_dir()]
+        results.append(("the launcher makes the folders the agents write in (" + ", ".join(WORKING_FOLDERS) + ") before the guard goes on, and "
+                        "says so, so the intake files can be written inside the session in intake/",
+                        made == list(WORKING_FOLDERS) and done.stdout.count("intake made") == 2 and "studies made" in done.stdout
+                        and "intake/" in done.stderr))
     for name, passed in results:
         print(("PASS  " if passed else "FAIL  ") + name)
     good = all(p for _n, p in results)

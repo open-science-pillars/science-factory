@@ -271,6 +271,7 @@ def selftest() -> int:
                                 env={k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN")})
         check("the command prints the JSON its docstring documents", cli.returncode == 0 and json.loads(cli.stdout)["schema"] == SCHEMA
               and set(json.loads(cli.stdout)) == {"schema", "asked_at", "standings", "workspaces", "repository", "groups", "tracking_issues", "counts", "says"})
+        _selftest_local_words(tmp, check)
     failed = [n for n, ok in results if not ok]
     for n, ok in results:
         print(("PASS  " if ok else "FAIL  ") + n)
@@ -315,3 +316,38 @@ def _exploration_to_review(tmp: Path, ws: Path, name: str = "X1"):
     explore.cmd_told_the_agent(x, A(by="agent:coordinating-x", about="end-reviews", told_by="Throwaway Placeholder",
                                     in_words="enough review rounds, I will weigh the hole", read_lead=sf.sha_file(x.d / "lead.json")))
     return x
+
+
+def _selftest_local_words(tmp: Path, check) -> None:
+    """Definition 0.47.0: in local mode the list speaks of this machine, never of pull requests or tokens, and names the person's one
+    short command for each act."""
+    A, person = sf.A, "human:throwaway-placeholder"
+    lf = sf.local_factory(tmp / "lf")
+    ws = tmp / "local-ws"
+    (ws / "studies").mkdir(parents=True)
+    saved = sf.Study.default_route
+    sf.Study.default_route = None
+    try:
+        s = sf._fresh(ws / "studies", "LOCAL-W")
+        sf.cmd_test(s, A(what="known-answers", by="agent:analysis"))
+        sf.cmd_test(s, A(what="working-data", by="agent:analysis"))
+        sf.cmd_request_lock(s, A(by="agent:coordinating", factory=str(lf)))
+        w = waiting([ws], lf)
+        got = [i for g in w["groups"] for i in g["items"] if i["what"] == "lock-request-not-merged"]
+        text = in_words(w)
+        check("0.47 local words: in local mode the lock that waits names `sf.py approve`, nothing to fill in",
+              len(got) == 1 and got[0]["next_step"]["command"].endswith("sf.py approve") and "YOUR-ID" not in got[0]["next_step"]["command"])
+        check("0.47 local words: in local mode the standings speak of this machine's ledger, with no token and no GitHub",
+              "token" not in w["standings"]["words"] and "GH_TOKEN" not in text and "GitHub" not in text and "ledger" in w["standings"]["words"])
+        sf.cmd_lock(s, A(by=person, local=True, factory=str(lf)))
+        (s.d / "fetch-is-down").write_text("")
+        sf.cmd_open_held_out(s, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (s.d / "fetch-is-down").unlink()
+        failed = [i for g in waiting([ws], lf)["groups"] for i in g["items"] if i["what"] == "opening-fetch-failed"]
+        sf.cmd_request_void(s, A(test="held-out", by="agent:coordinating", reason="the provider was down", factory=str(lf)))
+        void = [i for g in waiting([ws], lf)["groups"] for i in g["items"] if i["what"] == "void-request-not-merged"]
+        check("0.47 local words: a failed fetch and its void, in local mode, speak of no pull request, and the void names `sf.py retry-opening`",
+              len(failed) == 1 and "pull request" not in json.dumps(failed) and len(void) == 1 and "pull request" not in json.dumps(void)
+              and void[0]["next_step"].get("command", "").endswith("sf.py retry-opening"))
+    finally:
+        sf.Study.default_route = saved

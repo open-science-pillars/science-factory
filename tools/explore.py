@@ -632,6 +632,9 @@ def cmd_start(x: Exploration, a) -> None:
                           "working data is in, and nothing wider")
         if any(Path(p).resolve() == q or Path(p).resolve().is_relative_to(q) or q.is_relative_to(Path(p).resolve()) for p in paths):
             raise Refused(f"`--working-data {given}` is, holds or lies in a set-aside path: data that is set aside is not working data")
+        inside = sf.working_data_problem(x.d.parent, q)
+        if inside:
+            raise Refused(f"`--working-data {given}`: {inside}")
         places.append(os.path.relpath(q, x.d.resolve()))
     mine = bound_files([Path(os.path.normpath(x.d.resolve() / q)) for q in places]) if places else []
     for ln in record_lines(record):  # a release another exploration set aside is bound to the data, whatever the subject is called
@@ -870,6 +873,10 @@ def cmd_look(x: Exploration, a) -> None:
     if notebook and not (launcher == "uv run" and declares_marimo((x.d / script).read_text(errors="replace"))):
         raise Refused(f"`{script}` is a marimo notebook: it runs as a look with `uv run`, and its inline dependencies (the `# /// script` "
                       f"block) name marimo, such as \"{MARIMO}\", so that the interpreter the fence prepares has it")
+    if launcher == "{python}" and (x.d / script).is_file():
+        missing = sf.common.missing_under_tool_python(x.d / script)
+        if missing:
+            raise Refused("this look is not run: " + sf.common.tool_python_words(script, missing))
     at_script = argv.index(script, 1)
     problems, named, taken = [], [], {}
     for word in argv:
@@ -885,6 +892,8 @@ def cmd_look(x: Exploration, a) -> None:
     files = {script: x.d / script, **{c: f for _i, c, f in named}, **{w: x.d / w for w in also if (x.d / w).is_file()}}
     for tok, f in files.items():
         problems += file_problems(f, sa, tok)
+    not_a_date = [{"file": tok, "line": n} for tok, f in files.items() if f.suffix.lower() not in (".json", ".parquet")
+                  for n in not_a_date_lines(f.read_text(errors="replace"))]  # each line a look's own file marks as not data
     for tok, f in files.items():  # the data a look is given; its own script, a Python file, may be a shared one from elsewhere
         if not (tok == script and script.endswith(".py")):
             problems += [q for q in [place_problem(x, tok, f)] if q]
@@ -992,7 +1001,7 @@ def cmd_look(x: Exploration, a) -> None:
                              "exit_code": code, "output_sha": receipt["output"]["sha256"], "receipt_sha": sha,
                              "streams": "separate", "err_sha": receipt["standard_error"]["sha256"] if err.strip() else None,
                              "figures": figures, "comparisons_declared": declared,
-                             "wrote": wrote, "ran_in": how, "out_head": out[:1500]})
+                             "wrote": wrote, "ran_in": how, "out_head": out[:1500], **({"not_a_date": not_a_date} if not_a_date else {})})
     if crossing:
         x.add(a.by, "fence.breached", {"look": lid, "what": crossing})
     print(out, end="" if out.endswith("\n") or not out else "\n")

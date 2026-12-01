@@ -97,6 +97,13 @@ Commands, by stage. Each has one name.
                           that request (--record-merge), made on this
                           machine in local mode (--local), or typed for
                           practice (--local-practice)
+  Local mode, for the person (one short command each, in the repository,
+  in a terminal of their own; each finds the request that waits, takes
+  the name from git's settings, shows the thirty seconds and asks y/N)
+    approve               the lock
+    sign                  the signature, or the decision not to sign
+    retry-opening         the void of an opening whose fetch failed and
+                          read nothing, so it may be tried once more
   Review, sign and learn
     attach                the written finding joins the record; its first
                           line says so when the lock is not verified
@@ -668,6 +675,16 @@ def attached_finding(ev: list):
     return found[-1] if found else None
 
 
+def local_fingerprints(ev: list) -> list:
+    """In local mode, the log fingerprints a signature is checked against, found by the tool: the last lock's (which the ledger
+    keeps by sequence and hash, so a log rewritten before it no longer matches the ledger) and each finished opening's that stands.
+    The committed log guards the rest, as `check-log` says."""
+    voids = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "opening.voided"}
+    locks = [e for e in ev if e["kind"] == "lock.recorded"]
+    live = [e for e in ev if e["kind"] == "opening.finished" and (e["data"]["test"], e["data"].get("n")) not in voids]
+    return [f"{e['seq']}:{e['hash']}" for e in locks[-1:] + live]
+
+
 def cmd_signature(study: Study, a) -> None:
     """The steward's signature, in the study log. In a real study the signature is the merge of the pull request that
     carries the signature request; this records that it happened, or that the steward declined, on which finding (its
@@ -679,6 +696,8 @@ def cmd_signature(study: Study, a) -> None:
     if a.decision not in ("signed", "declined"):
         raise Refused("the decision is signed or declined")
     ev = study.events()
+    if local_declared(factory) and not getattr(a, "anchor", None):
+        a.anchor = local_fingerprints(ev)  # local mode: nobody types the fingerprints; the tool finds them (definition 0.47.0)
     if not standing_openings(ev):
         raise Refused("the steward decides after the held-out data has been opened; to stop a study before that, close it "
                       "with an early exit such as `close --outcome withdrawn --cite ...`")
@@ -696,7 +715,7 @@ def cmd_signature(study: Study, a) -> None:
                         protected_branch=(acts_declared(factory).get("signature") or {}).get("protected_branch"),
                         repository=(acts_declared(factory).get("signature") or {}).get("repository"))
         manifest.update(recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
-        body = signature_summary(study, plan, ev, rep, att, a.decision)
+        body = signature_summary(study, plan, ev, rep, att, a.decision, local_declared(factory))
         top = readable_top(signature_top(study, plan, ev, rep, att, a.decision, recommend, why, asked, local_declared(factory)), why)
         msha, ssha = write_request(study, "signature-request", top + body[2:], manifest, a.by)
         study.append(a.by, "signature.requested", {"manifest_sha": msha, "summary_sha": ssha, "decision": a.decision})
@@ -786,7 +805,7 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
     runs = [e for e in ev if e["kind"] in ("test.run", "rehearsal.run")]
     signs = decision == "signed"
     hv = opening_headline(study, plan, [e for e in ev if e["kind"] == "opening.finished"])
-    return common.layered_summary(local=local, 
+    return common.layered_summary(local=("signature" if signs else "decline") if local else False,
         title=f"Signature request: {plan['study']}",
         deciding=signature_deciding(plan, rep, hv, signs),
         alert=criteria_alert(ev), recommend=recommend, why=why,
@@ -804,18 +823,21 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
         depends_on=(f"The lock, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
                     + (f", `{att['data']['file']}`" if att else ", which is missing") + "."),
         record=([("The finding", f"../{att['data']['file']}")] if att else []) + [("The analysis plan", "../analysis-plan.yaml"),
-                ("What merging signs, by checksum", "manifest.json"), ("The study log", "../study-log.jsonl")])
+                ("What signing binds, by checksum" if local else "What merging signs, by checksum", "manifest.json"),
+                ("The study log", "../study-log.jsonl")])
 
 
-def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decision: str) -> list:
+def signature_summary(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, local: bool = False) -> list:
     """The evidence summary of a signature request, in plain words: the finding, the verdict of the review, the
     outcome the locked rules gave, and what merging the pull request would sign."""
     lock = [e for e in ev if e["kind"] == "lock.recorded"][-1]
     out = [f"# Signature request: {plan['study']}", "",
            f"This is a request for the steward's decision on a finding: **{decision}**. Nothing is signed by this file. The signature "
-           "is the steward's act: approving and merging the pull request that carries this folder, on the protected branch. The "
-           "checksums are in `manifest.json` beside this file, and the required check on the pull request says whether they still "
-           "match the files.", "",
+           "is the steward's act: " + ("`uv run tools/sf.py sign`, run on this machine in a terminal of their own, which checks that the "
+                                       "checksums in `manifest.json` beside this file still match the files." if local else
+                                       "approving and merging the pull request that carries this folder, on the protected branch. The "
+                                       "checksums are in `manifest.json` beside this file, and the required check on the pull request "
+                                       "says whether they still match the files."), "",
            "## The question", "", str(plan["question"]).strip(), "",
            "## What the opening showed", "", f"The log check says: {rep['status']}.", ""]
     out += [f"- {t}: " + (estimates_in_words((rep.get("estimates") or {}).get(t) or {}) + ", an estimate registered in advance, with no verdict"
@@ -1019,6 +1041,13 @@ def stage_checks(study: Study) -> tuple:
     return truth, why
 
 
+# In local mode the definition's words for the two acts' stages, which speak of pull requests, are said for this machine
+LOCAL_DOES = {"lock": "the scientist and the steward lock the plan and the code together on this machine: `sf.py request-lock` writes the "
+                      "request, and the person runs `uv run tools/sf.py approve` in a terminal of their own, which is the lock",
+              "signature": "the steward signs the finding, or records the decision not to, on this machine: `sf.py request-signature` writes "
+                           "the request, and the steward runs `uv run tools/sf.py sign` in a terminal of their own"}
+
+
 def stage_of(study: Study, factory: Path) -> dict:
     stamp = definition_stamp(Path(factory), study.last("lock.recorded"))
     stages = definition_of(Path(factory))["procedure"].get("stages")
@@ -1036,13 +1065,14 @@ def stage_of(study: Study, factory: Path) -> dict:
             done.append(st["id"])
         elif here is None:
             needs = [n for n in names if not truth[n]]
-            here = {"stage": st["id"], "who": st.get("done_by") or "people", "does": st.get("does"), "still_needs": needs}
+            here = {"stage": st["id"], "who": st.get("done_by") or "people", "does": LOCAL_DOES.get(st["id"]) if st["id"] in LOCAL_DOES
+                    and local_declared(factory) else st.get("does"), "still_needs": needs}
             if any(n in why for n in needs):
                 here["why"] = {n: why[n] for n in needs if n in why}
     if closed:
         here = {"stage": "closed", "outcome": closed["data"]["outcome"], "cite": closed["data"].get("cite")}
     live = live_acts(study, None, factory)
-    acts, one = acts_report(study, live), one_scientist(study, factory)
+    acts, one = acts_report(study, live, factory), one_scientist(study, factory)
     plain = [common.plain_standing(f"the {n}", acts[n].get("standing"), one, acts[n].get("approved_by") or ()) if isinstance(acts[n], dict)
              else f"the {n}: {acts[n]}" for n in ("lock", "signature")]
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
@@ -1052,7 +1082,7 @@ def stage_of(study: Study, factory: Path) -> dict:
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
-def acts_report(study: Study, live: dict | None = None) -> dict:
+def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
     """How this study's two acts by people stand, for `status`, the scorecard and anyone reading either. Of the five
     standings an act can have, a lock or a signature has one of four: `practice` (typed at a command line), `merge found,
     people not verified` (git here shows a merge; nothing shows people), `verified` (the platform, asked now, confirmed
@@ -1065,7 +1095,9 @@ def acts_report(study: Study, live: dict | None = None) -> dict:
         e = study.last(kind)
         if not e:
             asked = study.last(f"{name}.requested")
-            out[name] = "requested, not made: the request waits for a pull request to be approved and merged" if asked else "not made"
+            out[name] = (("requested, not made: the request waits for the person, who runs `uv run tools/sf.py "
+                          + ("approve" if name == "lock" else "sign") + "` in a terminal of their own" if local_declared(factory) else
+                          "requested, not made: the request waits for a pull request to be approved and merged") if asked else "not made")
         elif route_of(e) == PULL_REQUEST:
             m = e["data"]["merge"]
             now_ = live_for(live, e)
@@ -1242,6 +1274,9 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
                                    "people" + (f"; asked now, the platform's answer was `{now_['result']}`"
                                                + ("".join("; " + p for p in (now_.get("problems") or [])[:2])) if now_ else "")
                                    + (f" ({note})" if note else "" if tried else " (never verified: run `sf.py verify-acts`)"))
+            elif e["data"].get("route") == LOCAL:  # local mode: made on this machine; the ledger, read now, gives its standing
+                remarks.append(f"{e['kind']} at event {e['seq']} was made on this machine by {e['actor']} (local mode), standing "
+                               f"`{standing_of(ev, e, live_for(asked, e) or local_answer(study, e, factory))}`")
             elif e["kind"] != "opening.voided":
                 remarks.append(f"{e['kind']} at event {e['seq']} was typed at a command line by {e['actor']} (practice): this study "
                                "cannot close as a signed finding")
@@ -1612,25 +1647,39 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'contribution': 'who did each step, from the logs of the study and the exploration it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
     'opening-report': 'what came out of the last opening, in the layered shape, for the person',
+    'approve': "the lock, in local mode, made by the person in a terminal of their own in the repository; it finds the lock request that waits, shows its thirty seconds and asks `Approve? [y/N]`",
+    'sign': "the signature, in local mode, made by the person in a terminal of their own; it finds the signature request that waits, shows its thirty seconds and asks `Sign? [y/N]`",
+    'retry-opening': "the void of an opening whose fetch failed and read nothing, in local mode, made by the person; it finds the void request, shows its thirty seconds and asks, and the opening may then be tried once more",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, with a plain word where a person is likely to slip: `--local` given to a request (definition 0.47.0)."""
+
+    def error(self, message):
+        if "--local" in message and any(str(w).startswith("request-") for w in sys.argv[1:2]):
+            message += (". A request takes no `--local`: the definition says the mode. In local mode the person then makes the act with "
+                        "one short command, `uv run tools/sf.py approve`, `sign` or `retry-opening`")
+        super().error(message)
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Every command and every option, spelled out. No abbreviation is taken (`--b` is not `--by`): a check that
     reads a command before it runs must see the same options the tool will."""
-    ap = argparse.ArgumentParser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
+    ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
                          "held-out-change", "criteria-change", "review", "attach", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
-        ("For people (an agent may not): --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
-                                                                                                  "void-unread --local", "lock --local-practice",
-                                                                                                  "signature --local-practice", "void-unread --local-practice"]),
+        ("For people (an agent may not): in local mode one short command each, in your own terminal", ["approve", "sign", "retry-opening"]),
+        ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
+                                                                                                    "void-unread --local", "lock --local-practice",
+                                                                                                    "signature --local-practice", "void-unread --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "lock --record-merge", "signature --record-merge",
                                                                           "void-unread --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>", parser_class=_Parser)
 
     def add(name, fn, *args):
         p = sub.add_parser(name, allow_abbrev=False, description=DESCRIBE.get(name))
@@ -1716,6 +1765,12 @@ def build_parser() -> argparse.ArgumentParser:
     add("log-change", cmd_log_change, by, proc, (["--log"], {"required": True, "help": "the path of the change log"}),
         (["--problem"], {"required": True}), (["--change"], {"required": True}), (["--rationale"], {"required": True}),
         (["--predicted"], {"required": True}), (["--observed"], {"default": None}), (["--model"], {"default": None}))
+    for name in PLAIN_ACTS:  # local mode: the person's act, one short command run in the repository (definition 0.47.0)
+        p = sub.add_parser(name, allow_abbrev=False, description=DESCRIBE.get(name))
+        p.add_argument("--study", default=None, help="the study, when you want to name it; by default the tool finds the request that waits")
+        p.add_argument("--by", default=None, help="who acts, as human:<your id>; by default your name from git's settings (user.email, else user.name)")
+        p.add_argument("--factory", default=str(FACTORY), help="the factory's definition (default: factory/, this factory's own)")
+        p.set_defaults(fn=cmd_plain_act)
     sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
@@ -1727,6 +1782,9 @@ def main() -> int:
         refuse_inside_a_look()
         if a.cmd == "selftest":
             return selftest()
+        if a.cmd in PLAIN_ACTS:
+            a.fn(a)
+            return 0
         global LIVE
         LIVE = {}  # this command asks the platform about each act once, at the first point that needs it
         study = Study(a.study)

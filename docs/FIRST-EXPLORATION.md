@@ -54,10 +54,10 @@ uv run tools/explore.py start --exploration $X --id EXPLORATION-1 --by $ME \
   --working-data $W/data
 ```
 
-From here on the tool refuses a look that names 2025. Before the start the coordinator wrote `fit.yaml` (at the top of the clone) from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml`: a verdict (`good-fit`, `fit-with-a-person-steering`, `poor-fit`) and what the work needs from a person. It is advice, blocks nothing, and is recorded before the first look:
+From here on the tool refuses a look that names 2025. Before the start the coordinator wrote `intake/fit.yaml` (in local mode nothing new can be made at the top of the clone inside the agent's sandbox, so the intake files go in `intake/`, which the launcher makes) from `factory/agents/coordinating/skills/note-the-fit/fit-template.yaml`: a verdict (`good-fit`, `fit-with-a-person-steering`, `poor-fit`) and what the work needs from a person. It is advice, blocks nothing, and is recorded before the first look:
 
 ```
-uv run tools/explore.py fit --exploration $X --by $COORDINATOR --model "$M" --file fit.yaml
+uv run tools/explore.py fit --exploration $X --by $COORDINATOR --model "$M" --file intake/fit.yaml
 ```
 
 ## 4. Record what you read

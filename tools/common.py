@@ -322,6 +322,8 @@ def knowledge_bases(factory) -> list:
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LOCAL_RECOMMENDATIONS = {"merge": "make it in your terminal", "change": "ask for changes", "close": "leave it undone"}  # local mode
+# local mode, by act: what the person's one short command does (definition 0.47.0)
+LOCAL_ACT_WORDS = {"lock": "approve it", "signature": "sign it", "decline": "record that you decline", "void": "void it"}
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
 THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
@@ -374,7 +376,8 @@ def layered_summary(*, title: str, deciding: str, recommend: str, why: str, lead
     value, when and why. `model_knows`, when given, is the plan's one sentence on what the model may already know of the data and
     the question from its training, shown there too, above the thirty seconds."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
-    words = LOCAL_RECOMMENDATIONS if local else RECOMMENDATIONS  # local mode: the act is one command the person runs outside the agent's sandbox
+    words = RECOMMENDATIONS if not local else {**LOCAL_RECOMMENDATIONS, **({"merge": LOCAL_ACT_WORDS[local]} if local in LOCAL_ACT_WORDS else {})}
+    # local mode: the act is one command the person runs outside the agent's sandbox; `local` may name the act
     out = [f"# {title}", ""]
     out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the thirty seconds: a criterion changed after the tests ran
     out += [f"**What the model may already know.** {' '.join(str(model_knows).split())}", ""] if str(model_knows or "").strip() else []
@@ -592,3 +595,49 @@ def published_lines(v) -> list:
         return [("Searched, and nothing found that bears on it: " if k == "none_found" else "No search of published work was to hand: ")
                 + " ".join(str(words).split())]
     return [f"- {' '.join(str(c['cite']).split())}, <{str(c['link']).strip()}>: {' '.join(str(c['says']).split())}" for c in v]
+
+
+# ---------------------------------------------------------------- `{python}` and the packages a script imports
+GUARDS = ("ImportError", "ModuleNotFoundError", "Exception", "BaseException")
+
+
+def missing_under_tool_python(script) -> list:
+    """The top-level packages a script imports that the tools' own Python (`{python}`) does not have, sorted (definition 0.47.0):
+    an import is counted unless it is of the standard library, of a file or package beside the script, of something this Python
+    finds, or guarded by a `try` whose handler catches its absence. Read from the script's text; nothing of it is run."""
+    import ast
+    import importlib.util
+    try:
+        tree = ast.parse(Path(script).read_text(errors="replace"))
+    except (OSError, SyntaxError, ValueError):
+        return []
+    guarded = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try) and any(h.type is None or any(isinstance(n, ast.Name) and n.id in GUARDS for n in ast.walk(h.type))
+                                             for h in node.handlers):
+            guarded |= {id(n) for b in node.body for n in ast.walk(b) if isinstance(n, (ast.Import, ast.ImportFrom))}
+    names = set()
+    for node in ast.walk(tree):
+        if id(node) in guarded:
+            continue
+        if isinstance(node, ast.Import):
+            names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            names.add(node.module.split(".")[0])
+    here = Path(script).resolve().parent
+    out = []
+    for n in sorted(names):
+        if n in sys.stdlib_module_names or (here / f"{n}.py").exists() or (here / n).is_dir():
+            continue
+        with contextlib.suppress(ImportError, ValueError):
+            if importlib.util.find_spec(n) is not None:
+                continue
+        out.append(n)
+    return out
+
+
+def tool_python_words(script: str, missing: list) -> str:
+    """What a person reads when a `{python}` script imports what that Python lacks."""
+    return (f"its script `{script}` imports {', '.join(missing)}, which `{{python}}` does not have: `{{python}}` is the tools' own Python, "
+            "with only their packages. Run it with `uv run` instead, and name each package in the script's `# /// script` block "
+            "(dependencies = [...]); the tool then prepares a Python with them, from wheels only")

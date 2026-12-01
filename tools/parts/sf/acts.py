@@ -35,7 +35,8 @@ ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` wr
           "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "
           "To try the tools out, `sf.py {act} --local-practice --by human:<id> --evidence URL` "
           "records it from the command line; a study whose {act} was typed says so everywhere and never closes as a signed finding. "
-          "In local mode (`harness: local`), the person runs `sf.py {act} --local --by human:<id>` in a terminal of their own")
+          "In local mode (`harness: local`), the person runs one short command in a terminal of their own (`uv run tools/sf.py approve`, "
+          "`sign` or `retry-opening`), which asks them on that terminal")
 
 
 def acts_declared(factory: Path) -> dict:
@@ -62,13 +63,9 @@ def request_commands(study: "Study", act: str, protected_branch: str | None, fac
     """The exact commands for the agent's route of a request written in `study` (common.agent_route), with paths from the top
     of the repository, never paths of this machine. In local mode: the one command the person runs in a terminal of their own."""
     if act in ("lock", "signature", VOID_ACT) and local_declared(factory):
-        rel = study.d.name
-        cmd = {"lock": f"uv run tools/sf.py lock --study studies/{rel} --by human:<you> --local",
-               "signature": f"uv run tools/sf.py signature --study studies/{rel} --by human:<you> --decision <signed|declined> --local",
-               VOID_ACT: f"uv run tools/sf.py void-unread --study studies/{rel} --test <test> --by human:<you> --reason \"<what failed>\" --local"}[act]
-        return ["Local mode: tell the person the request is ready. They read it (the thirty seconds first) and, if it is theirs, run in a "
-                "terminal of their own, outside the agent's session (the agent's sandbox cannot write the ledger, so the command refuses there):",
-                f"  {cmd}"]
+        return ["Local mode: tell the person the request is ready. They run this in a terminal of their own, in the repository, outside "
+                "the agent's session; it shows them the thirty seconds and asks them there (the agent's sandbox cannot write the ledger, "
+                "so it refuses inside it):", f"  {PLAIN_COMMAND[act]}"]
     repo = repo_of(study)
     d = study.d.resolve()
     folder = d.relative_to(repo).as_posix() if repo is not None and d.is_relative_to(repo) else study.d.name
@@ -998,9 +995,12 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
     reviews = [e for e in ev if e["kind"] == "review.verdict"]
     out = [f"# Lock request: {plan['study']}", "",
            "This is a request to lock a study's plan and code together, so that its held-out data can be opened once. Nothing is "
-           "locked by this file. The lock is a person's act: approving and merging the pull request that carries this folder, on the "
-           "protected branch. Read what follows before you approve; the checksums are in `manifest.json` beside this file, and the "
-           "required check on the pull request says whether they still match the files.", "",
+           "locked by this file. The lock is a person's act: "
+           + ("`uv run tools/sf.py approve`, run on this machine in a terminal of their own, which checks that the checksums in "
+              "`manifest.json` beside this file still match the files. Read what follows before you approve." if local_declared(factory) else
+              "approving and merging the pull request that carries this folder, on the protected branch. Read what follows before you "
+              "approve; the checksums are in `manifest.json` beside this file, and the required check on the pull request says whether "
+              "they still match the files."), "",
            "## The question", "", str(plan["question"]).strip(), ""]
     if started and " ".join(str(started["data"].get("question")).split()) != " ".join(str(plan["question"]).split()):
         out += ["As the study was started, the question read: " + str(started["data"].get("question")), ""]
@@ -1129,7 +1129,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     what = (f"the release after {rel['cut_off']}" if rel else words_of(fresh["proposal"].get("kind_in_words"), 6).rstrip(".")
             if fresh else "a blind test case the tool makes" if is_system_trial(plan) else "the data the plan holds out")
     reviewed = came.get("review_of_the_lead") or ""
-    return common.layered_summary(local=local, 
+    return common.layered_summary(local="lock" if local else False,
         title=f"Lock request: {plan['study']}",
         deciding=(working_headline(study, plan) + f"Whether to lock {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
                   + ("Locked, its fresh data opens once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
@@ -1979,7 +1979,7 @@ def void_request_problems(study: Study, merged: dict | None = None) -> list:
 
 def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend: str, why: str, asked: list, ev: list, local: bool = False) -> list:
     fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == test and e["data"].get("n") == n][-1]
-    return common.layered_summary(local=local, 
+    return common.layered_summary(local="void" if local else False,
         title=f"Void request: {plan['study']}, opening {n} of {test}",
         deciding=(f"Whether to void opening {n} of {test} in {plan['study']}. Its fetch failed (exit {fin['data'].get('fetch_exit')}) and "
                   "wrote nothing, so no fresh data was read. Voided, it may be tried once more."),
@@ -1993,7 +1993,8 @@ def void_top(study: Study, plan: dict, test: str, n: int, reason: str, recommend
         tried=f"Opening {n} was started and finished; its fetch exited {fin['data'].get('fetch_exit')}; the reason given: {reason}",
         depends_on=("The study's files as the opening's record shows them: no held-out data, no receipt and nothing new or changed during "
                     "the fetch. A fetch that wrote outside the study is not seen."),
-        record=[("The study log", "../study-log.jsonl"), ("What merging binds, by checksum", "manifest.json"), ("The analysis plan", "../analysis-plan.yaml")])
+        record=[("The study log", "../study-log.jsonl"), ("What the void binds, by checksum" if local else "What merging binds, by checksum", "manifest.json"),
+                ("The analysis plan", "../analysis-plan.yaml")])
 
 
 def cmd_request_void(study: Study, a) -> None:
@@ -2011,15 +2012,17 @@ def cmd_request_void(study: Study, a) -> None:
     manifest.update(log_head={"seq": ev[-1]["seq"], "hash": ev[-1]["hash"]}, prepared={"by": a.by, "at": now()},
                     protected_branch=rules.get("protected_branch"), repository=rules.get("repository"),
                     recommendation={"recommend": recommend, "why": why}, asked=[{"question": q, "answer": x} for q, x in asked])
+    local = local_declared(getattr(a, "factory", None))
     details = ["This is a request to void an opening of held-out data. Nothing is voided by this file: the void is a person's act, "
-               "approving and merging the pull request that carries this folder on the protected branch.", "",
+               + ("made on this machine with `uv run tools/sf.py retry-opening`, in a terminal of their own." if local else
+                  "approving and merging the pull request that carries this folder on the protected branch."), "",
                "## What the tool checked", "", f"- opening {n} of {a.test} finished, and its fetch failed",
                "- no held-out data, receipt or declared output is in the study", "- no file in the study was new or changed during the fetch", "",
                "## The opening, as the log has it", "", "```", json.dumps(manifest["opening"], indent=1), "```"]
     msha, ssha = write_request(study, f"{VOID_ACT}-request", readable_top(void_top(study, plan, a.test, n, reason, recommend, why, asked, ev, local_declared(getattr(a, "factory", None))), why) + details, manifest, a.by)
     study.append(a.by, "void.requested", {"manifest_sha": msha, "summary_sha": ssha, "test": a.test, "n": n})
     print(f"void request written: {study.d.name}/void-request/EVIDENCE.md and manifest.json (manifest sha256 {msha[:16]}). Nothing is voided: "
-          "a person's approval and merge of the pull request that carries it is the void")
+          + ("the person reads it and makes the void on this machine" if local else "a person's approval and merge of the pull request that carries it is the void"))
     for line in request_commands(study, VOID_ACT, manifest.get("protected_branch"), getattr(a, "factory", None)):
         print(line)
 
@@ -2092,3 +2095,155 @@ def cmd_curation_list(study: Study, a) -> None:
                        "it never merges and never signs"}
     json_file(study.d / "curation-list.json", out)
     print(f"curation list: {out['open_notes']} open note(s) across {len(out['by_subject'])} subject(s)")
+
+
+# ---- local mode: one plain command per act ----------------------------------------
+# The person's act in local mode is one short command with nothing to look up (definition 0.47.0): run in the repository, it
+# finds the request that waits, takes the person's name from git's own settings, shows the thirty seconds of the request and
+# asks on the person's terminal. The guarantee stays the ledger, which the agent's sandbox cannot write; the question on a
+# terminal is the person's moment to read, and a shell with no terminal (an agent's) cannot answer it.
+PLAIN_ACTS = {"approve": "lock", "sign": "signature", "retry-opening": VOID_ACT}
+PLAIN_COMMAND = {act: f"uv run tools/sf.py {name}" for name, act in PLAIN_ACTS.items()}
+PLAIN_ASKED = {"lock": ("lock.requested", "lock.recorded"), "signature": ("signature.requested", "signature.recorded"),
+               VOID_ACT: ("void.requested", "opening.voided")}
+PLAIN_WHAT = {"lock": "the lock", "signature": "the signature", VOID_ACT: "the void of a failed opening"}
+NO_TERMINAL = ("this command asks you on your terminal, and there is none here (an agent's shell has none): run it yourself in a "
+               "terminal of your own, in the repository, outside the agent's session. Nothing was recorded")
+
+
+def repository_top(start: Path) -> Path:
+    """The top of the git work tree that holds `start`, or `start` itself outside one."""
+    got = git("-C", str(start), "rev-parse", "--show-toplevel")
+    return Path(got.stdout.strip()).resolve() if got and got.returncode == 0 and got.stdout.strip() else Path(start).resolve()
+
+
+def actor_from_git(top: Path) -> tuple:
+    """(human:<id>, which of git's settings gave it): user.email when it makes an id, else user.name made into one."""
+    import unicodedata
+
+    def setting(name: str) -> str:
+        got = git("-C", str(top), "config", "--get", name)
+        return got.stdout.strip() if got and got.returncode == 0 else ""
+    email, name = setting("user.email"), setting("user.name")
+    if email and ACTOR.fullmatch(f"human:{email}") and f"human:{email}".lower() not in PLACEHOLDER_ACTORS:
+        return f"human:{email}", "git's user.email"
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    slug = re.sub(r"[^a-z0-9_.-]+", "-", plain).strip("-.")
+    if slug and f"human:{slug}" not in PLACEHOLDER_ACTORS:
+        return f"human:{slug}", f"git's user.name, {name}"
+    raise Refused("git does not know who you are here. Set it once, in your terminal: `git config --global user.name \"Your Name\"` "
+                  "and `git config --global user.email you@example.org`; or say who acts with `--by human:<your-id>`. Nothing was recorded")
+
+
+def ask_the_person(question: str) -> str:
+    """What the person types on their terminal, after `question`; refused where there is no terminal."""
+    if not (sys.stdin and sys.stdin.isatty()):
+        raise Refused(NO_TERMINAL)
+    if os.name != "posix":
+        return input(question).strip()
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | getattr(os, "O_NOCTTY", 0))
+    except OSError:
+        raise Refused(NO_TERMINAL)
+    try:
+        os.write(fd, question.encode())
+        got = b""
+        while not got.endswith(b"\n"):
+            chunk = os.read(fd, 1)
+            if not chunk:
+                break
+            got += chunk
+        return got.decode(errors="replace").strip()
+    finally:
+        os.close(fd)
+
+
+def plain_waiting(top: Path, act: str) -> list:
+    """The studies under `top`/studies whose request for `act` waits on a person: written, with no act after it, not closed."""
+    asked_kind, made_kind = PLAIN_ASKED[act]
+    out = []
+    for log in sorted((top / "studies").glob("*/study-log.jsonl")) if (top / "studies").is_dir() else []:
+        try:
+            study = Study(log.parent)
+            ev = study.events()
+        except Refused:
+            continue
+        last = lambda kind: next((e for e in reversed(ev) if e["kind"] == kind), None)  # noqa: E731
+        asked, made = last(asked_kind), last(made_kind)
+        if asked and not last("study.closed") and not (made and made["seq"] > asked["seq"]):
+            out.append(study)
+    return out
+
+
+def ledger_writable(study, factory) -> None:
+    """Refused, before the person is asked anything, where the ledger cannot be written (inside the agent's sandbox). Nothing is
+    written to the ledger here."""
+    path = ledger_file(study, factory)
+    try:
+        path.parent.mkdir(exist_ok=True)
+        if path.exists():
+            open(path, "a", encoding="utf-8").close()
+        else:
+            fd, probe = tempfile.mkstemp(dir=path.parent, prefix=".can-write-")
+            os.close(fd)
+            os.unlink(probe)
+    except OSError as err:
+        raise Refused(f"the acts ledger cannot be written here ({path}: {err.strerror}): this command is running inside the agent's "
+                      "sandbox, which may read the ledger and never write it. Run it in a terminal of your own, outside the agent's "
+                      "session. Nothing was recorded")
+
+
+def cmd_plain_act(a) -> None:
+    """`sf.py approve`, `sign` or `retry-opening`: the person's act in local mode, one short command run in the repository."""
+    act = PLAIN_ACTS[a.cmd]
+    factory = Path(getattr(a, "factory", None) or FACTORY)
+    if not local_declared(factory):
+        raise Refused(f"`sf.py {a.cmd}` is the person's command in local mode, and this factory is not in local mode: here {PLAIN_WHAT[act]} "
+                      "is a pull request a person approves and merges on the platform (docs/FOR-SCIENTISTS.md). Nothing was recorded")
+    top = repository_top(Path.cwd())
+    waiting_ = [Study(a.study)] if getattr(a, "study", None) else plain_waiting(top, act)
+    if getattr(a, "study", None) and waiting_[0].d not in [s.d for s in plain_waiting(waiting_[0].d.parent.parent, act)]:
+        raise Refused(f"{waiting_[0].d.name} has no request for {PLAIN_WHAT[act]} waiting. Nothing was recorded")
+    if not waiting_:
+        print(f"Nothing waits for {PLAIN_WHAT[act]} here: no study under {top / 'studies'} has a request for it that is not yet made. "
+              "The agent writes the request first. Nothing was recorded")
+        return
+    ledger_writable(waiting_[0], factory)
+    if not (sys.stdin and sys.stdin.isatty()):
+        raise Refused(NO_TERMINAL)
+    study = waiting_[0]
+    if len(waiting_) > 1:
+        print(f"{len(waiting_)} requests wait for {PLAIN_WHAT[act]}:")
+        for i, s in enumerate(waiting_, 1):
+            text = (s.d / f"{act}-request" / "EVIDENCE.md").read_text(errors="replace") if (s.d / f"{act}-request" / "EVIDENCE.md").is_file() else ""
+            print(f"  {i}. {s.d.name}: {(text.splitlines() or ['(no request text)'])[0].lstrip('# ').strip()}")
+        pick = ask_the_person(f"Which one? Type its number (1 to {len(waiting_)}), or nothing to stop: ")
+        if not pick.isdigit() or not 1 <= int(pick) <= len(waiting_):
+            print("Nothing was recorded")
+            return
+        study = waiting_[int(pick) - 1]
+    folder = study.d / f"{act}-request"
+    problems = void_request_problems(study) if act == VOID_ACT else request_problems(study, act, factory)
+    if problems:
+        raise Refused(f"the request in {study.d.name} no longer matches the files ({'; '.join(problems[:3])}): the agent writes it again. "
+                      "Nothing was recorded")
+    asked = json.loads((folder / "manifest.json").read_text())
+    by, source = (a.by, "--by") if getattr(a, "by", None) else actor_from_git(top)
+    if not str(by).startswith("human:"):
+        raise Refused(f"{PLAIN_WHAT[act]} is a person's act, under human:<your id>; {by} is not. Nothing was recorded")
+    Study.check_actor(by)
+    print(common.thirty_seconds((folder / "EVIDENCE.md").read_text()))
+    print("")
+    print(f"The whole request, with its figures: {folder.relative_to(top) if folder.is_relative_to(top) else folder}/EVIDENCE.md")
+    print(f"You act as {by} (from {source}).")
+    decision = asked.get("decision")
+    question = {"lock": "Approve? [y/N] ", VOID_ACT: "Void the failed opening, so it may be tried once more? [y/N] ",
+                "signature": "Sign? [y/N] " if decision == "signed" else "Record that you decline to sign? [y/N] "}[act]
+    if ask_the_person(question).lower() not in ("y", "yes"):
+        print("Nothing was recorded")
+        return
+    plain = argparse.Namespace(by=by, local=True, local_practice=False, factory=str(factory), evidence=None, record_merge=None,
+                               platform_record=None, model=None, cost=None, anchor=None, comment=None, decision=decision,
+                               test=asked.get("test"), reason=asked.get("reason"))
+    study.model = None
+    {"lock": cmd_lock, "signature": cmd_signature, VOID_ACT: cmd_void_unread}[act](study, plain)

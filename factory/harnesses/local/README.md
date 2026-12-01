@@ -11,19 +11,21 @@ For a scientist who works alone, on one machine (Linux or a Mac), with no platfo
 
 ## An act
 
-The agent writes the request (`sf.py request-lock`, `request-signature`, `request-void`) and tells you. You read it (the thirty seconds first) and, if it is yours, run one command in your own terminal, not in the agent's session:
+The agent writes the request (`sf.py request-lock`, `request-signature`, `request-void`) and tells you. If it is yours, run one short command in your own terminal, in the repository, not in the agent's session:
 
 ```
-uv run tools/sf.py lock --study studies/<study> --by human:<you> --local
-uv run tools/sf.py signature --study studies/<study> --by human:<you> --decision signed --local
-uv run tools/sf.py void-unread --study studies/<study> --test held-out --by human:<you> --reason "..." --local
+uv run tools/sf.py approve          # the lock
+uv run tools/sf.py sign             # the signature, or the decision not to sign that the request asks for
+uv run tools/sf.py retry-opening    # the void of an opening whose fetch failed and read nothing
 ```
 
-Each prints the act's checksum. Then commit the study and `acts/` (the agent may): the opening refuses a lock that is not in a commit. The standing is `confirmed on this machine`: it opens fresh data and signs a local finding, labelled local everywhere, and claims nothing about anyone else having verified it.
+Each finds the request that waits (several are listed by number, and you pick one), shows its thirty seconds, says the name it records you under (git's `user.email`, else `user.name`; `--by human:<id>` to say another) and asks `[y/N]` on your terminal; only a yes records the act. It refuses with no terminal (an agent's shell has none) and inside the agent's sandbox, before it asks anything. The signature's log fingerprints are found by the tool. The long forms (`sf.py lock --study ... --by human:<id> --local` and the like) still work, for scripts. Each prints the act's checksum. Then commit the study and `acts/` (the agent may): the opening refuses a lock that is not in a commit. The standing is `confirmed on this machine`: it opens fresh data and signs a local finding, labelled local everywhere, and claims nothing about anyone else having verified it.
 
 **Anchoring, if you want it.** A local history can be rewritten. Push the repository to any remote, or post the printed checksum somewhere that keeps dates, and the time of the lock is shown by something you do not control.
 
 **Moving to GitHub later.** Push the repository to a host and switch the definition's platform to `github`: local acts keep their standing, and new acts follow the host's route.
+
+**Where the agents write.** Inside the session nothing new can be made at the repository's top: the kernel's guard grants writing below the top, never the top itself, which holds `acts/`. The launcher therefore makes `intake/`, `explorations/`, `studies/`, `record/` and `knowledge-queue/` before it starts the session (`folders_made_at_start` in harness.yaml), and the intake files, the request in the scientist's words and the fit note, go in `intake/`. Working data stays outside the repository; `explore.py start` and `sf.py start` refuse a data file inside it.
 
 ## Backends
 
