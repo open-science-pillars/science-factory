@@ -103,18 +103,18 @@ data:
     #   that nothing records who chose the held-out data or why.
 
 tests:
-  # The two tests that run before the registration, as often as you like. Each needs `command` and `output-record`.
+  # The two tests that run before the registration, as often as you like. Each needs `command` and `output_record`.
   simulation-study:                  # synthetic data with the truth put in; its output record carries the criteria (see rules)
     command: ["uv", "run", "{study}/trend_cases.py", "--plan", "{study}/analysis-plan.yaml",
               "--seed", "{seed}", "--out", "{study}/output-records/simulation-study.json"]
-    output-record: output-records/simulation-study.json   # records the seed it was given as `seed`. Its Python files draw randomness only
+    output_record: output-records/simulation-study.json   # records the seed it was given as `seed`. Its Python files draw randomness only
                                   #   from a generator made from that seed; the plan check refuses a draw from the operating
                                   #   system's entropy, a generator with no seed, or an unseeded shared generator, unless the
                                   #   line says `# unseeded on purpose: <why>` (it changes no rate), which the registration lists
   working-data:                   # the same method on data already seen
     command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/working/gauge_1990_2004.json",
               "--out", "{study}/output-records/working-data.json"]
-    output-record: output-records/working-data.json   # this output record must carry every field a rule reads, as a number
+    output_record: output-records/working-data.json   # this output record must carry every field a rule reads, as a number
     # writes: [working/generated.json]   optional, on any test and any dry run: other files inside the study
     # figures:                           optional, on any test and any dry run: pictures the step draws, which the registration
     #   - {file: figures/coverage.svg, shows: "how often each rule was right, case by case"}   (or the sign-off, for
@@ -127,7 +127,7 @@ tests:
             "--out", "{study}/data/altimetry.json"]     # required: only the access gate runs this
     command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/data/altimetry.json",
               "--out", "{study}/output-records/held-out.json"]
-    output-record: output-records/held-out.json   # this output record must hold data.sha256, the checksum of the fetched file, every
+    output_record: output-records/held-out.json   # this output record must hold data.sha256, the checksum of the fetched file, every
                                       #   field a rule reads, and `refused: "why"` when the method declines to estimate
     # passes_environment: [EARTHDATA_TOKEN]   optional, on any test and any dry run: environment variables
     #   this step's commands are given beside the short list. Names only. The step is refused, before
@@ -137,7 +137,7 @@ tests:
   # independent-site:             optional: a second test on held-out data, written like `held-out`, with its own
   #   fetch, command and output record, and its own `data`, `pair` and `window`
 
-dry-runs:                       # optional: things the unblinding depends on, run once on working data
+dry_runs:                       # optional: things the unblinding depends on, run once on working data
   - id: unblinding-path              #   required for each: `id` and `steps` (a list of commands)
     why: "the fetch and the analysis have run end to end before the one unblinding is already analysed"   # for people
     steps:
@@ -145,7 +145,7 @@ dry-runs:                       # optional: things the unblinding depends on, ru
          "--out", "{study}/dry-run/gauge_again.json"]
       - ["uv", "run", "{study}/trend.py", "--inputs", "{study}/dry-run/gauge_again.json",
          "--out", "{study}/output-records/dry-run-unblinding-path.json"]
-    output-record: output-records/dry-run-unblinding-path.json   # optional; when given it must carry every field a rule reads
+    output_record: output-records/dry-run-unblinding-path.json   # optional; when given it must carry every field a rule reads
     writes: [dry-run/gauge_again.json]            # what the dry run's own steps write, besides the output record
     # needs: ["{lab}/findings/dry-run-finding.md"]   optional: files that must exist for this dry run to
     #   pass. The tool looks for them before any step runs (it runs no `test -f`), and the registration binds them.

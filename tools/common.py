@@ -138,7 +138,14 @@ def acts_declared(spec) -> dict:
     if not isinstance(acts, dict):
         return {}
     shared = _platform(spec, PLATFORM_FOR_ACTS)
-    return {name: ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a) for name, a in acts.items()}
+    return {ACT_OF_STAGE.get(name, name): ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a)
+            for name, a in acts.items()}
+
+
+# The stage people do, by its name in factory.yaml (a verb, as every stage is), and the act it makes, by the record's name:
+# the stage `register` makes the registration (`registration.recorded`, `registration-request/`); `sign-off` is both (0.51.0)
+ACT_OF_STAGE = {"register": "registration", "sign-off": "sign-off"}
+STAGE_OF_ACT = {act: stage for stage, act in ACT_OF_STAGE.items()}
 
 
 def _steer(block) -> dict:
@@ -327,7 +334,7 @@ SCIENCE_WORDS = {
     "preliminary-result": "preliminary result",
     "decision": "is it worth testing?",
     "simulation study": "simulation study",
-    "output-record": "output record",
+    "output_record": "output record",
     "responsible-scientist": "the scientist who signs off",
     "sign-off": "sign-off",
     "dry-run": "dry run",
@@ -549,19 +556,19 @@ def audience(root, spec) -> str:
         import yaml  # where it is read, as the file's head says
         with contextlib.suppress(OSError, ValueError, yaml.YAMLError, AttributeError, TypeError):
             h = yaml.safe_load(hub.read_text(encoding="utf-8")) or {}
-            people = {str(p).casefold() for p in h.get("responsible-scientists") or []}
+            people = {str(p).casefold() for p in h.get("responsible_scientists") or []}
             people |= {str(p).casefold() for m in h.get("members") or [] if isinstance(m, dict) for p in m.get("people") or []}
     return "one-scientist" if len(people) == 1 else "group"
 
 
 def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -> str:
-    """An act's standing in the scientist's words. For one scientist a verified act is "approved by you" and a steer "you told the
+    """An act's standing in the scientist's words. For one scientist an act approved and checked is "approved by you" and a steer "you told the
     agent", with no standing named; what does not check out (a merge GitHub has not confirmed, a practice act) is said in full for
     everyone. For a group, every standing is said in the tool's words."""
     if standing is None:
         return f"{what}: not made yet"
-    if standing == "verified":
-        return f"{what}: approved by you" if one else f"{what}: verified, approved by " + (", ".join(approved_by) or "the accounts GitHub names")
+    if standing == "approved and checked":
+        return f"{what}: approved by you" if one else f"{what}: approved and checked (approved by " + (", ".join(approved_by) or "the accounts GitHub names") + ")"
     if str(standing).startswith("approved on this machine"):
         rest = str(standing)[len("approved on this machine"):].lstrip("; ")
         return (f"{what}: approved by you, on this machine (local)" if one else f"{what}: approved on this machine (local)") + (f"; {rest}" if rest else "")
@@ -677,7 +684,7 @@ PAPER_WORDS = (
     (r"known[- ]answer(?: tests?)?", "simulations with the true value known"),
     (r"registration(?:ed|s)?", "preregistered"),
     (r"sign(?:ed)?[- ]off|sign-offs?|signing off", "nothing: approval is not a paper's word"),
-    (r"responsible-scientists?", "nothing"),
+    (r"responsible_scientists?", "nothing"),
     (r"preliminary results?", "an exploratory analysis"),
     (r"held-out data", "new data, out-of-sample data"),
     (r"working (?:data|release)", "the earlier release, the data the method was developed on"),

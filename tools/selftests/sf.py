@@ -66,13 +66,13 @@ PLAN = {
     "data": {"working": "toy", "held_out": {"window": {"start": "2031-01-01", "end": "2031-12-31"},
                                             "withheld_values": ["value"], "path": "data/held-out.json"}},
     "tests": {"simulation-study": {"command": ["{python}", "{study}/toy.py", "simulation-study", "{study}/output-records/simulation-study.json"],
-                                "output-record": "output-records/simulation-study.json"},
+                                "output_record": "output-records/simulation-study.json"},
               "working-data": {"command": ["{python}", "{study}/toy.py", "working-data", "{study}/output-records/working-data.json"],
-                               "output-record": "output-records/working-data.json"},
+                               "output_record": "output-records/working-data.json"},
               "held-out": {"fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
                            "command": ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/held-out.json",
                                        "{study}/data/held-out.json"],
-                           "output-record": "output-records/held-out.json"}},
+                           "output_record": "output-records/held-out.json"}},
     "rules": [{"id": "r", "role": "primary",
                "supported_if": [{"field": "gain.ci_low", "op": ">=", "value": 0.9}, {"field": "gain.ci_high", "op": "<=", "value": 1.1}],
                "refuted_if": [[{"field": "gain.ci_high", "op": "<", "value": 0.9}], [{"field": "gain.ci_low", "op": ">", "value": 1.1}]],
@@ -196,7 +196,7 @@ def local_factory(tmp: Path) -> Path:
     plat = text.index("\n  platform:\n")
     end = text.index("\n  acts_by_people:\n")
     text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
-    text = text.replace("route: pull-request", "route: local").replace("unblinding_needs: verified", "unblinding_needs: approved-on-this-machine")
+    text = text.replace("route: pull-request", "route: local").replace("unblinding_needs: approved-and-checked", "unblinding_needs: approved-on-this-machine")
     text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
     (lf / "factory.yaml").write_text(text)
     spec = yaml.safe_load(text)
@@ -495,7 +495,7 @@ def _selftest_figures(tmp: Path, check) -> None:
     try:
         (aud / ".github").mkdir()
         owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud, {}))[1]  # noqa: E731
-        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"responsible-scientists": people[:1], "members": [{"people": people}]})),  # noqa: E731
+        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"responsible_scientists": people[:1], "members": [{"people": people}]})),  # noqa: E731
                                      common.audience(aud, {}))[1]
         one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-responsible-scientist\n"),
                     owners("* @example-org/scientists\n"), common.audience(aud, {"home": {"audience": "group"}})]
@@ -508,12 +508,12 @@ def _selftest_figures(tmp: Path, check) -> None:
           one_said == ["one-scientist", "group", "group", "group", "one-scientist", "group", "one-scientist"])
     check("quiet standings: for one scientist a verified act is \"approved by you\" and a steer \"you told the agent\", naming no standing; "
           "what does not check out, and every standing for a group, is said in full",
-          common.plain_standing("the registration", VERIFIED, True) == "the registration: approved by you"
+          common.plain_standing("the registration", APPROVED_CHECKED, True) == "the registration: approved by you"
           and common.plain_standing("the decision", "told the agent", True) == "the decision: you told the agent"
-          and "standing" not in common.plain_standing("the registration", VERIFIED, True) + common.plain_standing("the decision", "told the agent", True)
+          and "standing" not in common.plain_standing("the registration", APPROVED_CHECKED, True) + common.plain_standing("the decision", "told the agent", True)
           and MERGE_FOUND in common.plain_standing("the registration", MERGE_FOUND, True) and "does not check out" in common.plain_standing("the registration", MERGE_FOUND, True)
           and "practice" in common.plain_standing("the registration", PRACTICE, True)
-          and common.plain_standing("the registration", VERIFIED, False, ["octo-responsible-scientist"]) == "the registration: verified, approved by octo-responsible-scientist"
+          and common.plain_standing("the registration", APPROVED_CHECKED, False, ["octo-responsible-scientist"]) == "the registration: approved and checked (approved by octo-responsible-scientist)"
           and "told the agent" in common.plain_standing("the decision", "told the agent", False)
           and common.approved_phrase(True) == "approved by you" and "GitHub confirms" in common.approved_phrase(False))
     check("the registration request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
@@ -1894,10 +1894,10 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             check("a registration that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
                   "confirms when the unblinding asks it, opens the held-out data",
                   study.last("unblinding.finished") is not None and study.last("unblinding.started")["data"]["registration_route"] == PULL_REQUEST
-                  and study.last("unblinding.started")["data"]["registration_standing"] == VERIFIED and check_log(study)["status"] != INVALID)
+                  and study.last("unblinding.started")["data"]["registration_standing"] == APPROVED_CHECKED and check_log(study)["status"] != INVALID)
             check("a verified act says who approved by the platform's answer, when it was asked, of which repository and at which address, and "
                   "that a stand-in answered when one did; the token's name is kept and its value never",
-                  shown["standing"] == VERIFIED and shown["approved_by"] == ["example-scientist"] and shown["author"] == "example-author"
+                  shown["standing"] == APPROVED_CHECKED and shown["approved_by"] == ["example-scientist"] and shown["author"] == "example-author"
                   and "names_handed_to_the_tool" not in shown and shown["verified"]["repository"] == "example-org/example-studies"
                   and shown["verified"]["platform_asked"] == "https://api.github.com" and "BY A STAND-IN FOR THE PLATFORM" in shown["verified"]
                   and asked["data"]["asked"][0] == {"endpoint": "https://api.github.com/repos/example-org/example-studies", "status": 200}
@@ -1934,7 +1934,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             began = r3.last("unblinding.started")["data"]
             check("a register the platform confirms at the unblinding opens the data; with the platform gone afterwards the registration stands as merge "
                   "found again, since nothing in the log moves it further",
-                  r3.last("unblinding.finished") is not None and began["registration_standing"] == VERIFIED
+                  r3.last("unblinding.finished") is not None and began["registration_standing"] == APPROVED_CHECKED
                   and standing_of(r3.events(), r3.last("registration.recorded")) == MERGE_FOUND)
             (tmp / "r3-bare.md").write_text("SUPPORTED, from the output records\n")
             (tmp / "r3-buried.md").write_text("SUPPORTED, from the output records\n\n" + UNVERIFIED_WORDS + "\n")
@@ -2040,7 +2040,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             rep3 = check_log(r3, posted3)
             check("`verify-acts` asks the platform about each act and records each answer: with the registration confirmed and the sign-off approved "
                   "by a bot only, the registration is verified, the sign-off is not, and the study is still awaiting verification",
-                  "the sign-off (refuted)" in half and "is not a person's" in half and rep3["acts"] == {"registration": VERIFIED, "sign-off": MERGE_FOUND}
+                  "the sign-off (refuted)" in half and "is not a person's" in half and rep3["acts"] == {"registration": APPROVED_CHECKED, "sign-off": MERGE_FOUND}
                   and rep3["status"] == AWAITING and stage_of(r3, FACTORY)["awaiting_verification"] == ["sign-off"])
             before = len(r3.events())
             PLATFORM_CALL = _dead_platform
@@ -2060,8 +2060,8 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             rep3, shown = check_log(r3, posted3), stage_of(r3, FACTORY)["acts"]
             check("with both acts verified the study is signed: the status says so, the first line of the finding says so, and each act names "
                   "the accounts the platform said approved it",
-                  rep3["status"] == SIGNED and rep3["acts"] == {"registration": VERIFIED, "sign-off": VERIFIED}
-                  and rep3["finding_first_line"].startswith("SIGNED (registration: verified; sign-off: verified)")
+                  rep3["status"] == SIGNED and rep3["acts"] == {"registration": APPROVED_CHECKED, "sign-off": APPROVED_CHECKED}
+                  and rep3["finding_first_line"].startswith("SIGNED (registration: approved and checked; sign-off: approved and checked)")
                   and shown["sign-off"]["approved_by"] == ["example-scientist"] and shown["sign-off"]["pull_request"].endswith("/pull/8")
                   and r3.last("act.verification")["actor"] == "platform:github" and stage_of(r3, FACTORY)["awaiting_verification"] == [])
             cmd_curation_list(r3, A())
@@ -2073,7 +2073,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             attached.write_text(kept_words)
             check("the curation list, which is what drafted knowledge is made from, carries the standings of the study's acts; and the first "
                   "line the tool puts on a finding never says signed of a study the log check does not call signed",
-                  listed["acts"] == {"registration": VERIFIED, "sign-off": VERIFIED} and "SIGNED (registration: verified; sign-off: verified)" in listed["what_a_draft_says_of_this_study"]
+                  listed["acts"] == {"registration": APPROVED_CHECKED, "sign-off": APPROVED_CHECKED} and "SIGNED (registration: approved and checked; sign-off: approved and checked)" in listed["what_a_draft_says_of_this_study"]
                   and spoiled["status"] == INVALID and spoiled["finding_first_line"].startswith("NOT SIGNED: both acts are verified"))
             cmd_close(r3, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted3))
             cmd_verify_acts(r3, A(by="agent:coordinating", factory=str(FACTORY)))
@@ -2420,7 +2420,7 @@ def selftest() -> int:
             "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/independent-site.json"], "data": "data/independent-site.json",
             "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/output-records/independent-site.json",
                         "{study}/data/independent-site.json"],
-            "output-record": "output-records/independent-site.json"}
+            "output_record": "output-records/independent-site.json"}
         study = _fresh(tmp, "a13", plan=two)
         _to_registration(study)
         open_and_review(study)
@@ -2475,11 +2475,11 @@ def selftest() -> int:
                   and not any(e["kind"].startswith("unblinding.") for e in study.events()))
 
         reh = copy.deepcopy(PLAN)
-        reh["dry-runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
+        reh["dry_runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
                               "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/data/dry-run.json"],
                                         ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/dry-run.json",
                                          "{study}/data/dry-run.json"]],
-                              "output-record": "output-records/dry-run.json", "writes": ["data/dry-run.json"]}]
+                              "output_record": "output-records/dry-run.json", "writes": ["data/dry-run.json"]}]
         study = _fresh(tmp, "a18", plan=reh)
         tests(study)
         check("the registration is refused while a planned dry run has not passed", _refuses(cmd_registration, study, registration()))
@@ -2555,7 +2555,7 @@ def selftest() -> int:
             study = _fresh(tmp, "bad" + str(len(results)), plan=bad)
             check(f"{why} fails the plan check", _refuses(cmd_check_plan, study, A()))
         esc = copy.deepcopy(PLAN)
-        esc["tests"]["held-out"]["output-record"] = "../outside.json"
+        esc["tests"]["held-out"]["output_record"] = "../outside.json"
         study = _fresh(tmp, "a14", plan=esc)
         check("an output record path that leaves the study fails the plan check", _refuses(cmd_check_plan, study, A()))
         study = _fresh(tmp, "a15")
@@ -2633,7 +2633,7 @@ def selftest() -> int:
         check("a fetch and a dry run step are held to the same rule as a test command",
               refused_command("v1-fetch", ["bash", "-c", "python3 toy.py fetch data/held-out.json", "{study}/data/held-out.json"],
                               "`tests.held-out.fetch`", named, key="fetch")
-              and refused_command("v1-step", ["sh", "-c", "true"], "`dry-runs[x].steps[0]`", named, key="steps")
+              and refused_command("v1-step", ["sh", "-c", "true"], "`dry_runs[x].steps[0]`", named, key="steps")
               and refused_command("v1-known", ["make", "simulation-study"], "`tests.simulation-study.command`", named, test="simulation-study"))
         check("a command whose script is not a file fails the plan check, with the path the tool looked for",
               refused_command("v1-absent", ["{python}", "{study}/absent.py", "held-out", *outs],
@@ -3047,7 +3047,7 @@ def selftest() -> int:
             p["tests"]["independent-site"] = {
                 "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
                 "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/output-records/independent-site.json", "{study}/data/held-out.json"],
-                "output-record": "output-records/independent-site.json", "pair": "another site"}
+                "output_record": "output-records/independent-site.json", "pair": "another site"}
         check("two tests on held-out data that would write the same data file fail the plan check",
               any("would write the same data file" in x for x in plan_problems("n-same-data", same_data)))
         check("an allowance of more than one unblinding fails the plan check",
@@ -3077,7 +3077,7 @@ def selftest() -> int:
                    ("data.held_out.Pair", lambda p: p["data"]["held_out"].update(Pair="x")),
                    ("tests.held-out.feth", lambda p: p["tests"]["held-out"].update(feth=["x"])),
                    ("rules[r].primary", lambda p: p["rules"][0].update(primary=True)),
-                   ("dry-runs[x].recipt", lambda p: p.update(dry_runs=[{"id": "x", "steps": [["true"]], "recipt": "r.json"}])))
+                   ("dry_runs[x].recipt", lambda p: p.update(dry_runs=[{"id": "x", "steps": [["true"]], "recipt": "r.json"}])))
         check("unknown keys at the top level, in data.held_out, in a test, in a rule and in a dry run each fail the plan check",
               all(any(f"`{key}`" in x for x in plan_problems(f"n-unknown-{i}", change)) for i, (key, change) in enumerate(unknown)))
         study = _fresh(tmp, "n-registration-prints")
@@ -3270,7 +3270,7 @@ def selftest() -> int:
                                                          "env": {}, "registration_committed": True, "earlier_unblindings_of_this_window": []})
         unblindings_path(study).write_text(json.dumps({"dir": study.d.name, "test": "held-out", "started": f"{op['seq']}:{op['hash']}"}) + "\n")
         study.append("agent:x", "unblinding.finished", {
-            "test": "held-out", "n": 1, "fetch_exit": 0, "exit": 0, "output-record": "output-records/held-out.json",
+            "test": "held-out", "n": 1, "fetch_exit": 0, "exit": 0, "output_record": "output-records/held-out.json",
             "output_record_sha": sha_file(study.d / "output-records" / "held-out.json"), "data": "data/held-out.json",
             "data_sha": sha_file(study.d / "data" / "held-out.json"), "fetch_wrote": [], "outcomes": {"r": "supported"},
             "method_declined": None})
@@ -3472,7 +3472,7 @@ def selftest() -> int:
                 "fetch": ["{python}", "{kit}/system_trial.py", "seal", "--harness", "--out", "{study}/data/held-out.json",
                           "--answer", "{study}/sealed/answer.json"],
                 "command": ["{python}", "{study}/toy.py", "blind", "{study}/output-records/held-out.json", "{study}/data/held-out.json"],
-                "output-record": "output-records/held-out.json", "writes": ["sealed/answer.json"],
+                "output_record": "output-records/held-out.json", "writes": ["sealed/answer.json"],
                 "passes_environment": ["BLIND_TEST_SEAL"]}})))
             study = _fresh(tmp / "blind", "TRIAL", plan=blind)
             _to_registration(study)
@@ -4651,10 +4651,10 @@ def _selftest_0491_dry_run_data(tmp: Path, check) -> None:
     repo = tmp / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     reh = copy_of(PLAN)
-    reh["dry-runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
+    reh["dry_runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
                           "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/dry-run/again.csv"],
                                     ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/dry-run.json", "{study}/dry-run/again.csv"]],
-                          "output-record": "output-records/dry-run.json", "writes": ["dry-run/again.csv"]}]
+                          "output_record": "output-records/dry-run.json", "writes": ["dry-run/again.csv"]}]
     study = _fresh(repo / "studies", "STUDY-45", plan=reh)
     (study.d / "dry-run").mkdir(exist_ok=True)
     cmd_test(study, A(what="simulation-study", by="agent:analyst"))

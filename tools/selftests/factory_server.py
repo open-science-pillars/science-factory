@@ -253,7 +253,7 @@ def selftest() -> int:
         (hubdir / "knowledge").mkdir(parents=True)
         (hubdir / "hub.yaml").write_text(json.dumps({"schema": "science-factory/hub/v1", "name": "a made-up group", "page": "public",
                                                      "factory": {"source": "https://example.invalid/science-factory", "version": "0.22.0"},
-                                                     "responsible-scientists": ["example-responsible-scientist"], "members": [
+                                                     "responsible_scientists": ["example-responsible-scientist"], "members": [
                                                          {"repository": "example-org/example-a", "visibility": "public", "people": ["example-scientist-a", "example-responsible-scientist"]}]}))
         (hubdir / "knowledge" / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the group\n')
         (hubdir / "knowledge" / "the-shared-gauge.md").write_text("---\ntype: pitfall\nstatus: draft\n---\n\n# The shared gauge drifts in summer\n\n"

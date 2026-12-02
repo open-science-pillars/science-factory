@@ -25,118 +25,134 @@ Commands, by stage. Each has one name.
                           by checksum, from the exploration's start (a
                           hand-over) or from a next-release proposal
                           (--held-out-data, --working-data)
-    status                where the study stands, read from the factory's stages
+    status                where the study stands, read from the
+                          factory's stages
     close                 the study ends: answered already, a signed
                           result, or a recorded decision not to sign
   Plan
-    fit                   the coordinating agent's fit note at intake: how
-                          well the question suits agents, a verdict, and
-                          what it needs from a person; advice that blocks
-                          nothing
+    fit                   the coordinating agent's fit note at intake:
+                          how well the question suits agents, a verdict,
+                          and what it needs from a person; advice that
+                          blocks nothing
     check-plan            the analysis plan is complete and well formed
   Test (repeat freely; every attempt is logged)
-    test simulation-study    synthetic data with the truth put in
+    test simulation-study
+                          synthetic data with the truth put in
     test working-data     data already looked at
-    dry-run              a required dry run of what the unblinding
-                          depends on (its fetch, the form of the finding)
+    dry-run               a required dry run of what the unblinding
+                          depends on (its fetch, the form of the
+                          finding)
     held-out-change       the coordinating step records that what the
                           plan holds out has changed, and why; without
-                          it the tests and the registration refuse a plan whose
-                          held-out block is not the one on record
+                          it the tests and the registration refuse a
+                          plan whose held-out block is not the one on
+                          record
     criteria-change       a person's change to the plan's criteria after
-                          the simulation study first ran (when they
-                          were fixed), recorded with the old and new
-                          values and the reason; without it the tests and
-                          the registration refuse the changed plan
-  Check once, on held-out data (the tools call it held-out data)
-    request-registration          write the registration request into the study: an
-                          evidence summary in plain words and a manifest
-                          of checksums, once the tests have passed on
-                          exactly this plan and code and every decision
-                          rule has met its criteria. Nothing is registered
+                          the simulation study first ran (when they were
+                          fixed), recorded with the old and new values
+                          and the reason; without it the tests and the
+                          registration refuse the changed plan
+  Register, then unblind once
+    request-registration  write the registration request into the study:
+                          an evidence summary in plain words and a
+                          manifest of checksums, once the tests have
+                          passed on exactly this plan and code and every
+                          decision rule has met its criteria. Nothing is
+                          registered
     check-request         does a request still match the files? (the
                           required check of the pull request)
-    registration                  the registration itself, which is a person's act. In a
-                          real study it is the merge of the pull request
-                          that carries the request, on the protected
-                          branch, recorded with --record-merge by the
-                          job that follows the merge. What that records
-                          is a merge found with git, which says nothing
-                          about people. In local mode it is --local,
-                          run by the person in a terminal of their own,
-                          outside the agent's sandbox, and kept in the
-                          acts ledger. --local-practice records a registration
-                          typed at a command line, for trying the tools
-                          out: such a study says so everywhere and never
-                          closes as a signed finding
-    unblinding-report        what came out of the last unblinding, for the person
+    record-registration   the registration itself, which is a person's
+                          act. In a real study it is the merge of the
+                          pull request that carries the request, on the
+                          protected branch, recorded with --record-merge
+                          by the job that follows the merge. What that
+                          records is a merge found with git, which says
+                          nothing about people. In local mode it is
+                          --local, run by the person in a terminal of
+                          their own, outside the agent's sandbox, and
+                          kept in the acts ledger. --local-practice
+                          records a registration typed at a command
+                          line, for trying the tools out: such a study
+                          says so everywhere and never closes as a
+                          signed finding
+    unblinding-report     what came out of the last unblinding, for the
+                          person
     verify-acts           ask the platform (over https, with a token
-                          from the environment) whether the registration and the
-                          sign-off are merges of approved pull requests
-                          on the protected branch, and record what it
-                          said. Only its answer makes an act `verified`;
-                          with no network or token the result is `not
-                          checked`, never a pass. Anybody can run it,
-                          at any time, also on a closed study
-    unblind         the access gate fetches the held-out data
-                          and runs the registered analysis, once; the
+                          from the environment) whether the registration
+                          and the sign-off are merges of approved pull
+                          requests on the protected branch, and record
+                          what it said. Only its answer makes an act
+                          `verified`; with no network or token the
+                          result is `not checked`, never a pass. Anybody
+                          can run it, at any time, also on a closed
+                          study
+    unblind               the access gate fetches the held-out data and
+                          runs the registered analysis, once; the
                           unblinding is used up the moment it starts. It
-                          needs a registration that git finds as a merge on the
-                          protected branch, reachable from what is
-                          checked out, whose manifest matches the files;
-                          a factory that has not changed since the
-                          registration; and the platform's word, asked at the
-                          unblinding, that people approved that merge. For a release it
-                          refuses working data changed since the registration,
-                          says it is waiting while the release cannot be
-                          out, and runs nothing on held-out data with a date
+                          needs a registration that git finds as a merge
+                          on the protected branch, reachable from what
+                          is checked out, whose manifest matches the
+                          files; a factory that has not changed since
+                          the registration; and the platform's word,
+                          asked at the unblinding, that people approved
+                          that merge. For a release it refuses working
+                          data changed since the registration, says it
+                          is waiting while the release cannot be out,
+                          and runs nothing on held-out data with a date
                           on or before the cut-off
-    request-retry          write the request to retry an unblinding whose
+    request-retry         write the request to retry an unblinding whose
                           fetch failed and left nothing behind
-    record-retry           the retry itself, a person's act: the merge of
+    record-retry          the retry itself, a person's act: the merge of
                           that request (--record-merge), made on this
                           machine in local mode (--local), or typed for
                           practice (--local-practice)
   Local mode, for the person (one short command each, in the repository,
   in a terminal of their own; each finds the request that waits, takes
   the name from git's settings, shows the summary and asks y/N)
-    approve               the registration
-    sign                  the sign-off, or the decision not to sign
-    retry-unblinding         the retry of an unblinding whose fetch failed and
-                          read nothing, so it may be tried once more
-  Review, sign and learn
-    attach                the written finding joins the record; its first
-                          line says so when the registration is not verified
+    register              the registration
+    sign-off              the sign-off, or the decision not to sign
+    retry-unblinding      the retry of an unblinding whose fetch failed
+                          and read nothing, so it may be tried once more
+  Review, sign off and learn
+    attach                the written finding joins the record; its
+                          first line says so when the registration is
+                          not verified
     result                the result page (RESULT.md), one phone screen:
-                          the numbers the tool's, the plain words the agent's
-    notebook              after the unblinding: a marimo notebook outside
-                          the study that reruns the registered number first
-    paper-draft           the fact sheet and the whole outline of a paper,
-                          beside the studies; with --words, the agent's
-                          prose checked and the draft in full, as Markdown
-                          and LaTeX, stamped as a draft; never the finding
+                          the numbers the tool's, the plain words the
+                          agent's
+    notebook              after the unblinding: a marimo notebook
+                          outside the study that reruns the registered
+                          number first
+    paper-draft           the fact sheet and the whole outline of a
+                          paper, beside the studies; with --words, the
+                          agent's prose checked and the draft in full,
+                          as Markdown and LaTeX, stamped as a draft;
+                          never the finding
     referee               a referee's report on the paper draft, from a
                           fresh context, recorded beside the draft
     review                a review agent that did none of the study
                           records approve or block, after the finding
-    request-sign-off     write the sign-off request into the study:
-                          the finding, the review, the outcome, and
-                          what merging would sign. Nothing is signed
-    sign-off             the responsible scientist signed, or declined, which finding,
-                          and where: the merge of the pull request that
-                          carries the request (--record-merge), made on
-                          this machine in local mode (--local), or, for
-                          practice, typed (--local-practice)
+    request-sign-off      write the sign-off request into the study: the
+                          finding, the review, the outcome, and what
+                          merging would sign. Nothing is signed
+    record-sign-off       the responsible scientist signed, or declined,
+                          which finding, and where: the merge of the
+                          pull request that carries the request
+                          (--record-merge), made on this machine in
+                          local mode (--local), or, for practice, typed
+                          (--local-practice)
     note                  something missing or wrong, with evidence
     curation-list         open notes, for the curating agent
     resolve               a note is drafted, linked or declined
     scorecard             the factory's checks for this study
     contribution          who did each step, from the logs of the study
-                          and the exploratory study it came from: a paragraph
-                          for a paper, and what the logs cannot show
+                          and the exploratory study it came from: a
+                          paragraph for a paper, and what the logs
+                          cannot show
     log-change            a change to the factory, with its prediction
   The log
-    fingerprint           the log's fingerprint, to post outside the workspace
+    fingerprint           the log's fingerprint, to post outside the
+                          workspace
     check-log             everything re-checked from the files and
                           against posted fingerprints
     selftest              the tool tests itself, attacks included
@@ -247,7 +263,7 @@ common = neighbour("common")  # what the tools share: checksums, the time, YAML 
 
 def held_out_tool():
     """tools/held_out.py: the proposal of the held-out data, made from metadata only, and the random draw."""
-    return neighbour("held_out_data")
+    return neighbour("held_out")
 
 try:
     import fcntl
@@ -336,7 +352,7 @@ VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inco
 
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
-             "dry-runs", "rules", "estimates", "unblindings_allowed", "planned_handling", "independence", "what_this_can_show",
+             "dry_runs", "rules", "estimates", "unblindings_allowed", "planned_handling", "independence", "what_this_can_show",
              "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
@@ -354,8 +370,8 @@ PLAN_NEEDS = {
 STUDY_KINDS = ("confirmatory", "system_trial", "estimate")
 DATA_KEYS = ("working", "held_out")
 HELD_OUT_KEYS = ("window", "pair", "withheld_values", "path", "observation_metadata", "why_this_window", "metadata_note", "held_out_data")
-TEST_KEYS = ("command", "output-record", "fetch", "data", "window", "pair", "writes", "passes_environment", "figures")
-DRY_RUN_KEYS = ("id", "why", "steps", "output-record", "writes", "needs", "passes_environment", "figures")
+TEST_KEYS = ("command", "output_record", "fetch", "data", "window", "pair", "writes", "passes_environment", "figures")
+DRY_RUN_KEYS = ("id", "why", "steps", "output_record", "writes", "needs", "passes_environment", "figures")
 PICTURES = (".svg", ".png", ".jpg", ".jpeg")  # what a step may declare as a figure: a picture a person looks at, at the registration or the sign-off
 # The launchers the tool knows. A command is one of them followed by a script file, then the script's own
 # arguments; the script is what the registration binds. Nothing else is run: not a shell, not a program that takes its
@@ -640,7 +656,7 @@ def unblinding_headline(study: Study, plan: dict, finished: list) -> dict | None
     if not finished:
         return None
     try:
-        output_record = json.loads((study.d / finished[-1]["data"]["output-record"]).read_text())
+        output_record = json.loads((study.d / finished[-1]["data"]["output_record"]).read_text())
     except (OSError, ValueError, KeyError):
         return None
     return headline_values(plan, output_record)
@@ -922,7 +938,7 @@ def sign_off_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisio
             ((f"A merge on `{registration['data']['merge']['branch']}`. "
               + ("The platform, asked now (" + str(now_.get("asked_now_at")) + ", " + via_words(now_) + "), confirmed the pull request and its approval by "
                  + ", ".join(p["login"] for p in (now_.get("told") or {}).get("approved_by") or []) + "."
-                 if standing_of(ev, registration, now_) == VERIFIED else
+                 if standing_of(ev, registration, now_) == APPROVED_CHECKED else
                  "It was found with git, which shows nothing about people, and the platform, asked now, did not confirm who approved it"
                  + (f" ({last_checked(ev, registration)})" if last_checked(ev, registration) else "") + ". A sign-off on this study leaves it awaiting "
                  "verification, not signed, until the platform confirms both acts when asked."))
@@ -991,7 +1007,7 @@ def cmd_close(study: Study, a) -> None:
                 if problems:
                     raise Refused(f"`{a.outcome}` is refused: the {what}'s merge does not check out: " + "; ".join(problems[:4]))
             asked = live_acts(study, ev, getattr(a, "factory", None))
-            unverified = [what for what, e in (("registration", registration), ("sign-off", sig)) if standing_of(ev, e, live_for(asked, e)) != VERIFIED]
+            unverified = [what for what, e in (("registration", registration), ("sign-off", sig)) if standing_of(ev, e, live_for(asked, e)) != APPROVED_CHECKED]
             if unverified:
                 raise Refused(f"`{a.outcome}` is refused: this study's {' and '.join(unverified)} stands as `{MERGE_FOUND}`. A merge found "
                               "with git on one machine says nothing about people, so the study is awaiting verification, not signed. "
@@ -1072,7 +1088,7 @@ def stage_checks(study: Study) -> tuple:
     att = attached_finding(ev)
     last_unblinding = standing_unblindings(ev)[-1]["seq"] if opened else None
     tests_pass = bool(plan) and all([passed("tests-pass", "test.run", test=t) for t in FREE_TESTS])
-    dry_runs_pass = bool(plan) and all([passed("dry-runs-pass", "dry-run.run", id=r["id"]) for r in plan.get("dry-runs") or []])
+    dry_runs_pass = bool(plan) and all([passed("dry-runs-pass", "dry-run.run", id=r["id"]) for r in plan.get("dry_runs") or []])
     truth = {
         "started": any(e["kind"] == "study.started" for e in ev),
         "plan-complete": plan is not None,
@@ -1096,7 +1112,7 @@ def stage_checks(study: Study) -> tuple:
 
 
 # In local mode the factory's words for the two acts' stages, which speak of pull requests, are said for this machine
-LOCAL_DOES = {"registration": "the scientist and the responsible scientist register the plan and the code together on this machine: `sf.py request-registration` writes the "
+LOCAL_DOES = {"register": "the scientist and the responsible scientist register the plan and the code together on this machine: `sf.py request-registration` writes the "
                       "request, and the person runs `uv run tools/sf.py approve` in a terminal of their own, which is the registration",
               "sign-off": "the responsible scientist signs the finding, or records the decision not to, on this machine: `sf.py request-sign-off` writes "
                            "the request, and the responsible scientist runs `uv run tools/sf.py sign-off` in a terminal of their own"}
@@ -1163,7 +1179,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
                                         "problems": (now_.get("problems") or [])[:3],
                                         **({"BY A STAND-IN FOR THE PLATFORM": "a self-test's recorded answers, not the platform"}
                                            if now_.get("stand_in_for_the_platform") else {})} if now_ else "not asked")}
-            if st == VERIFIED:
+            if st == APPROVED_CHECKED:
                 told = now_.get("told") or {}
                 out[name].update({"approved_by": [p["login"] for p in told.get("approved_by") or []],
                                   "author": (told.get("pull_request") or {}).get("author"), "merged_by": (told.get("pull_request") or {}).get("merged_by"),
@@ -1173,7 +1189,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
                                                "how": via_words(now_), "host": (now_.get("via") or {}).get("host"),
                                                **({"BY A STAND-IN FOR THE PLATFORM": "a self-test's recorded answers, not the platform"}
                                                   if now_.get("stand_in_for_the_platform") else {})},
-                                  "note": "VERIFIED: the platform, asked now, said this commit is the merge of a pull request into the protected "
+                                  "note": "APPROVED AND CHECKED: the platform, asked now, said this commit is the merge of a pull request into the protected "
                                           "branch, approved on the request as merged by the accounts named here. Whether they are the right "
                                           "people is for whoever reads the names"})
             else:
@@ -1369,7 +1385,7 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
                            "the log was rewritten before the act"]
                 problems += [f"{e['kind']} at event {e['seq']}: {b}" for b in bad]
                 now_ = live_for(asked, e)
-                if standing_of(ev, e, now_) != VERIFIED:
+                if standing_of(ev, e, now_) != APPROVED_CHECKED:
                     tried, note = verifications_of(ev, e), last_checked(ev, e)
                     remarks.append(f"{e['kind']} at event {e['seq']} stands as `{MERGE_FOUND}`: git shows the merge and nothing about "
                                    "people" + (f"; asked now, the platform's answer was `{now_['result']}`"
@@ -1456,7 +1472,7 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
     last_by_test = {c["data"]["test"]: c for c in live}
     registered_plan = bool(plan and registrations and study.plan_sha() == registrations[-1]["data"]["plan_sha"])
     for t, c in last_by_test.items():
-        rel = c["data"].get("output-record") or (((plan or {}).get("tests") or {}).get(t) or {}).get("output-record")
+        rel = c["data"].get("output_record") or (((plan or {}).get("tests") or {}).get(t) or {}).get("output_record")
         rpath = study.path(rel) if rel else None
         same_output_record = rpath is not None and sha_file(rpath) == c["data"]["output_record_sha"]
         if not same_output_record:
@@ -1515,7 +1531,7 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
         status = EXPLORATORY
     elif sig and sig["data"]["decision"] == "signed":
         acts = (standing_of(ev, registrations[-1], live_for(asked, registrations[-1])), standing_of(ev, sig, live_for(asked, sig)))
-        status = (PRACTICE_SIGNED if PRACTICE in acts else SIGNED if acts == (VERIFIED, VERIFIED)
+        status = (PRACTICE_SIGNED if PRACTICE in acts else SIGNED if acts == (APPROVED_CHECKED, APPROVED_CHECKED)
                   else LOCAL_SIGNED if all(x in LOCAL_CONFIRMED for x in acts) else AWAITING) + ending
     elif sig:
         status = DECLINED + ending
@@ -1737,13 +1753,13 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'criteria-change': "a person's change to the plan's criteria after the simulation study first ran (when they were fixed), recorded with the old and new values and the reason; without it the tests and the registration refuse the changed plan",
     'request-registration': 'write the registration request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is registered',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
-    'registration': "the registration itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `approved on this machine`. --local-practice records a registration typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the registration and the sign-off are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
+    'record-registration': "the registration itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `approved on this machine`. --local-practice records a registration typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the registration and the sign-off are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
     'unblind': "the access gate fetches the held-out data and runs the registered analysis, once; the unblinding is used up the moment it starts. It needs a registration that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a factory that has not changed since the registration; and the platform's word, asked at the unblinding, that people approved that merge.", 'record-retry': 'a person retries an unblinding whose fetch failed and left nothing behind: the merge of a retry request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
     'request-retry': 'write the retry request into the study: the failed unblinding and what the tool checked. Nothing is retried',
     'attach': 'the written finding joins the record; its first line says so when the registration is not verified',
     'review': 'a review agent that did none of the study records approve or block, after the finding',
     'request-sign-off': 'write the sign-off request into the study: the finding, the review, the outcome, and what merging would sign. Nothing is signed',
-    'sign-off': 'the responsible scientist signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
+    'record-sign-off': 'the responsible scientist signed, or declined, which finding, and where: the merge of the pull request that carries the request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
     'note': 'something missing or wrong, with evidence',
     'curation-list': 'open notes, for the curating agent',
     'resolve': 'a note is drafted, linked or declined',
@@ -1752,8 +1768,8 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'contribution': 'who did each step, from the logs of the study and the exploratory study it came from: a paragraph for a paper, and what the logs cannot show',
     'fingerprint': "the log's fingerprint, to post outside the workspace", 'check-log': 'everything re-checked from the files and against posted fingerprints',
     'unblinding-report': 'what came out of the last unblinding, in the layered shape, for the person',
-    'approve': "the registration, in local mode, made by the person in a terminal of their own in the repository; it finds the registration request that waits, shows its summary and asks `Approve? [y/N]`",
-    'sign': "the sign-off, in local mode, made by the person in a terminal of their own; it finds the sign-off request that waits, shows its summary and asks `Sign off? [y/N]`",
+    'register': "the registration, in local mode, made by the person in a terminal of their own in the repository; it finds the registration request that waits, shows its summary and asks `Approve? [y/N]`",
+    'sign-off': "the sign-off, in local mode, made by the person in a terminal of their own; it finds the sign-off request that waits, shows its summary and asks `Sign off? [y/N]`",
     'retry-unblinding': "the retry of an unblinding whose fetch failed and read nothing, in local mode, made by the person; it finds the retry request, shows its summary and asks, and the unblinding may then be tried once more",
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell reruns the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
@@ -1780,11 +1796,11 @@ def build_parser() -> argparse.ArgumentParser:
         ("For agents:", ["start", "check-plan", "test", "dry-run", "request-registration", "request-sign-off", "request-retry", "unblind", "verify-acts",
                          "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "unblinding-report"]),
-        ("For people (an agent may not): in local mode one short command each, in your own terminal", ["approve", "sign", "retry-unblinding"]),
-        ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["registration --local", "sign-off --local",
-                                                                                                    "record-retry --local", "registration --local-practice",
-                                                                                                    "sign-off --local-practice", "record-retry --local-practice"]),
-        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "registration --record-merge", "sign-off --record-merge",
+        ("For people (an agent may not): in local mode one short command each, in your own terminal", ["register", "sign-off", "retry-unblinding"]),
+        ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["record-registration --local", "record-sign-off --local",
+                                                                                                    "record-retry --local", "record-registration --local-practice",
+                                                                                                    "record-sign-off --local-practice", "record-retry --local-practice"]),
+        ("For workflows (the jobs that follow a merged pull request):", ["check-request", "record-registration --record-merge", "record-sign-off --record-merge",
                                                                           "record-retry --record-merge"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
@@ -1842,7 +1858,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("request-sign-off", cmd_request_sign_off, by, proc, anchor, (["--decision"], {"required": True, "help": "signed or declined"}),
         recommend, why, asked)
     add("check-request", cmd_check_request, proc, (["--act"], {"required": True, "help": "registration or sign-off"}))
-    add("registration", cmd_registration, by, evidence, proc, practice, local, record_merge, platform_rec)
+    add("record-registration", cmd_registration, by, evidence, proc, practice, local, record_merge, platform_rec)
     add("unblind", cmd_unblind, held_out, by, proc, practice)
     add("unblinding-report", cmd_unblinding_report, held_out, proc, (["--out"], {"default": None, "help": "also write it to this file"}))
     add("verify-acts", cmd_verify_acts, by, proc,
@@ -1863,7 +1879,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}))
     add("referee", cmd_referee, by, proc, (["--file"], {"required": True, "help": "the referee's report (Markdown), with its ```flags block"}),
         (["--out"], {"default": None, "help": "the paper draft's folder (default: paper-drafts/<STUDY>/ beside the studies)"}))
-    add("sign-off", cmd_sign_off, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
+    add("record-sign-off", cmd_sign_off, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
         (["--decision"], {"default": None, "help": "signed or declined; a recorded merge takes it from the merged request"}))
     add("note", cmd_note, by, *NOTE_OPTIONS)
     add("curation-list", cmd_curation_list)

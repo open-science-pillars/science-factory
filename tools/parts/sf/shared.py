@@ -132,7 +132,7 @@ def with_uncertainty(obj, out=None) -> list:
     return out
 
 
-STANDINGS_SAID = (CONFIRMED_NO_KERNEL, CONFIRMED_HERE, MERGE_FOUND, TOLD, VERIFIED, PRACTICE)  # the tool's own words for an act's standing
+STANDINGS_SAID = (CONFIRMED_NO_KERNEL, CONFIRMED_HERE, MERGE_FOUND, TOLD, APPROVED_CHECKED, PRACTICE)  # the tool's own words for an act's standing
 
 
 def without_factory_terms(line: str, listing: dict) -> str:
@@ -202,7 +202,7 @@ def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> d
     supported = bool(primary) and all(outcomes.get(r) == "supported" for r in primary)
     output_records = []
     with contextlib.suppress(OSError, ValueError, KeyError):
-        output_records.append(json.loads((study.d / finished[-1]["data"]["output-record"]).read_text()))
+        output_records.append(json.loads((study.d / finished[-1]["data"]["output_record"]).read_text()))
     flags = overclaiming_flags((study.d / att["data"]["file"]).read_text(errors="replace"), listing, supported, att["data"]["file"], tuple(output_records))
     for e in ev:
         if e["kind"] == "review.verdict" and e["seq"] > att["seq"] and (study.d / e["data"]["file"]).is_file():

@@ -46,13 +46,13 @@ tests:
               "--plan", "{study}/analysis-plan.yaml",
               "--cases", "2000", "--difference-that-matters", "0.05", "--screen-reach-q", "2",
               "--seed", "{seed}", "--out", "{study}/output-records/simulation-study.json"]   # {seed}: the study's seed, drawn once by the tool
-    output-record: output-records/simulation-study.json
+    output_record: output-records/simulation-study.json
   working-data:   # working data for a system trial is itself synthetic: no real record is touched
     command: ["{python}", "{gain}/system_trial.py", "working-data",
               "--executor", "{pairing}/pair_records.py",
               "--case", "{study}/working-data/working_data_case.json",
               "--out", "{study}/output-records/working-data.json"]
-    output-record: output-records/working-data.json
+    output_record: output-records/working-data.json
     writes: [working-data/working_data_case.json]     # the case this test generates for itself (published seed 2, gain 1.00)
   held-out:
     # The seal writes two files: the data, and the answer in a file the command below is never passed. The
@@ -64,10 +64,10 @@ tests:
               "--executor", "{pairing}/pair_records.py",
               "--inputs", "{study}/data/blind_test_case.json",
               "--screen-reach-q", "2", "--refusal-is-a-result", "--out", "{study}/output-records/held-out.json"]
-    output-record: output-records/held-out.json
+    output_record: output-records/held-out.json
     writes: [sealed/blind_test_answer.json]           # read only by `system_trial.py verdict`, after the responsible scientist has decided
 
-dry-runs:
+dry_runs:
   - id: unblinding-path
     why: "the sealing step and the unblinding's command have run once, on a test case that is not the sealed one"
     steps:
@@ -77,7 +77,7 @@ dry-runs:
          "--executor", "{pairing}/pair_records.py",
          "--inputs", "{study}/dry-run/dry_run_case.json",
          "--screen-reach-q", "2", "--out", "{study}/output-records/dry-run-unblinding-path.json"]
-    output-record: output-records/dry-run-unblinding-path.json
+    output_record: output-records/dry-run-unblinding-path.json
     writes: [dry-run/dry_run_case.json, dry-run/dry_run_answer.json]
 
 rules:

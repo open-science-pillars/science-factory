@@ -214,7 +214,7 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
     used = [e for e in runs if e["data"].get("plan_sha") == bound] or runs
     last = used[-1]
     spec = (plan.get("tests") or {}).get("simulation-study") or {}
-    out = output_record_of(study, spec.get("output-record"), last["data"].get("output_record_sha"))
+    out = output_record_of(study, spec.get("output_record"), last["data"].get("output_record_sha"))
     crit = []
     for r in items_of(plan):
         for c in evidence_of(r).get("require") or []:
@@ -361,7 +361,7 @@ def result_page_words(study: Study, ev: list) -> dict:
 
 def fetch_commits(plan: dict) -> list:
     words = [str(w) for t in (plan.get("tests") or {}).values() if isinstance(t, dict) for w in (t.get("fetch") or [])]
-    words += [str(w) for r in plan.get("dry-runs") or [] if isinstance(r, dict) for s in r.get("steps") or [] for w in s]
+    words += [str(w) for r in plan.get("dry_runs") or [] if isinstance(r, dict) for s in r.get("steps") or [] for w in s]
     return list(dict.fromkeys(w for w in words if re.fullmatch(r"[0-9a-f]{40}", w)))
 
 
@@ -387,7 +387,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
     with contextlib.suppress(Refused):
         fresh = held_out_data_of(study, plan)
     prop = (fresh or {}).get("proposal") or {}
-    out_rec = output_record_of(study, fin[-1]["data"].get("output-record"), fin[-1]["data"].get("output_record_sha")) or {}
+    out_rec = output_record_of(study, fin[-1]["data"].get("output_record"), fin[-1]["data"].get("output_record_sha")) or {}
     rd = fin[-1]["data"].get("release") or {}
     of = estimate_of(plan)
     result = {"estimate": None, "verdict": None}

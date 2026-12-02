@@ -1,5 +1,5 @@
 # Part of tools/explore.py: the preliminary result: its numbers checked against the analyses, its words, and a correction. Not a tool and not a module of its own: explore.py runs this file from its source
-# text in its own globals at the place it stood (`_part("preliminary result")`), so every name here is the tool's and the tool's are its.
+# text in its own globals at the place it stood (`_part("preliminary_result")`), so every name here is the tool's and the tool's are its.
 
 def a_sentence(text) -> str:
     """Text the agent gave, ended with a full stop when it has none, so a sentence of the tool's after it does not run on (0.48.1)."""

@@ -166,7 +166,7 @@ TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "d
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py"))
 # the parts of the two largest tools, each run in its tool's globals where it stood
 TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper")) + tuple(
-    f"parts/explore/{p}.py" for p in ("dates", "analyses", "preliminary-result", "decision"))
+    f"parts/explore/{p}.py" for p in ("dates", "analyses", "preliminary_result", "decision"))
 
 
 def is_bytecode(rel: str) -> bool:
@@ -382,15 +382,15 @@ DECISION_ANSWERS = ("worth-testing", "try-something-else", "not-worth-testing", 
 # `approved on GitHub, not checked` until the platform says it is the pull request's merge. A rebase merge is not
 # accepted: it rewrites the approved commits, and nothing in the history says where the pull request began.
 MERGE_METHODS = ("merge", "squash")
-# What the unblinding of held-out data needs of the registration's standing: `verified` (the default: the platform is asked at
-# the unblinding), and nothing weaker can be declared.
-UNBLINDING_NEEDS = ("verified", "approved-on-this-machine")  # the second for a local registration only
+# What the unblinding of held-out data needs of the registration's standing: `approved-and-checked` (the default: the platform is
+# asked at the unblinding), and nothing weaker can be declared.
+UNBLINDING_NEEDS = ("approved-and-checked", "approved-on-this-machine")  # the second for a local registration only
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")  # owner/name on the platform
-ACT_REQUESTS = {"registration": "tools/sf.py request-registration", "sign-off": "tools/sf.py request-sign-off"}  # what an agent may call instead
+ACT_REQUESTS = {"register": "tools/sf.py request-registration", "sign-off": "tools/sf.py request-sign-off"}  # what an agent may call instead
 STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
-    "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "responsible-scientists": TEXT, "holds": ("map", TEXT),
+    "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "responsible_scientists": TEXT, "holds": ("map", TEXT),
                    "shared_across_factories": STRINGS, "audience": ("one", ("one-scientist", "group"))},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
@@ -713,11 +713,11 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         cmd = (a or {}).get("command") if isinstance(a, dict) else None
         for name, fm in agents.items():
             if fm and cmd and cmd in [str(c) for c in fm.get("may_call") or []]:
-                bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {act}: an act of people, and no agent may call it")
+                bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {common.ACT_OF_STAGE.get(act, act)}: an act of people, and no agent may call it")
         if isinstance(a, dict) and a.get("route") == "pull-request" and not a.get("shows"):
-            bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
         if isinstance(a, dict) and a.get("route") == "practice" and "unblinding_needs" in a:
-            bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still says what the unblinding needs of "
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is declared as practice (typed at a command line) and still says what the unblinding needs of "
                         "a registration on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
     # ---- the platform: where the acts are carried and asked about, written once (`procedure.platform`); every act that is a
     # pull request reads all of it, so no two acts can name different repositories, branches or numbers of approvals
@@ -725,7 +725,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     routes = {a.get("route") for a in acts.values() if isinstance(a, dict)}
     told = sorted(act for act, a in acts.items() if isinstance(a, dict) and a.get("route") == "told-the-agent")
     if told:  # the schema refuses it too; said here in words, because this is the line the tiers draw
-        bad("acts", f"factory.yaml: the {', '.join(told)} is declared `told-the-agent`: a registration, a sign-off or a retry is a person's approval of a "
+        bad("acts", f"factory.yaml: the {', '.join(common.ACT_OF_STAGE.get(x, x) for x in told)} is declared `told-the-agent`: a registration, a sign-off or a retry is a person's approval of a "
                     "pull request, verified with the platform, and never the person's word to an agent, because held-out data is opened and "
                     "findings are signed on it")
     if "pull-request" in routes:
@@ -762,7 +762,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                         "sandbox may read and never write is what a local act rests on")
         for act, a in acts.items():
             if isinstance(a, dict) and a.get("unblinding_needs") not in (None, "approved-on-this-machine"):
-                bad("acts", f"factory.yaml: the {act} is local, and a local registration opens held-out data on `approved-on-this-machine`, not "
+                bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is local, and a local registration opens held-out data on `approved-on-this-machine`, not "
                             f"`{a.get('unblinding_needs')}`")
     elif platform is not None:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
@@ -771,8 +771,8 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         bad("acts", "factory.yaml: the acts are declared as practice (typed) and `procedure.platform` still names a "
                     "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
-        if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("unblinding_needs") not in (None, "verified"):
-            bad("acts", f"factory.yaml: the {act} is a pull request, and a registration on the platform opens held-out data only when `verified`")
+        if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("unblinding_needs") not in (None, "approved-and-checked"):
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform opens held-out data only when `verified`")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")
@@ -785,7 +785,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     # ---- the decision: a person's answer to a reviewed preliminary result, which no agent may call
     so = proc.get("decision")
     if so is None:
-        bad("acts", "factory.yaml: `procedure.decision` is missing: it says who answers whether a reviewed preliminary result is worth confirming, and by "
+        bad("acts", "factory.yaml: `procedure.decision` is missing: it says who answers whether a reviewed preliminary result is worth testing, and by "
                     "which route; the exploring tool hands no preliminary result over without that answer")
     elif isinstance(so, dict):
         for name, fm in agents.items():

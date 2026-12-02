@@ -31,7 +31,7 @@ must_never_see:
   - "the working context of the agent whose work it checks"
   - "the account the analyst wrote of the work it checks (its answer to the coordinating agent)"
   - "path:record/analyst/*"
-  - "path:record/*analysis*"
+  - "path:record/*analyst*"
   - "everything else in the folder where roles keep their accounts, its own place there apart"
   - "path:record/*"
   - "path:!record/review/*"

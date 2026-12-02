@@ -275,7 +275,7 @@ def selftest() -> int:
         case("an act that is a pull request with no merge method at all",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: []"), "`merge_methods` is empty")
         case("an unblinding that is declared to need less than a verified registration",
-             lambda d: edit(d, "factory.yaml", "      unblinding_needs: verified", "      unblinding_needs: a merge found with git"), "unblinding_needs")
+             lambda d: edit(d, "factory.yaml", "      unblinding_needs: approved-and-checked", "      unblinding_needs: a merge found with git"), "unblinding_needs")
         allows = copy("two-approvals")
         edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         one_word = result(allows)

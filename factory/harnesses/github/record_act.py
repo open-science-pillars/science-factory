@@ -309,7 +309,7 @@ def selftest(only: str | None = None) -> int:
             sf.PLATFORM_CALL = sf._stand_in_platform(study, "registration", merge, again)
             sf.cmd_verify_acts(study, A(by="platform:github", factory=str(factory)))
             ok("the step after the recording asks the platform and records its answer under the platform's name: the registration is then verified",
-               study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["registration"]["standing"] == sf.VERIFIED
+               study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["registration"]["standing"] == sf.APPROVED_CHECKED
                and sf.acts_report(study)["registration"]["approved_by"] == ["example-scientist"], R)
             group_words = sf.stage_of(study, factory)["in_plain_words"]
             (repo / ".github").mkdir(exist_ok=True)
@@ -319,13 +319,13 @@ def selftest(only: str | None = None) -> int:
             ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified registration was \"approved by you\", "
                "naming no standing, while the record keeps it in full; for a group it names the standing and who approved",
                alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the registration of the plan: approved by you"
-               and alone["acts"]["registration"]["standing"] == sf.VERIFIED and group_words[0] == "the registration of the plan: verified, approved by example-scientist", R)
+               and alone["acts"]["registration"]["standing"] == sf.APPROVED_CHECKED and group_words[0] == "the registration of the plan: approved and checked (approved by example-scientist)", R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of " + merge)
             sf.cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
             ok("with the registration recorded from the merge, committed, and confirmed by the platform when the unblinding asks, the held-out data is "
                "opened, with no practice flag anywhere",
                study.last("unblinding.finished") is not None and study.last("unblinding.started")["data"]["registration_route"] == "pull-request"
-               and study.last("unblinding.started")["data"]["registration_standing"] == sf.VERIFIED, R)
+               and study.last("unblinding.started")["data"]["registration_standing"] == sf.APPROVED_CHECKED, R)
 
             # ---- the sign-off, the same way
             g("checkout", "-q", "-b", "sign/S1")
@@ -423,7 +423,7 @@ def selftest(only: str | None = None) -> int:
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of the retry")
             sf.cmd_unblind(s2, A(test="held-out", by="agent:coordinating", local_practice=False))
             ok("confirmed, the retry lets the unblinding be tried once more",
-               sf.acts_report(s2).get("registration", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "unblinding.started"]) == 2
+               sf.acts_report(s2).get("registration", {}).get("standing") == sf.APPROVED_CHECKED and len([e for e in s2.events() if e["kind"] == "unblinding.started"]) == 2
                and s2.last("unblinding.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.unblinding_report(s2, "held-out"))
             ok("the unblinding report tells the person what came out, in the layered shape, readable in summary",

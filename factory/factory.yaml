@@ -44,7 +44,7 @@ home:
   name: "the built-in example"
   repositories: [science-factory]              # a factory that spans several repositories lists them all
   borrows: []                                  # repositories read by this factory, never written by it
-  responsible-scientists: "the repository's code owners"
+  responsible_scientists: "the repository's code owners"
   holds: {studies: "studies/", record_of_unblindings: "studies/unblindings.jsonl", change_log: "factory/change-log.jsonl"}
   shared_across_factories: ["the tools", "the curating agent's reading across factories", "where jobs run", "knowledge about data providers"]
   # audience: one-scientist                    # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when one person is named
@@ -121,11 +121,11 @@ procedure:
       done_by: [analyst]
       done_when: [tests-pass, dry-runs-pass]
       does: "plan check, simulation study, working data and the dry runs, repeated freely; every attempt the tool runs is logged"
-    - id: registration
+    - id: register
       done_by: people
       done_when: [registered]
       does: "the scientist and the responsible scientist register the plan and the code together by approving and merging a pull request: `sf.py request-registration` writes the request (the bound files, the script each command runs, each rule and criterion with its measured rate, the held-out block and every change to it, the request, this factory by checksum, the models its agents declare and the skills they use, and the proposal of the held-out data in words), and the merge on the protected branch is the registration"
-    - id: open
+    - id: unblind
       done_by: [coordinating]
       done_when: [unblindings-complete]
       does: "sf.py unblind: the access gate fetches the held-out data and runs the registered analysis, once"
@@ -169,11 +169,11 @@ procedure:
     merge_methods: [merge]                   # how the platform may bring the request onto the branch: merge (two parents, which git can show), squash (one parent: nothing until verified); never a rebase merge
     approvals: 1                             # approving reviews by people other than the pull request's author
   acts_by_people:
-    registration:
+    register:
       who: [scientist, responsible scientist]
       command: "tools/sf.py record-registration"
       route: pull-request                      # how a real study makes this act, on the platform above; `--local-practice` is the named exception
-      unblinding_needs: verified                  # the held-out data is opened only on a register the platform has confirmed
+      unblinding_needs: approved-and-checked     # the held-out data is unblinded only on a registration the platform has confirmed
       shows: [the question, the plan's rules and each criterion with its measured rate, "the proposal of the held-out data in words, the held-out block in words, and every change to it",
               "every figure the exploration's analyses and the plan's tests and dry runs drew, as a picture with its caption, bound by checksum",
               the simulation study and the output records, the bound code by checksum, the factory by checksum and the models it declares,
@@ -189,7 +189,7 @@ procedure:
       evidence: "the merge commit of the approved pull request on the protected branch, the pull request, and the approving reviews as the platform records them"
       not_held_by_the_tool: "who approved, and that the approver is the responsible scientist: the platform says who approved when `sf.py verify-acts` asks it, and the repository's code owners say who the responsible scientist is. Until it is verified the sign-off stands as `approved on GitHub, not checked` and the study is awaiting verification, not signed"
 
-  # A person's "decision" on a reviewed preliminary result: is it worth confirming? Agents' results are often right and unremarkable
+  # A person's "decision" on a reviewed preliminary result: is it worth testing? Agents' results are often right and unremarkable
   # until someone who knows the field says why they matter, so no preliminary result goes to a confirmatory study without a person's
   # answer. It steers the work and uses up nothing: the person tells the agent in plain words, and the agent records their
   # words with the name it was given (`explore.py told-the-agent`), standing `told the agent`, which claims nothing more.

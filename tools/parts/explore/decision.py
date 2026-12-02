@@ -103,10 +103,10 @@ def decision_in_words(ev: list, e: dict | None) -> str:
 
 
 def decision_problems(ev: list) -> list:
-    """Why the preliminary result as it stands may not go to a confirmatory study: no person said it is worth confirming."""
+    """Why the preliminary result as it stands may not go to a confirmatory study: no person said it is worth testing."""
     now = decision_now(ev)
     if now is None:
-        return ["no person has said that the preliminary result as it stands is worth confirming (the person tells the agent, which records it with "
+        return ["no person has said that the preliminary result as it stands is worth testing (the person tells the agent, which records it with "
                 "`explore.py told-the-agent`; an agent may draft the question with `ask-decision` and never chooses the answer)"]
     if now["data"]["answer"] != "worth-testing":
         return [f"the person's decision on the preliminary result as it stands is {decision_in_words(ev, now)}, not worth-testing"]

@@ -309,10 +309,10 @@ def selftest() -> int:
             _publish(a, {"report.json": report12, "waiting.json": good_waiting})
             # A6-13: an item a team owns was hidden from every person, and a team silenced the two-accounts warning
             kept_owners = (a / ".github" / "CODEOWNERS").read_text()
-            (a / ".github" / "CODEOWNERS").write_text("studies/ @ex/responsible-scientists\n")
+            (a / ".github" / "CODEOWNERS").write_text("studies/ @ex/responsible_scientists\n")
             _g(a, "commit", "-q", "-am", "a team owns the studies")
             g13 = gather(hub, clones)
-            team_items = [i for gr in g13["waiting"]["groups"] for i in gr["items"] if "ex/responsible-scientists" in i["waits_on"]]
+            team_items = [i for gr in g13["waiting"]["groups"] for i in gr["items"] if "ex/responsible_scientists" in i["waits_on"]]
             c13 = check(hub, clones)
             ok("A6-13: an item a team owns is kept in every person's list and says the team's members are not known here; the check warns that "
                "a team may be of one", team_items and all(for_person(g13["waiting"], p_)["counts"]["items"] >= len(team_items)

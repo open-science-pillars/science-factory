@@ -298,6 +298,8 @@ words:
       says so what: says whether it is worth testing
       say so what: say whether it is worth testing
       saying so what: saying whether it is worth testing
+      worth confirming: worth testing
+      Worth confirming: Worth testing
     refuse: ['so[ _-]whats?', 'worth-confirming', 'try-instead', 'not-interesting']
 
   - word: 'major, minor'

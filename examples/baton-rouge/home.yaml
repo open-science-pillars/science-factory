@@ -7,5 +7,5 @@ home:
   name: "a hydrology repository"
   repositories: [hydrology]                    # a factory that spans several repositories lists them all
   borrows: [nasa-daac-knowledge]               # read by this factory, never written by it
-  responsible-scientists: "the repository's code owners"
+  responsible_scientists: "the repository's code owners"
   holds: {studies: "studies/", record_of_unblindings: "studies/unblindings.jsonl", change_log: "factory/change-log.jsonl"}

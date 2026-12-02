@@ -230,7 +230,7 @@ def act_standing_words(st: dict, act: str) -> str:
     if not isinstance(a, dict):
         return str(a)
     words = a.get("standing") or ""
-    if a.get("standing") != sf.VERIFIED:
+    if a.get("standing") != sf.APPROVED_CHECKED:
         asked = a.get("asked_now")
         if not isinstance(asked, dict) or asked.get("result") == sf.NOT_CHECKED:
             words += f"; {a['last_checked']}" if a.get("last_checked") else f"; {NOT_RECHECKED}"
@@ -390,7 +390,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
 
     # a test or a dry run whose last run did not pass, before the registration
     if not registration and not closed and plan:
-        names = [("test.run", {"test": t}) for t in sf.FREE_TESTS] + [("dry-run.run", {"id": r.get("id")}) for r in plan.get("dry-runs") or [] if isinstance(r, dict)]
+        names = [("test.run", {"test": t}) for t in sf.FREE_TESTS] + [("dry-run.run", {"id": r.get("id")}) for r in plan.get("dry_runs") or [] if isinstance(r, dict)]
         for kind, match in names:
             e = study.last(kind, **match)
             if e and e["data"].get("exit") not in (0, None):

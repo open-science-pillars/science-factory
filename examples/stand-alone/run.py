@@ -297,9 +297,9 @@ def main() -> int:
         asked = waiting_for("decision-wanted", "explorations/EXPLORATION-A")
         step("what waits on a person (tools/waiting.py) lists the reviewed preliminary result once, for a person's decision, with the command the agent runs "
              "to record their words", len(asked) == 1 and asked[0]["who"] == "people" and f"--read-preliminary-result {preliminary_result_read()}" in asked[0]["next_step"]["command"])
-        # the person's decision: is the reviewed preliminary result worth confirming? An agent drafts the question; only a person answers
-        step("the exploratory study cannot end as a preliminary result before a person has said the reviewed preliminary result is worth confirming",
-             "worth confirming" in tool("explore.py", "end", *E, "--by", me, "--outcome", "preliminary-result", "--summary", "x", expect=2))
+        # the person's decision: is the reviewed preliminary result worth testing? An agent drafts the question; only a person answers
+        step("the exploratory study cannot end as a preliminary result before a person has said the reviewed preliminary result is worth testing",
+             "worth testing" in tool("explore.py", "end", *E, "--by", me, "--outcome", "preliminary-result", "--summary", "x", expect=2))
         question = work / "decision-question.yaml"
         question.write_text(yaml.safe_dump({
             "what_the_preliminary_result_shows": f"Over 2024 the second sensor rises and falls with the reference with a gain of {gain:.4f} once degraded readings are left out.",
@@ -348,7 +348,7 @@ def main() -> int:
                 "study": "STUDY-A", "question": hand["question"],
                 "data": {"working": "the 2024 record", "held_out": {"window": window, "pair": {"record": "two-sensor", "sensor": "second"}, "path": "data/record-2025.json",
                                                                  "held_out_data": stub["data"]["held_out"]["held_out_data"]}},
-                "tests": {"held-out": {"fetch": ["{python}", "fetch.py"], "command": ["{python}", "confront.py"], "output-record": "output-records/held-out.json"}}}))
+                "tests": {"held-out": {"fetch": ["{python}", "fetch.py"], "command": ["{python}", "confront.py"], "output_record": "output-records/held-out.json"}}}))
 
         plan({"start": "2025-01-01", "end": "2025-12-31"})
         step("a study started from the hand-over that holds out the held-out year keeps the sandbox",
@@ -433,9 +433,9 @@ def main() -> int:
         trial_plan["study"] = "STUDY-B"
         trial_plan["roots"] = {k: str((template / v).resolve()) for k, v in trial_plan["roots"].items()}  # the copy stands elsewhere
         # a figure for the people at the registration to look at: the dry run case drawn by the skill's own plotting script
-        trial_plan["dry-runs"][0]["steps"].append(["{python}", plot, "{study}/dry-run/dry_run_case.json", "--rows", "satellite.rows", "--x", "time",
+        trial_plan["dry_runs"][0]["steps"].append(["{python}", plot, "{study}/dry-run/dry_run_case.json", "--rows", "satellite.rows", "--x", "time",
                                                      "--y", "wse_m", "--color", "reach_q", "--out", "{study}/figures/dry-run-case.svg"])
-        trial_plan["dry-runs"][0]["figures"] = [{"file": "figures/dry-run-case.svg",
+        trial_plan["dry_runs"][0]["figures"] = [{"file": "figures/dry-run-case.svg",
                                                    "shows": "the dry run case's satellite elevations through its year, coloured by quality flag"}]
         (trial / "analysis-plan.yaml").write_text(yaml.safe_dump(trial_plan, sort_keys=False))
         S = ("--study", trial)

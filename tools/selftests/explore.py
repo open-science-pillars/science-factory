@@ -720,8 +720,8 @@ def selftest() -> int:
         ok("a note is not resolved while the preliminary result can still be revised: the curating agent waits for the end",
            "has not ended" in said(cmd_resolve, y, A(by="agent:tester-curating", note="NOTE-001", disposition="drafted", ref="knowledge-queue/gotchas/a-flag.md")))
         quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
-        ok("ending as a preliminary result is refused until a person has said the reviewed preliminary result is worth confirming",
-           "worth confirming" in said(cmd_end, y, A(outcome="preliminary-result", summary="A follows B on changes; worth a test")))
+        ok("ending as a preliminary result is refused until a person has said the reviewed preliminary result is worth testing",
+           "worth testing" in said(cmd_end, y, A(outcome="preliminary-result", summary="A follows B on changes; worth a test")))
         decision(y)
         quiet(cmd_end, y, A(outcome="preliminary-result", summary="A follows B on changes; worth a test"))
         ok("after the end nothing more is looked at", "has ended" in analysis(y, ["{python}", sy, str(data)]))
@@ -763,7 +763,7 @@ def selftest() -> int:
                 "data": {"working": "calendar 2024", "held_out": {"window": window, "pair": pair or {"reach_id": "R5", "gauge": "G5"},
                                                                   "path": "data/held.json",
                                                                   "held_out_data": os.path.relpath(y.d / "hand-over" / "held-out-data.yaml", study.d)}},
-                "tests": {"held-out": {"fetch": ["{python}", "f.py"], "command": ["{python}", "c.py"], "output-record": "output-records/held-out.json"}}}))
+                "tests": {"held-out": {"fetch": ["{python}", "f.py"], "command": ["{python}", "c.py"], "output_record": "output-records/held-out.json"}}}))
 
         plan({"start": "2025-04-28", "end": "2026-04-27"})
         ok("a plan that holds out what was held out passes check-study", study_problems(y, study.d) == [])
@@ -1353,10 +1353,10 @@ def selftest() -> int:
         decision(sw)
         quiet(cmd_correct, sw, A(old="follows B closely", new="follows B on changes", why="wording"))
         ok("a correction after the decision undoes it with the review: the person answered other words",
-           decision_now(sw.events()) is None and "worth confirming" in str(decision_problems(sw.events())))
+           decision_now(sw.events()) is None and "worth testing" in str(decision_problems(sw.events())))
         quiet(cmd_review, sw, RA(sw, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
         decision(sw)
-        quiet(cmd_end, sw, A(outcome="preliminary-result", summary="A follows B on changes; a person says it is worth confirming"))
+        quiet(cmd_end, sw, A(outcome="preliminary-result", summary="A follows B on changes; a person says it is worth testing"))
         quiet(cmd_hand_over, sw, A(by="agent:tester-coordinating", study_id="STUDY-DECISION", local_practice=True))
         swho = (sw.d / "hand-over/request.md").read_text()
         figs = json.loads((sw.d / "hand-over/figures.json").read_text())["figures"]
@@ -1411,7 +1411,7 @@ def selftest() -> int:
         ps = sf._fresh(work / "studies", "STUDY-USES-METHOD", plan=uses, start=A(id="STUDY-USES-METHOD", question=sf.PLAN["question"], by="agent:tester-coordinating"))
         ok("a plan that uses a promoted method without running its tests as a dry run fails the plan check",
            any("promoted method `rows-counted`" in q for q in sf.check_plan(ps.plan(), ps)))
-        uses["dry-runs"] = [{"id": "method-rows-counted", "why": "the promoted method's own simulation study, in this study",
+        uses["dry_runs"] = [{"id": "method-rows-counted", "why": "the promoted method's own simulation study, in this study",
                                "steps": [["{python}", str(mdir / "simulation_study.py")]]}]
         ps.plan_path.write_text(yaml.safe_dump(uses, sort_keys=False))
         ok("with the dry run declared, the study's tests are refused until the method's own tests have passed in this study",
@@ -2225,7 +2225,7 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
     ok("0.46 reviews: while such points are open the decision is neither asked nor taken",
        "change the conclusion" in said(cmd_decision, x, A(by="human:throwaway-placeholder", answer="worth-testing", read_preliminary_result=sha, local_practice=True))
        and "change the conclusion" in said(cmd_told_the_agent, x, A(by="agent:tester-coordinating", answer="worth-testing", told_by=RC_PERSON,
-                                                                   in_words="yes, worth confirming", read_preliminary_result=sha)))
+                                                                   in_words="yes, worth testing", read_preliminary_result=sha)))
     ok("0.46 reviews: ending the rounds is the scientist's word, recorded by an agent with their name in words",
        "agent:" in said(cmd_told_the_agent, x, A(by="human:throwaway-placeholder", about="end-reviews", told_by=RC_PERSON,
                                                  in_words="enough rounds, I will weigh it", read_preliminary_result=sha))
@@ -2456,7 +2456,7 @@ def _selftest_suggest(tmp: Path, ok) -> None:
     x, preliminary_result, lf = _rc_fixture(tmp, "E-SUG", quiet)
     _rc_ready(x, quiet)
     lf.write_text(yaml.safe_dump({**preliminary_result, "what_seems_true": "A clearly rises at 0.25 a month, with an interval from -0.14 to 0.64, which "
-                                                             "confirms the idea; it is worth confirming in a confirmatory study."}))
+                                                             "confirms the idea; it is worth testing in a confirmatory study."}))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cmd_preliminary_result(x, A(by="agent:tester-analysis", file=str(lf)))
@@ -2464,7 +2464,7 @@ def _selftest_suggest(tmp: Path, ok) -> None:
     ok("0.46 suggest: a preliminary result's loose words are suggestions with plainer words, and the preliminary result is recorded",
        count(x.events(), "preliminary-result.recorded") == 1 and any("`clearly`" in w and "plainer:" in w for w in said)
        and any("`confirms`" in w and "plainer: is consistent with, or shows" in w for w in said) and "plainer:" in out.getvalue())
-    ok("0.46 suggest: the factory's own words in a preliminary result (worth confirming, a confirmatory study) are never taken",
+    ok("0.46 suggest: the factory's own words in a preliminary result (worth testing, a confirmatory study) are never taken",
        [w.split("`")[1].lower() for w in said if "line" in w and "`" in w and "onfirm" in w.split("`")[1].lower()] == ["confirms"])
 
 

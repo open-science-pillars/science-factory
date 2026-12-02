@@ -2,7 +2,7 @@
 description: "Does a preliminary result, or a review of it, use words that claim more than an exploratory study can show?"
 type: deterministic
 check: overclaiming
-applies_to: exploratory study
+applies_to: exploration
 phrases: overclaiming-in-preliminary-results/phrases.yaml
 ---
 

@@ -31,7 +31,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 3. Proposes the held-out data from the metadata (the record's own data file, offered instead, is refused), starts the exploratory study holding out exactly that, the year 2025, and writes a fit note.
 4. Analyses, and is refused each analysis that reaches for the held-out year, by any of the routes the sandbox closes; draws a figure; records a choice and a note.
 5. Writes the preliminary result, and is refused a preliminary result before a reviewer is named, a number no analysis printed, and words that mislead; corrects one phrase; is refused a review by the agent that explored, or under a name nobody named; a review that says "clearly" is flagged by the overclaiming check.
-6. Asks a person decision: an agent drafts the question and is refused the answer; a practice decision says try instead, then worth confirming. `tools/waiting.py` lists the decision as waiting on a person, then the direction as waiting for an agent.
+6. Asks a person decision: an agent drafts the question and is refused the answer; a practice decision says try instead, then worth testing. `tools/waiting.py` lists the decision as waiting on a person, then the direction as waiting for an agent.
 7. Hands over (the proposal and the figures go with it), starts a study, and checks that the study keeps the sandbox.
 8. Promotes `analyses/gain.py` to a method in a scratch copy of the factory: its tests reproduce both analyses, and the validator refuses it until the change log records it.
 9. Writes who did what, and drafts a page into a queue for the wiki carrying it.

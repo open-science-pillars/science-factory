@@ -189,7 +189,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
-    lines += [f"{FOOTER} (`{finished[-1]['data'].get('output-record')}`); the words are the analyst's, checked by the review of the "
+    lines += [f"{FOOTER} (`{finished[-1]['data'].get('output_record')}`); the words are the analyst's, checked by the review of the "
               f"finding. The finding in full: `{att['data']['file'] if att else 'none attached'}`.*", ""]
     return "\n".join(lines)
 
@@ -574,7 +574,7 @@ def cmd_notebook(study: Study, a) -> None:
     name = f"{study.d.name.lower()}-notebook.py"
     fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
             "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
-            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT-RECORD@": repr(fin["data"]["output-record"]),
+            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT-RECORD@": repr(fin["data"]["output_record"]),
             "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
             "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
             "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),

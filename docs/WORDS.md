@@ -12,7 +12,7 @@ The factory speaks two vocabularies. What a scientist reads (the requests, refus
 | **unblinding**, the first look at the held-out data: the one run of the registered analysis on it | the **unblinding**: `sf.py unblind`, `unblinding.started`, `unblinding.finished` | **analysed for the first time**; **analysed once** |
 | **retry of a failed unblinding**: a fetch that failed and read nothing, tried once more on the record | the **retry**: `sf.py retry-unblinding` (local mode), `request-retry`, `record-retry`, `retry.recorded` | (not in a paper; Open Research, if it happened) |
 | **sign-off**: the decision of the scientist who signs off on the finding, or not to | the **sign-off**: `sf.py sign-off` (local mode), `sf.py record-sign-off`, `sign-off.recorded`, `sign-off-request/` | (not in a paper) |
-| **the scientist who signs off** (the responsible scientist) | the **responsible scientist** (`responsible-scientists` in `hub.yaml`) | (not in a paper; perhaps the corresponding author) |
+| **the scientist who signs off** (the responsible scientist) | the **responsible scientist** (`responsible_scientists` in `hub.yaml`) | (not in a paper; perhaps the corresponding author) |
 | **scientist**: who asks, approves the plan and the held-out data at registration, and receives the result first | scientist | **the authors** |
 | **Approve**, **Sign off**, **Ask for changes**, **Not now**: the answers of a request in local mode (**Go on** in the report of what came out of an unblinding, where nothing is approved) | `--recommend merge`, `change`, `close` | (not in a paper) |
 | **the top of a request**: what you are deciding, what the agent recommends and why (its view, never the decision), what each answer leads to, what being wrong would cost | **the summary** (`common.layered_summary`) | (not in a paper) |
@@ -34,12 +34,12 @@ The factory speaks two vocabularies. What a scientist reads (the requests, refus
 | **criterion**: a threshold on one of those rates, fixed when the simulation study first runs; changed afterwards only as a recorded change, shown beside the usual value | `criteria`, `sf.py criteria-change`, `criteria.changed` | **a criterion fixed before the simulations** |
 | **seed**: drawn once at the first simulation run and given to every run, so a re-run gives the same rates | `seed.drawn`, `{seed}` | (Open Research only: the random seed) |
 | **hard case**: a simulated case where something else is also going on | hard case | **a scenario** (a warm end, a step) |
-| **dry run**: a run of what the unblinding depends on, on working data, before registration | **dry run**: `sf.py dry-run`, `dry-runs` | (not in a paper; Open Research, if anywhere) |
+| **dry run**: a run of what the unblinding depends on, on working data, before registration | **dry run**: `sf.py dry-run`, `dry_runs` | (not in a paper; Open Research, if anywhere) |
 | **decision rule**: what supports the idea, what rules it out; anything else is inconclusive | `rules`, `supported_if`, `refuted_if` | **decision rule** |
 | **the difference that matters**: the smallest difference that would change what you do | `difference_that_matters` | **the smallest effect size of interest** |
 | **interval allowing for autocorrelation (AR(1))** | the first order interval, persistence, memory (an analysis's or a method's words) | **an interval corrected for autocorrelation (AR(1))** |
 | **ordinary least squares** | fits as if independent | **ordinary least squares** |
-| **output record** (provenance): what a run writes, with its code and inputs by checksum and every number it produced | **output record** (`output-record` in a plan, `output_record_sha` in the log) | **the archived output** (Open Research, by checksum) |
+| **output record** (provenance): what a run writes, with its code and inputs by checksum and every number it produced | **output record** (`output_record` in a plan, `output_record_sha` in the log) | **the archived output** (Open Research, by checksum) |
 | **headline**: the estimate and its interval in the plan's units, before the verdict | `headline` in a plan, `estimate` in a preliminary result | **the estimate** and its interval |
 
 ## Exploring

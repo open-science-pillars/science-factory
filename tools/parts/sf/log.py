@@ -187,19 +187,19 @@ class Study:
         add(held.get("path"), "data.held_out.path")
         for t, spec in (plan.get("tests") or {}).items():
             spec = spec if isinstance(spec, dict) else {}
-            add(spec.get("output-record"), f"tests.{t}.output-record")
+            add(spec.get("output_record"), f"tests.{t}.output_record")
             add(spec.get("data"), f"tests.{t}.data")
             for w in spec.get("writes") or []:
                 add(w, f"tests.{t}.writes")
             for fig in figures_declared(spec):
                 add(fig["file"], f"tests.{t}.figures")
-        for i, reh in enumerate(plan.get("dry-runs") or []):
+        for i, reh in enumerate(plan.get("dry_runs") or []):
             reh = reh if isinstance(reh, dict) else {}
-            add(reh.get("output-record"), f"dry-runs[{reh.get('id', i)}].output-record")
+            add(reh.get("output_record"), f"dry_runs[{reh.get('id', i)}].output_record")
             for w in reh.get("writes") or []:
-                add(w, f"dry-runs[{reh.get('id', i)}].writes")
+                add(w, f"dry_runs[{reh.get('id', i)}].writes")
             for fig in figures_declared(reh):
-                add(fig["file"], f"dry-runs[{reh.get('id', i)}].figures")
+                add(fig["file"], f"dry_runs[{reh.get('id', i)}].figures")
         return out
 
     @staticmethod
@@ -211,11 +211,11 @@ class Study:
             for k in ("command", "fetch"):
                 if isinstance(spec.get(k), list):
                     out.append((f"tests.{t}.{k}", spec[k]))
-        for i, reh in enumerate(plan.get("dry-runs") or []):
+        for i, reh in enumerate(plan.get("dry_runs") or []):
             reh = reh if isinstance(reh, dict) else {}
             for j, st in enumerate(reh.get("steps") or []):
                 if isinstance(st, list):
-                    out.append((f"dry-runs[{reh.get('id', i)}].steps[{j}]", st))
+                    out.append((f"dry_runs[{reh.get('id', i)}].steps[{j}]", st))
         return out
 
     @staticmethod
@@ -278,7 +278,7 @@ class Study:
             launcher, script = launch(argv)
             if launcher and script not in tokens:
                 tokens.append(script)
-        for reh in plan.get("dry-runs") or []:
+        for reh in plan.get("dry_runs") or []:
             tokens += [str(n) for n in (reh or {}).get("needs") or [] if str(n) not in tokens]
         for _, argv in self.commands(plan):
             for word in argv:

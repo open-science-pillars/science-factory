@@ -261,7 +261,7 @@ def prepare(sf, template: Path, simulation_cases: int | None, tmp: Path) -> Path
             study = sf.Study(base)
             sf.cmd_test(study, ns(what="simulation-study", by="agent:blind-test-harness"))
             sf.cmd_test(study, ns(what="working-data", by="agent:blind-test-harness"))
-            for reh in plan.get("dry-runs") or []:
+            for reh in plan.get("dry_runs") or []:
                 sf.cmd_dry_run(study, ns(id=reh["id"], by="agent:blind-test-harness"))
         finally:
             sys.stdout = stdout

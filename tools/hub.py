@@ -141,7 +141,7 @@ TOKEN_VARS = ("SF_HUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 RAW, API = "https://raw.githubusercontent.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
-HUB_KEYS = ("schema", "name", "about", "factory", "page", "responsible-scientists", "members", "knowledge")
+HUB_KEYS = ("schema", "name", "about", "factory", "page", "responsible_scientists", "members", "knowledge")
 FACTORY_KEYS = ("source", "version", "commit")
 MEMBER_KEYS = ("repository", "visibility", "people", "branch", "about")
 PLACES = {"knowledge": "knowledge"}
@@ -195,7 +195,7 @@ def manifest_problems(m) -> list:
             out.append("`factory.commit`, when given, is the full checksum of a commit of the source")
     if m.get("page") not in ("public", "private"):
         out.append("`page` says who can read the combined page: public (a private member is then listed and not shown) or private")
-    responsible_scientists = m.get("responsible-scientists")
+    responsible_scientists = m.get("responsible_scientists")
     if not isinstance(responsible_scientists, list) or not responsible_scientists:
         out.append("`responsible scientists` lists the GitHub logins of the people who approve the group's knowledge (at least one)")
     else:
@@ -766,7 +766,7 @@ def check(hub, reader: Reader) -> dict:
         if not (p["path"] / need).is_file():
             problems.append(f"the {what} has no {need} in {p['as_written']}/ (`hub.py init` writes one)")
     k = place_of(hub, m, "knowledge")
-    responsible_scientists = [str(s).lower() for s in m["responsible-scientists"]]
+    responsible_scientists = [str(s).lower() for s in m["responsible_scientists"]]
     if k["inside"] and k["path"].is_dir():
         kn = neighbour("knowledge")
         for path, fm, body in kn.concepts(k["path"]):
@@ -851,8 +851,8 @@ def init(hub, name: str, responsible_scientists: list, members: list, page: str 
     hub.mkdir(parents=True, exist_ok=True)
     spec = yaml.safe_load((sf.FACTORY / "factory.yaml").read_text())
     m = {"schema": HUB_SCHEMA, "name": name, "factory": {"source": "https://github.com/open-science-pillars/science-factory", "version": str(spec["version"])},
-         "page": page, "responsible-scientists": list(responsible_scientists), "members": members, **PLACES}
-    problems = [p for p in manifest_problems(m) if not (not responsible_scientists and "responsible-scientists" in p)]
+         "page": page, "responsible_scientists": list(responsible_scientists), "members": members, **PLACES}
+    problems = [p for p in manifest_problems(m) if not (not responsible_scientists and "responsible_scientists" in p)]
     if problems:
         raise Refused("the hub cannot be written: " + "; ".join(problems))
     head = ("# The hub of a group that shares one factory (tools/hub.py reads this file; `hub.py check` validates it).\n"

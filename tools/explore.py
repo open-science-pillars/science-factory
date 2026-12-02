@@ -95,7 +95,7 @@ Commands.
                  person's words; standing `told the agent`
   decision        the same answer, typed by a person (practice)
   end            ended as a preliminary result, a note, a method or a stop; as a preliminary result only
-                 after a person said the reviewed preliminary result is worth confirming
+                 after a person said the reviewed preliminary result is worth testing
   hand-over      what `sf.py start` needs, for a confirmatory study
   check-study    a study started from the preliminary result keeps the sandbox
   curation-list  open notes, for the curating agent
@@ -1134,7 +1134,7 @@ def cmd_note(x: Exploration, a) -> None:
     print(f"note {note['id']} recorded ({WAY}; {a.kind}: {a.about})")
 
 
-_part("preliminary-result")  # tools/parts/explore/preliminary_result.py: the preliminary result: its numbers checked against the analyses, its words, and a correction
+_part("preliminary_result")  # tools/parts/explore/preliminary_result.py: the preliminary result: its numbers checked against the analyses, its words, and a correction
 
 
 def cmd_review(x: Exploration, a) -> None:
@@ -1246,7 +1246,7 @@ def cmd_end(x: Exploration, a) -> None:
                           "words that stand now. Hand it back for review; `end` comes after the corrected preliminary result has been reviewed")
         wanting = decision_problems(ev)
         if wanting:
-            raise Refused("an exploratory study ends as a preliminary result once a person has said the reviewed preliminary result is worth confirming: "
+            raise Refused("an exploratory study ends as a preliminary result once a person has said the reviewed preliminary result is worth testing: "
                           + wanting[0] + ". Results that are technically right are often unremarkable until somebody who knows the "
                           "field says why they matter; the coordinating agent asks the person (the question can be drafted with `ask-decision`)")
     if a.outcome == "note" and not count(ev, "note.raised"):
@@ -1413,7 +1413,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         "preliminary-result": {"version": preliminary_result["version"], "sha256": sf.sha_file(x.d / "preliminary-result.json"), "status": PRELIMINARY_RESULT_STATUS},
         "review": verdict["data"], "decision": {"seq": said["seq"], "hash": said["hash"], "answer": said["data"]["answer"], "by": said["actor"],
                                               "standing_at_the_hand_over": standing,
-                                              "practice": standing != sf.VERIFIED,
+                                              "practice": standing != sf.APPROVED_CHECKED,
                                               "note": "a standing shown here is what it was at the hand-over; the study asks the platform again"},
         "held_out": sa, "record": start["data"]["record"], "start_command": command,
         "then": "after the plan is written: explore.py check-study --exploration <this> --study <the study>"})
@@ -1594,7 +1594,7 @@ def stage_of(x: Exploration) -> dict:
                     "not_yet": "no decision is asked while these points are open"}
         elif answer == "worth-testing":
             here = {"stage": "revise-or-end", "who": "analyst", "last_review": verdict["data"]["verdict"],
-                    "does": "a person said the preliminary result is worth confirming: end the exploratory study on it (explore.py end --outcome preliminary result), or "
+                    "does": "a person said the preliminary result is worth testing: end the exploratory study on it (explore.py end --outcome preliminary result), or "
                             "revise it (a new version is reviewed and answered again)",
                     "not_yet": "the curating agent waits for the end"}
         elif answer == "try-something-else":
@@ -1605,9 +1605,9 @@ def stage_of(x: Exploration) -> dict:
                     "does": "the preliminary result waits for a person with this expertise; their decision on the same preliminary result decides"}
         else:
             here = {"stage": "decision", "who": "people", "last_review": verdict["data"]["verdict"],
-                    "does": "a person says whether the reviewed preliminary result is worth confirming, in their own words, to the coordinating agent, "
+                    "does": "a person says whether the reviewed preliminary result is worth testing, in their own words, to the coordinating agent, "
                             "which records them (explore.py told-the-agent) (typed, with explore.py decision --local-practice, it is practice). The question can be drafted with explore.py ask-decision",
-                    "not_yet": "no agent ends the exploratory study as a preliminary result, or hands it over, before a person says it is worth confirming"}
+                    "not_yet": "no agent ends the exploratory study as a preliminary result, or hands it over, before a person says it is worth testing"}
         ended_by = rounds_ended(ev)
         if ended_by:
             here["review_rounds_ended"] = (f"told the agent by {ended_by['data']['told_by']} (in their words: \"{ended_by['data']['in_words']}\"), "

@@ -180,7 +180,7 @@ def promoted_in(study: Study, plan: dict) -> dict:
             m = promoted_method_of(f) if f.is_file() else None
             if m:
                 used.setdefault(m, [])
-    for reh in plan.get("dry-runs") or []:
+    for reh in plan.get("dry_runs") or []:
         for st in reh.get("steps") or []:
             launcher, script = launch(st)
             with contextlib.suppress(Refused, OSError, ValueError):
@@ -307,7 +307,7 @@ def _check_plan(plan, study: Study | None) -> list:
                      "`command` and `output record`" + (" and `fetch`" if t in HELD_OUT_TESTS else ""))
             continue
         p += unknown_keys(f"tests.{t}.", spec, TEST_KEYS)
-        if not is_argv(spec.get("command")) or not is_text(spec.get("output-record")):
+        if not is_argv(spec.get("command")) or not is_text(spec.get("output_record")):
             p.append(f"`tests.{t}`: test {t} needs a command (argv list: a list of words, the program first) and a "
                      "output record path (`output record`, a path inside the study)")
         if t in HELD_OUT_TESTS:
@@ -330,7 +330,7 @@ def _check_plan(plan, study: Study | None) -> list:
     p += [f"`tests.{t}`: test {t} is not in the plan" for t in ("simulation-study", "working-data", "held-out") if t not in tests]
 
     # the dry runs
-    dry_runs = plan.get("dry-runs") or []
+    dry_runs = plan.get("dry_runs") or []
     if not isinstance(dry_runs, list):
         return p + ["`dry runs`: a list; each dry run needs an id and steps (a list of argv lists)"]
     seen = set()
@@ -338,21 +338,21 @@ def _check_plan(plan, study: Study | None) -> list:
         ok = (isinstance(reh, dict) and is_text(reh.get("id")) and isinstance(reh.get("steps"), list) and reh["steps"]
               and all(is_argv(st) for st in reh["steps"]))
         if not ok:
-            p.append(f"`dry-runs[{i}]`: each dry run needs an id and steps (a list of argv lists)")
+            p.append(f"`dry_runs[{i}]`: each dry run needs an id and steps (a list of argv lists)")
             continue
-        p += unknown_keys(f"dry-runs[{reh['id']}].", reh, DRY_RUN_KEYS)
+        p += unknown_keys(f"dry_runs[{reh['id']}].", reh, DRY_RUN_KEYS)
         if reh["id"] in seen:
-            p.append(f"`dry-runs[{reh['id']}].id`: two dry runs share this id")
+            p.append(f"`dry_runs[{reh['id']}].id`: two dry runs share this id")
         seen.add(reh["id"])
-        if "output-record" in reh and not is_text(reh["output-record"]):
-            p.append(f"`dry-runs[{reh['id']}].output record`: a path inside the study")
+        if "output_record" in reh and not is_text(reh["output_record"]):
+            p.append(f"`dry_runs[{reh['id']}].output record`: a path inside the study")
         if "writes" in reh and not (isinstance(reh["writes"], list) and all(is_text(w) for w in reh["writes"])):
-            p.append(f"`dry-runs[{reh['id']}].writes`: a list of paths inside the study that this dry run's own steps write")
-        p += figures_problems(f"dry-runs[{reh['id']}]", reh)
+            p.append(f"`dry_runs[{reh['id']}].writes`: a list of paths inside the study that this dry run's own steps write")
+        p += figures_problems(f"dry_runs[{reh['id']}]", reh)
         if "needs" in reh and not (isinstance(reh["needs"], list) and reh["needs"] and all(is_text(w) for w in reh["needs"])):
-            p.append(f"`dry-runs[{reh['id']}].needs`: a list of files that must exist for this dry run to pass "
+            p.append(f"`dry_runs[{reh['id']}].needs`: a list of files that must exist for this dry run to pass "
                      "(the tool itself looks for them and binds them)")
-        p += passes_problems(f"dry-runs[{reh['id']}]", reh)
+        p += passes_problems(f"dry_runs[{reh['id']}]", reh)
     if p:
         return p
 
@@ -588,33 +588,33 @@ def output_problems(plan: dict, study: Study) -> list:
             p.append(f"`{where}`: `{rel}` is a file the study tool or people write (the study log, the plan, the request, "
                      "notes, verdicts, the finding, the scorecard); a step cannot write there")
         elif r in claimed and not (where.endswith(".data") and claimed[r] == "data.held_out.path"):
-            p.append("two tests write the same output record" if where.endswith(".output-record") and claimed[r].endswith(".output-record")
+            p.append("two tests write the same output record" if where.endswith(".output_record") and claimed[r].endswith(".output_record")
                      else f"`{where}`: `{rel}` is already written by `{claimed[r]}`; each step writes its own files")
         claimed.setdefault(r, where)
 
     claim(held["path"], "data.held_out.path")
     for t, spec in plan["tests"].items():
-        claim(spec["output-record"], f"tests.{t}.output-record")
+        claim(spec["output_record"], f"tests.{t}.output_record")
         if spec.get("data"):
             claim(spec["data"], f"tests.{t}.data")
         for w in spec.get("writes") or []:
             claim(w, f"tests.{t}.writes")
         for fig in figures_declared(spec):
             claim(fig["file"], f"tests.{t}.figures")
-    for reh in plan.get("dry-runs") or []:
-        if reh.get("output-record"):
-            claim(reh["output-record"], f"dry-runs[{reh['id']}].output-record")
+    for reh in plan.get("dry_runs") or []:
+        if reh.get("output_record"):
+            claim(reh["output_record"], f"dry_runs[{reh['id']}].output_record")
         for w in reh.get("writes") or []:
-            claim(w, f"dry-runs[{reh['id']}].writes")
+            claim(w, f"dry_runs[{reh['id']}].writes")
         for fig in figures_declared(reh):
-            claim(fig["file"], f"dry-runs[{reh['id']}].figures")
+            claim(fig["file"], f"dry_runs[{reh['id']}].figures")
     held_out_paths = [plan["tests"][t].get("data") or held["path"] for t in HELD_OUT_TESTS if t in plan["tests"]]
     if len(held_out_paths) == 2 and (study.d / held_out_paths[0]).resolve() == (study.d / held_out_paths[1]).resolve():
         p.append("`tests.independent-site.data`: the two tests on held-out data would write the same data file; give the "
                  "repeat at an independent site its own `data` path, and name it in its fetch command")
     code = {study.word(c, plan).resolve() for c in plan["code"]}
     scripts = {study.word(launch(argv)[1], plan).resolve(): w for w, argv in Study.commands(plan) if launch(argv)[0]}
-    for reh in plan.get("dry-runs") or []:
+    for reh in plan.get("dry_runs") or []:
         for n in reh.get("needs") or []:
             code.add(study.word(n, plan).resolve())
     for r, where in claimed.items():

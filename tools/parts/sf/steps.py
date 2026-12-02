@@ -392,7 +392,7 @@ def figures_drawn(study: Study, step: dict) -> tuple:
 def clear_outputs(study: Study, step: dict) -> Path | None:
     """Remove what a step is about to write, so a pass is an output record this run wrote and nothing left behind
     can steer it."""
-    rp = study.path(step["output-record"]) if step.get("output-record") else None
+    rp = study.path(step["output_record"]) if step.get("output_record") else None
     for f in ([rp] if rp else []) + [study.path(w) for w in step.get("writes") or []] + [study.path(g["file"]) for g in figures_declared(step)]:
         if f.is_file() or f.is_symlink():
             f.unlink()
@@ -623,7 +623,7 @@ def cmd_dry_run(study: Study, a) -> None:
     (its fetch path, the form of the finding), so the one unblinding is not
     spent discovering that it never worked."""
     plan = checked_plan(study)
-    reh = next((r for r in plan.get("dry-runs") or [] if r["id"] == a.id), None)
+    reh = next((r for r in plan.get("dry_runs") or [] if r["id"] == a.id), None)
     if not reh:
         raise Refused(f"no dry run `{a.id}` is in the plan")
     untested = promoted_untested(study, plan, but=a.id)

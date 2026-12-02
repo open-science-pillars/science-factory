@@ -5,15 +5,16 @@
 PRACTICE = "practice"            # the act was typed at a command line: for trying things out, the examples and the self-tests
 PULL_REQUEST = "pull-request"    # the act was a pull request approved and merged on a protected branch
 MERGE_FOUND = "approved on GitHub, not checked"  # git here shows a merge of the request on the named branch: all git can show
-VERIFIED = "verified"            # the platform was asked and confirmed the pull request, the approvals and the branch
-STANDINGS = (PRACTICE, MERGE_FOUND, VERIFIED)  # the standings of a registration, a sign-off or a retry, shown wherever one is shown
+VERIFIED = "verified"            # what the platform said when asked: it confirmed the pull request, the approvals and the branch
+APPROVED_CHECKED = "approved and checked"  # the standing that answer gives the act: people approved it, and GitHub said so
+STANDINGS = (PRACTICE, MERGE_FOUND, APPROVED_CHECKED)  # the standings of a registration, a sign-off or a retry, shown wherever one is shown
 TOLD_ROUTE = "told-the-agent"   # a steer (the decision) or a knowledge acceptance the person told the agent in plain words, which it recorded
 TOLD = "told the agent"         # its standing: it says exactly that, and claims nothing about who spoke; nothing irreversible rests on it
 LOCAL = "local"                 # local mode: the act was made on this machine by a process that could write the acts ledger (harnesses/local/)
 CONFIRMED_HERE = "approved on this machine"  # the ledger holds the act's entry; it claims nothing about anyone else verifying
 CONFIRMED_NO_KERNEL = "approved on this machine; the agent's sandbox is not enforced by the kernel here"
 LOCAL_CONFIRMED = (CONFIRMED_HERE, CONFIRMED_NO_KERNEL)
-ALL_STANDINGS = (PRACTICE, TOLD, MERGE_FOUND, VERIFIED, CONFIRMED_HERE)  # the five, as docs/WORDS.md and AGENTS.md name them
+ALL_STANDINGS = (PRACTICE, TOLD, MERGE_FOUND, APPROVED_CHECKED, CONFIRMED_HERE)  # the five, as docs/WORDS.md and AGENTS.md name them
 SANDBOX_NAMES = {"landlock": "Landlock (Linux)", "seatbelt": "Seatbelt (macOS)"}  # the kernel backend a ledger entry names
 NOT_IN_LEDGER = "not in this machine's ledger"  # a local act the ledger does not hold: it counts for nothing
 REFUTED, NOT_CHECKED = "refuted", "not checked"  # the two other results of a verification; neither is a pass
@@ -256,7 +257,7 @@ def standing_of(ev: list, e: dict | None, live: dict | None = None) -> str | Non
         return (live or {}).get("standing") or NOT_IN_LEDGER
     if route_of(e) != PULL_REQUEST:
         return PRACTICE
-    return VERIFIED if counts(live) else MERGE_FOUND
+    return APPROVED_CHECKED if counts(live) else MERGE_FOUND
 
 
 def last_checked(ev: list, e: dict | None) -> str | None:
@@ -337,7 +338,7 @@ def finding_line(ev: list, status: str | None = None, live: dict | None = None) 
     if sig and sig["data"].get("decision") == "signed" and st["registration"] in LOCAL_CONFIRMED and st["sign-off"] in LOCAL_CONFIRMED:
         return (f"SIGNED ON THIS MACHINE, LOCAL ({said}): the person made both acts here, outside the agent's sandbox, and this machine's "
                 "ledger holds them. Nobody else has verified it.")
-    if sig and sig["data"].get("decision") == "signed" and st["registration"] == VERIFIED and st["sign-off"] == VERIFIED:
+    if sig and sig["data"].get("decision") == "signed" and st["registration"] == APPROVED_CHECKED and st["sign-off"] == APPROVED_CHECKED:
         if status is not None and not status.startswith(SIGNED):
             return f"NOT SIGNED: both acts are verified ({said}), and the log check says: {status}."
         return (f"SIGNED ({said}): the platform, asked now, confirmed the people who approved the registration and the sign-off "
@@ -410,14 +411,14 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
     if rel:  # the cut-off and the working data as it stands: a file changed after the request shows in the required check
         out["release"] = {"name": rel["name"], "cut_off": rel["cut_off"], "working": {w["file"]: sha_file(study.d / w["file"]) for w in rel["working"]}}
     start = next((e for e in ev if e["kind"] == "study.started"), None)
-    steps = [plan["tests"][t] for t in FREE_TESTS] + list(plan.get("dry-runs") or [])
+    steps = [plan["tests"][t] for t in FREE_TESTS] + list(plan.get("dry_runs") or [])
     if act != "registration":
         steps += [plan["tests"][t] for t in HELD_OUT_TESTS if t in plan["tests"]]
     out["figures"] = {**{f["file"]: sha_file(study.d / f["file"]) for f in ((start or {}).get("data") or {}).get("exploration_figures") or []},
                       **{f["file"]: sha_file(study.path(f["file"])) for st in steps for f in figures_declared(st) if sha_file(study.path(f["file"]))}}
     if act == "registration":
-        out["output-records"] = {t: sha_file(study.path(plan["tests"][t]["output-record"])) for t in FREE_TESTS}
-        out["output-records"].update({f"dry-run:{r['id']}": sha_file(study.path(r["output-record"])) for r in plan.get("dry-runs") or [] if r.get("output-record")})
+        out["output-records"] = {t: sha_file(study.path(plan["tests"][t]["output_record"])) for t in FREE_TESTS}
+        out["output-records"].update({f"dry-run:{r['id']}": sha_file(study.path(r["output_record"])) for r in plan.get("dry_runs") or [] if r.get("output_record")})
     else:
         att = attached_finding(ev)
         out["finding"] = {"file": att["data"]["file"], "sha": sha_file(study.d / att["data"]["file"])} if att else None
@@ -781,10 +782,10 @@ def registration_evidence(study: Study, a) -> dict:
             raise Refused(f"{TEST_NAMES[t]}: not passed yet")
         if e["data"]["plan_sha"] != psha or e["data"]["code"] != code:
             raise Refused(f"{TEST_NAMES[t]} passed on a different plan or different code; run again")
-        if e["data"]["output_record_sha"] != sha_file(study.path(plan["tests"][t]["output-record"])):
+        if e["data"]["output_record_sha"] != sha_file(study.path(plan["tests"][t]["output_record"])):
             raise Refused(f"the {t} output record on disk is not the one the study log recorded")
         bound[t] = e["data"]["output_record_sha"]
-    for reh in plan.get("dry-runs") or []:
+    for reh in plan.get("dry_runs") or []:
         e = study.last("dry-run.run", id=reh["id"])
         if not e or e["data"]["exit"] != 0:
             raise Refused(f"dry run `{reh['id']}` has not passed ({reh.get('why', 'it is in the plan')})")
@@ -794,8 +795,8 @@ def registration_evidence(study: Study, a) -> dict:
         ran.append(e)
     figures = figures_for_the_registration(study, plan, ev, ran)
     try:
-        known = json.loads(study.path(plan["tests"]["simulation-study"]["output-record"]).read_text())
-        working = json.loads(study.path(plan["tests"]["working-data"]["output-record"]).read_text())
+        known = json.loads(study.path(plan["tests"]["simulation-study"]["output_record"]).read_text())
+        working = json.loads(study.path(plan["tests"]["working-data"]["output_record"]).read_text())
     except ValueError:
         raise Refused("a test output record is not JSON")
     missing = unresolved(plan, working)
@@ -874,7 +875,7 @@ def registration_evidence(study: Study, a) -> dict:
     for where, argv in Study.commands(plan):
         launcher, script = launch(argv)
         say(f"  {where}: {launcher} runs {script} (sha256 {code[script][:16]})")
-    for reh in plan.get("dry-runs") or []:
+    for reh in plan.get("dry_runs") or []:
         for n in reh.get("needs") or []:
             say(f"  dry runs[{reh['id']}].needs: {n} (sha256 {code[str(n)][:16]})")
     environments = study.uv_environments() if uses_uv(plan) else {}
@@ -882,7 +883,7 @@ def registration_evidence(study: Study, a) -> dict:
         say(f"  a virtual environment folder that `uv run` would use: {key} (its pyvenv.cfg and interpreter, sha256 {sha[:16]}; "
               "what else is inside it is not bound)")
     asked = {w: s.get("passes_environment") for w, s in [(f"tests.{k}", v) for k, v in plan["tests"].items()]
-             + [(f"dry-runs[{r['id']}]", r) for r in plan.get("dry-runs") or []] if s.get("passes_environment")}
+             + [(f"dry_runs[{r['id']}]", r) for r in plan.get("dry_runs") or []] if s.get("passes_environment")}
     say("environment a command is given: a short list the tool keeps, every UV_ variable"
           + ("".join(f"; {w} is also given {', '.join(v)}" for w, v in asked.items()) if asked else "; no step asks for more"))
     say("decision rules, each criterion with the rate the simulation study measured beside it:")
@@ -1184,7 +1185,7 @@ def registration_top(study: Study, got: dict, recommend: str, why: str, asked: l
 def working_values(study: Study, plan: dict) -> dict | None:
     """The plan's headline as the working-data test's output record gives it (the plan's own analysis on the data already seen)."""
     try:
-        output_record = json.loads((study.d / plan["tests"]["working-data"]["output-record"]).read_text())
+        output_record = json.loads((study.d / plan["tests"]["working-data"]["output_record"]).read_text())
     except (OSError, ValueError, KeyError, TypeError):
         output_record = None
     return headline_values(plan, output_record)
@@ -1530,7 +1531,7 @@ def cmd_verify_acts(study: Study, a) -> None:
                       "what_verified_means": "the platform, asked now, said the commit is the merge of a pull request into the protected "
                                              "branch of the named repository, approved on the request as merged by enough accounts other "
                                              "than its author. Whether those accounts are the right people is for whoever reads the names"}, indent=1))
-    short = [act for act, v in out.items() if v.get("result_of_this_verification") is not None and v.get("standing") != VERIFIED]
+    short = [act for act, v in out.items() if v.get("result_of_this_verification") is not None and v.get("standing") != APPROVED_CHECKED]
     if short:
         raise Refused("not verified: " + "; ".join(f"the {act} ({out[act]['result_of_this_verification']}): " + " | ".join(out[act]["problems"][:3]) for act in short))
 
@@ -1759,7 +1760,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     if used >= study.allowed(plan, test):
         raise Refused(f"the unblindings allowed for {test} are used up ({used} of {study.allowed(plan, test)})")
     data_rel = spec.get("data") or plan["data"]["held_out"]["path"]
-    data, rp = study.path(data_rel), study.path(spec["output-record"])
+    data, rp = study.path(data_rel), study.path(spec["output_record"])
     if data.exists():
         raise Refused("held-out data is already in the workspace; only the access gate fetches it")
     if rp.exists():
@@ -1880,8 +1881,8 @@ def unblinding_report(study: Study, test: str, factory=None) -> list:
                "Nothing can be undone here: the outcome is final for this data, and inconclusive is a result."),
         figures=figs, up="../", verdict="Not reviewed yet: the review comes after the finding.",
         tried=f"One unblinding of {test}, as the plan allows; fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}.",
-        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the output record `{d.get('output-record')}`.",
-        record=[("The output record", f"../{d.get('output-record')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
+        depends_on=f"{rule_in_words(plan)[0].upper() + rule_in_words(plan)[1:]}; the output record `{d.get('output_record')}`.",
+        record=[("The output record", f"../{d.get('output_record')}"), ("The study log", "../study-log.jsonl"), ("The analysis plan", "../analysis-plan.yaml")])
     return lines + [f"Unblinding {d.get('n')} of {test}: fetch exit {d.get('fetch_exit')}, analysis exit {d.get('exit')}. Outcomes: {outcomes}. "
                     "The output record's and the data's checksums are in the study log."]
 
@@ -1904,7 +1905,7 @@ def cmd_unblind(study: Study, a) -> None:
     with study.held() as f:
         n, prior, before, data_rel = start_unblinding(study, plan, a.test, a.by, f, getattr(a, "factory", None),
                                                    bool(getattr(a, "local_practice", False)))
-    data, rp = study.path(data_rel), study.path(spec["output-record"])
+    data, rp = study.path(data_rel), study.path(spec["output_record"])
     passes = spec.get("passes_environment") or ()
     mark = len(RUNS)
     fetch_exit = run_argv(study, plan, spec["fetch"], passes, network=True)  # the one command a kernel sandbox lets reach the network
@@ -1917,7 +1918,7 @@ def cmd_unblind(study: Study, a) -> None:
     outcomes, declined = judge(plan, rp, data, code)
     estimates = reported_estimates(plan, rp, outcomes)
     e = study.append(a.by, "unblinding.finished", {"test": a.test, "n": n, "fetch_exit": fetch_exit, "exit": code,
-                                                "output-record": spec["output-record"], "output_record_sha": sha_file(rp), "data": data_rel,
+                                                "output_record": spec["output_record"], "output_record_sha": sha_file(rp), "data": data_rel,
                                                 "data_sha": sha_file(data), "fetch_wrote": fetch_wrote,
                                                 "wrote": {w: sha_file(study.path(w)) for w in spec.get("writes") or []},
                                                 "figures": figures_drawn(study, spec)[0],
@@ -1963,7 +1964,7 @@ def retryable(study: Study, test) -> tuple:
     c = finished[-1]["data"]
     spec = plan["tests"][test]
     data = study.path(spec.get("data") or plan["data"]["held_out"]["path"])
-    present = [x for x in [data, study.path(spec["output-record"])] + [study.path(w) for w in spec.get("writes") or []] if x.exists()]
+    present = [x for x in [data, study.path(spec["output_record"])] + [study.path(w) for w in spec.get("writes") or []] if x.exists()]
     if c.get("data_sha") or c.get("exit") is not None or present:
         raise Refused(f"this unblinding read data or ran the registered analysis; {used_up}")
     if not isinstance(c.get("fetch_exit"), int) or c["fetch_exit"] == 0:
@@ -2172,7 +2173,7 @@ def cmd_curation_list(study: Study, a) -> None:
 # finds the request that waits, takes the person's name from git's own settings, shows the summary of the request and
 # asks on the person's terminal. The guarantee stays the ledger, which the agent's sandbox cannot write; the question on a
 # terminal is the person's moment to read, and a shell with no terminal (an agent's) cannot answer it.
-PLAIN_ACTS = {"approve": "registration", "sign": "sign-off", "retry-unblinding": RETRY_ACT}
+PLAIN_ACTS = {"register": "registration", "sign-off": "sign-off", "retry-unblinding": RETRY_ACT}
 PLAIN_COMMAND = {act: f"uv run tools/sf.py {name}" for name, act in PLAIN_ACTS.items()}
 PLAIN_ASKED = {"registration": ("registration.requested", "registration.recorded"), "sign-off": ("sign-off.requested", "sign-off.recorded"),
                RETRY_ACT: ("retry.requested", "retry.recorded")}
