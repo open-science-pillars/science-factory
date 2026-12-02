@@ -4815,7 +4815,7 @@ def _selftest_050_words(tmp: Path, check) -> None:
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("*For you to write:") == 3 and "written by the analyst from a fact sheet" in md and not tex_problems(tx)
+          and md.count("*For you to write:") == 3 and "written by the analyst agent from a fact sheet" in md and not tex_problems(tx)
           and (out / "words.yaml").is_file() and json.loads((out / "draft-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
