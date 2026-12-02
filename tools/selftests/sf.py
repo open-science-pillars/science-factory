@@ -3645,7 +3645,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     cmd_request_lock(study, A(by="agent:coordinating"))
     top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
     check("0.46 estimate first: the lock request's thirty seconds lead with the estimate on the data already seen, in the plan's units",
-          top.split("\n")[2].startswith("Estimate so far (data already seen): 1 times the reference (95 percent interval 0.96 to 1.04)."))
+          top.split("\n")[2].startswith("Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.96 to 1.04)."))
     cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
     for text, why in (("The gain sits inside the band, so the rule is supported.", "the estimate (1.02)"),
                       ("SUPPORTED: the estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06).", "the estimate before the verdict"),

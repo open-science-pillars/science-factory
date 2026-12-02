@@ -8,7 +8,7 @@ models: any                         # no model runs here
 status: "built, not exercised"      # tested as programs on this machine's Landlock; no study has run in local mode yet
 # Inside the session nothing new can be made at the repository's top (the kernel grants writing below it, never the top that
 # holds acts/), so the launcher makes these first; the intake files (the request, the fit note) go in intake/.
-folders_made_at_start: [intake, explorations, studies, record, knowledge-queue]
+folders_made_at_start: [intake, explorations, studies, record, knowledge-queue, notebooks, paper-drafts]
 ledger:
   path: acts/ledger.jsonl           # from the top of the repository (or of the workspace): its folder is what the sandbox denies
   claude_code_settings:             # rendered by factory/harnesses/claude-code/render.py into .claude/settings.json in local mode

@@ -833,15 +833,15 @@ def outcomes_in_words(rep: dict) -> str:
 def signature_deciding(plan: dict, rep: dict, hv: dict | None, signs: bool) -> str:
     """The first part of a signature request: the opening's estimate and its interval in the plan's units, then the verdict (none for
     an estimate registered in advance), then what the steward decides."""
-    head = ""
+    head, of = "", estimate_of(plan)
     if hv:
-        head = (f"The unblinding's estimate is {headline_words(hv)}"
+        head = (f"The unblinding's estimate{' of ' + of[0].lower() + of[1:] if of else ''} is {headline_words(hv)}"
                 + ("; an estimate registered in advance, with no verdict. " if is_estimate(plan) else
                    f"; under the registered rule: {words_of(outcomes_in_words(rep), 8)} "))
     gave = "" if hv else (" The unblinding gave: " + (f"{words_of(outcomes_in_words(rep), 14)} It is an estimate registered in advance, with no verdict."
                                                    if is_estimate(plan) else words_of(outcomes_in_words(rep), 8)))
-    return (head + f"Whether to {'sign off' if signs else 'decline to sign off'} the finding of {plan['study']}: "
-            f"{words_of(plan['question'], 12)}" + gave)
+    return (head + f"Whether to {'sign off' if signs else 'decline to sign off'} the finding of {plan['study']}"
+            + ("." if hv and of else f": {words_of(plan['question'], 12)}") + gave)
 
 
 def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: str, recommend: str, why: str, asked: list, local: bool = False) -> list:
@@ -864,7 +864,7 @@ def signature_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: 
         wrong=("A wrong finding signed carries your name into later work; only a new study undoes it." if signs else
                "A sound finding declined stays out of the knowledge base until another study."),
         asked=asked, figures=[{"file": f["file"], "caption": f["caption"]} for f in opening_figures(study, ev)], up="../",
-        verdict=(f"{reviews}. The reviewer did none of the study." if reviews else "No review agent that did none of the study has recorded a verdict."),
+        verdict=(f"{reviews}. By the log's names the reviewer did none of the study; that it worked in a fresh context is declared, not verified." if reviews else "No review agent that did none of the study has recorded a verdict."),
         tried=(f"Before the registration, {len(runs)} runs of the plan's simulation check, working-data test and dry runs; then "
                f"{len(standing_openings(ev))} unblinding(s) of the hold-out data, which the plan allows once."),
         depends_on=(f"The registration of the plan, whose standing is {standing}; {rule_in_words(plan)}; and the finding as attached"
@@ -1600,6 +1600,9 @@ def deterministic_scorers(factory: Path) -> list:
     return out
 
 
+REVIEW_BY_NAMES = "declared in a fresh context, not verified"  # the scorecard's word for a review the log shows by names alone
+
+
 def run_checks(study: Study, factory: Path, posted: list | None = None) -> dict:
     """Evaluate the definition's deterministic scorers against one study. A check
     that cannot be judged yet says `pending`, never `pass`."""
@@ -1621,7 +1624,8 @@ def run_checks(study: Study, factory: Path, posted: list | None = None) -> dict:
                                                   for t in HELD_OUT_TESTS),
         "no-failed-opening": opened and all("run-failed" not in c["data"]["outcomes"].values() for c in finished),
         "lock-committed-before-opening": (rep["openings_without_a_committed_lock"] == 0) if started else None,
-        "review-recorded": opened and bool(rep["reviews"]),
+        # definition 0.49.1: the log shows a verdict by a name that did none of the study; nothing here can show a fresh context
+        "review-recorded": (REVIEW_BY_NAMES if rep["reviews"] else False) if opened else None,
         "acts-recorded-by-people": all(is_act_by_people(e) for e in ev if e["kind"] in ACTS_BY_PEOPLE) and (
             True if any(e["kind"] in ACTS_BY_PEOPLE for e in ev) else None),
         "notes-on-curation-list": {e["data"]["id"] for e in open_notes(ev)} <= listed,
@@ -1901,6 +1905,10 @@ def main() -> int:
         a.fn(study, a)
     except Refused as r:
         print(f"REFUSED: {r}", file=sys.stderr)
+        return 2
+    except PermissionError as e:  # definition 0.49.1: a folder this command may not write is said as that, not as a malformed file
+        print(f"REFUSED: this command may not write {e.filename or 'where it needs to'} ({e.strerror or 'permission denied'}): inside the "
+              "agent's sandbox only the folders it was given can be written. Nothing more was done", file=sys.stderr)
         return 2
     except (KeyError, TypeError, ValueError, AttributeError, OSError) as e:  # malformed files are refusals, not crashes
         print("REFUSED: a file in the study is malformed or missing, and the tool could not read it. Run check-plan, then "
