@@ -2235,7 +2235,8 @@ def selftest() -> int:
               set(stage_checks(study)[0]) == set(definition_tool().STAGE_CHECKS)
               and {c for _, c in deterministic_scorers(FACTORY)} == set(definition_tool().SCORER_CHECKS) and len(sc) == 9)
         check("every process check in the procedure passes on the happy path",
-              set(sc.values()) == {"pass"} if have_git else {k: v for k, v in sc.items() if v != "pass"} == {"lock-committed": "fail"})
+              {k: v for k, v in sc.items() if v != "pass"} == ({"independent-review": REVIEW_BY_NAMES} if have_git else  # 0.49.1: names only
+                                                                {"lock-committed": "fail", "independent-review": REVIEW_BY_NAMES}))
         cmd_log_change(study, A(by="agent:curating", log=str(tmp / "changes.jsonl"), factory=str(FACTORY), problem="toy",
                                 change="pr/1", rationale="r", predicted="p", observed=None, model="m"))
         check("a change record lands in the change log and in the study log",
