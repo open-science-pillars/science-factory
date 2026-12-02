@@ -44,7 +44,7 @@ The knowledge base has no page on this record, so I raised a note that one shoul
 
 What would make it unfair: compare rates, never levels; the two rates will come from two versions of GISTEMP; nine years is short, and the warm 2023 and 2024 fall inside it. You approve this when you register the plan. Held out now:
 
-> started EXPLORATION-1 (exploring). Held out (the held-out data): a new release, next-monthly-update, after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
+> started EXPLORATION-1 (exploring). Held out: a new release, next-monthly-update, after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
 
 ## Exploring, and three judgement calls
 
@@ -149,7 +149,7 @@ Inside my sandbox it refuses: "this machine's record of approvals cannot be writ
 
 **Claude:** Registered and committed. The unblinding ran once: it fetched the release of 2026-11-01 by its commit and kept the 108 GISTEMP months 2017-01 to 2025-12.
 
-> Unblinded: the held-out data (held-out) was unblinded once (unblinding 1). The estimate registered in advance: excess-rate 0.2552 (95 percent interval -0.1329 to 0.6433).
+> Unblinded: the held-out data (test `held-out`) was unblinded once (unblinding 1). The estimate registered in advance: excess-rate 0.2552 (95 percent interval -0.1329 to 0.6433).
 
 Plainly: the nine later years warm at about 0.44 C per decade against 0.18 for 1970 to 2009.
 

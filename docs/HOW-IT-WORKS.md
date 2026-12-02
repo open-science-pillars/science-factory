@@ -36,7 +36,7 @@ Plot, compare, try a method, see where it breaks, look again: nothing here is sl
 4. **Record choices and notes as you go**, each choice with its alternatives and how many analyses had run when it was written.
 5. **Write up the preliminary result, have it reviewed, and hear the person's decision (is it worth testing?).** The preliminary result leads with the estimate and its interval, then says what seems true, how many things were tried, and which choices would change it; each such choice is put to the scientist first, as a judgement call. A reviewer who did none of the work picks holes in it, sorting each point, as a referee does, as major (it could change the conclusion: another round) or minor (taken without one); the scientist can end the rounds. Then a person who knows the field tells the agent, in plain words, worth testing, try something else, not worth testing, or needs an expert, and the agent records their words: a steer, which uses up nothing. Only `worth-testing` sends it on. A preliminary result is never a finding.
 
-![The exploring loop: read what is known, hold the data out, run analyses, record choices, write up a preliminary result and have it reviewed, then the person tells the agent decision.](diagrams/exploring-loop.svg)
+![The exploring loop: read what is known, hold the data out, run analyses, record choices, write up a preliminary result and have it reviewed, then the person tells the agent whether it is worth testing.](diagrams/exploring-loop.svg)
 
 ## Confirming: when a claim is to be signed
 

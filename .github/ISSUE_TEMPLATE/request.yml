@@ -15,7 +15,7 @@ body:
     id: what
     attributes:
       label: What I want to know
-      description: One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just analysis" asks for exploring.
+      description: One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just explore" asks for exploring.
     validations:
       required: true
   - type: textarea

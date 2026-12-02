@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["duckdb"]
 # ///
-"""An analysis at the gauge record with DuckDB over Parquet: the slope of the stage on the day, by least squares.
+"""An analysis of the gauge record with DuckDB over Parquet: the slope of the stage on the day, by least squares.
 
 Exploring. Inside the sandbox DuckDB reads only the files the analysis was given: it cannot load or install an extension, or read
 a remote file, and this analysis shows that too.

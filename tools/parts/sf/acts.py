@@ -1351,7 +1351,7 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
     elif act == "registration":
         got = registration_evidence(study, a)
         e = study.append(a.by, "registration.recorded", {**got["data"], "evidence": rec["url"], "route": PULL_REQUEST, "merge": merge})
-        print(f"The registration of the plan (the registration): a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
+        print(f"The registration of the plan: a merge found with git, {rec['merge_commit'][:12]} on `{branch}` ({found['method']}), recorded for pull request "
               f"{rec['pull_request']}. {handed}")
     else:
         rep = check_log(study, getattr(a, "anchor", None) or manifest.get("anchors"))
@@ -1931,7 +1931,7 @@ def cmd_unblind(study: Study, a) -> None:
                       + f". The registered analysis was not run. The unblinding is used up, because the fetched data is in the workspace; this "
                       f"is in the study log ({e['seq']}:{e['hash']})")
     # what a person reads (factory version 0.48.0): the outcome in words, never a dictionary; the release by its dates, its checksum in the log
-    print(f"Unblinded: the held-out data ({a.test}) was unblinded once (unblinding {n}). "
+    print(f"Unblinded: the held-out data (test `{a.test}`) was unblinded once (unblinding {n}). "
           + (f"The estimate registered in advance: {estimates_in_words(estimates) or 'none'}." if is_estimate(plan) else
              f"Outcome under the registered rules: {common.outcomes_in_words(outcomes)}.")
           + (f" The method declined: {declined}." if declined else "")

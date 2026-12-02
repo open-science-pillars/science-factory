@@ -113,7 +113,7 @@ git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "TRIAL-1: the unblinding"
 ```
 
-For `REGSEQ:HASH` put the fingerprint from the tracking issue; for `UNBLINDSEQ:HASH` the one the unblinding prints (post it too). The unblinding asks GitHub whether people approved the registration's merge, and refuses, using nothing up, without a token or network. It prints `Unblinded: the held-out data (held-out) was unblinded once (unblinding 1). Outcome under the registered rules: ...`, with `supported`, `refuted` or `inconclusive`.
+For `REGSEQ:HASH` put the fingerprint from the tracking issue; for `UNBLINDSEQ:HASH` the one the unblinding prints (post it too). The unblinding asks GitHub whether people approved the registration's merge, and refuses, using nothing up, without a token or network. It prints `Unblinded: the held-out data (test held-out) was unblinded once (unblinding 1). Outcome under the registered rules: ...`, with `supported`, `refuted` or `inconclusive`.
 
 The analyst writes `$D/writeup.md` from `$W/output-records/held-out.json` only; a fresh review agent that did none of this writes `$D/verdict.md`:
 

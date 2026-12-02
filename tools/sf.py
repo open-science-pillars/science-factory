@@ -934,7 +934,7 @@ def sign_off_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisio
                 out += ["", f"The verdict file of {e['actor']} (`{e['data']['file']}`):", "", "```", *(study.d / e["data"]["file"]).read_text().rstrip().splitlines(), "```"]
     now_ = ask_now(study, ev, registration, "registration")
     out += ["", "## The registration this rests on", "",
-            f"Standing of the registration (the registration): **{standing_of(ev, registration, now_)}**, asked now.", "",
+            f"Standing of the registration: **{standing_of(ev, registration, now_)}**, asked now.", "",
             ((f"A merge on `{registration['data']['merge']['branch']}`. "
               + ("The platform, asked now (" + str(now_.get("asked_now_at")) + ", " + via_words(now_) + "), confirmed the pull request and its approval by "
                  + ", ".join(p["login"] for p in (now_.get("told") or {}).get("approved_by") or []) + "."
@@ -945,7 +945,7 @@ def sign_off_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisio
              if route_of(registration) == PULL_REQUEST else
              "Registered on this machine, outside the agent's sandbox, and kept in this machine's record of approvals; nobody else has "
              "verified it." if route_of(registration) == LOCAL
-             else "A PRACTICE REGISTRATION (a practice registration), typed at a command line. This study cannot close as a signed finding."), "",
+             else "A PRACTICE REGISTRATION, typed at a command line. This study cannot close as a signed finding."), "",
             "## Problems and remarks from the log check", ""]
     out += [f"- problem: {p}" for p in rep["problems"]] + [f"- {r}" for r in rep["purity"] + rep["remarks"]] or ["None."]
     return out

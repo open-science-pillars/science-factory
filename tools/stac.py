@@ -20,7 +20,7 @@ index were removed at factory version 0.42.0. It runs no language model.
 DuckDB is the engine, never a store: it runs in this process, with its
 extensions neither loaded nor installed on demand and with no file outside
 the folders a query names (`enable_external_access` off, the folders
-allowed one by one, the configuration registered). It reads Parquet working
+allowed one by one, the configuration fixed). It reads Parquet working
 data for the sandbox.
 
 Fields of this factory, beside the STAC fields: on a Collection,
@@ -117,7 +117,7 @@ def day_of(text) -> dt.date | None:
 def duck(allowed: list):
     """A DuckDB connection in this process that may read only the folders and files listed: no extension is loaded or
     installed on demand, none from the community or unsigned, nothing outside the list (so no remote file), and the
-    configuration registered so that nothing run on it later can change that."""
+    configuration fixed so that nothing run on it later can change that."""
     try:
         import duckdb
     except ImportError:

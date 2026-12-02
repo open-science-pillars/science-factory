@@ -39,7 +39,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 
 11. Updates a study repository's copy of the factory in a throwaway pair of git repositories: upstream changes an agent's file, the update keeps the repository's name, gives a local version, moves the pin and writes the pull request's description.
 
-12. Describes a gauge record as STAC, holds 2025 out from it and analyses with DuckDB over Parquet inside the sandbox; then analyses through a marimo notebook (`analyses/gauge_nb.py`).
+12. Describes a gauge record as STAC, holds 2025 out from it and runs an analysis with DuckDB over Parquet inside the sandbox; then one through a marimo notebook (`analyses/gauge_nb.py`).
 
 13. Writes a report of the workspace (`tools/report.py`), in Markdown and as one HTML page.
 

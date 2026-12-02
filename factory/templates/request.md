@@ -4,7 +4,7 @@
 
 *The study tool binds the finished request to the study by checksum (`sf.py start --request`), so it cannot change unnoticed after the registration. It checks nothing inside it.*
 
-**What I want to know.** One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just analysis" is an honest answer too: it asks for exploring, which ends in a preliminary result, a note, a method or a stop, never in a finding.
+**What I want to know.** One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just explore" is an honest answer too: it asks for exploring, which ends in a preliminary result, a note, a method or a stop, never in a finding.
 
 **The thing.** The product, record, budget, model or place this is about, with versions if you know them.
 

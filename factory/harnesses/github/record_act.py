@@ -533,7 +533,7 @@ def workflow_checks() -> list:
                        'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "gh $*" >&2;; esac; }')
         off = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/registration-S1"},
                        'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "auto-merge is not allowed" >&2; return 1;; esac; }')
-        W("auto-merge: after unblinding the pull request the agent's route turns GitHub's auto-merge on for it with a merge commit "
+        W("auto-merge: after opening the pull request the agent's route turns GitHub's auto-merge on for it with a merge commit "
           "(enablePullRequestAutoMerge, mergeMethod MERGE), never merging it itself; where the repository does not allow it, the step "
           "says so and the pull request stays open for a person",
           on_[0] == 0 and "enablePullRequestAutoMerge" in on_[1] and "mergeMethod: MERGE" in on_[1] and "-f id=PR_NODE_ID" in on_[1]

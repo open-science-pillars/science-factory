@@ -26,7 +26,7 @@ model. It makes five things true, whoever or whatever is exploring:
      and the log keeps when: the preliminary result sets every choice beside the analyses
      that had already run when it was written down, so a choice logged
      after the analyses it governs reads as one.
-  4. It ends in a preliminary result, a note, a method or a stop. A preliminary result says what analyses
+  4. It ends in a preliminary result, a note, a method or a stop. A preliminary result says what seems
      true, how it was found, how many things were tried (counted from the
      log, not remembered), which choices would change it, and a proposed
      plan for a confirmatory study. A preliminary result that quotes a decimal number that
@@ -196,7 +196,7 @@ What keeps held-out data out of an analysis, in four layers, and what does not.
   caller's (no UV_ variable, no certificate setting, no cache folder), so
   no variable can hand it a path or widen what it may open. On Linux with
   Landlock (kernel 5.13 or later), and on macOS with Seatbelt, the kernel
-  keeps the script, and every process it starts, from unblinding anything but
+  keeps the script, and every process it starts, from opening anything but
   that folder, the system's own folders and its interpreter, and from
   writing anywhere but that folder; Seatbelt also keeps it off the network. The sandbox is tried before the script starts: a file put outside
   for the purpose, the exploratory study, its log, this tool and every held-out
@@ -750,11 +750,11 @@ def cmd_start(x: Exploration, a) -> None:
             rec.write(json.dumps(ln, sort_keys=True) + "\n")
         rec.flush()
         os.fsync(rec.fileno())
-    print(f"started {a.id} ({WAY}). Held out (the held-out data): {how}"
+    print(f"started {a.id} ({WAY}). Held out: {how}"
           + (f", {'from ' + window['start'] + ' onward' if window.get('open_ended') else window['start'] + ' to ' + window['end']}" if window else "")
           + (", sites " + ", ".join(map(str, sites)) if sites else "") + (", " + ", ".join(map(str, releases)) if releases else "")
           + (f", after the cut-off {cut}, with {len(bound)} working file(s) bound by checksum" if cut else "")
-          + f". Written to {rel_record}. Next: `known` and `read`, then analysis.")
+          + f". Written to {rel_record}. Next: `known` and `read`, then run analyses.")
     if gap:
         print(f"Note: {gap['start']} to {gap['end']} is neither explored nor held out. Nothing protects it: a later study "
               "cannot hold it out as unseen unless nobody looks at it, and this tool will not stop an analysis there.")
@@ -861,7 +861,7 @@ def cmd_run(x: Exploration, a) -> None:
         raise Refused("nothing has been looked up yet: run `known` first, so the exploring starts from what is already known")
     if not last(ev, "knowledge.read") and any(e["data"]["concepts"] for e in ev if e["kind"] == "knowledge.listed"):
         raise Refused("pages were listed and none is recorded as read: read what is known and record what each page changes "
-                      "with `read`, then analysis. Listing is not reading")
+                      "with `read`, then run analyses. Listing is not reading")
     argv = [str(w) for w in (a.argv[1:] if a.argv and a.argv[0] == "--" else a.argv or [])]
     if not argv:
         raise Refused("an analysis is `analysis ... -- LAUNCHER SCRIPT [arguments]`")
@@ -1106,7 +1106,7 @@ def cmd_recheck(x: Exploration, a) -> None:
                       + "): an analysis writes only into its own scratch folder")
     code, out = ran["code"], ran["out"]
     pinned = (f"it ran in a scratch folder holding the {len(how_run['placed'])} file(s) the analysis was given, each the same by checksum, "
-              + ("and the kernel kept it from unblinding anything else but the system's folders"
+              + ("and the kernel kept it from opening anything else but the system's folders"
                  if ran["confined"] == CONFINED_BY_THE_KERNEL else
                  "but this machine has no kernel sandbox, so a file the script opens by a path it builds itself is not pinned"))
     same = sf.sha_text(head + out) == d["output_sha"] and code == d["exit_code"]

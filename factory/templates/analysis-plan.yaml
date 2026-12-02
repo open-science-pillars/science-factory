@@ -62,7 +62,7 @@ quantity_estimated: >             # required: what is estimated and how its inte
   under a lag-1 model of the residuals.
 
 headline:                         # required (for a plan not yet registered): the estimate and its interval in the plan's units, which
-  estimate: rate.estimate         #   preliminary result the registration request, the finding and the sign-off request. `estimate`, `interval.low` and
+  estimate: rate.estimate         #   come first in the registration request, the finding and the sign-off request. `estimate`, `interval.low` and
   interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # `interval.high` are output record fields every output record carries;
   units: mm per year              #   `units` is the plan's units in words. A plan of kind `estimate` may give only `units` (its
                                   #   primary estimate gives the rest). The finding's first sentence carries the estimate and its
@@ -139,7 +139,7 @@ tests:
 
 dry_runs:                       # optional: things the unblinding depends on, run once on working data
   - id: unblinding-path              #   required for each: `id` and `steps` (a list of commands)
-    why: "the fetch and the analysis have run end to end before the one unblinding is already analysed"   # for people
+    why: "the fetch and the analysis have run end to end before the one unblinding is used up"   # for people
     steps:
       - ["{python}", "{study}/fetch_series.py", "--start", "1990-01-01", "--end", "2004-12-31",
          "--out", "{study}/dry-run/gauge_again.json"]

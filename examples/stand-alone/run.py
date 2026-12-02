@@ -462,7 +462,7 @@ def main() -> int:
              and len(trial_status["models"]["remarks"]) == 2)
         step("with its tests and its dry run passed the study stands at the registration, which is a person's act: no tool and no agent takes it further",
              trial_status["stage"] == "register" and "PASS" not in tool("sf.py", "record-registration", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
-             and not any(json.loads(ln)["kind"] in ("registration.recorded", "held-out.opened", "sign-off.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
+             and not any(json.loads(ln)["kind"] in ("registration.recorded", "unblinding.started", "sign-off.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
 
         # The registration itself. In a real study it is a pull request: an agent writes the request, and people approve and
         # merge it on the protected branch of the repository where the study lives (factory/harnesses/github). This
@@ -540,7 +540,7 @@ def main() -> int:
                                     "coverage_evidence": {"path": "estimates.gain",
                                                           "require": [{"field": "coverage_when_true", "op": ">=", "value": 0.90}]}}])
         est_plan["headline"] = {"units": "times the reference"}
-        est_plan["model_may_already_know"] = "The blind case is made at its unblinding, so no model can know it from training."  # the estimate and its interval in these units preliminary result the requests and the finding
+        est_plan["model_may_already_know"] = "The blind case is made at its unblinding, so no model can know it from training."  # the estimate and its interval in these units come first in the requests and the finding
         known_cmd = est_plan["tests"]["simulation-study"]["command"]
         known_cmd[known_cmd.index("--cases") + 1] = "800"  # fewer cases than the trial's, to keep the example short; 400 let a hard case dip below its coverage now and then
         (est / "analysis-plan.yaml").write_text(yaml.safe_dump(est_plan, sort_keys=False))

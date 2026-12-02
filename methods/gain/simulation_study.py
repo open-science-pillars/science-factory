@@ -438,8 +438,8 @@ def planned_rule(plan_path: Path, rule_id: str | None) -> tuple:
     return {"supported_if": r["supported_if"], "refuted_if": r["refuted_if"]}, r["id"], None
 
 
-# A stand-in method for this file's own check. It is started exactly as the method is, and it analyses everywhere a
-# method could analysis without asking the operating system about another process: its arguments, its environment,
+# A stand-in method for this file's own check. It is started exactly as the method is, and it searches everywhere a
+# method could search without asking the operating system about another process: its arguments, its environment,
 # every frame of its stack, every object its interpreter holds, and the file it is given. It carries only the
 # digests of what the harness knows, so it can recognise a secret without holding one.
 SEARCHER = '''import gc, hashlib, json, os, re, sys

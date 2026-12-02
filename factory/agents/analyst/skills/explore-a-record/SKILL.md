@@ -1,6 +1,6 @@
 ---
 name: explore-a-record
-description: "Explore a record freely without using up the data a later test will need: read what is known, hold data out, then analysis, with every analysis logged, figures kept and every choice recorded. Use when a request asks what is there, how well something works, or where it fails."
+description: "Explore a record freely without using up the data a later test will need: read what is known, hold data out, then analyse, with every analysis logged, figures kept and every choice recorded. Use when a request asks what is there, how well something works, or where it fails."
 ---
 
 # Explore a record
@@ -31,7 +31,7 @@ uv run tools/explore.py start --exploration <x> --id <ID> --by <you> --model <yo
 - If the knowledge gives no boundary, propose the widest honest window and say so in the proposal's `--why`. A held-out is never narrowed afterwards.
 - When the working window stops before the held-out begins, the tool names the stretch in neither. Nothing protects it: leave it alone unless the request needs it, and say in the preliminary result what you did.
 
-From here on you never fetch, read, plot or ask about what was held out, by any route. The tool refuses an analysis that names it: a path, a release, a date inside the window, a site in any way people write one (with its agency in front, or the bare number). So keep held-out dates out of your scripts and preliminary result altogether, and name a boundary by the page that gives it. An analysis that names a folder, a pattern, a tilde path or a variable is refused too. On Linux the kernel keeps an analysis's script from unblinding anything but its scratch folder and the system's folders, and the analysis's last line says whether that held. The tool cannot stop a script fetching the data over the network, nor, without the kernel sandbox, reading a path it builds itself: that is on you.
+From here on you never fetch, read, plot or ask about what was held out, by any route. The tool refuses an analysis that names it: a path, a release, a date inside the window, a site in any way people write one (with its agency in front, or the bare number). So keep held-out dates out of your scripts and your preliminary result altogether, and name a boundary by the page that gives it. An analysis that names a folder, a pattern, a tilde path or a variable is refused too. On Linux the kernel keeps an analysis's script from opening anything but its scratch folder and the system's folders, and the analysis's last line says whether that held. The tool cannot stop a script fetching the data over the network, nor, without the kernel sandbox, reading a path it builds itself: that is on you.
 
 ## 3. Record what was read
 

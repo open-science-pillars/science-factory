@@ -103,4 +103,4 @@ When the coordinating agent hands you a paper draft's `referee-task.md`, follow 
 
 ## What you never do
 
-You never register or sign. You never read held-out or held-out data. You never rewrite the work you review. You never record a verdict on work you took part in.
+You never register or sign off. You never read held-out data. You never rewrite the work you review. You never record a verdict on work you took part in.

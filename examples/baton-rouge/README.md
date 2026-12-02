@@ -85,7 +85,7 @@ The second request is the same loop in `explorations/EXPLORATION-0102`, with `--
 
 History: a summary of a run on 2026-11-26 whose numbers no check here reproduces. Its full record is at the branch `records-2026-11`, under `examples/baton-rouge/`. Nothing below is a finding; the requests were written for the example, and nobody registered or signed anything.
 
-One reach, one gauge, calendar 2024, 52 passes, 50 paired with a gauge reading within 15 minutes. The analyst held out everything from 2025-01-01 before reading the knowledge or unblinding data.
+One reach, one gauge, calendar 2024, 52 passes, 50 paired with a gauge reading within 15 minutes. The analyst held out everything from 2025-01-01 before reading the knowledge or opening data.
 
 - **Most passes follow the gauge closely, and two in fifty-two are grossly wrong.** Against a line that needs no screen, 2 of 52 passes depart by more than 0.5 m (1.699 m low on 2024-10-30, 0.907 m high on 2024-03-26), and no other pass departs by more than 0.217 m.
 - **The quality flag is never zero here, and the knowledge does not say what it means.** `reach_q` is 1 on 49 passes and 2 on 3, so "leave out flagged passes" meant "keep the passes at 1". The flag at 2 catches one gross error and removes two ordinary passes.

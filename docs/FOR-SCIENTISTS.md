@@ -65,16 +65,16 @@ Then what you told the agent, a five-minute version (the figures, what the revie
 
 | The request | What it asks you | Who decides |
 |---|---|---|
-| **Register the plan** | Register this plan and code, so the held-out data is unblinded once and judged by these rules? | the scientist and the scientist who signs off |
-| **Retry a failed unblinding** | An unblinding's fetch failed and read nothing: may it be tried once more? | the scientist and the scientist who signs off |
-| **Sign off** | Sign off this finding, or decline? | the scientist who signs off |
-| **Factory update** (GitHub) | Bring the factory and tools to a newer version? | the scientist who signs off |
+| **Register the plan** | Register this plan and code, so the held-out data is unblinded once and judged by these rules? | the scientist and the responsible scientist, who signs off |
+| **Retry a failed unblinding** | An unblinding's fetch failed and read nothing: may it be tried once more? | the scientist and the responsible scientist |
+| **Sign off** | Sign off this finding, or decline? | the responsible scientist |
+| **Factory update** (GitHub) | Bring the factory and tools to a newer version? | the responsible scientist |
 
 **On your machine,** Claude tells you a request is ready. If the decision is yours, run one short command in a terminal of your own, in the repository, not in Claude's session:
 
 ```
-uv run tools/sf.py register          # register the plan
-uv run tools/sf.py sign-off             # sign off (or decline, if that is what the request asks)
+uv run tools/sf.py register            # register the plan
+uv run tools/sf.py sign-off            # sign off (or decline, if that is what the request asks)
 uv run tools/sf.py retry-unblinding    # try a failed unblinding once more
 ```
 
@@ -86,7 +86,7 @@ There is nothing to look up or copy. The command finds the request that waits, s
 
 **What the simulation fixes before it runs.** Before a plan is registered, its method is run on simulated data where the answer is known (the simulation study of power, false-positive rate and interval coverage, each reported as "power 0.04 (needs 0.80)"). The pass marks and one seed are fixed the first time it runs, so a re-run gives the same rates. A pass mark you change afterwards is recorded with your reason, and the request to register the plan and the finding show it first, beside the factory's usual value.
 
-**When the test cannot decide.** If the simulation shows the plan's rule could not tell a true idea from a false one on the data there will be, the simulation study says so when it runs, registering is refused, and Claude offers three ways on: register an estimate instead (what will be estimated, how, and how it is reported, fixed in advance, with no supported or refuted verdict), wait for more data, or stop. It never offers to move the pass marks to what the simulation happened to measure. An estimate registered in advance is registered, unblinded once, written up and signed off like any plan, and its finding says plainly what it is.
+**When the test cannot decide.** If the simulation shows the plan's rule could not tell a true idea from a false one on the data there will be, the simulation study says so when it runs, registering is refused, and Claude offers three ways on: register an estimate instead (what will be estimated, how, and how it is reported, fixed in advance, with no supported or refuted verdict), wait for more data, or stop. It never offers to move the pass marks to what the simulation happened to measure. An estimate registered in advance is unblinded once, written up and signed off like any plan, and its finding says plainly what it is.
 
 After registration you wait. The held-out data is unblinded once, when it has arrived; you are told what came out; the finding is written, reviewed by an agent that did none of the work, and comes to you as a request to sign off.
 
@@ -105,7 +105,7 @@ Working alone (`home.audience: one-scientist` in the factory, or a CODEOWNERS fi
 - **told the agent**: your words, as the agent recorded them; nobody checks who spoke. It steers, and never unblinds or signs off.
 - **approved on this machine**: approved in your own terminal and held in this machine's record of approvals. It unblinds and signs off, marked local everywhere, and claims nothing about anyone else checking it.
 - **approved on GitHub, not checked**: git shows the merge, which a copy could fake; GitHub has not been asked yet (normally minutes).
-- **verified**: GitHub, asked, said people other than the request's author approved it on the protected branch. On GitHub only this unblinds or signs off.
+- **approved and checked**: GitHub, asked, said people other than the request's author approved it on the protected branch. On GitHub only this unblinds or signs off.
 - **practice**: typed at a command line, to try the tools out. It counts for nothing.
 
 ## Setting up on your machine

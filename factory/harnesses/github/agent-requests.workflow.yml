@@ -13,7 +13,7 @@
 # The limit: the commits themselves are pushed through whatever account the agent's session uses. The bot is the author
 # of the pull request, not of its commits, and nothing here tells which program typed them.
 #
-# Auto-merge, so that approving is the one gesture: after unblinding the pull request this workflow turns GitHub's auto-merge
+# Auto-merge, so that approving is the one gesture: after opening the pull request this workflow turns GitHub's auto-merge
 # on for it, with a merge commit (GitHub's enablePullRequestAutoMerge, the mutation `gh pr merge --auto --merge` makes), with
 # the App's token. The person approves, and GitHub merges once the required checks pass; the platform then names the App as
 # who merged. The approval is the decision: the act rests on the approvals of the exact commit by people other than the

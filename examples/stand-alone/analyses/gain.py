@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""An analysis at the two-sensor record: the gain of the second sensor on the reference, by least squares with an intercept.
+"""An analysis of the two-sensor record: the gain of the second sensor on the reference, by least squares with an intercept.
 
 Exploring. The intercept takes up the unsurveyed mounting offset, as the wiki page on comparing changes says.
 """

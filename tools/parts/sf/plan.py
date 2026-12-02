@@ -1003,7 +1003,7 @@ def headline_problems(plan: dict, study: "Study | None") -> list:
     registered = study is not None and any(e["kind"] == "registration.recorded" for e in study.events())
     if "headline" not in plan:
         return [] if registered or is_system_trial(plan) else [
-            "missing `headline`: the estimate and its interval in the plan's units, which preliminary result every request and the finding: "
+            "missing `headline`: the estimate and its interval in the plan's units, which comes first in every request and the finding: "
             "{estimate: the output record field of the estimate, interval: {low: ..., high: ..., level: 0.95}, units: the plan's units in "
             "words, such as mm per year}" + ("; a plan of kind `estimate` may give only `units`, and its primary estimate gives the rest"
                                             if is_estimate(plan) else "")]

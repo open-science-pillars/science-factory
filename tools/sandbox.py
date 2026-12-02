@@ -124,13 +124,13 @@ SHARED_MEMORY = "/dev/shm"
 # folder or write; it does not decide who may ask whether a path exists, what size it has, when it changed, or where a link
 # points (stat, access, readlink), and an unprivileged process cannot hide a path from itself without a mount namespace, which
 # this sandbox does not make. So a script can learn the size and times of a file it knows the path of, a held-out file included.
-# DuckDB's registration (A6-07). The settings a start-up hook puts on DuckDB in the script's own process (no extension, no file outside the
-# scratch folder, the configuration registered) are a guard against a careless script only: a script can take the hook off before it
-# imports DuckDB (by removing it from sys.meta_path, or by importing the compiled module afresh), and no registration put on from inside
+# DuckDB locked down (A6-07). The settings a start-up hook puts on DuckDB in the script's own process (no extension, no file outside the
+# scratch folder, the configuration fixed) are a guard against a careless script only: a script can take the hook off before it
+# imports DuckDB (by removing it from sys.meta_path, or by importing the compiled module afresh), and no setting put on from inside
 # the same process can be one the script cannot take off. What confines DuckDB whatever its settings is what confines the
 # script: the kernel sandbox, which no code in the process can widen, keeps every file outside the lists from it; nothing keeps the
 # network from it, as nothing keeps the network from Python itself. Said in every output record.
-DUCKDB_LOCK = ("DuckDB's settings are registered by a start-up hook in the script's own process, which the script can take off (from "
+DUCKDB_LOCK = ("DuckDB's settings are fixed by a start-up hook in the script's own process, which the script can take off (from "
                "sys.meta_path, or by importing the compiled module afresh); what keeps files from DuckDB is the kernel sandbox, as for any "
                "code in the script, and nothing keeps the network from it")
 NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a held-out "
@@ -274,8 +274,8 @@ def started_under(environ=None) -> str | None:
 # A script the tools run may use DuckDB. Started by the interpreter the tools prepare (or `{python}`), it finds this file
 # first on its path, as `sitecustomize`, before any of its own code runs: every DuckDB connection it makes, and the
 # default one, gets extension autoloading and autoinstalling off, community and unsigned extensions off, no file outside
-# its scratch folder (so no remote file: `enable_external_access` off, the scratch folder allowed by name), and a registered
-# configuration that nothing it runs afterwards can change. What this cannot stop: a script that starts another Python with
+# its scratch folder (so no remote file: `enable_external_access` off, the scratch folder allowed by name), and a configuration
+# fixed with DuckDB's lock_configuration, that nothing it runs afterwards can change. What this cannot stop: a script that starts another Python with
 # `-I` or `-S`, or brings its own build of DuckDB, or reaches the network some other way (docs/WHAT-IS-ENFORCED.md).
 GUARD_FOLDER = "sf-guard"
 DUCKDB_GUARD = '''"""Put here by the science factory's sandbox (tools/sandbox.py): DuckDB in an analysis or a plan's step runs locked down."""

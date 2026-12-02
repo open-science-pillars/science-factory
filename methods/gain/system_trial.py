@@ -28,7 +28,7 @@ is known, with the answer sealed from everyone until the unblinding is over.
                 true in it. It is a seal by procedure, and that is a
                 stated limit: the answer file sits inside the study. The
                 study tool passes it to no command, but nothing in the tool
-                stops the registered analysis from unblinding a file in its own
+                stops the registered analysis from opening a file in its own
                 study, and reading it before the verdict is cheating that
                 the study log cannot see. What stands against it is that
                 the code is read at the registration by the people who register it,
