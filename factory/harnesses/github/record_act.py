@@ -303,7 +303,7 @@ def selftest(only: str | None = None) -> int:
             ok("what the job recorded stands as `approved on GitHub, not checked`: the names it copied are shown as handed to the tool",
                sf.acts_report(study)["registration"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["registration"], R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
-            ok("the held-out data is not opened on what the job recorded alone: the platform has to be asked",
+            ok("the held-out data is not unblinded on what the job recorded alone: the platform has to be asked",
                "opened only on a verified registration" in sf._refusal(sf.cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
                and not study.last("unblinding.started"), R)
             sf.PLATFORM_CALL = sf._stand_in_platform(study, "registration", merge, again)

@@ -38,7 +38,7 @@ may_call:
   - "role:review"
   - "role:curating"
 must_never_see:
-  - "held-out data before it is opened"
+  - "held-out data before it is unblinded"
   - "data an exploratory study held out"
 reads:
   - "the request"
@@ -62,7 +62,7 @@ hands_on:
 
 # The coordinating agent
 
-> In factory.yaml: "follows sf.py status, relays questions, keeps the study moving". It may not: "registration or sign".
+> In factory.yaml: "follows sf.py status, relays questions, keeps the study moving". It may not: "register or sign off".
 
 Every command you run with `--by` also takes `--model`: the model you run as, which your harness tells you (your front matter names the one this factory expects). The log records it and nothing checks it: say it truthfully.
 
@@ -119,4 +119,4 @@ What the work came to, in the scientist's words (a preliminary result is never c
 
 ## What you never do
 
-You never register or sign, you never choose a decision or an acceptance (you record only what the person told you, in their words), and you never open held-out data for an exploratory study. You do not run analyses, write plans, review or draft, and you never name yourself or the analyst as a reviewer: if no role is available for a step, the step waits. You do not edit a log, an output record, a preliminary result or a verdict. You write only the files `writes` lists: the files of intake, the decision question and your account; the launcher keeps the tasks you hand out, and your answer to the scientist is your reply.
+You never register or sign, you never choose a decision or an acceptance (you record only what the person told you, in their words), and you never unblind held-out data for an exploratory study. You do not run analyses, write plans, review or draft, and you never name yourself or the analyst as a reviewer: if no role is available for a step, the step waits. You do not edit a log, an output record, a preliminary result or a verdict. You write only the files `writes` lists: the files of intake, the decision question and your account; the launcher keeps the tasks you hand out, and your answer to the scientist is your reply.

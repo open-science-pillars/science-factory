@@ -1631,14 +1631,14 @@ def random_draw_at_the_unblinding(study: Study, plan: dict, registration: dict, 
     fresh = held_out_data_of(study, plan)  # refuses a proposal changed, off the record, or drawn when it was proposed
     if (study.d / MEMBERS_FILE).exists():
         raise Refused(f"{MEMBERS_FILE} is already in the study: the members of a random hold-out are drawn by the unblinding, once, and a "
-                      "file of members put here beforehand is somebody's choice. Remove it; nothing was opened and the unblinding is not used up")
+                      "file of members put here beforehand is somebody's choice. Remove it; nothing was unblinded and the unblinding is not used up")
     if route_of(registration) == PULL_REQUEST:
         told = ((checked or {}).get("told") or {}).get("pull_request") or {}
         merge = str((registration["data"].get("merge") or {}).get("commit") or "")
         if not counts(checked) or told.get("merge_commit") != merge:
             raise Refused("a random hold-out is drawn from the merge commit GitHub created for the registration request, as the platform says when "
                           "asked at the unblinding, and the platform did not confirm the registration now: nothing is drawn on a register it did not confirm. "
-                          "Nothing was opened and the unblinding is not used up")
+                          "Nothing was unblinded and the unblinding is not used up")
         got = held_out_tool().draw_at_the_registration(fresh["proposal"], merge, fresh["sha256"])
         return {**got, "from": "the merge commit of the registration request, as the platform said when asked at this unblinding", "could_be_chosen": False,
                 "how_asked": via_words(checked), "stand_in": bool((checked or {}).get("stand_in_for_the_platform"))}
@@ -1650,7 +1650,7 @@ def random_draw_at_the_unblinding(study: Study, plan: dict, registration: dict, 
                           "the acts ledger, and " + ("the registration is not in this machine's ledger" if standing not in LOCAL_CONFIRMED else
                                                      "the ledger holds no such value for this study (a registration made by older tools): the "
                                                      "person registrations again on this machine")
-                          + ". Nothing was opened and the unblinding is not used up")
+                          + ". Nothing was unblinded and the unblinding is not used up")
         kept = first["random_hold_out"]
         got = held_out_tool().draw_at_the_local_registration(fresh["proposal"], kept["value"], fresh["sha256"])
         registrations = len(local_registration_entries(study, entries))
@@ -1671,7 +1671,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     ev = study.read_held(f)
     registrations = [e for e in ev if e["kind"] == "registration.recorded"]
     if not registrations:
-        raise Refused("no registration yet: held-out data is opened only after people register the plan and the code")
+        raise Refused("no registration yet: held-out data is unblinded only after people register the plan and the code")
     registration = registrations[-1]
     if study.plan_sha() != registration["data"]["plan_sha"]:
         raise Refused("the analysis plan changed after the registration")
@@ -1682,18 +1682,18 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         raise Refused("the tools changed after the registration (the registration binds tools/ with sha256 "
                       f"{str(registered_definition['tools'].get('sha256'))[:16]}, {registered_definition['tools'].get('files')} files; here it is "
                       f"{tools_here['sha256'][:16]}, {tools_here['files']} files): the tools a study is opened with are the tools it was "
-                      "registered with. Nothing was opened and the unblinding is not used up. Check out the registered tools, or registration again")
+                      "registered with. Nothing was unblinded and the unblinding is not used up. Check out the registered tools, or registration again")
     links = definition_tool().links_in(Path(factory or FACTORY).resolve())
     if links:
         raise Refused("the factory holds a symlink (" + ", ".join(links[:4]) + "): a factory is the files themselves, "
-                      "and a link can be pointed elsewhere without a byte of the tree changing. Nothing was opened and the unblinding is "
+                      "and a link can be pointed elsewhere without a byte of the tree changing. Nothing was unblinded and the unblinding is "
                       "not used up")
     refuse_unbound(factory, "the unblinding")
     if registered_definition.get("sha256") and registered_definition["sha256"] != here["sha256"]:
         raise Refused("the factory changed after the registration (the registration binds the tree's checksum "
                       f"{registered_definition['sha256'][:16]}, version {registered_definition.get('version')}; the tree here is {here['sha256'][:16]}). "
                       "What changed: " + " | ".join(definition_change_summary(registered_definition, Path(factory or FACTORY)))[:1500]
-                      + ". Nothing was opened and the unblinding is not used up. The remedy is a new registration on the factory as it is now")
+                      + ". Nothing was unblinded and the unblinding is not used up. The remedy is a new registration on the factory as it is now")
     if route_of(registration) == PULL_REQUEST:
         problems, found = merge_problems(study, registration["data"].get("merge") or {}, "registration-request")
         if not problems and found["sha"] != (registration["data"].get("merge") or {}).get("manifest_sha"):
@@ -1702,7 +1702,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
             problems += ["what the merged request binds is not what is here: " + d for d in (request_problems(study, "registration", Path(factory or FACTORY))
                          or request_problems(study, "registration", Path(factory or FACTORY), merged=found["manifest"]))]
         if problems:
-            raise Refused("the registration's merge does not check out: " + "; ".join(problems[:6]) + ". Nothing was opened and the unblinding "
+            raise Refused("the registration's merge does not check out: " + "; ".join(problems[:6]) + ". Nothing was unblinded and the unblinding "
                           "is not used up")
     elif route_of(registration) == LOCAL:
         problems = request_problems(study, "registration", Path(factory or FACTORY))
@@ -1710,14 +1710,14 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         if ledger_said["standing"] not in LOCAL_CONFIRMED:
             problems += ledger_said["problems"]
         if not local_declared(factory):
-            problems.append("the factory is not in local mode now, and a local registration opens held-out data only under a factory in local mode")
+            problems.append("the factory is not in local mode now, and a local registration unblinds held-out data only under a factory in local mode")
         if problems:
-            raise Refused("the local registration does not check out: " + "; ".join(problems[:6]) + ". Held-out data opens in local mode only on a "
-                          f"registration `{CONFIRMED_HERE}`. Nothing was opened and the unblinding is not used up")
+            raise Refused("the local registration does not check out: " + "; ".join(problems[:6]) + ". Held-out data is unblinded in local mode only on a "
+                          f"registration `{CONFIRMED_HERE}`. Nothing was unblinded and the unblinding is not used up")
     elif not (Study.default_route == PRACTICE or practice_ok or practice_declared(Path(factory or FACTORY), "registration")):
-        raise Refused("this study's registration was typed at a command line (a practice registration), and a real study's held-out data is opened only "
+        raise Refused("this study's registration was typed at a command line (a practice registration), and a real study's held-out data is unblinded only "
                       "after a registration that was a pull request merged on the protected branch. " + ROUTES.format(act="registration")
-                      + ". To open the held-out data of a practice study, say so: `unblind --local-practice`. Nothing was "
+                      + ". To unblind the held-out data of a practice study, say so: `unblind --local-practice`. Nothing was "
                       "opened and the unblinding is not used up")
     code = study.code_hashes(plan)
     if code != registration["data"]["code"]:
@@ -1728,14 +1728,14 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     if planted:
         raise Refused("a virtual environment folder that `uv run` would use appeared or changed after the registration, and uv runs "
                       "the interpreter inside it: " + "; ".join(planted[:6]) + ". Remove it, or put back the one the registration "
-                      "recorded; nothing was opened and the unblinding is not used up")
+                      "recorded; nothing was unblinded and the unblinding is not used up")
     release = registration["data"].get("release")
     if release:  # the data as it stood when the registration was made, and a release that can be out by now
         changed = working_changed(study, release["working"])
         if changed:
             raise Refused("the working data has changed since the registration: " + "; ".join(changed) + f". The release after {release['cut_off']} "
                           "may have arrived in it, and then the held-out data has been seen. Put back the file as it stood when the registration was "
-                          "made, and fetch the release apart from it. Nothing was opened and the unblinding is not used up")
+                          "made, and fetch the release apart from it. Nothing was unblinded and the unblinding is not used up")
         waiting = release_waiting(release, window_for(plan, spec))
         if waiting:
             raise Refused(waiting)
@@ -1746,7 +1746,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     for v in [e for e in ev if e["kind"] == "retry.recorded" and e["data"]["test"] == test and route_of(e) == LOCAL]:
         if local_answer(study, v, factory)["standing"] not in LOCAL_CONFIRMED:
             raise Refused(f"unblinding {v['data']['n']} of {test} was retried on this machine, and the ledger does not hold that retry: it counts "
-                          "for nothing. Nothing was opened and the unblinding is not used up")
+                          "for nothing. Nothing was unblinded and the unblinding is not used up")
     for v in [e for e in ev if e["kind"] == "retry.recorded" and e["data"]["test"] == test and route_of(e) == PULL_REQUEST]:
         try:
             said = verify_act(study, ev, v, RETRY_ACT, Path(factory or FACTORY))
@@ -1755,7 +1755,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         if said.get("result") != VERIFIED or (said.get("stand_in_for_the_platform") and not STAND_INS_COUNT):
             raise Refused(f"unblinding {v['data']['n']} of {test} was retried by a pull request whose people the platform did not confirm when "
                           f"asked now ({said.get('result')}: " + "; ".join(said.get("problems") or [])[:300] + "). A retry is counted only on "
-                          "the platform's answer. Nothing was opened and the unblinding is not used up")
+                          "the platform's answer. Nothing was unblinded and the unblinding is not used up")
     used = len(started) - len(retried)
     if used >= study.allowed(plan, test):
         raise Refused(f"the unblindings allowed for {test} are used up ({used} of {study.allowed(plan, test)})")
@@ -1772,24 +1772,24 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     f.seek(0)
     if committed is not None and not f.read().startswith(committed):
         raise Refused("the study log is not a continuation of the committed study log (rewritten or cut short); "
-                      "nothing is opened from a log that lost events")
+                      "nothing is unblinded from a log that lost events")
     rewritten = log_history_problems(study) if in_git else []
     if rewritten:
-        raise Refused(rewritten[0] + "; nothing is opened from a log that was rewritten")
+        raise Refused(rewritten[0] + "; nothing is unblinded from a log that was rewritten")
     if in_git and registration["hash"] not in (committed or ""):
         if route_of(registration) == LOCAL:  # local mode in its own words (row 1.71; 0.48.1)
             raise Refused("the registration of the plan is not in a commit yet: commit the study and acts/ (`git add -A && git commit`), "
-                          "then unblind. Nothing was opened")
-        raise Refused("the registration is not committed: it lands as a commit (the approved pull request) before the held-out data is opened")
+                          "then unblind. Nothing was unblinded")
+        raise Refused("the registration is not committed: it lands as a commit (the approved pull request) before the held-out data is unblinded")
     disagree = record_problems(study, ev)
     if disagree:
-        raise Refused(disagree[0] + "; nothing is opened until the record and the log agree")
+        raise Refused(disagree[0] + "; nothing is unblinded until the record and the log agree")
     for argv in (spec["fetch"], spec["command"]):  # refuse, without using the unblinding, what could never have started
         if not runnable(study, plan, argv):
-            raise Refused(f"`{argv[0]}` is not runnable here; nothing was opened and the unblinding is not used up")
+            raise Refused(f"`{argv[0]}` is not runnable here; nothing was unblinded and the unblinding is not used up")
     if not_set(spec):
         raise Refused(f"the plan passes {', '.join(not_set(spec))} to this unblinding's commands (`passes_environment`) and it "
-                      "is not set in the environment; set it and open again. Nothing was opened and the unblinding is not used up")
+                      "is not set in the environment; set it and open again. Nothing was unblinded and the unblinding is not used up")
     if route_of(registration) == PULL_REQUEST:
         # Opened data cannot be un-opened, and a merge found with git is something a clone can make by itself. So the
         # platform is asked now, whatever the log already says, and the answer is logged whichever way it goes.
@@ -1802,19 +1802,19 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         ev = study.read_held(f)
         if checked.get("stand_in_for_the_platform") and not STAND_INS_COUNT:
             raise Refused("a stand-in for the platform answered in this process, and outside the self-tests of these tools a stand-in's "
-                          "answer is no verification: the held-out data is opened only on the platform's own answer, asked by the program "
-                          "that asks it in a process of its own. Nothing was opened and the unblinding is not used up")
+                          "answer is no verification: the held-out data is unblinded only on the platform's own answer, asked by the program "
+                          "that asks it in a process of its own. Nothing was unblinded and the unblinding is not used up")
         if checked["result"] == REFUTED:
-            raise Refused("the registration is not verified, and the held-out data is opened only on a verified registration: the platform's answer does "
-                          "not bear the registration out: " + " | ".join(checked["problems"][:4]) + ". Nothing was opened and the unblinding is not used up")
+            raise Refused("the registration is not verified, and the held-out data is unblinded only on a verified registration: the platform's answer does "
+                          "not bear the registration out: " + " | ".join(checked["problems"][:4]) + ". Nothing was unblinded and the unblinding is not used up")
         if not counts(checked):
-            raise Refused(f"the registration stands as `{MERGE_FOUND}`, and the held-out data is opened only on a verified registration: opened data "
+            raise Refused(f"the registration stands as `{MERGE_FOUND}`, and the held-out data is unblinded only on a verified registration: unblinded data "
                           "cannot be un-opened. The platform could not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the "
                           "unblinding a token that may read the repository and a network, or use local mode, where the registration is confirmed on "
-                          "this machine. Nothing was opened and the unblinding is not used up")
+                          "this machine. Nothing was unblinded and the unblinding is not used up")
     wanting, _decisions_of = decision_for_study(study, plan, ev, needs_confirmed=route_of(registration) in (PULL_REQUEST, LOCAL))
     if wanting:
-        raise Refused("the held-out data is not opened: " + "; ".join(wanting) + ". Nothing was opened and the unblinding is not used up")
+        raise Refused("the held-out data is not unblinded: " + "; ".join(wanting) + ". Nothing was unblinded and the unblinding is not used up")
     drawn = random_draw_at_the_unblinding(study, plan, registration, checked if route_of(registration) == PULL_REQUEST else None, factory)
     n = len(started) + 1
     prior = earlier_unblindings(study, plan, spec, ev)
@@ -1931,7 +1931,7 @@ def cmd_unblind(study: Study, a) -> None:
                       + f". The registered analysis was not run. The unblinding is used up, because the fetched data is in the workspace; this "
                       f"is in the study log ({e['seq']}:{e['hash']})")
     # what a person reads (factory version 0.48.0): the outcome in words, never a dictionary; the release by its dates, its checksum in the log
-    print(f"Unblinded: the held-out data ({a.test}) was opened once (unblinding {n}). "
+    print(f"Unblinded: the held-out data ({a.test}) was unblinded once (unblinding {n}). "
           + (f"The estimate registered in advance: {estimates_in_words(estimates) or 'none'}." if is_estimate(plan) else
              f"Outcome under the registered rules: {common.outcomes_in_words(outcomes)}.")
           + (f" The method declined: {declined}." if declined else "")
@@ -2112,7 +2112,7 @@ def cmd_review(study: Study, a) -> None:
     if a.verdict not in ("approve", "block"):
         raise Refused("verdict is approve or block")
     if not any(e["kind"] == "unblinding.finished" for e in ev):
-        raise Refused("the held-out data has not been opened yet; there is nothing to review")
+        raise Refused("the held-out data has not been unblinded yet; there is nothing to review")
     f = Path(a.file).resolve()
     if not f.is_file():
         raise Refused("the verdict file does not exist")

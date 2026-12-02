@@ -150,7 +150,7 @@ VIEW = "view"  # where gather writes, inside the hub, by default; the hub's .git
 MOST = 20 * 1024 * 1024
 CODEOWNERS_AT = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 PRIVACY = {"public": ("This page is public: anyone with its address can read it. It shows each public member's studies and exploratory studies, "
-                      "their stages, the time each waited on a person and, once held-out data was opened, the outcome. A private member is "
+                      "their stages, the time each waited on a person and, once held-out data was unblinded, the outcome. A private member is "
                       "read and listed, and what it holds is not shown here (hub.yaml says `page: public`)."),
            "private": ("hub.yaml says `page: private`: this page shows every member, private ones included, outcomes included. Publish it "
                        "only where its readers may see all of them (Pages with access control, or not at all).")}

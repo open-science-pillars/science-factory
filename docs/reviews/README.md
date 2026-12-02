@@ -35,7 +35,7 @@ A fresh reader's audit of every page (159 findings) was made on 2026-11-26 and a
 
 ## What is owed now
 
-- **An independent look at what factory version 0.42.0 removed** ([WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why"): that each removal is one the owner decided (items 19 to 24 of the owner's decisions), and that nothing the measure needs went with it: a plan registered before the held-out data, the data opened once, everything recorded and checkable, a person deciding what cannot be undone, and the agent kept from that decision by the sandbox and the deny rules `render.py` writes.
+- **An independent look at what factory version 0.42.0 removed** ([WHAT-IS-ENFORCED.md](../WHAT-IS-ENFORCED.md), "What is no longer enforced, and why"): that each removal is one the owner decided (items 19 to 24 of the owner's decisions), and that nothing the measure needs went with it: a plan registered before the held-out data, the data unblinded once, everything recorded and checkable, a person deciding what cannot be undone, and the agent kept from that decision by the sandbox and the deny rules `render.py` writes.
 - **The deny rules on a real Claude Code run**: `render.py` writes `disallowedTools` for each agent and `.claude/settings.json`; nothing has yet watched Claude Code refuse the reviewer a read of the analyst's account.
 - **A first act on GitHub**: a registration or a retry approved, merged, recorded and verified there, with `verify-acts` asking GitHub itself. The set-up has run (G, below); no act has. Step 10 of `factory/harnesses/github/README.md`'s checklist is that run.
 - **A real model run** of the agents under the Claude Code harness (`factory/harnesses/claude-code/`).

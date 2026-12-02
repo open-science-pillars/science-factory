@@ -247,7 +247,7 @@ def selftest() -> int:
         case("a decision with an answer the exploring tool does not take",
              lambda d: edit(d, "factory.yaml", "answers: [worth-testing, try-something-else, not-worth-testing, needs-an-expert]", "answers: [worth-testing, maybe]"),
              "`decision.answers`")
-        case("tiers: a registration told to the agent is refused: what opens held-out data or signs a finding is a verified approval, never a person's "
+        case("tiers: a registration told to the agent is refused: what unblinds held-out data or signs a finding is a verified approval, never a person's "
              "word to an agent", lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                                                 "      route: told-the-agent                    # how a real study makes this act"),
              "is a person's approval of a pull request, verified with the platform, and never the person's word to an agent")

@@ -509,7 +509,7 @@ def main() -> int:
              and f"| planning the method and its simulation study | agent:analyst-a (an AI agent, the analyst role, model {MODEL} as declared) | 3 |" in credit
              and "Steps with no event yet:" in credit and "signing off" in credit.split("Steps with no event yet:")[1].split("\n")[0])
         practice = json.loads(tool("sf.py", "status", *S, answer=True))
-        step("a practice registration says so in the study's status, and the held-out data is not opened unless the caller says practice too",
+        step("a practice registration says so in the study's status, and the held-out data is not unblinded unless the caller says practice too",
              practice["acts"]["practice"] is True and "cannot close as a signed finding" in practice["acts"]["registration"]["note"]
              and "practice registration" in tool("sf.py", "unblind", *S, "--by", coordinator, expect=2)
              and not any(json.loads(ln)["kind"] == "unblinding.started" for ln in (trial / "study-log.jsonl").read_text().splitlines()))
@@ -525,7 +525,7 @@ def main() -> int:
              and "nothing to verify" in checked["acts"]["registration"]["said"] and checked["acts"]["sign-off"]["standing"] is None)
         standings_shown = f"{practice['acts']['standings'].split('.')[0]}. The registration of STUDY-B: {practice['acts']['registration']['standing']}."
 
-        # A third study: an estimate registered in advance. The plan fixes, before its held-out data is opened, what will be
+        # A third study: an estimate registered in advance. The plan fixes, before its held-out data is unblinded, what will be
         # estimated (the gain of a blind case), how (the registered method) and how it is reported (the estimate and its 95 percent
         # interval), and the unblinding gives no verdict. It is what a study turns into when its rule cannot decide.
         est = studies / "STUDY-C"

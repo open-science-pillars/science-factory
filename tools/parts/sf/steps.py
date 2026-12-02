@@ -525,7 +525,7 @@ def cmd_criteria_change(study: Study, a) -> None:
         raise Refused("nothing is fixed yet: a plan's criteria are fixed at the first run of its simulation study, and until then the "
                       "plan sets them freely")
     if any(e["kind"] == "unblinding.started" for e in ev):
-        raise Refused("held-out data has been opened in this study; its criteria are not changed afterwards")
+        raise Refused("held-out data has been unblinded in this study; its criteria are not changed afterwards")
     if a.by.casefold() in ran_tests(ev):
         raise Refused(f"{a.by} ran this study's tests or dry runs; a change to the criteria is recorded by the coordinating step or a "
                       "person, not by whoever builds the method")

@@ -1,6 +1,6 @@
 # The first exploratory study: a reference for agents and maintainers
 
-*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. Nothing here differs between local mode and GitHub: an exploratory study makes no act that opens or signs, and the person's one step, the decision, is told to the agent.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. Nothing here differs between local mode and GitHub: an exploratory study makes no act that unblinds or signs, and the person's one step, the decision, is told to the agent.*
 
 An exploratory study by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analyst/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three actors take part, since whoever explores may not name the reviewer, hand over or review: you, and the coordinating and review agents (or colleagues).
 
@@ -133,7 +133,7 @@ An answer you give before any choice is written down, such as the difference tha
 Write the preliminary result from `factory/agents/analyst/skills/write-up-a-preliminary-result/preliminary-result-template.yaml`, quoting numbers exactly as the analyses printed them. It leads with the estimate and its interval (`estimate`); this analysis prints no interval, so the preliminary result says so:
 
 ```
-cat > $X/preliminary-result.yaml <<'PRELIMINARY-RESULT'
+cat > $X/preliminary-result.yaml <<'YAML'
 estimate: {none: "the analysis fits the gain by least squares and prints no interval for it"}
 published: {no_search: "no web search was to hand in this session, so no published work was read"}
 summary:
@@ -158,7 +158,7 @@ proposed_plan:
   rule_sketch: "supported if the interval lies inside 0.95 to 1.05, refuted if it lies outside; anything else is inconclusive"
   hard_cases: "degraded readings at low stage; an offset step inside the year"
   what_this_could_not_show: "anything about another pair of sensors"
-PRELIMINARY RESULT
+YAML
 uv run tools/explore.py preliminary-result --exploration $X --by $ME --model "$M" --file $X/preliminary-result.yaml
 ```
 

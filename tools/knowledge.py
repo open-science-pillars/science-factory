@@ -726,7 +726,7 @@ def move_into_wiki(queue: Path, wiki: Path, manifest: dict, event: dict) -> None
 def cmd_told_the_agent(a) -> int:
     """The responsible scientist's acceptance told to the agent in plain words: the agent records it in their words, with the name it was given,
     and moves each page from the queue into the wiki at status accepted, with an event standing `told the agent`. Such a page is
-    accepted and not signed: only a person's verified approval signs a page, and nothing that opens data or signs a finding reads
+    accepted and not signed: only a person's verified approval signs a page, and nothing that unblinds data or signs a finding reads
     an accepted page as signed."""
     sf = study_tool()
     queue, wiki = Path(a.queue).resolve(), Path(a.wiki).resolve()

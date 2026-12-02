@@ -380,7 +380,7 @@ words:
       leads: preliminary results
       lead: preliminary result
     refuse: ['leads?', "lead's"]
-    allow: ['(?<!a )(?<!the )(?<!no )(?<!reviewed )(?<!its )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
+    allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
 
   - word: 'analysis'
     was: 'look'
@@ -403,7 +403,7 @@ words:
       looks: analyses
       look: analysis
     refuse: ['looks?', "look's"]
-    allow: ["(?<!a )(?<!one )(?<!two )(?<!three )(?<!logged )(?<!notebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
+    allow: ["(?<!\\ba )(?<!\\bone )(?<!\\btwo )(?<!\\bthree )(?<!\\blogged )(?<!\\bnotebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
     kept:
       looked, looking: English verbs, which name no record
 

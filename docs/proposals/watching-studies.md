@@ -14,7 +14,7 @@ Two ideas the factory lacks. Both came from an earlier design of a layer for run
 
 | Idea | Here | What it is |
 |---|---|---|
-| a standing question | **watching study** | a study whose held-out data arrives over time; each new batch is opened once, as it arrives |
+| a standing question | **watching study** | a study whose held-out data arrives over time; each new batch is unblinded once, as it arrives |
 | anytime-valid inference | **running test**, **evidence so far** | a test whose false-alarm rate holds however often it is checked and whenever it stops |
 | a check on arrival | **the check before each unblinding** | before a new batch is opened, the tool checks again what the plan assumed |
 | drift | **what changed since the last unblinding** | nothing; the data was revised; an assumption no longer holds. The plan says which continues, pauses with a note, or stops |
@@ -38,4 +38,4 @@ A running test without recorded choices can be gamed, and recorded choices witho
 4. **Sensitivity to choices** on the working data, reported to the review.
 5. **A review round** by independent reviewers before any watching study on a real product.
 
-On GitHub the arrival of a batch would be an Actions trigger (`on: schedule`, or a `data-release` label on an issue) that opens the next unblinding's request; it would never open the data itself.
+On GitHub the arrival of a batch would be an Actions trigger (`on: schedule`, or a `data-release` label on an issue) that opens the next unblinding's request; it would never unblind the data itself.

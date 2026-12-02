@@ -32,7 +32,7 @@ data:
   working: "Simulation test cases with published seeds: all already seen. No real record is read anywhere in this study."
   held_out:
     # The case does not exist until the unblinding. Its dates are the synthetic year every test case is built in.
-    # Because this is a system trial, the record of what has been opened stores each trial's sealed case as its
+    # Because this is a system trial, the record of what has been unblinded stores each trial's sealed case as its
     # own subject, so a second trial beside this one is not exploratory.
     window: {start: "2031-01-01", end: "2031-12-31"}
     pair: {reach_id: SYNTHETIC, gauge: SYNTHETIC, case: "a blind test case, sealed at the unblinding"}

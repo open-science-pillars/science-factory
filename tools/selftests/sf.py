@@ -290,7 +290,7 @@ def _selftest_local(tmp: Path, check) -> None:
               and "ledger" in _refusal(cmd_unblind, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
               and not forged.last("unblinding.started"))
         cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        check("local mode: the held-out data opens on the local registration, with no word of practice", bool(study.last("unblinding.finished"))
+        check("local mode: the held-out data is unblinded on the local registration, with no word of practice", bool(study.last("unblinding.finished"))
               and study.last("unblinding.started")["data"]["registration_standing"] == want)
         (tmp / "local-bare.md").write_text("SUPPORTED, from the output records\n")
         (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
@@ -681,10 +681,10 @@ DRAW
 block = {"power_to_refute_when_false": round(0.85 + 0.1 * rng.random(), 6), "false_confirm_when_false": 0.0,
          "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04, "coverage_when_true": 0.93,
          "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
-output record = {"rules": {"r": block}}
+output_record = {"rules": {"r": block}}
 if "--no-echo" not in args:
-    output record["seed"] = seed
-json.dump(output record, open(out, "w"))
+    output_record["seed"] = seed
+json.dump(output_record, open(out, "w"))
 """
 
 
@@ -1052,7 +1052,7 @@ def _selftest_held_out_data(tmp: Path, check) -> None:
     (f3.d / MEMBERS_FILE).write_text(json.dumps({"members": ["S01", "S02", "S03"]}))
     presented = _refusal(cmd_unblind, f3, A(test="held-out", by="agent:coordinating", local_practice=True))
     (f3.d / MEMBERS_FILE).unlink()
-    check("A4-06: a file of members put in the study before the unblinding is refused, and nothing is opened or used up",
+    check("A4-06: a file of members put in the study before the unblinding is refused, and nothing is unblinded or used up",
           "is already in the study" in presented and not f3.last("unblinding.started"))
     cmd_unblind(f3, A(test="held-out", by="agent:coordinating", local_practice=True))
     drawn = f3.last("unblinding.started")["data"].get("random_draw") or {}
@@ -1409,7 +1409,7 @@ def _selftest_bytecode(tmp: Path, check) -> None:
     cmd_registration(study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
     _plant_bytecode(verifier, verifier.read_text())
     at_unblinding = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
-    check("A4-02: a bytecode folder under the factory is refused at the registration and at the unblinding, by name, and nothing is opened or "
+    check("A4-02: a bytecode folder under the factory is refused at the registration and at the unblinding, by name, and nothing is unblinded or "
           "used up", "harnesses/github/__pycache__: a bytecode folder" in at_registration and registered_with_bytecode is None
           and "harnesses/github/__pycache__: a bytecode folder" in at_unblinding and not study.last("unblinding.started"))
     shutil.rmtree(planted / "harnesses" / "github" / "__pycache__")
@@ -1822,7 +1822,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   shown["standing"] == MERGE_FOUND and shown["names_handed_to_the_tool"]["approved"] == ["octo-responsible-scientist"] and "approved_by" not in shown
                   and "PEOPLE NOT VERIFIED" in shown["note"] and shown["last_verification"] == "never tried"
                   and "not checked with the platform" in registration["data"]["merge"]["people_source"])
-            check("until the recorded registration is committed, nothing is opened", "the registration is not committed" in _refusal(
+            check("until the recorded registration is committed, nothing is unblinded", "the registration is not committed" in _refusal(
                 cmd_unblind, study, A(test="held-out", by="agent:coordinating")))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
             (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the registration\n")
@@ -1858,7 +1858,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                 os.environ.update(tokens)
                 PLATFORM_CALL = _dead_platform
             tried = study.last("act.verification")
-            check("A3-1: the held-out data is not opened on a merge found with git. With no token the platform is not asked, the unblinding is "
+            check("A3-1: the held-out data is not unblinded on a merge found with git. With no token the platform is not asked, the unblinding is "
                   "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
                   "opened only on a verified registration" in no_token and "no token" in no_token
                   and not study.last("unblinding.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
@@ -1878,7 +1878,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                                           predicted="each act waits for two approvals", observed=None))
             check("A4-11: with a new version and a record of the change log that names the acts by people, the changed definition "
                   "is a recorded change", not definition_tool().acts_change_problems(loosened))
-            check("a factory changed after the registration does not open the data: the registration binds the factory, so a change to the acts "
+            check("a factory changed after the registration does not unblind the data: the registration binds the factory, so a change to the acts "
                   "is a change people approve with a new registration, never something typed at the unblinding",
                   "definition changed after the registration" in _refusal(
                       cmd_unblind, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
@@ -1892,7 +1892,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
             shown, asked = stage_of(study, FACTORY)["acts"]["registration"], study.last("act.verification")
             check("a registration that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
-                  "confirms when the unblinding asks it, opens the held-out data",
+                  "confirms when the unblinding asks it, unblinds the held-out data",
                   study.last("unblinding.finished") is not None and study.last("unblinding.started")["data"]["registration_route"] == PULL_REQUEST
                   and study.last("unblinding.started")["data"]["registration_standing"] == APPROVED_CHECKED and check_log(study)["status"] != INVALID)
             check("a verified act says who approved by the platform's answer, when it was asked, of which repository and at which address, and "
@@ -1926,13 +1926,13 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_registration(r3, platform(merge3))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge3)
             dead = _refusal(cmd_unblind, r3, A(test="held-out", by="agent:coordinating"))
-            check("with no network the unblinding is refused, says the platform could not be asked, and nothing is opened or used up",
+            check("with no network the unblinding is refused, says the platform could not be asked, and nothing is unblinded or used up",
                   "The platform could not be asked" in dead and "local mode" in dead and not r3.last("unblinding.started"))
             PLATFORM_CALL = _stand_in_platform(r3, "registration", merge3, head3)
             cmd_unblind(r3, A(test="held-out", by="agent:coordinating"))
             PLATFORM_CALL = _dead_platform
             began = r3.last("unblinding.started")["data"]
-            check("a register the platform confirms at the unblinding opens the data; with the platform gone afterwards the registration stands as merge "
+            check("a register the platform confirms at the unblinding unblinds the data; with the platform gone afterwards the registration stands as merge "
                   "found again, since nothing in the log moves it further",
                   r3.last("unblinding.finished") is not None and began["registration_standing"] == APPROVED_CHECKED
                   and standing_of(r3.events(), r3.last("registration.recorded")) == MERGE_FOUND)
@@ -2401,8 +2401,8 @@ def selftest() -> int:
         (study.d / "fetch-is-down").write_text("")
         cmd_unblind(study, unblinding())
         check("an unblinding whose fetch failed is used up", _refuses(cmd_unblind, study, unblinding()))
-        check("and reads as held-out data opened without a result",
-              check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
+        check("and reads as held-out data unblinded without a result",
+              check_log(study)["status"].startswith("confirmatory study, held-out data unblinded without a result"))
         check("an agent cannot retry it",
               _refuses(cmd_retry, study, A(test="held-out", by="agent:x", evidence=URL, reason="network")))
         cmd_retry(study, A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down; no data was written"))
@@ -2539,7 +2539,7 @@ def selftest() -> int:
         third = _fresh(tmp, "a26", plan=spaced)
         _to_registration(third)
         cmd_unblind(third, unblinding())
-        check("the record of what has been opened matches a subject through spacing and case",
+        check("the record of what has been unblinded matches a subject through spacing and case",
               check_log(third)["status"] == EXPLORATORY)
 
         study = _fresh(tmp, "a23")
@@ -2968,7 +2968,7 @@ def selftest() -> int:
         check("a file named like a standard module beside the study tool is not imported by it",
               ran.returncode == 2 and "the study log is empty" in ran.stderr and not (beside / "imported").exists())
 
-        # the subject, the window and the record of what has been opened
+        # the subject, the window and the record of what has been unblinded
         check("a plan with no pair fails the plan check: the study's id never stands in for the subject",
               any("data.held_out.pair" in x for x in check_plan(with_plan(lambda p: None), None))
               and any("data.held_out.pair" in x for x in plan_problems("n-pairs", lambda p: p["data"]["held_out"].update(pairs="x"))))
@@ -3003,7 +3003,7 @@ def selftest() -> int:
         ready = check_log(study, _posted(study))["status"]
         unblindings_path(study).unlink()
         rep = check_log(study, _posted(study))
-        check("an unblinding with no line in the record of what has been opened fails the log check",
+        check("an unblinding with no line in the record of what has been unblinded fails the log check",
               ready == READY and rep["status"] == INVALID and any("has no line" in p for p in rep["problems"]))
 
         # an unblinding is retried only when the tool can say that nothing was read
@@ -3014,7 +3014,7 @@ def selftest() -> int:
         (study.d / "data" / "held-out.json").unlink(), (study.d / "output-records" / "held-out.json").unlink()
         check("an unblinding that was started and never finished cannot be retried, and reads as opened without a result",
               "never finished" in _refusal(cmd_retry, study, retry())
-              and check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
+              and check_log(study)["status"].startswith("confirmatory study, held-out data unblinded without a result"))
         elsewhere_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "fetch-elsewhere", "{study}/data"]))
         study = _fresh(tmp, "n-fetched-elsewhere", plan=elsewhere_plan)
         _to_registration(study)
@@ -3366,9 +3366,9 @@ def selftest() -> int:
                      predicted="p", observed=None, model=None)
         (tmp / "a-new-record").mkdir()
         (tmp / "a-new-record" / "unblindings.jsonl").touch()  # empty, so only its name says what it is
-        check("the change log cannot be the record of what has been opened, nor a study log under another name",
+        check("the change log cannot be the record of what has been unblinded, nor a study log under another name",
               _refuses(cmd_log_change, study, change_to(tmp / "unblindings.jsonl"))
-              and "record of what has been opened" in _refusal(cmd_log_change, study, change_to(tmp / "a-new-record" / "unblindings.jsonl"))
+              and "record of what has been unblinded" in _refusal(cmd_log_change, study, change_to(tmp / "a-new-record" / "unblindings.jsonl"))
               and (tmp / "a-new-record" / "unblindings.jsonl").read_text() == ""
               and "study log" in _refusal(cmd_log_change, study, change_to(innocent))
               and len(innocent.read_text().splitlines()) == 1)
@@ -3428,7 +3428,7 @@ def selftest() -> int:
         check("an unblinding asked for under a name that is neither human:<id> nor agent:<id> is refused before anything is opened",
               "the actor is" in _refusal(cmd_unblind, unnamed, A(test="held-out", by="nobody"))
               and not unnamed.last("unblinding.started") and not (unnamed.d / "data" / "held-out.json").exists())
-        check("the agent that ran the tests cannot open the held-out data, whatever the case of its name",
+        check("the agent that ran the tests cannot unblind the held-out data, whatever the case of its name",
               "access gate" in _refusal(cmd_unblind, study, unblinding("agent:runner"))
               and _refuses(cmd_unblind, study, unblinding("agent:Runner")))
         cmd_unblind(study, unblinding("agent:opener"))
@@ -4197,7 +4197,7 @@ def _selftest_review_3(tmp: Path, check) -> None:
         Study.default_route = saved
     check("0.48.1 words: the sentence a finding of an estimate carries says the held-out data was unblinded, and the sentence of 0.48.0 "
           "is still taken", "the held-out data was unblinded" in ESTIMATE_WORDS and "held-out data" not in ESTIMATE_WORDS
-          and "the held-out data was opened" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
+          and "the held-out data was unblinded" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
     req = tmp / "handed.md"
     req.write_text("# Request\n\n**The fit note.** Fits agents, with you steering: the screen needs a person.\n")
     handed = _fresh(tmp, "handed-0481", start=A(id="STUDY-H", question=PLAN["question"], by="human:tester", request=str(req)))
@@ -4915,12 +4915,14 @@ def _selftest_050_referee(tmp: Path, check) -> None:
 
 
 def _selftest_050_words_doc(tmp: Path, check) -> None:
-    """0.50.0: docs/WORDS.md gives a third column, in a paper, in each of its tables (where the docs are beside the tools)."""
+    """0.50.0, and 0.51.0: docs/WORDS.md gives two columns, the one word and what a paper says, in each of its tables (where the
+    docs are beside the tools)."""
     words = FACTORY.parent / "docs" / "WORDS.md"
     if not words.is_file():
         return
-    heads = [ln for ln in words.read_text().splitlines() if ln.startswith("| What a scientist reads")]
-    check("0.50 words: every table of docs/WORDS.md has the column \"In a paper\"", bool(heads) and all(ln.count("|") == 4 and "In a paper" in ln for ln in heads))
+    heads = [ln for ln in words.read_text().splitlines() if ln.startswith("| The one word")]
+    check("0.51 words: every table of docs/WORDS.md has two columns, the one word and \"In a paper\"",
+          bool(heads) and all(ln.count("|") == 3 and "In a paper" in ln for ln in heads))
 
 
 ROUND_050 = (_selftest_050_facts, _selftest_050_words, _selftest_050_venue, _selftest_050_figures_and_sensitivity, _selftest_050_referee, _selftest_050_words_doc)

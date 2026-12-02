@@ -149,7 +149,7 @@ Inside my sandbox it refuses: "this machine's record of approvals cannot be writ
 
 **Claude:** Registered and committed. The unblinding ran once: it fetched the release of 2026-11-01 by its commit and kept the 108 GISTEMP months 2017-01 to 2025-12.
 
-> Unblinded: the held-out data (held-out) was opened once (unblinding 1). The estimate registered in advance: excess-rate 0.2552 (95 percent interval -0.1329 to 0.6433).
+> Unblinded: the held-out data (held-out) was unblinded once (unblinding 1). The estimate registered in advance: excess-rate 0.2552 (95 percent interval -0.1329 to 0.6433).
 
 Plainly: the nine later years warm at about 0.44 C per decade against 0.18 for 1970 to 2009.
 

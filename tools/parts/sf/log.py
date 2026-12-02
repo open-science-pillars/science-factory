@@ -12,7 +12,7 @@ class Study:
         self.d = Path(d).resolve()
         if given.is_symlink() or given.parent.resolve() / given.name != self.d:
             raise Refused(f"the study directory {given} is reached through a symlink (it is really {self.d}). The record of "
-                          "what has been opened sits beside the real directory, so name the real directory")
+                          "what has been unblinded sits beside the real directory, so name the real directory")
         self.log = self.d / "study-log.jsonl"
         self.plan_path = self.d / "analysis-plan.yaml"
 

@@ -403,9 +403,9 @@ def _(mo):
 
 @app.cell
 def _(mo, registered, run):
-    output record = run["output record"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
-    mo.md(registered.table(output record))
-    return (output record,)
+    output_record = run["output_record"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
+    mo.md(registered.table(output_record))
+    return (output_record,)
 
 
 if __name__ == "__main__":
@@ -429,7 +429,7 @@ STUDY = Path(@STUDY_DIR@)  # read, never written
 HERE = Path(__file__).resolve().parent
 COMMAND = @COMMAND@
 DATA, DATA_SHA = @DATA@, @DATA_SHA@
-OUTPUT RECORD = @OUTPUT RECORD@
+OUTPUT_RECORD = @OUTPUT_RECORD@
 FIELDS = @FIELDS@
 REGISTERED = @REGISTERED@
 NOT_COPIED = @NOT_COPIED@
@@ -451,26 +451,26 @@ def words(v: dict) -> str:
 
 
 def rerun(in_notebook: bool = True) -> dict:
-    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, output record}. Outside a notebook a difference stops.\"\"\"
+    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, output_record}. Outside a notebook a difference stops.\"\"\"
     work = HERE / "rerun"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     copy = work / "study"
     shutil.copytree(STUDY, copy, ignore=lambda folder, names: [n for n in names if n in NOT_COPIED])
     seen = hashlib.sha256((copy / DATA).read_bytes()).hexdigest() if (copy / DATA).is_file() else None
-    (copy / OUTPUT RECORD).unlink(missing_ok=True)
+    (copy / OUTPUT_RECORD).unlink(missing_ok=True)
     argv = [w.replace("@STUDY@", str(copy)) for w in COMMAND]
     if argv[0] == "@PYTHON@":
         argv = ["uv", "run", "--no-config", "--script"] + argv[1:]
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
     done = subprocess.run(argv, cwd=copy, capture_output=True, text=True, env=env) if seen == DATA_SHA else None
     try:
-        output record = json.loads((copy / OUTPUT RECORD).read_text())
-        got = {k: float(dig(output record, f)) for k, f in FIELDS.items()}
+        output_record = json.loads((copy / OUTPUT_RECORD).read_text())
+        got = {k: float(dig(output_record, f)) for k, f in FIELDS.items()}
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        output record, got = None, None
+        output_record, got = None, None
     same = got is not None and all(round(got[k], 10) == round(REGISTERED[k], 10) for k in REGISTERED)
-    said = ("The inputs are not the output record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
+    said = ("The inputs are not the output_record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
             f"The rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
             f"The registered analysis, rerun, gives {words(got)}, and the registered number is {words(REGISTERED)}." if not same else
             f"The registered analysis, rerun, gives {words(got)}, the registered number.")
@@ -481,7 +481,7 @@ def rerun(in_notebook: bool = True) -> dict:
         print(said if same else f"STOPPED: {said}")
         if not same:
             raise SystemExit(f"STOPPED: {said}")
-    return {"same": same, "said": said, "got": got, "copy": copy, "output record": output record}
+    return {"same": same, "said": said, "got": got, "copy": copy, "output_record": output_record}
 
 
 def log_variation(label: str, values: dict, note: str = "", figure: str | None = None) -> dict:
@@ -502,8 +502,8 @@ def log_variation(label: str, values: dict, note: str = "", figure: str | None =
     return line
 
 
-def table(output record) -> str:
-    \"\"\"The output record as a small table of its named fields (Markdown): the plan's estimate and interval first, then each other
+def table(output_record) -> str:
+    \"\"\"The output_record as a small table of its named fields (Markdown): the plan's estimate and interval first, then each other
     number or short word it holds; long checksums are left out.\"\"\"
     flat = {}
 
@@ -516,11 +516,11 @@ def table(output record) -> str:
                 walk(v, f"{at}.{i}")
         elif isinstance(obj, (int, float, str)) and not isinstance(obj, bool) and not (isinstance(obj, str) and (len(obj) > 60 or len(obj) == 64)):
             flat[at] = obj
-    walk(output record or {})
+    walk(output_record or {})
     named = {f: k for k, f in FIELDS.items()}
     order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
     rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
-    return "\\n".join(["**The rerun's output record.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
+    return "\\n".join(["**The rerun's output_record.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
 '''
 
 
@@ -574,7 +574,7 @@ def cmd_notebook(study: Study, a) -> None:
     name = f"{study.d.name.lower()}-notebook.py"
     fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
             "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
-            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT-RECORD@": repr(fin["data"]["output_record"]),
+            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT_RECORD@": repr(fin["data"]["output_record"]),
             "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
             "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
             "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),

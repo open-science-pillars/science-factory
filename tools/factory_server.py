@@ -360,7 +360,7 @@ TOOLS = [
     _tool("propose_held_out_data", "From metadata only: describe a CSV file by its date column as a STAC Collection and Items (step "
           "describe; give stac, a new folder), or propose the held-out data that will check an idea from a STAC description (step propose: "
           "the next release, a later period, another site, or a random hold-out, drawn at the registration). Wraps tools/held_out.py; never "
-          "opens held-out data.",
+          "unblinds held-out data.",
           {"workspace": WS, "step": {"type": "string", "enum": ["describe", "propose"]}, "by": BY, "model": MODEL,
            "csv": _s("describe: the data file below the workspace; only its date and series columns are read"),
            "date_column": _s("describe"), "series_column": _s("describe"), "period": _s("describe: year or month"),
@@ -588,7 +588,7 @@ class Server:
                         "reviews": reviews, "decision": st.get("decision"), "decisions_of": st.get("decisions_of", []),
                         "overclaiming": st.get("overclaiming", [])})
         out.update({"standings": (w or {}).get("standings", {}).get("words"), "where_a_person_acts": [i for g in groups for i in g["items"]],
-                    "says": "a preliminary result is never a finding: it is tested on nothing until a confirmatory study opens the data held out"})
+                    "says": "a preliminary result is never a finding: it is tested on nothing until a confirmatory study unblinds the data held out"})
         return [r, wr], {"answer": out, "composed": True}
 
     def figures(self, ws: Workspace, rel: str, kind: str) -> list:
@@ -894,7 +894,7 @@ class Server:
             name, args = params.get("name"), params.get("arguments") or {}
             if name not in TOOL_NAMES:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"no such tool: {str(name)[:60]}. This server has "
-                        + ", ".join(TOOL_NAMES) + "; none makes a person's act, opens held-out data, changes the factory or runs a command"}}
+                        + ", ".join(TOOL_NAMES) + "; none makes a person's act, unblinds held-out data, changes the factory or runs a command"}}
             if not isinstance(args, dict):
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "arguments are an object"}}
             try:

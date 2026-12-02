@@ -10,4 +10,4 @@ This repository is the hub of a group of scientists who share one science factor
 
 What waits on you, across every member: `uv run tools/hub.py waiting --hub . --person YOUR-LOGIN` after `uv run tools/hub.py gather --hub .`.
 
-Who can read the page. `hub.yaml` says `page: public` or `page: private`. On a public page a private member is read and listed, and nothing it holds is shown. A public page shows each public member's studies, their stages and, once held-out data was opened, the outcome. Members share no record of unblindings: a window one member opened is not refused in another, so the group agrees in words who opens what.
+Who can read the page. `hub.yaml` says `page: public` or `page: private`. On a public page a private member is read and listed, and nothing it holds is shown. A public page shows each public member's studies, their stages and, once held-out data was unblinded, the outcome. Members share no record of unblindings: a window one member opened is not refused in another, so the group agrees in words who unblinds what.

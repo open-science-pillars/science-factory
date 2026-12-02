@@ -22,13 +22,13 @@
 #
 # The words are those of docs/WORDS.md. In short: an agent is an AI agent, and
 # its file in agents/ defines its role; people are named as people. Held-out data
-# is data nobody working on the question has looked at; the tools call it
-# held-out data, and nobody opens it before the registration.
+# is data nobody working on the question has looked at, and nobody unblinds it
+# before the registration.
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.50.0                           # the content of this factory; every change to it is in the change log
-description: "Tests claims honestly: a plan registered before the held-out data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
+version: 0.51.0                           # the content of this factory; every change to it is in the change log
+description: "Tests claims honestly: a plan registered before the held-out data that checks it is unblinded, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
 by_products: [notes about the data and the method, drafted knowledge, method changes, a scorecard, a change-log entry]
@@ -36,7 +36,7 @@ by_products: [notes about the data and the method, drafted knowledge, method cha
 # Where this factory lives. One factory serves the repository where the science
 # lives (or a few repositories released together): its knowledge, skills,
 # methods and studies. The tools are shared; each such repository carries its own
-# copy of this folder, its own studies, record of what has been opened, and
+# copy of this folder, its own studies, record of what has been unblinded, and
 # change log, under its own responsible scientists. This copy is filled in for the built-in
 # example, so that it names nothing outside this repository. A block filled in
 # for a hydrology repository kept elsewhere is in examples/baton-rouge/home.yaml.
@@ -64,7 +64,7 @@ procedure:
   study_kinds:
     confirmatory: "a planned claim and one unblinding of held-out data; the stages below"
     system_trial: "the same stages on a blind test case; checks the factory, never signed as a finding. The plan says `study_kind: system_trial`; the study closes only as system-trial-accepted (which needs the verdict in the study log to say the factory was right) or system-trial-declined"
-    exploratory: "built as a tool of its own (tools/explore.py): sets the held-out data aside first, explores the rest, ends in a preliminary result that starts a confirmatory study; it has no stages here"
+    exploratory: "built as a tool of its own (tools/explore.py): holds out the held-out data first, explores the rest, ends in a preliminary result that starts a confirmatory study; it has no stages here"
 
   request:       # what the scientist gives, in their own words (templates/request.md); `sf.py start --request` binds it by checksum
     fields: [what I want to know, the thing, why it matters, the difference that matters and where it comes from, what I have already looked at,
@@ -78,13 +78,13 @@ procedure:
 
   people:        # for people
     scientist: asks in a request, in their own words; approves the plan at the registration with the responsible scientist (the difference that matters is theirs, and they approve the held-out data an agent proposed); receives the result first
-    responsible-scientist: registers the plan and the code with the scientist; signs knowledge; the only one who can sign a finding
-    every_act: "tiered by consequence. What opens or uses up held-out data or signs a finding (the registration, the sign-off, the retry of a failed unblinding) is a person's approval of a pull request an agent opened, verified with the platform below; with auto-merge the approval is the one gesture. The steers (the decision and its other answers) and the acceptance of drafts into the wiki are the person's word to the agent, which records it in their words, standing `told the agent`. Everything before an act is the agent helping the person understand. Each request begins with the same layered summary (tools/common.py): what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, what you told the agent, a five-minute version, then the record. Typed, each act is practice"
+    responsible_scientist: registers the plan and the code with the scientist; signs knowledge; the only one who can sign a finding
+    every_act: "tiered by consequence. What unblinds or uses up held-out data or signs a finding (the registration, the sign-off, the retry of a failed unblinding) is a person's approval of a pull request an agent opened, verified with the platform below; with auto-merge the approval is the one gesture. The steers (the decision and its other answers) and the acceptance of drafts into the wiki are the person's word to the agent, which records it in their words, standing `told the agent`. Everything before an act is the agent helping the person understand. Each request begins with the same layered summary (tools/common.py): what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost, what you told the agent, a five-minute version, then the record. Typed, each act is practice"
     maintainer: reviews and merges method changes
 
   agents:        # what each agent does, in a sentence. Each agent's file quotes its line word for word, and the validator fails when they differ.
-    coordinating: {does: "follows sf.py status, relays questions, keeps the study moving", may_not: "registration or sign"}
-    analyst:      {does: "asks the four questions, writes the analysis plan, builds the method and its simulation study, runs the tests, later writes the finding from output records only", never_sees: [held-out data before it is opened]}
+    coordinating: {does: "follows sf.py status, relays questions, keeps the study moving", may_not: "register or sign off"}
+    analyst:      {does: "asks the four questions, writes the analysis plan, builds the method and its simulation study, runs the tests, later writes the finding from output records only", never_sees: [held-out data before it is unblinded]}
     review:       {does: "reads the plan, the output records, the finding, the study log and the shared knowledge, and records approve or block", must: "have done none of this study"}
     curating:     {does: "reads notes and study logs across studies, sends each note where it belongs, drafts where a draft is owed", may_not: "merge or sign", runs: "when a person starts it; a schedule is not built"}
 
@@ -158,7 +158,7 @@ procedure:
   # `verified`: the platform, asked wherever the standing is used, said the commit merged a pull request into the
   # protected branch of the repository named here, approved on the request as merged by enough accounts other than
   # its author. Nothing in the work tree, a logged verification included, moves an act past the second standing.
-  # Held-out data opens on a registration verified at the unblinding only. A fourth standing, `told the agent`, belongs to the steers
+  # Held-out data is unblinded on a registration verified at the unblinding only. A fourth standing, `told the agent`, belongs to the steers
   # and the knowledge acceptance below, and to nothing here.
   # Where the acts are carried and asked about, written once: the registration and the sign-off read all five fields when they
   # are pull requests, and neither names these fields itself. The acts' checksum in the change log is taken over the acts with these fields in them.
@@ -204,14 +204,14 @@ procedure:
 
   # The responsible scientist's acceptance of drafted pages into the wiki: the responsible scientist's word to the agent (`knowledge.py told-the-agent`), as the
   # decision is, standing `told the agent`. Such a page is accepted, not signed: only a person's verified approval signs one, and
-  # nothing that opens data or signs a finding reads an accepted page as signed. A person signs a page by a pull request that
+  # nothing that unblinds data or signs a finding reads an accepted page as signed. A person signs a page by a pull request that
   # adds their own `Signed-by:` line or `verified` event.
   knowledge_acceptance:
     who: [responsible scientist]
     route: told-the-agent                      # told-the-agent (the default), or practice
 
   rules_for_people:      # for people: not checked by the tool here; each says what does hold it
-    - "Tests are repeated freely. Held-out data is never reopened until it agrees (held by the unblindings allowed and the record of what has been opened)."
+    - "Tests are repeated freely. Held-out data is never reopened until it agrees (held by the unblindings allowed and the record of what has been unblinded)."
     - "An agent never makes the registration, the sign-off or a retry, and never chooses a decision or an acceptance: it records only what the person told it, in their words (the registration, the sign-off and the retry are each a pull request a person approves on the protected branch; an agent may prepare the request, which records nothing as done. The tool finds the merge with git, which shows nothing about people; who approved is what the platform answers when `sf.py verify-acts` asks, and until then the act stands as `approved on GitHub, not checked`)."
     - "A finding quotes no number that is not in an output record (held by the review agent, which checks every number against an output record; no tool reads the finding's numbers)."
     - "Nothing about a named data provider's product reaches a public place before the provider has seen it, where the provider asks for that (held by review and by the responsible scientist; no tool holds it)."

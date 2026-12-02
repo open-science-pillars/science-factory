@@ -281,7 +281,7 @@ def release_waiting(rel: dict, window: dict) -> str | None:
     return (f"waiting: the held-out data is the release after {rel['cut_off']}, and it is not published yet. {need[0].upper() + need[1:]}"
             + (f", and the last of them has not ended (today is {today})" if today <= last else "")
             + (f"; the metadata expects the release on {due}" if due and today < due else "")
-            + ". Nothing was opened and the unblinding is not used up; open it once the release is out")
+            + ". Nothing was unblinded and the unblinding is not used up; unblind it once the release is out")
 
 
 def release_dates(f: Path, rel: dict, window: dict) -> dict:
@@ -347,7 +347,7 @@ def held_out_paths(study: Study, block: dict) -> list:
 
 
 def held_out_record(study: Study) -> Path:
-    """Beside the studies, like the record of what has been opened: every held-out block a study has declared,
+    """Beside the studies, like the record of what has been unblinded: every held-out block a study has declared,
     from the first time a tool saw it. A path once declared stays on it, whatever the plan says later."""
     return study.d.parent / "held-out.jsonl"
 
@@ -425,7 +425,7 @@ def cmd_held_out_change(study: Study, a) -> None:
     if not str(a.reason or "").strip():
         raise Refused("`--reason` says why what is held out changed; the registration shows it")
     if any(e["kind"] == "unblinding.started" for e in ev):
-        raise Refused("held-out data has been opened in this study; what is held out is not changed afterwards")
+        raise Refused("held-out data has been unblinded in this study; what is held out is not changed afterwards")
     now_, lines = held_out_block(plan), held_out_lines(study)
     if not lines:
         _record_held_out(study, now_, "first seen")

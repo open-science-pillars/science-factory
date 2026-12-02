@@ -26,7 +26,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `agents/<name>/agent.md` | one agent: harness, model, runner and permissions in front matter; instructions in the body | a harness; the validator; the registration (declared models) |
 | `agents/<name>/skills/<skill>/` | a skill that agent alone uses | that agent; the registration, by checksum |
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-held-out-data`) | those agents; the registration, by checksum |
-| `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts that open or sign: as pull requests an agent opens (`github`), or into a ledger the agent's sandbox cannot write (`local`) | you or a workflow; the validator |
+| `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts that unblind or sign: as pull requests an agent opens (`github`), or into a ledger the agent's sandbox cannot write (`local`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes; `local`, this machine, is the one built | people; the validator |
 | `scorers/<name>/scorer.md` | one check, worked out by a tool; an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py` |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |

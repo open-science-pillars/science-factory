@@ -8,7 +8,7 @@ A **hub** is a repository kept by a group of scientists who share one factory an
 
 When two or more repositories share a factory and their people want one page of what each is doing and what waits on whom, and one knowledge base. One repository needs none: a few scientists can also share one study repository, with CODEOWNERS naming them all. A hub is for study repositories on GitHub, whose workflows publish what the hub reads; a scientist working alone in local mode needs none (`hub.py gather --member-clone owner/name=DIR` reads a clone, as the example does).
 
-The hub shares no record of unblindings. A window of held-out data one member opened is not refused in another member, so the group agrees in words who opens what; each study's own log and `studies/unblindings.jsonl` still say what it opened. Findings stay in each member's studies.
+The hub shares no record of unblindings. A window of held-out data one member opened is not refused in another member, so the group agrees in words who unblinds what; each study's own log and `studies/unblindings.jsonl` still say what it opened. Findings stay in each member's studies.
 
 ## Set one up in three steps
 
@@ -27,7 +27,7 @@ It writes `hub.yaml`, a README, `.github/` (both workflows, and a CODEOWNERS nam
 
 ## Who can read the page
 
-`hub.yaml` says `page: public` or `page: private`. A public page shows anyone every public member's studies and exploratory studies, their stages, the time each waited on a person and, once held-out data was opened, the outcome; a private member is listed and nothing it holds is shown. With `page: private` everything is shown, so publish it only where every reader may see every member, or not at all. The page's JSON goes with it. The knowledge base is as public as the hub.
+`hub.yaml` says `page: public` or `page: private`. A public page shows anyone every public member's studies and exploratory studies, their stages, the time each waited on a person and, once held-out data was unblinded, the outcome; a private member is listed and nothing it holds is shown. With `page: private` everything is shown, so publish it only where every reader may see every member, or not at all. The page's JSON goes with it. The knowledge base is as public as the hub.
 
 ![The top of a public hub page from the hub example: two members read, the public one shown and the private one listed as read and not shown, then what there is by stage, by outcome, and the time waiting on a person.](screenshots/hub-page.png)
 

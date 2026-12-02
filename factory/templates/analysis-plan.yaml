@@ -84,7 +84,7 @@ code:                             # required: the files that make up the method.
 data:
   working: "The gauge's months for 1990 through 2004, already fitted and plotted."   # required: what was already seen
   held_out:
-    # required: the subject. The record of what has been opened matches studies by `pair` and `window`, so
+    # required: the subject. The record of what has been unblinded matches studies by `pair` and `window`, so
     # a second study of the same subject and an overlapping window is exploratory. The tool never uses the
     # study's id in its place. Text or a mapping of names to text.
     pair: {gauge: "HARBOR-TIDE-GAUGE", series: "altimetry at the gauge, never loaded"}

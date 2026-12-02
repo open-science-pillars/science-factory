@@ -41,6 +41,10 @@ The rules, by name (the name is printed with each broken rule):
               (names the study tool can evaluate); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
               skills say the same thing (every rule of check_roles.py, which has no command line of its own)
+  words       one vocabulary: no old word of tools/vocabulary.yaml in the
+              tools, the factory, the agents, the skills, the docs, the
+              examples or the workflows (check_words.py, which has no
+              command line of its own but its self-test)
   acts        the acts by people are exactly the stages people do, and no
               agent may call them
   skills      a skill's name is used once; a skill in an agent's own
@@ -211,7 +215,7 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
     """Why the factory's acts by people (`procedure.acts_by_people`, with the `procedure.platform` they share) are not a
     recorded change, in words; empty when they are. A record of the change log names them by checksum (`sf.py log-change` writes it) under the version the
     definition gives, and no record names other acts under that same version: who approves an act, how many, and whether
-    held-out data may be opened on a registration nobody verified change only with the version, on the record."""
+    held-out data may be unblinded on a registration nobody verified change only with the version, on the record."""
     root = Path(root)
     if spec is None:
         try:
@@ -228,7 +232,7 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
     want, version, out = acts_sha256(spec), str((spec or {}).get("version")), []
     if not any(c.get("acts_sha256") == want for c in records):
         out.append(f"factory.yaml: `procedure.acts_by_people`, with the `procedure.platform` they share (sha256 {want[:16]}), is not the block any record of the change log names. "
-                   "Who approves an act, how many, and whether held-out data may be opened on a registration nobody verified are changes people "
+                   "Who approves an act, how many, and whether held-out data may be unblinded on a registration nobody verified are changes people "
                    "approve: give the factory a new version and record the change (`sf.py log-change`, which names this block by "
                    "checksum), so the summary of the change and the registration request show it")
     clash = sorted({str(c.get("acts_sha256"))[:16] for c in records if c.get("acts_sha256") not in (None, want)
@@ -529,6 +533,13 @@ def check_roles_module():
     return mod
 
 
+def check_words_module():
+    spec = _source_spec("check_words", HERE / "check_words.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def validate(root: Path, repository: Path | None = None) -> tuple:
     """(problems, not_validated): two lists of sentences, each beginning with the rule's name. An empty pair is
     `valid`; anything in the second is `not validated`, whatever is in the first."""
@@ -704,6 +715,16 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         nv.append(f"roles: {repository} has no tools/ folder, so the commands the agents may call cannot be looked up; name the "
                   "repository the tools are in with --repository")
 
+    # ---- words: one vocabulary, and no old word back in a name, a message, a doc, an agent or a skill (factory version 0.51.0)
+    if (repository / "tools" / "vocabulary.yaml").is_file():
+        try:
+            for q in check_words_module().problems(repository):
+                bad("words", q)
+        except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError, re.error) as e:
+            nv.append(f"words: the words rule could not run ({type(e).__name__}: {e})")
+    else:
+        nv.append(f"words: {repository} has no tools/vocabulary.yaml, the one map of the vocabulary the words rule reads")
+
     # ---- acts: exactly the stages people do, and no agent may call them
     acts = proc.get("acts_by_people") if isinstance(proc.get("acts_by_people"), dict) else {}
     by_people = {st.get("id") for st in stages if st.get("done_by") == "people"}
@@ -727,7 +748,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     told = sorted(act for act, a in acts.items() if isinstance(a, dict) and a.get("route") == "told-the-agent")
     if told:  # the schema refuses it too; said here in words, because this is the line the tiers draw
         bad("acts", f"factory.yaml: the {', '.join(common.ACT_OF_STAGE.get(x, x) for x in told)} is declared `told-the-agent`: a registration, a sign-off or a retry is a person's approval of a "
-                    "pull request, verified with the platform, and never the person's word to an agent, because held-out data is opened and "
+                    "pull request, verified with the platform, and never the person's word to an agent, because held-out data is unblinded and "
                     "findings are signed on it")
     if "pull-request" in routes:
         plat = platform or {}
@@ -763,7 +784,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                         "sandbox may read and never write is what a local act rests on")
         for act, a in acts.items():
             if isinstance(a, dict) and a.get("unblinding_needs") not in (None, "approved-on-this-machine"):
-                bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is local, and a local registration opens held-out data on `approved-on-this-machine`, not "
+                bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is local, and a local registration unblinds held-out data on `approved-on-this-machine`, not "
                             f"`{a.get('unblinding_needs')}`")
     elif platform is not None:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
@@ -773,7 +794,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                     "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
         if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("unblinding_needs") not in (None, "approved-and-checked"):
-            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform opens held-out data only when `verified`")
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform unblinds held-out data only when `verified`")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")

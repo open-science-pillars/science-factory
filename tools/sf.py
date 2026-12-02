@@ -270,7 +270,7 @@ try:
 except ImportError:  # not POSIX: appends are then not registered, which is said here
     fcntl = None
 
-# tests that repeat freely before the registration, and tests that open held-out data
+# tests that repeat freely before the registration, and tests that unblind held-out data
 FREE_TESTS, HELD_OUT_TESTS = ("simulation-study", "working-data"), ("held-out", "independent-site")
 TEST_NAMES = {"simulation-study": "simulation study", "working-data": "working data"}
 OPS = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "==": operator.eq}
@@ -299,7 +299,7 @@ DECLINED = "confirmatory study, the responsible scientist declined to sign"
 # record's and the --json output's, which other tools compare; a person reads `status_in_words` of them.
 STATUS_WORDS = (("ready for the responsible scientist's sign-off", "ready for sign-off"), ("signed by the responsible scientist", "signed off"),
                 ("the responsible scientist declined to sign", "the scientist declined to sign off"), ("sign-off recorded", "sign-off recorded"),
-                ("sign-off typed", "sign-off typed"), ("held-out data opened", "held-out data unblinded"),
+                ("sign-off typed", "sign-off typed"), ("held-out data unblinded", "held-out data unblinded"),
                 ("a planned unblinding remains", "a planned unblinding remains"), ("closed before any unblinding", "closed before any unblinding"),
                 ("log fingerprints missing (pass --anchor for the registration and for each finished unblinding)",
                  "log fingerprints missing (the registration's and each finished unblinding's)"),
@@ -347,7 +347,7 @@ ESTIMATE_CRITERIA = {"coverage_when_true": ("at least", "how often the interval 
 ESTIMATE_WORDS = ("This is an estimate registered in advance: the plan fixed what would be estimated, how, and how it would be "
                   "reported before the held-out data was unblinded, and it gives no verdict.")
 # the sentence as factory version 0.48.0 and before asked for it, in the factory's words: a finding written then still carries it
-ESTIMATE_WORDS_BEFORE = ESTIMATE_WORDS.replace("the held-out data was unblinded", "the held-out data was opened")
+ESTIMATE_WORDS_BEFORE = ESTIMATE_WORDS.replace("the held-out data was unblinded", "the held-out data was unblinded")
 VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inconclusive|the idea is (?:true|false))\b", re.I)
 
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
@@ -574,7 +574,7 @@ def models_recorded(ev: list) -> dict:
 _part("log")  # tools/parts/sf/log.py: the study log: the Study, its hash chain, appends under a registration, held writes, the committed log
 
 
-_part("plan")  # tools/parts/sf/plan.py: the plan check, the outputs a plan declares, and the record of what has been opened
+_part("plan")  # tools/parts/sf/plan.py: the plan check, the outputs a plan declares, and the record of what has been unblinded
 
 
 _part("steps")  # tools/parts/sf/steps.py: the start, a plan's steps run sandboxed, the tests and dry runs, the factory's stamp
@@ -969,7 +969,7 @@ def cmd_close(study: Study, a) -> None:
     ev = study.events()
     if a.outcome in EARLY_EXITS:
         if any(e["kind"] == "unblinding.started" for e in ev):
-            raise Refused("the held-out data has been opened; this study ends in a result, not an early exit")
+            raise Refused("the held-out data has been unblinded; this study ends in a result, not an early exit")
         if not a.cite:
             raise Refused("an early exit cites what resolved the question (--cite: the finding, domain or dead-end)")
     elif a.outcome in LATE_EXITS:
@@ -1209,7 +1209,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
                          "sandbox": now_.get("sandbox"),
                          "note": ("LOCAL: made on this machine by a process that could write the acts ledger, outside the agent's sandbox"
                                   + (f" (kept by the kernel: {now_['sandbox']})" if now_.get("sandbox") else "") + "; "
-                                  "it opens held-out data and signs a local finding here, and claims nothing about anyone else verifying it"
+                                  "it unblinds held-out data and signs a local finding here, and claims nothing about anyone else verifying it"
                                   if now_["standing"] in LOCAL_CONFIRMED else
                                   "LOCAL, NOT IN THE LEDGER: the study log says this act was made here, and this machine's ledger does not hold "
                                   "it, so it counts for nothing")}
@@ -1312,7 +1312,7 @@ def change_log_problems(study: Study, ev: list, change_log: Path) -> list:
 
 def check_log(study: Study, posted: list | None = None, change_log=None, live: dict | None = None, factory=None) -> dict:
     """The log check: the chain, the files the log names, the registered plan
-    and code, the record of what has been opened, the outcome the registered
+    and code, the record of what has been unblinded, the outcome the registered
     rules give on the output record, the fingerprints posted outside the
     workspace, and how the two acts stand on the platform's answer asked
     now (`live`, asked here when not given)."""
@@ -1536,7 +1536,7 @@ def check_log(study: Study, posted: list | None = None, change_log=None, live: d
     elif sig:
         status = DECLINED + ending
     elif failed:
-        status = f"confirmatory study, held-out data opened without a result ({', '.join(failed)})"
+        status = f"confirmatory study, held-out data unblinded without a result ({', '.join(failed)})"
     elif pending:
         status = f"confirmatory study, a planned unblinding remains ({', '.join(pending)})"
     elif not att:
@@ -1690,7 +1690,7 @@ def cmd_log_change(study: Study, a) -> None:
     if log.suffix != ".jsonl" or log.name == "study-log.jsonl":
         raise Refused("the change log is its own .jsonl file, never a study log")
     if log.name == "unblindings.jsonl":
-        raise Refused("the change log is its own .jsonl file, never the record of what has been opened")
+        raise Refused("the change log is its own .jsonl file, never the record of what has been unblinded")
     why = not_a_change_log(log)
     if why:
         raise Refused(f"{log} cannot be the change log: {why}. The change log is its own file, such as factory/change-log.jsonl")

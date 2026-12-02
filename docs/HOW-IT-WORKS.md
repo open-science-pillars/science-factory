@@ -20,7 +20,7 @@ Say what you have already looked at. An agent reads only descriptions of the dat
 
 These seven are the kinds `tools/held_out.py propose --kind` knows (its `KINDS`, the one list every tool reads). An exploratory study holds out a proposal of one of them and nothing else.
 
-A random hold-out is drawn at the unblinding, on GitHub from the merge commit of the registration request, so nobody chooses the members (in local mode from a random value the first local registration of the study made outside the agent's sandbox and kept in the ledger, so registering again does not draw again); an exploratory study cannot hold one out. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/unblindings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who opens what.
+A random hold-out is drawn at the unblinding, on GitHub from the merge commit of the registration request, so nobody chooses the members (in local mode from a random value the first local registration of the study made outside the agent's sandbox and kept in the ledger, so registering again does not draw again); an exploratory study cannot hold one out. It is the weakest kind: neighbouring sites and times share their errors, so a random part of one record checks less than it seems. Each study's log and `studies/unblindings.jsonl` record what it opened; no record is shared across repositories, so a group agrees in words who unblinds what.
 
 ![The held-out data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the registration; only then is it opened, once, by steps that read only what the registration binds.](diagrams/held-out-data.svg)
 
@@ -53,7 +53,7 @@ A preliminary result that others will rely on is tested once on the held-out dat
 
 Every step goes into a **study log** that is only added to. Once committed, with its fingerprints posted outside the workspace, a later edit shows.
 
-![The confirmatory loop: the factory sets the stages; an agent does each stage's labor; people make the registration and the sign-off, on GitHub or in their own terminal; the held-out data is opened once.](diagrams/confirmatory-loop.svg)
+![The confirmatory loop: the factory sets the stages; an agent does each stage's labor; people make the registration and the sign-off, on GitHub or in their own terminal; the held-out data is unblinded once.](diagrams/confirmatory-loop.svg)
 
 ## What is learned goes back
 
@@ -84,7 +84,7 @@ A testbed is scarce because it is one machine; held-out data, because every unbl
 - **Metadata is defined by a test:** anything that cannot move the answer whatever the fresh values are (pass times, flags, site lists, release dates).
 - **The unblinding is tried in a dry run** on working data, end to end, before the registration.
 - **One window, one unblinding.** A second study of the same subject and window is exploratory, whatever it finds. That makes inconclusive final.
-- **The acts are made where the agent cannot make them.** The registration, the retry and the sign-off open or use up held-out data or sign a finding, so each is made outside the agent's reach: on GitHub a pull request the agent opens and a person approves, verified on GitHub's answer; on one machine a command the person runs outside the agent's kernel sandbox, into a ledger the sandbox cannot write. The steers, the decision and the acceptance of knowledge, are the person's word to the agent, recorded as told.
+- **The acts are made where the agent cannot make them.** The registration, the retry and the sign-off unblind or use up held-out data or sign a finding, so each is made outside the agent's reach: on GitHub a pull request the agent opens and a person approves, verified on GitHub's answer; on one machine a command the person runs outside the agent's kernel sandbox, into a ledger the sandbox cannot write. The steers, the decision and the acceptance of knowledge, are the person's word to the agent, recorded as told.
 - **Set the held-out data aside first, then explore.** Most science starts with no hypothesis.
 
 None of this is new: preregistration fixes the plan before the outcomes, physics hides results, hydrology splits samples, Earth observation validates each product version independently, and machine learning learned that a reused test set stops being one. Formal registering is rare in Earth science, so the factory asks it only of claims to be signed.

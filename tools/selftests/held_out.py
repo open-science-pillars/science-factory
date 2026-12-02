@@ -96,7 +96,7 @@ def selftest() -> int:
               and "Not computed here" in "\n".join(in_words(later)))
         site = propose(A(kind="another-site", regions="south", **base))["proposal"]
         check("another region keeps every item of that region, by site", site["members"] == ["S06", "S07", "S08", "S09", "S10"]
-              and site["held_out_as"] == "sites never opened")
+              and site["held_out_as"] == "sites never unblinded")
         # the three kinds an exploratory study could once only type, now proposed from the metadata like the others (one list: KINDS)
         cond = propose(A(kind="contrasting-conditions", from_="2023-01-01", until="2023-12-31", **base))["proposal"]
         check("a period of contrasting conditions keeps the items inside it and leaves those before and after it to explore; it needs its end",

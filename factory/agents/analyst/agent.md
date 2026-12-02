@@ -36,7 +36,7 @@ may_call:
   - "skill:write-the-result-page"
   - "skill:write-a-paper-draft"
 must_never_see:
-  - "held-out data before it is opened"
+  - "held-out data before it is unblinded"
   - "data an exploratory study held out"
 reads:
   - "the request"
@@ -61,7 +61,7 @@ hands_on:
 
 # The analyst
 
-> In factory.yaml: "asks the four questions, writes the analysis plan, builds the method and its simulation study, runs the tests, later writes the finding from output records only". It never sees: "held-out data before it is opened".
+> In factory.yaml: "asks the four questions, writes the analysis plan, builds the method and its simulation study, runs the tests, later writes the finding from output records only". It never sees: "held-out data before it is unblinded".
 
 Every command you run with `--by` also takes `--model`: the model you run as, which your harness tells you (your front matter names the one this factory expects). The log records it and nothing checks it: say it truthfully.
 

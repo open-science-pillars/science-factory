@@ -24,7 +24,7 @@ class A:
 # Item's files are the working data the start declares, by checksum), the proposal is made from it by tools/held_out.py
 # and recorded beside the workspace's studies, and the start is given the proposal. A start that names a proposal or
 # no held-out data is passed on as it is. Not part of the tool.
-TYPED_KINDS = {"a later period": "later-period", "sites never opened": "another-site", "a new release": "next-release",
+TYPED_KINDS = {"a later period": "later-period", "sites never unblinded": "another-site", "a new release": "next-release",
                "a random hold-out": "random", "a period of contrasting conditions": "contrasting-conditions",
                "a different instrument or record": "another-record", "forecasts scored later": "forecasts-scored-later"}
 
@@ -318,7 +318,7 @@ def selftest() -> int:
            and "commit" in last(x.events(), "knowledge.listed")["data"]["bases"][0] and last(x.events(), "knowledge.read")["data"]["base"] == bundle.name)
 
         # ---- analyses: logged, and the sandbox ------------------------------------------------------------
-        ok("an analysis on working data runs, though the file's retrieval date falls in the open held-out window (only the declared time keys are data)",
+        ok("an analysis on working data runs, though the file's retrieval date falls in the unblind held-out window (only the declared time keys are data)",
            analysis(x, ["{python}", s1, str(data)]) == "")
         e = last(x.events(), "analysis.run")
         ok("the analysis is logged with the data by checksum", e["data"]["inputs"] and any(i["sha256"] == sf.sha_file(data) for i in e["data"]["inputs"]))
@@ -371,7 +371,7 @@ def selftest() -> int:
         ok("check-log names the breach", any("reached the exploratory study" in q for q in check_log(x)))
 
         # ---- sites and releases ----------------------------------------------------------------------
-        xs = fresh("E-SITES", how="sites never opened", held_out_window=None, held_out_sites="G7,G8", working_window=None,
+        xs = fresh("E-SITES", how="sites never unblinded", held_out_window=None, held_out_sites="G7,G8", working_window=None,
                    subject="reach_id=R2,gauge=G2")
         known(xs)
         ss = script(xs, "p.py", "print('ok')\n")
@@ -469,13 +469,13 @@ def selftest() -> int:
                release_cut_off="2025-06-30", working_data=[str(monthly)])))
         (monthly / "monthly.csv").write_text(rows + "A,2025-01,9.9\n")  # the release arrives in place
         no_window = said(_start_typed, Exploration(work / "explorations" / "E-CUT-3"), A(
-            request=str(req), id="E-CUT-3", how="sites never opened", held_out_window=None, held_out_sites="NOWHERE-1", working_window=None,
+            request=str(req), id="E-CUT-3", how="sites never unblinded", held_out_window=None, held_out_sites="NOWHERE-1", working_window=None,
             subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)]))
         other_name = said(_start_typed, Exploration(work / "explorations" / "E-CUT-4"), A(
-            request=str(req), id="E-CUT-4", how="sites never opened", held_out_window=None, held_out_sites="NOWHERE-1", working_window=None,
+            request=str(req), id="E-CUT-4", how="sites never unblinded", held_out_window=None, held_out_sites="NOWHERE-1", working_window=None,
             subject="record=the-same-file-by-another-name", why="a site nobody uses", working_data=[str(monthly)]))
         elsewhere = said(_start_typed, Exploration(work / "explorations" / "E-CUT-5"), A(
-            request=str(req), id="E-CUT-5", how="sites never opened", held_out_window=None, held_out_sites="NOWHERE-1", working_window="2020-01-01:2025-12-31",
+            request=str(req), id="E-CUT-5", how="sites never unblinded", held_out_window=None, held_out_sites="NOWHERE-1", working_window="2020-01-01:2025-12-31",
             subject="reach_id=R70,gauge=G70", why="a site nobody uses", working_data=[str(monthly)], studies=str(tmp / "other-studies")))
         (monthly / "monthly.csv").write_text(rows)
         ok("A4-09: another exploratory study of the data whose release is held out cannot explore past the cut-off: with no working window, under "
@@ -608,7 +608,7 @@ def selftest() -> int:
                                                      A(request=str(req), id="E-STAC-2", working_data=[str(stdir / "working")], held_out_data=str(sprop))))
         (stdir / "working" / "second-copy.csv").unlink()
         # a site is written many ways: the sandbox reads the ways people type it (found by the hydrologist's review)
-        xu = fresh("E-USGS", how="sites never opened", held_out_window=None, held_out_sites="USGS-06935965,USGS-06909000", working_window=None,
+        xu = fresh("E-USGS", how="sites never unblinded", held_out_window=None, held_out_sites="USGS-06935965,USGS-06909000", working_window=None,
                    subject="reach_id=R9,gauge=USGS-07374000")
         known(xu)
         su = script(xu, "p.py", "print('ok')\n")
@@ -1508,7 +1508,7 @@ def selftest() -> int:
         ok("tiers: the decision told to the agent starts the confirmatory study's plan, for a practice registration and for a real one, and the registration "
            "request shows it as told the agent", loose_t == [] and firm_t == [] and any("standing: told the agent" in ln for ln in lines_t))
         ok("tiers: but it never makes the registration: typed, a registration is refused unless it says practice, so the registration stays the person's approval of "
-           "a pull request, and nothing is opened without one", "pull request" in said(sf.cmd_registration, st_t, A(by=PERSON, evidence="https://example.org/pull/1"))
+           "a pull request, and nothing is unblinded without one", "pull request" in said(sf.cmd_registration, st_t, A(by=PERSON, evidence="https://example.org/pull/1"))
            and not st_t.last("registration.recorded")
            and said(sf.cmd_unblind, st_t, A(test="held-out", by="agent:tester-coordinating")) != ""
            and not st_t.last("unblinding.started"))
@@ -2566,7 +2566,7 @@ def _selftest_two_vocabularies(tmp: Path, ok) -> None:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         _start_typed(x, A(by="agent:tester-analysis", request=str(req), id="E-W48", subject="record=toy,case=w48",
-                          how="sites never opened", held_out_sites="G7,G9", working_data=[str(data)], question="How does y change?"))
+                          how="sites never unblinded", held_out_sites="G7,G9", working_data=[str(data)], question="How does y change?"))
     said = out.getvalue()
     ok("0.48 plain: the start says what is held out in words, with no Python list" + ("" if "G7, G9" in said else f" (said: {said[:200]})"),
        "Held out" in said and "G7, G9" in said and "[" not in said and "'" not in said)

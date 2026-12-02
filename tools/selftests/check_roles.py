@@ -43,7 +43,7 @@ def selftest(root: Path) -> int:
         case("a role file drops what factory.yaml says it must be",
              lambda d: edit(d, "factory/agents/review/agent.md", 'It must: "have done none of this study".', ""), "under `must`")
         case("the analyst role no longer lists held-out data as never seen",
-             lambda d: edit(d, "factory/agents/analyst/agent.md", '  - "held-out data before it is opened"\n', ""), "`must_never_see` does not list it")
+             lambda d: edit(d, "factory/agents/analyst/agent.md", '  - "held-out data before it is unblinded"\n', ""), "`must_never_see` does not list it")
         case("a role may call the registration", lambda d: edit(d, "factory/agents/coordinating/agent.md", '  - "tools/sf.py close"', '  - "tools/sf.py close"\n  - "tools/sf.py record-registration"'),
              "an act of people")
         case("a role may call the sign-off", lambda d: edit(d, "factory/agents/curating/agent.md", '  - "tools/sf.py resolve"', '  - "tools/sf.py resolve"\n  - "tools/sf.py record-sign-off"'),

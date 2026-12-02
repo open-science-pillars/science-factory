@@ -12,7 +12,7 @@ model. It makes five things true, whoever or whatever is exploring:
   1. Data is held out first. `start` records what will not be looked at
      (a window, sites, a release) before anything is looked at, and writes
      it to the record a later confirmatory study respects: the record of what
-     has been opened, beside the studies (unblindings.jsonl), which the study
+     has been unblinded, beside the studies (unblindings.jsonl), which the study
      tool reads. The data that will be explored is written there too, as
      explored, so the study tool treats it as already seen.
   2. Every analysis is logged: what was run, on which data by checksum, and
@@ -278,7 +278,7 @@ def _load(name: str, path: Path):
     return mod
 
 
-sf = _load("sf", HERE / "sf.py")  # the log chain, the record of what has been opened, the launcher rule
+sf = _load("sf", HERE / "sf.py")  # the log chain, the record of what has been unblinded, the launcher rule
 common = sf.common  # what the tools share, the study tool's one copy
 Refused = sf.Refused
 
@@ -416,7 +416,7 @@ class Exploration(sf.Study):
         return self.started()["data"]["held_out"]
 
     def record(self) -> Path:
-        """The record of what has been opened that this exploratory study wrote to, beside the studies."""
+        """The record of what has been unblinded that this exploratory study wrote to, beside the studies."""
         return Path(os.path.normpath(self.d / self.started()["data"]["record"]["path_from_exploration"]))
 
 
@@ -609,7 +609,7 @@ def cmd_start(x: Exploration, a) -> None:
     key = subject_key(subject)
     for ln in record_lines(record):  # what was already opened or explored cannot be held out now
         if ln.get("key") == key and window and sf.windows_overlap(ln.get("window"), core(window)):
-            raise Refused(f"the record of what has been opened says this subject and an overlapping window were already "
+            raise Refused(f"the record of what has been unblinded says this subject and an overlapping window were already "
                           f"{'explored' if ln.get('kind') == 'explored' else 'opened'} by {ln.get('study')}: data that has been "
                           "looked at cannot be held out")
     others = []
@@ -1806,9 +1806,9 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
     mark = f"{start['seq']}:{start['hash']}"
     mine = [ln for ln in record_lines(x.record()) if ln.get("started") == mark]
     if not any(ln.get("kind") == "explored" and ln.get("key") == subject_key(sa["subject"]) for ln in mine):
-        p.append("the record of what has been opened does not hold this exploratory study's explored line")
+        p.append("the record of what has been unblinded does not hold this exploratory study's explored line")
     if sa["how"] != "nothing" and not any(ln.get("kind") == "held-out" and ln.get("held_out", {}).get("window") == sa.get("window") for ln in mine):
-        p.append("the record of what has been opened does not hold what this exploratory study held out")
+        p.append("the record of what has been unblinded does not hold what this exploratory study held out")
     for e in ev:
         d = e["data"]
         if e["kind"] == "analysis.run":
@@ -1921,10 +1921,10 @@ def main() -> int:
         same = done.returncode == 0 and done.stdout == (folder / "expected.out.txt").read_text()
         results.append({"case": case, "passed": same, "why": "" if same else f"exit {done.returncode}; the output differs from what the analysis printed"})
     passed = sum(r["passed"] for r in results)
-    output record = {"method": NAME_JSON, "script_sha256": sha(SCRIPT), "cases": len(results), "passed": passed, "results": results}
+    output_record = {"method": NAME_JSON, "script_sha256": sha(SCRIPT), "cases": len(results), "passed": passed, "results": results}
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(json.dumps(output record, indent=1) + "\\n")
+        Path(a.out).write_text(json.dumps(output_record, indent=1) + "\\n")
     for r in results:
         print(("pass  " if r["passed"] else "FAIL  ") + r["case"] + (f": {r['why']}" if r["why"] else ""))
     good = bool(results) and passed == len(results)

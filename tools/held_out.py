@@ -151,7 +151,7 @@ KINDS = {
                                "say how they were judged.", "a period of contrasting conditions", "window"),
     "another-site": ("another site or region",
                      "Another site checks the idea only where the idea should hold: a site unlike the working sites in climate, "
-                     "instrument, processing or the way it was chosen tests something else.", "sites never opened", "sites"),
+                     "instrument, processing or the way it was chosen tests something else.", "sites never unblinded", "sites"),
     "another-record": ("a different instrument or record",
                        "Another instrument or record measures through other errors: agreement there is strong evidence, and a "
                        "difference may be the instrument's, not the idea's. Say how the two are put on one scale.",

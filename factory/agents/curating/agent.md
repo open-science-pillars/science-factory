@@ -18,7 +18,7 @@ may_call:
   - "skill:draft-a-knowledge-page"
   - "skill:read-what-is-known"
 must_never_see:
-  - "held-out data before it is opened"
+  - "held-out data before it is unblinded"
   - "data an exploratory study held out"
 reads:
   - "notes and logs, across exploratory studies and studies"

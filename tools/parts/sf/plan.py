@@ -1,4 +1,4 @@
-# Part of tools/sf.py: the plan check, the outputs a plan declares, and the record of what has been opened. Not a tool and not a module of its own: sf.py runs this file from its source
+# Part of tools/sf.py: the plan check, the outputs a plan declares, and the record of what has been unblinded. Not a tool and not a module of its own: sf.py runs this file from its source
 # text in its own globals at the place it stood (`_part("plan")`), so every name here is the tool's and the tool's are its.
 
 # ---- the plan check -------------------------------------------------------
@@ -146,7 +146,7 @@ def subject_and_window(where: str, spec: dict, required: bool) -> list:
     if "pair" in spec or required:
         if not pair_ok(spec.get("pair")):
             p.append(f"`{where}pair`: say what was held out (the subject), as text or as a mapping such as "
-                     "{site: \"HARBOUR-1\", sensor: \"B\"}. The record of what has been opened matches "
+                     "{site: \"HARBOUR-1\", sensor: \"B\"}. The record of what has been unblinded matches "
                      "studies by it, and the tool never uses the study's id in its place")
     if "window" in spec or required:
         if window_of(spec.get("window")) is None:
@@ -291,7 +291,7 @@ def _check_plan(plan, study: Study | None) -> list:
         if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
             p.append("`unblindings_allowed`: its values are whole numbers of unblindings, and the only one accepted is 1")
         elif v > 1:
-            p.append(f"`unblindings_allowed`: {v} is refused. Held-out data is opened once: a second unblinding of the same data "
+            p.append(f"`unblindings_allowed`: {v} is refused. Held-out data is unblinded once: a second unblinding of the same data "
                      "needs sequential inference, which this tool does not have. Write 1")
     if isinstance(b, dict) and not set(b) <= set(HELD_OUT_TESTS):
         p.append(f"`unblindings_allowed`: keyed by held-out test, one of {', '.join(HELD_OUT_TESTS)}")
@@ -902,11 +902,11 @@ def windows_overlap(a, b) -> bool:
 
 
 def unblindings_path(study: Study) -> Path:
-    return study.d.parent / "unblindings.jsonl"  # one record of what has been opened, beside the studies, in the same commits
+    return study.d.parent / "unblindings.jsonl"  # one record of what has been unblinded, beside the studies, in the same commits
 
 
 def record_lines(study: Study) -> list:
-    """The record of what has been opened, one mapping per line; a line that does not parse is kept as unreadable."""
+    """The record of what has been unblinded, one mapping per line; a line that does not parse is kept as unreadable."""
     return common.json_lines(unblindings_path(study))
 
 
@@ -924,7 +924,7 @@ def is_system_trial(plan: dict | None) -> bool:
 
 def earlier_unblindings(study: Study, plan: dict, spec: dict, ev: list) -> list:
     """Unblindings other studies have already made of this pair and window.
-    A window is opened once; whatever a later study finds there is
+    A window is unblinded once; whatever a later study finds there is
     exploratory, which is what makes inconclusive a final answer. A
     system trial's data is made at its own unblinding, so nothing earlier
     can have opened it."""
@@ -944,17 +944,17 @@ def earlier_unblindings(study: Study, plan: dict, spec: dict, ev: list) -> list:
 
 
 def record_problems(study: Study, ev: list) -> list:
-    """Where the record of what has been opened and this study's log disagree."""
+    """Where the record of what has been unblinded and this study's log disagree."""
     lines, p = record_lines(study), []
     for e in ev:
         if e["kind"] == "unblinding.started":
             mark = f"{e['seq']}:{e['hash']}"
             if not any(ln.get("started") == mark for ln in lines):
-                p.append(f"the record of what has been opened ({unblindings_path(study).name}, beside the study) has no line for "
+                p.append(f"the record of what has been unblinded ({unblindings_path(study).name}, beside the study) has no line for "
                          f"this study's {e['data']['test']} unblinding (event {e['seq']})")
     tests = sorted({str(ln.get("test")) for ln in lines if ln.get("dir") == study.d.name and not own_line(ev, ln)})
     for t in tests:
-        p.append(f"the record of what has been opened holds a {t} unblinding made from this directory that this study log "
+        p.append(f"the record of what has been unblinded holds a {t} unblinding made from this directory that this study log "
                  "does not contain (the log was cut back, or the directory is being used a second time)")
     return p
 
