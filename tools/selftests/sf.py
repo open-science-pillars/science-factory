@@ -4660,4 +4660,15 @@ def _selftest_0491_dry_run_data(tmp: Path, check) -> None:
           _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis")) == "" and study.last("rehearsal.run")["data"]["exit"] == 0)
 
 
-ROUND_0491 = (_selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
+def _selftest_0491_ci_blind_test(tmp: Path, check) -> None:
+    """0.49.1: CI's short blind test gives the simulation seed, so its readiness verdict is the same on every run."""
+    ci = TOOL.parent.parent / ".github" / "workflows" / "checks.yml"
+    if not ci.is_file():  # a copy of the tools without the repository's workflows
+        return
+    steps = [st for job in (yaml.safe_load(ci.read_text()).get("jobs") or {}).values() for st in job.get("steps") or []]
+    blind = [st for st in steps if "system_trial.py blind-test" in str(st.get("run", ""))]
+    check("0.49.1 CI: the short blind test is given its simulation seed (SF_GIVEN_SEED), so a seed drawn at random cannot make it flaky",
+          bool(blind) and all(str((st.get("env") or {}).get("SF_GIVEN_SEED", "")).isdigit() for st in blind))
+
+
+ROUND_0491 = (_selftest_0491_ci_blind_test, _selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
