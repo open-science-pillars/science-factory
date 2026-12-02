@@ -62,7 +62,7 @@ def selftest() -> int:
                 ("a setting the result page does not have (one that would drop the standing) is refused", "    sections: [] ", "    standing: false\n    sections: [] ", "`outputs.result_page.standing` is not a setting"),
                 ("the paper draft's setting is true or false", "    after_sign_off: false", "    after_sign_off: sometimes", "`outputs.paper_draft.after_sign_off`"),
                 ("0.50 the paper draft's venue is one the tools know", "    venue: plain ", "    venue: nature ", "`outputs.paper_draft.venue` is one of plain, agu, erl"),
-                ("0.50 the writing sample is a path inside the repository", "    writing_sample: null", "    writing_sample: ../elsewhere.md", "`outputs.paper_draft.writing_sample`")):
+                ("0.50 the writing sample is a path inside the repository", "    writing_sample: null", "    writing_sample: ../elsewhere.md", "`outputs.paper_draft.writing_sample` is a path from the repository's top")):
             case(f"0.49 outputs: {name}", lambda d, o=old_, n=new_: edit(d, "factory.yaml", o, n), expect)
         d = copy("outputs-tailored")
         edit(d, "factory.yaml", "    words: 250 ", "    words: 400 ")
@@ -472,7 +472,7 @@ def selftest() -> int:
         results.append(("the stamp of a definition carries its checksum, the model each agent declares and each skill used by checksum",
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
                         and set(st["skills"]) == {"read-what-is-known", "propose-fresh-data", "explore-a-record", "write-up-a-lead", "review-work", "draft-a-knowledge-page", "note-the-fit",
-                                                 "write-the-result-page", "write-a-paper-draft"}
+                                                 "write-the-result-page", "write-a-paper-draft", "referee-a-paper-draft"}
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to
