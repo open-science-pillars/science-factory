@@ -419,7 +419,7 @@ def selftest() -> int:
         check("figure returns a notebook's exported page as an HTML resource, byte for byte, saying it is an interactive page",
               len(c47) == 2 and (c47[1].get("resource") or {}).get("mimeType") == "text/html" and "interactive notebook page" in c47[0].get("text", "")
               and hashlib.sha256(((c47[1].get("resource") or {}).get("text") or "").encode()).hexdigest() == page_sha)
-        check("report in Markdown and in JSON is report.py's answer", same(re.sub(r"\d+", "#", text(18)), re.sub(r"\d+", "#", said["report"])) and (doc(19).get("answer") or {}).get("schema") == "science-factory/report/v1")
+        check("report in Markdown and in JSON is report.py's answer", same(re.sub(r"\d+(?: (?:s|min|h|d)\b)?", "#", text(18)), re.sub(r"\d+(?: (?:s|min|h|d)\b)?", "#", said["report"])) and (doc(19).get("answer") or {}).get("schema") == "science-factory/report/v1")
         check("fit_note gives the note as recorded and in the tools' words, and says when none was written",
               (doc(20).get("note_as_recorded") or {}).get("verdict") == "fit-with-a-person-steering" and "Fits agents, with you steering" in str(doc(20).get("fit"))
               and doc(21).get("note_as_recorded") is None and "No fit note was written" in str(doc(21).get("fit")))

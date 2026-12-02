@@ -213,7 +213,7 @@ def main() -> int:
         step("waiting, filtered by person: the responsible scientist is waited on for the registration request (CODEOWNERS) and the draft; the scientist for the "
              "registration request and the decision (the tracking issue's assignee)",
              sorted(i["what"] for g in responsible_scientist["groups"] for i in g["items"]) == ["draft-awaiting-the-responsible-scientist", "registration-request-not-merged"]
-             and sorted(i["what"] for g in scientist["groups"] for i in g["items"]) == ["registration-request-not-merged", "decision-wanted"])
+             and sorted(i["what"] for g in scientist["groups"] for i in g["items"]) == ["decision-wanted", "registration-request-not-merged"])
         stop()
         stop = None
 
