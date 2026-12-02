@@ -94,7 +94,7 @@ The other two dead ends were my slips: an analysis run without the helper file i
 
 ## One review
 
-**Claude (after the review):** Every number matched its output record, and every analysis gave the same output when run once more. Nothing changes the conclusion. The five minor points can go in only with a new version, so I tell you them: the residuals' own memory gives a somewhat narrower interval than ARMA(1,1), zero still inside; the synthetic noise may overstate 0.146 a little; from 1980 the AR(1) interval for GCAG just excludes zero; the cautions your request names were not read; and the count of refusals at the hold-out guard includes my wrong path.
+**Claude (after the review):** Every number matched its output record, and each analysis, run by the reviewer, gave the output that was logged. Nothing changes the conclusion. The five minor points can go in only with a new version, so I tell you them: the residuals' own memory gives a somewhat narrower interval than ARMA(1,1), zero still inside; the synthetic noise may overstate 0.146 a little; from 1980 the AR(1) interval for GCAG just excludes zero; the cautions your request names were not read; and the count of refusals at the hold-out guard includes my wrong path.
 
 ## Is it worth testing?
 
