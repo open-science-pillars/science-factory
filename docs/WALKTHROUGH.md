@@ -213,11 +213,11 @@ The page now says "**How it stands.** Signed off.", and the finding's first line
 
 Not registered and changing nothing: it puts the first caveat in numbers.
 
-`sf.py paper-draft` (with `--out studies/STUDY-1-paper-draft`) wrote the methods and results as Markdown, LaTeX and BibTeX, each stamped as a draft with the standing, and compiled the LaTeX. It cites only the three works the plan read:
+`sf.py paper-draft` wrote a draft of the methods and results at 0.49.0; you found it read like a record put into paragraphs. Replayed at 0.50.0 (in /tmp/warming-demo-4, brought up by `factory_update.py`), the tool wrote a fact sheet from the record and the outline of a short letter; the analysis agent wrote the prose from the fact sheet in the field's words, and the tool refused one line (a sentence that opened with a clause and a colon) until it was rewritten. The draft has key points, a plain-language summary, an abstract, the data and their two versions, the method with its simulation study and why the test became an estimate, the result with three figures (the earlier release, the simulation study, and your variation from the notebook, labelled not preregistered), conclusions, Open Research with the seed and checksums, the use of AI and the contributions from the logs, and a supplement. The Introduction and the Discussion are yours, each with the evidence the record holds for it; about 2000 of the letter's 3000 words are left for them. It cites only the three works the plan read, as author and year:
 
-![The first page of the paper draft as pdflatex set it: the draft stamp, the methods (the registered question, the quantity, the hold-out data, the simulation check, the seed, the citations) and the start of the results.](walkthrough/paper-draft.png)
+![The first page of the paper draft at 0.50.0 as pdflatex set it: the draft stamp in the header, the title, the key points, the plain-language summary and the start of the abstract.](walkthrough/paper-draft.png)
 
-It is yours to edit: its numbers are the tool's four decimals, its BibTeX puts each work's summary where the title belongs, and it does not cite the record itself.
+It is a draft to edit, the sign-off is on the finding, and a referee pass by the review agent in a fresh context is still to run.
 
 ## Curating, and the close
 
@@ -247,5 +247,7 @@ The flow held. A scientist would also notice, at 0.49.0:
 - The dry run's refetched file makes the validator say INVALID, and nothing in the flow runs it; here it was run by hand and put right with a `.gitignore`.
 
 Fixed at 0.49.1, the round after this run: the numbers at the digits their interval supports, the page saying what its estimate is of and taking years and versions, a figure or a line saying there is none, `sf.py sign` showing the page first, the default folders of the notebook and the paper draft, the BibTeX fields, the trail's calls and wrapping, a place for early answers, the preliminary result as the estimate so far, and the dry run's data file caught when written.
+
+Fixed at 0.50.0, the paper draft: a fact sheet from the record, the prose in the field's words and checked against it, the whole outline with the Introduction and Discussion left to you, a venue setting, figures, and a referee pass in a fresh context.
 
 For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word beside the factory's name, [the words](WORDS.md).
