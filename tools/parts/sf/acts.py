@@ -1157,8 +1157,7 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
         deciding=(("" if lead_headline(came) else working_headline(study, plan, came)) + f"Whether to register the plan of {plan['study']}"
                   + (f", an estimate of {estimate_of(plan)[0].lower() + estimate_of(plan)[1:]}. " if is_estimate(plan) and estimate_of(plan) else
                      f": {words_of(plan['question'], 10 if headline_of(plan) else 12)} ")
-                  + ("Registered, its hold-out data is unblinded once" + (
-                      ", with no verdict." if is_estimate(plan) and estimate_of(plan) else ": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
+                  + ("Registered, its hold-out data is unblinded once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
                      if headline_of(plan) else
                      f"Registered, its hold-out data ({what}) is unblinded once, "
                      + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
