@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 780" width="900" height="780" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
-  <title id="title">The definition tree, at definition 0.43.0</title>
-  <desc id="desc">factory/factory.yaml is the root: the stages, the acts by people and their routes, and the platform block, which says github or local. Beneath it, eight entries. agents/&lt;name&gt;/agent.md with each agent's own skills: coordinating, analysis, review and curating. skills/, shared by several agents: read-what-is-known and propose-fresh-data. harnesses/: claude-code, whose render.py writes Claude Code's files and deny rules and whose run_role.py starts one agent in a fresh context; github, with the workflows and the scripts verify_request.py, record_act.py and verify_acts.py; and local, whose sandboxed.py starts the agent's session in the kernel sandbox, and whose harness.yaml names the acts ledger. runners/local.yaml, the only runner: every command runs on this machine. scorers/, the nine checks of a study and the overclaiming check of a lead. templates/: the request, a commented plan, the kinds of question, a pipeline checklist. checkers.yaml, the knowledge format's checkers pinned by checksum. change-log.jsonl, every change with its prediction and what it did.</desc>
+  <title id="title">The factory tree, at factory version 0.43.0</title>
+  <desc id="desc">factory/factory.yaml is the root: the stages, the acts by people and their routes, and the platform block, which says github or local. Beneath it, eight entries. agents/&lt;name&gt;/agent.md with each agent's own skills: coordinating, analysis, review and curating. skills/, shared by several agents: read-what-is-known and propose-held-out-data. harnesses/: claude-code, whose render.py writes Claude Code's files and deny rules and whose run_role.py starts one agent in a fresh context; github, with the workflows and the scripts verify_request.py, record_act.py and verify_acts.py; and local, whose sandboxed.py starts the agent's session in the kernel sandbox, and whose harness.yaml names the acts ledger. runners/local.yaml, the only runner: every command runs on this machine. scorers/, the nine checks of a study and the overclaiming check of a preliminary result. templates/: the request, a commented plan, the kinds of question, a pipeline checklist. checkers.yaml, the knowledge format's checkers pinned by checksum. change-log.jsonl, every change with its prediction and what it did.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -16,7 +16,7 @@
   <path d="M 60 142.0 L 110 142.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <rect x="110" y="188" width="770" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="495.0" y="210.9" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">skills/</text>
-  <text x="495.0" y="229.1" text-anchor="middle" dy="0.35em" font-size="14">shared by several agents: read-what-is-known, propose-fresh-data</text>
+  <text x="495.0" y="229.1" text-anchor="middle" dy="0.35em" font-size="14">shared by several agents: read-what-is-known, propose-held-out-data</text>
   <path d="M 60 220.0 L 110 220.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <rect x="110" y="266" width="770" height="100" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="495.0" y="288.7" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">harnesses/</text>
@@ -30,7 +30,7 @@
   <path d="M 60 412.0 L 110 412.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <rect x="110" y="458" width="770" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="495.0" y="480.9" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">scorers/</text>
-  <text x="495.0" y="499.1" text-anchor="middle" dy="0.35em" font-size="14">the nine checks of a study, and the overclaiming check of a lead</text>
+  <text x="495.0" y="499.1" text-anchor="middle" dy="0.35em" font-size="14">the nine checks of a study, and the overclaiming check of a preliminary result</text>
   <path d="M 60 490.0 L 110 490.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <rect x="110" y="536" width="770" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="495.0" y="558.9" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">templates/</text>
@@ -42,7 +42,7 @@
   <path d="M 60 646.0 L 110 646.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <rect x="110" y="692" width="770" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="495.0" y="714.9" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">change-log.jsonl</text>
-  <text x="495.0" y="733.1" text-anchor="middle" dy="0.35em" font-size="14">every change to the definition, its prediction and what it did</text>
+  <text x="495.0" y="733.1" text-anchor="middle" dy="0.35em" font-size="14">every change to the factory, its prediction and what it did</text>
   <path d="M 60 724.0 L 110 724.0" fill="none" stroke="#374151" stroke-width="1.25"/>
   <path d="M 60 84 L 60 724.0" fill="none" stroke="#374151" stroke-width="1.25"/>
 </svg>

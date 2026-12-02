@@ -2,7 +2,7 @@
 
 *A reference for agents and maintainers; a scientist just asks Claude ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md)). It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. The briefing tells Claude to speak the scientist's words.*
 
-`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Ten tools read: what waits on you (here or across a group's hub), a briefing, where work stands, a lead and its reviews, a figure, the report, the fit note, who did what, the wiki, and the definition's version and validity. Three take in work: your request, the fresh data proposed from metadata, the start of an exploration. What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
+`tools/factory_server.py` lets you ask the factory in plain words from your own Claude session. It is a Model Context Protocol server whose tools each wrap a command of `tools/`, so it gives the command line's answer and names that command. Ten tools read: what waits on you (here or across a group's hub), a briefing, where work stands, a preliminary result and its reviews, a figure, the report, the fit note, who did what, the wiki, and the factory's version and validity. Three take in work: your request, the held-out data proposed from metadata, the start of an exploratory study. What it refuses is row 1.33 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md). Claude has not called it yet; it has run by hand over standard input.
 
 ## In Claude Code
 
@@ -30,15 +30,15 @@ If `uv` is not found, give its full path as `command`. A workspace is named by i
 
 ## What Claude does first, and six things you might type
 
-**At the start of a conversation**, before you type anything specific, Claude calls `briefing` (the server's instructions ask it to): what waits on you, each request with its thirty-second part (what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost) and where you act: the pull request to open, or in local mode the command to run in your own terminal.
+**At the start of a conversation**, before you type anything specific, Claude calls `briefing` (the server's instructions ask it to): what waits on you, each request with its summary (what you are deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost) and where you act: the pull request to open, or in local mode the command to run in your own terminal.
 
 **"What is waiting on me?"** The agent calls `waiting`: each item, since when, and the exact step, the command or the GitHub page.
 
-**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `lead`: the summary block, each review's verdict and whether it read the lead as it stands, and, when the lead waits for your so what, that you tell the agent your answer.
+**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `preliminary-result`: the summary block, each review's verdict and whether it read the preliminary result as it stands, and, when the preliminary result waits for your decision, that you tell the agent your answer.
 
-**"Show me the figures behind that lead."** It calls `figure` for the list, then each by look and checksum, with its caption, and asks you to look yourself.
+**"Show me the figures behind that preliminary result."** It calls `figure` for the list, then each by analysis and checksum, with its caption, and asks you to look yourself.
 
-**"Does the second gauge drift in summer? We have only looked at 2023 and 2024."** It writes your request in your words (`submit_request`), describes the data from its date column and proposes a later period as the fresh data (`propose_fresh_data`), and shows you what would make it unfair. When you agree, it starts the exploration with that set aside (`start_exploration`).
+**"Does the second gauge drift in summer? We have only looked at 2023 and 2024."** It writes your request in your words (`submit_request`), describes the data from its date column and proposes a later period as the held-out data (`propose_held_out_data`), and shows you what would make it unfair. When you agree, it starts the exploratory study with that held out (`start_exploration`).
 
 **"Is our definition valid, and what has the factory done?"** It calls `factory_summary` and `report`.
 
@@ -48,4 +48,4 @@ Standings come in the tools' words: on GitHub, with a read token in the server's
 
 ## Why your acts are not tools
 
-The lock, the signature and a void each say that a person decided, and they are worth something because the agent cannot make them: GitHub, not a typed name, says who approved, or in local mode the command runs outside the agent's sandbox. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly), opens fresh data, promotes a method or changes the definition; where you must act, the answer says where: the pull request, or the command for your own terminal. The so what and an acceptance into the wiki are your word to the agent, which records it with the tools.
+The registration, the sign-off and a retry each say that a person decided, and they are worth something because the agent cannot make them: GitHub, not a typed name, says who approved, or in local mode the command runs outside the agent's sandbox. A tool the agent could call would let a conversation make them, with the agent typing your name. So no tool of the server records, prepares or verifies one (the agent writes a request with the tools directly), opens held-out data, promotes a method or changes the factory; where you must act, the answer says where: the pull request, or the command for your own terminal. The decision and an acceptance into the wiki are your word to the agent, which records it with the tools.

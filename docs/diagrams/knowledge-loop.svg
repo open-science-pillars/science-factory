@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">The knowledge loop, as built</title>
-  <desc id="desc">Four parts in a loop. The wiki, openwiki/, holds pages: accepted pages, and pages signed by a person's own Signed-by line or verified event, which only a person adds, by a pull request of their own. Before work, knowledge.py about reads the wiki. Work, an exploration or a study, raises notes. The curating agent drafts pages from the notes into a queue, and check-drafts checks them; a draft carries no signature. The steward, in amber, tells the agent which drafts to accept; the agent records the steward's words (knowledge.py told-the-agent) and the pages enter the wiki accepted, not signed, standing told the agent.</desc>
+  <desc id="desc">Four parts in a loop. The wiki, openwiki/, holds pages: accepted pages, and pages signed by a person's own Signed-by line or verified event, which only a person adds, by a pull request of their own. Before work, knowledge.py about reads the wiki. Work, an exploratory study or a study, raises notes. The curating agent drafts pages from the notes into a queue, and check-drafts checks them; a draft carries no sign-off. The responsible scientist, in amber, tells the agent which drafts to accept; the agent records the responsible scientist's words (knowledge.py told-the-agent) and the pages enter the wiki accepted, not signed, standing told the agent.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -12,13 +12,13 @@
   <text x="480.0" y="71.0" text-anchor="middle" dy="0.35em" font-size="14">signed only by a person's own line,</text>
   <text x="480.0" y="89.2" text-anchor="middle" dy="0.35em" font-size="14">added by their own pull request</text>
   <rect x="660" y="170" width="280" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="800.0" y="192.9" text-anchor="middle" dy="0.35em" font-size="14">Work: an exploration</text>
+  <text x="800.0" y="192.9" text-anchor="middle" dy="0.35em" font-size="14">Work: an exploratory study</text>
   <text x="800.0" y="211.1" text-anchor="middle" dy="0.35em" font-size="14">or a study raises notes</text>
   <rect x="320" y="300" width="320" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="480.0" y="322.9" text-anchor="middle" dy="0.35em" font-size="14">The curating agent drafts</text>
   <text x="480.0" y="341.1" text-anchor="middle" dy="0.35em" font-size="14">pages into a queue</text>
   <rect x="20" y="162" width="280" height="82" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
-  <text x="160.0" y="184.8" text-anchor="middle" dy="0.35em" font-size="14">The steward tells the agent</text>
+  <text x="160.0" y="184.8" text-anchor="middle" dy="0.35em" font-size="14">The responsible scientist tells the agent</text>
   <text x="160.0" y="203.0" text-anchor="middle" dy="0.35em" font-size="14">which drafts to accept</text>
   <text x="160.0" y="221.2" text-anchor="middle" dy="0.35em" font-size="14">(standing: told the agent)</text>
   <path d="M 640 71 L 800 71 L 800 170" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
