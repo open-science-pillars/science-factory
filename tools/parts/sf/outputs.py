@@ -501,7 +501,7 @@ def table(receipt) -> str:
     named = {f: k for k, f in FIELDS.items()}
     order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
     rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
-    return "\\n".join(["**The rerun's output record.**", "", "| field | in the plan | value |", "|---|---|---|", *rows])
+    return "\\n".join(["**The rerun's output record.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
 '''
 
 
