@@ -353,7 +353,7 @@ def render_preliminary_result(preliminary_result: dict) -> str:
         o = order["choices"].get(cid)
         if not o:
             return ""
-        return (f" Written down after {o['after']}, when {o['after_analyses']} analysis(s) had run." if o["after_analyses"]
+        return (f" Written down after {o['after']}, when {o['after_analyses']} {'analysis' if o['after_analyses'] == 1 else 'analyses'} had run." if o["after_analyses"]
                 else " Written down before any analysis.")
 
     for c in preliminary_result["choices_that_would_change_it"]:

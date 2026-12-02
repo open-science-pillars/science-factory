@@ -129,17 +129,31 @@ SEEN = {}
 def found_in_text(text: str, m: dict, history: bool) -> list:
     """[(line number, old word, the one word)] in a file's text; in the change log, records before 0.51.0 are passed over."""
     out = []
-    if not m["any"].search(text):  # most files hold no old word at all
+    if not m["any"].search(WRAP.sub(" ", text)):  # most files hold no old word at all, on a line or across two
         return out
-    for n, line in enumerate(text.splitlines(), 1):
+    lines, skip = text.splitlines(), set()
+    for n, line in enumerate(lines, 1):
         if history:
             try:
                 if version_of(json.loads(line)) < FIRST:
+                    skip.add(n)
                     continue
             except (ValueError, AttributeError):
                 pass
         out += [(n, old, new) for old, new in found_in(line, m)]
+    for n in range(1, len(lines)):  # a word wrapped onto the next line, in prose, a comment or a string carried on
+        if n in skip or n + 1 in skip:
+            continue
+        a, b = lines[n - 1].rstrip().rstrip('"').rstrip(), CARRIED.sub("", lines[n])
+        joined, cut = a + " " + b, len(a)
+        if any(x.start() < cut < x.end() for x in m["any"].finditer(joined, max(0, cut - 60), cut + 60)):
+            whole = {(o, w) for o, w in found_in(a, m) + found_in(b, m)}
+            out += [(n, old, new) for old, new in found_in(joined, m) if (old, new) not in whole and " " in old.strip()]
     return out
+
+
+WRAP = re.compile(r"[ \t]*\"?\s*\n\s*(?:#\s*|\+\s*)?[rf]?\"?")  # a line break inside a sentence: a comment, a string carried on
+CARRIED = re.compile(r"^\s*(?:#\s*|\+\s*|//\s*)?(?:[rfb]?\")?")
 
 
 def selftest(*args, **kwargs) -> int:

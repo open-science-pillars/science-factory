@@ -72,7 +72,7 @@ estimate's interval covers the gain put in, under `estimates.<id>`, echoing
 the estimate it tested as `tested_estimate`; no rule is judged.
 
 Deterministic for a given seed, case count and platform; no network; no
-language model. The study tool gives the seed (`--seed {seed}` in the plan). The output record (an output record: the record a run writes, with
+language model. The study tool gives the seed (`--seed {seed}` in the plan). The output record (the record a run writes, with
 its code and inputs by checksum and every number it produced) echoes the
 rule it exercised, so the registration can refuse evidence that was produced for
 some other rule.

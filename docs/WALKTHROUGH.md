@@ -2,7 +2,7 @@
 
 > **What this is.** A demonstration played through the factory's real tools (factory version 0.49.0, on one machine running Linux) on a real question and real public data: monthly global temperature anomalies from GCAG and GISTEMP. Every number, figure and refusal below is a tool's own; the published works came from a real web search. The scientist's turns were played, in the real scientist's words where the real study has them, and are marked; every approval was made under a placeholder name, `human:throwaway-placeholder`. It is not a finding about the climate; do not cite it.
 >
-> **The held-out data.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were chosen from metadata only, held out before the first analysis, and unblinded once, after the plan was registered. **The honest limit:** the model knows roughly how warm those years were; they were unopened by this work, not unknown to the model.
+> **The held-out data.** The working data was the release of 2017-01-21, treated as the newest. The months later releases add were chosen from metadata only, held out before the first analysis, and unblinded once, after the plan was registered. **The honest limit:** the model knows roughly how warm those years were; they were unseen by this work, not unknown to the model.
 >
 > **Two departures.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so this run played *worth testing*. And no fresh context could be started for the reviews, so the model that did the work wrote them under the reviewer's name: they reran every analysis and checked every number, but they are not independent. On your machine each review is a fresh agent that did none of the work.
 
@@ -44,7 +44,7 @@ The knowledge base has no page on this record, so I raised a note that one shoul
 
 What would make it unfair: compare rates, never levels; the two rates will come from two versions of GISTEMP; nine years is short, and the warm 2023 and 2024 fall inside it. You approve this when you register the plan. Held out now:
 
-> started EXPLORATION-1 (exploring). Held out (the held-out data, held out): a new release, next-monthly-update, after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
+> started EXPLORATION-1 (exploring). Held out (the held-out data): a new release, next-monthly-update, after the cut-off 2016-12-31, with 1 working file(s) bound by checksum.
 
 ## Exploring, and three judgement calls
 
@@ -82,7 +82,7 @@ The options: ARMA(1,1), the widest; AR(1); or least squares on annual means. Loo
 If you want to see what was tried, `explore.py trail` prints it from the log, at a terminal:
 
 ```
-What was tried in EXPLORATION-1, from its log: 9 analysis(s), 4 figure(s), 4 choice(s) and 1 dead end(s).
+What was tried in EXPLORATION-1, from its log: 9 analyses, 4 figure(s), 4 choice(s) and 1 dead end(s).
     #  what      which                       in plain words
     1  dead end  -                           an analysis refused at the sandbox: `analyses/shape.py` holds a date past the cut-off ...
    10  analysis      A-003                    scan.py: ran; how the change of rate moves with the break year, 2005 to 2014 ...

@@ -81,7 +81,7 @@ def selftest() -> int:
             explore.cmd_run(x, A(by="agent:analyst-x", argv=["--", "{python}", "analyses/picture.py"], why="a picture of one dot, for the self-test"))
             preliminary_result = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One analysis of one year of working data.",
                                 "cannot_settle": "Whether it holds in 2025, which was held out."},
-                    "what_seems_true": "y analyses as if it follows x over the 2024 rows.", "how_it_was_found": "One analysis of the rows.",
+                    "what_seems_true": "y seems to follow x over the 2024 rows.", "how_it_was_found": "One analysis of the rows.",
                     "evidence": ["A-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
                     "proposed_plan": {"question": "Over 2025, does y follow x within five percent?", "quantity_estimated": "the ratio of y to x",
                                       "difference_that_matters": "five percent, proposed", "rule_sketch": "supported if the interval lies inside the band"}}

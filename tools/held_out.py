@@ -135,8 +135,8 @@ def is_stac(path) -> bool:
 
 
 # The one list of the kinds of held-out data: every tool, page and skill that names a kind reads it here. For each, the name on
-# the command line: (the words people read, a caution the tool adds, how an exploratory study holds it out, and what that set
-# aside names: a window of dates, sites, or release and record names; a random hold-out is drawn only at a registration).
+# the command line: (the words people read, a caution the tool adds, how an exploratory study holds it out, and what that
+# hold-out names: a window of dates, sites, or release and record names; a random hold-out is drawn only at a registration).
 KINDS = {
     "next-release": ("the next data release",
                      "A new release can reprocess the old data too: if the working data changes with it, compare like with like, "
@@ -176,7 +176,7 @@ ACTOR = re.compile(r"(human|agent):[A-Za-z0-9_.@/-]+")
 PLACEHOLDERS = ("human:you", "human:name", "human:id", "agent:name", "agent:id")
 RECORD = "held-out-proposals.jsonl"
 NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; it does not know the method. The simulation "
-                "check (the method's simulation study) is where power is measured: run it on synthetic cases of this size before the plan is registered "
+                "study of the method is where power is measured: run it on synthetic cases of this size before the plan is registered "
                 "(for the built-in gain method, `methods/gain/simulation_study.py --passes N`) and compare")
 DRAW = "every item ranked by the sha256 of the seed, a line break and the item's identifier; the first k taken"
 DRAWN_AT = ("the unblinding, after the registration: the seed is the sha256 of `science-factory random hold-out`, the merge commit GitHub created "

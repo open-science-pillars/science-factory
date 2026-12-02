@@ -35,6 +35,9 @@ def selftest(root: Path) -> int:
         case("an old word in an agent file is refused", {".claude/agents/a.md": "keep the fe|nce up\n"}, "`fe|nce`")
         case("a lo|ok is refused, and the one word is named", {"examples/e.md": "Each lo|ok is logged.\n"}, "the one word is now: analysis")
         case("fr|esh data and se|t aside are refused", {"docs/y.md": "the fr|esh data\n", "docs/z.md": "data se|t aside\n"}, "se|t aside")
+        case("an old phrase wrapped onto the next line is refused, in a page and in a string carried on",
+             {"docs/w.md": "the data was set\nas|ide before any analysis\n"}, "docs/w.md:1:")
+        case("a wrapped string in a tool is read across the break", {"tools/w.py": 'MSG = ("the proposal of the fre|sh "\n       "data says")\n'}, "tools/w.py:1:")
         case("an old standing is refused", {"docs/s.md": "it stands `me|rge found, people not verified`\n"}, "me|rge found")
         case("an old answer of the decision is refused", {"tools/a.py": 'ANSWERS = ("wo|rth-confirming",)\n'}, "wo|rth-confirming")
         case("an old factory version word is refused", {"docs/v.md": "since de|finition 0.50.0\n"}, "`de|finition 0.50`")

@@ -710,8 +710,8 @@ def selftest() -> int:
            "did part of this exploratory study" in said(cmd_review, y, RA(y, by="agent:TESTER-analysis", verdict="holes-found", file=str(vf))))
         ok("a verdict outside the two is refused", "one of" in said(cmd_review, y, RA(y, by="agent:tester-review", verdict="approve", file=str(vf))))
         quiet(cmd_review, y, RA(y, by="agent:tester-review", verdict="holes-found", file=str(vf)))
-        ok("status after a review that found holes changing the conclusion sends the preliminary result back to be revised or ended, not to the so "
-           "what (factory version 0.46.0; before it, the decision)", stage_of(y)["stage"] == "revise-or-end" and stage_of(y)["who"] == "analyst")
+        ok("status after a review that found holes changing the conclusion sends the preliminary result back to be revised or ended, not to the "
+           "decision (factory version 0.46.0; before it, the decision)", stage_of(y)["stage"] == "revise-or-end" and stage_of(y)["who"] == "analyst")
         quiet(cmd_preliminary_result, y, A(file=str(lf)))
         ok("a revised preliminary result is a new version, and the first is kept", (y.d / "preliminary-results/preliminary-result-v1.json").is_file() and json.loads((y.d / "preliminary-result.json").read_text())["version"] == 2)
         ok("ending as a preliminary result is refused until the latest preliminary result has been reviewed",
@@ -957,7 +957,7 @@ def selftest() -> int:
            last(w.events(), "choice.recorded")["data"]["after_analyses"] == 1 and last(w.events(), "choice.recorded")["data"]["after"] == "A-001")
         quiet(cmd_note, w, A(kind="missing", about="the A product", text="no page says what the flag values mean", evidence=None))
         wl = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "The second record seems to track the first in twelve months.", "how_strong": "One analysis on one year of working data.",
-                            "cannot_settle": "Whether it holds in another year or at another site."}, "what_seems_true": "An analyses as if it follows B with a gain of 1.4826 over the year.",
+                            "cannot_settle": "Whether it holds in another year or at another site."}, "what_seems_true": "A seems to follow B with a gain of 1.4826 over the year.",
               "how_it_was_found": "By fitting one line to the twelve paired rows.", "evidence": ["A-001"],
               "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "not tried"}],
               "choices_that_would_not": [{"choice": "CHOICE-001", "why": "the intercept is small"}], "pitfalls": [],
@@ -970,11 +970,11 @@ def selftest() -> int:
             return said(cmd_preliminary_result, w, A(file=str(wf)))
 
         ok("a preliminary result that quotes a number which is only part of a longer printed number is refused",
-           "1.4" in preliminary_result_says(what_seems_true="An analyses as if it follows B with a gain of 1.4 over the year."))
+           "1.4" in preliminary_result_says(what_seems_true="A seems to follow B with a gain of 1.4 over the year."))
         ok("a preliminary result that calls an interval a sampling interval is refused, with the words to use",
            "confidence interval" in preliminary_result_says(how_it_was_found="By fitting one line, with a 95 percent sampling interval."))
         ok("a preliminary result that calls observations unflagged is refused, with the words to use",
-           "flag's value" in preliminary_result_says(what_seems_true="An analyses as if it follows B on the unflagged rows of the year."))
+           "flag's value" in preliminary_result_says(what_seems_true="A seems to follow B on the unflagged rows of the year."))
         ok("a preliminary result with a key that is not a preliminary result's is still refused", "not a key of a preliminary result" in preliminary_result_says(conclusions="x"))
         # the preliminary result in a minute, at the top (found by the first real run: its preliminary result ran to 4,700 words before the decision)
         ok("a preliminary result without a summary is refused", "`summary` is missing" in said(cmd_preliminary_result, w, A(file=str(
@@ -982,7 +982,7 @@ def selftest() -> int:
         ok("a summary without what it cannot settle is refused", "exactly these keys" in preliminary_result_says(summary={k: v for k, v in wl["summary"].items() if k != "cannot_settle"}))
         ok("a summary over 150 words is refused", "under 150 words" in preliminary_result_says(summary={**wl["summary"], "how_strong": "weak " * 150}))
         ok("a summary is checked like the rest: a number in it that no analysis printed is refused",
-           "1.4827" in preliminary_result_says(summary={**wl["summary"], "seems_true": "An analyses as if it follows B with a gain of 1.4827."}))
+           "1.4827" in preliminary_result_says(summary={**wl["summary"], "seems_true": "A seems to follow B with a gain of 1.4827."}))
         # constants and counts in method text, and numbers the plan quotes (found by the same run: 1.96 was refused)
         def loose(**change) -> list:  # the number check alone, without recording a version
             return unbacked_numbers(w, {**wl, **change}, w.events())
@@ -990,7 +990,7 @@ def selftest() -> int:
            loose(how_it_was_found="By fitting one line to the paired rows, with 1.96 standard errors and 5,000 draws.") == [])
         ok("an unprinted result number is still refused in the method's words, and a listed constant where the preliminary result says what seems true",
            "0.8123" in preliminary_result_says(how_it_was_found="By fitting one line, with a slope of 0.8123 dropped.")
-           and "1.96" in preliminary_result_says(what_seems_true="An analyses as if it follows B, with a z of 1.96 over the year."))
+           and "1.96" in preliminary_result_says(what_seems_true="A seems to follow B, with a z of 1.96 over the year."))
         ok("a plan sentence that names an analysis quotes it: a number that analysis did not print is refused, one it printed passes",
            "1.4827 (in the proposed plan" in preliminary_result_says(proposed_plan={**wl["proposed_plan"], "hard_cases": "a gain of 1.4827 as in A-001."})
            and loose(proposed_plan={**wl["proposed_plan"], "hard_cases": "a gain of 1.4826 as in A-001. A gain of 0.8123 is proposed here."}) == [])
@@ -1018,7 +1018,7 @@ def selftest() -> int:
            "exactly once" in said(cmd_correct, w, A(old="follows B closely", new="tracks B", why="x")))
         ok("a correction to misleading words is refused",
            "confidence interval" in said(cmd_correct, w, A(old="over the year", new="over the year, with a sampling interval", why="x")))
-        quiet(cmd_correct, w, A(old="analyses as if it follows B", new="analyses as if it rises and falls with B", why="'follows' was too loose"))
+        quiet(cmd_correct, w, A(old="seems to follow B", new="seems to rise and fall with B", why="'follows' was too loose"))
         got = json.loads((w.d / "preliminary-result.json").read_text())
         ok("the summary stands at the top of preliminary-result.md, before the question", (lambda md: md.index("## In short") < md.index("**The question.**"))(
             (w.d / "preliminary-result.md").read_text()))
@@ -1026,8 +1026,8 @@ def selftest() -> int:
            "units.md`: NOT SIGNED (status draft) (read, though the search did not list it)" in (w.d / "preliminary-result.md").read_text())
         ok("a one-phrase correction of wording does not cost a preliminary result version, and the preliminary result shows the old and the new words",
            got["version"] == 1 and count(w.events(), "preliminary-result.recorded") == 1 and len(w.events()) == n_events + 1
-           and "rises and falls with B" in got["what_seems_true"] and "Corrections of wording" in (w.d / "preliminary-result.md").read_text()
-           and "\"analyses as if it follows B\" now reads" in (w.d / "preliminary-result.md").read_text() and (w.d / "preliminary-results/preliminary-result-v1-correction-1.md").is_file())
+           and "rise and fall with B" in got["what_seems_true"] and "Corrections of wording" in (w.d / "preliminary-result.md").read_text()
+           and "\"seems to follow B\" now reads" in (w.d / "preliminary-result.md").read_text() and (w.d / "preliminary-results/preliminary-result-v1-correction-1.md").is_file())
         ok("a corrected preliminary result checks out, and still says it is not a finding", check_log(w) == [] and "not a finding" in (w.d / "preliminary-result.md").read_text())
         ok("status counts the corrections made to the latest preliminary result", stage_of(w)["wording_corrections_to_the_latest_preliminary_result"] == 1)
         quiet(cmd_review, w, RA(w, by="agent:tester-review", verdict="no-holes-found", file=str(nvf)))
@@ -1520,7 +1520,7 @@ def selftest() -> int:
         m1f = m1.d / "preliminary-result.yaml"
 
         def m1_says(text: str) -> str:
-            m1f.write_text(yaml.safe_dump({**rl, "what_seems_true": f"An analyses as if it follows B, {text}, over the whole year."}))
+            m1f.write_text(yaml.safe_dump({**rl, "what_seems_true": f"A seems to follow B, {text}, over the whole year."}))
             return said(cmd_preliminary_result, m1, A(file=str(m1f)))
 
         forms = ("7.7777x", "3.3333m", ".8888", "8,8888", "8.888e0", "88888e-4", "8 .8888", "105 percent", "105%", "x7.7777", "1.4826e0", "1.48")
@@ -1701,7 +1701,7 @@ def selftest() -> int:
         known(n7)
         analysis(n7, ["{python}", script(n7, "fit.py", "print('gain 1.4826 on 12 rows')\n")])
         n7f = n7.d / "preliminary-result.yaml"
-        n7f.write_text(yaml.safe_dump({**rl, "what_seems_true": "An analyses as if it follows B with a gain of 1.4826 over the whole year."}))
+        n7f.write_text(yaml.safe_dump({**rl, "what_seems_true": "A seems to follow B with a gain of 1.4826 over the whole year."}))
         quiet(cmd_preliminary_result, n7, A(file=str(n7f)))
         read_sha = sf.sha_file(n7.d / "preliminary-result.json")
         (n7.d / "review" / "r.md").write_text("holes: none found\n\n```points\nnone\n```\n")
@@ -2210,7 +2210,7 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
        "no points block" in said(cmd_review, x, RA(verdict="holes-found", file=str(bare))) and not count(x.events(), "review.verdict"))
     minor_only = _rc_review(tmp, '- minor: "in 6 rows" reads as a share; say how many of the 42')
     ok("0.46 reviews: holes-found is refused when every point is minor, a number or a word put in order",
-       "only when at least one point changes the conclusion" in said(cmd_review, x, RA(verdict="holes-found", file=minor_only)))
+       "only when at least one point is major" in said(cmd_review, x, RA(verdict="holes-found", file=minor_only)))
     changes = _rc_review(tmp, "- major: independent errors were never tried, and they would narrow the interval\n"
                               '- minor: "in 6 rows" reads as a share; say how many of the 42', "changes.md")
     ok("0.46 reviews: no-holes-found is refused when a point changes the conclusion",
@@ -2615,7 +2615,7 @@ def _selftest_review_3(tmp: Path, ok) -> None:
        words.startswith("E-R3: ") and "{" not in words and "Is it worth testing? Worth testing" in words and "preliminary result" in words
        and not re.search(r"\b(preliminary result|decision|held-out data|held out)\b", words.split("Fit note:")[0].split("\n", 2)[-1], re.I)
        and json.loads(piped.getvalue())["stage"] == st["stage"])
-    quiet(cmd_end, y, A(by="agent:tester-analysis", outcome="preliminary-result", summary="An analyses to rise", file=None))
+    quiet(cmd_end, y, A(by="agent:tester-analysis", outcome="preliminary-result", summary="A seems to rise", file=None))
     quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-R3", local_practice=False))
     handed = (y.d / "hand-over" / "request.md").read_text()
     ok("0.48.1 words: the hand-over says the preliminary result was corrected since its review, with the verb"
@@ -2661,7 +2661,7 @@ def _selftest_final_outputs(tmp: Path, ok) -> None:
        and [d["ref"] for d in t["dead_ends"]] == ["A-002"] and [r["kind"] for r in t["rows"] if r["kind"] not in ("call", "told")] == ["analysis", "choice", "choice", "analysis", "dead end"])  # 0.49.1 adds the calls
     words = trail_in_words("E-FO", t)
     ok("0.49 trail: at a terminal it is a sentence of counts and a compact table of short sentences, no JSON",
-       words[0].startswith("What was tried in E-FO, from its log: 2 analysis(s), 0 figure(s), 2 choice(s)")  # 0.49.1 adds the calls, early answers and notes
+       words[0].startswith("What was tried in E-FO, from its log: 2 analyses, 0 figure(s), 2 choice(s)")  # 0.49.1 adds the calls, early answers and notes
        and words[0].endswith("and 1 dead end(s).")
        and "in plain words" in words[2] and "{" not in "\n".join(words) and len(words) >= 3 + len(t["rows"]))
     out = io.StringIO()

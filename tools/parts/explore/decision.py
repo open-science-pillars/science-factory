@@ -379,8 +379,8 @@ def told_by_and_words(a) -> tuple:
 
 
 def told_end_reviews(x: Exploration, a, ev: list) -> None:
-    """The scientist ends the review rounds on the preliminary result as it stands, told to the agent in their words: the preliminary result goes to the so
-    what with the last review's open points shown plainly."""
+    """The scientist ends the review rounds on the preliminary result as it stands, told to the agent in their words: the preliminary result goes to the
+    decision with the last review's open points shown plainly."""
     told_by, words = told_by_and_words(a)
     if breached(ev) or last(ev, "exploration.ended"):
         raise Refused("this exploratory study has ended or is spoiled; there are no review rounds to end")
@@ -391,8 +391,8 @@ def told_end_reviews(x: Exploration, a, ev: list) -> None:
         raise Refused(f"`--read-preliminary-result` gives the sha256 of the preliminary-result.json the person read; the preliminary result on file is {on['data']['json_sha']}")
     changes = open_changes(ev)
     if not changes:
-        raise Refused("the review that stands raised nothing open that changes the conclusion, so there are no rounds to end: the so "
-                      "what can be asked now")
+        raise Refused("the review that stands raised nothing open that changes the conclusion, so there are no rounds to end: the "
+                      "decision can be asked now")
     r = standing_review(ev)
     x.add(a.by, "reviews.ended", {"of_review": r["data"]["n"], "of_preliminary_result_version": on["data"]["version"], "of_preliminary_result_json_sha": on["data"]["json_sha"],
                                   "told_by": told_by, "in_words": words, "route": TOLD_ROUTE, "told_at": sf.now(), "open_points": changes})

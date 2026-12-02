@@ -380,7 +380,7 @@ TOOLS = [
            "ndjson": {"type": "boolean", "description": "describe, stac: the Items as one NDJSON file"},
            "drop_properties": _s("propose, STAC: fields left unread, by name"), "bbox": _s("propose, STAC: west,south,east,north")},
           ["step", "what"]),
-    _tool("start_exploration", "Start an exploratory study (tools/explore.py start): the data held out first, exactly as its proposal of the fresh "
+    _tool("start_exploration", "Start an exploratory study (tools/explore.py start): the data held out first, exactly as its proposal of the held-out "
           "data says, and the working data the analyses may be given. It runs no analysis.",
           {"workspace": WS, "id": _s("the exploratory study's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
            "request": _s("the request file below the workspace, such as requests/NAME.md"),

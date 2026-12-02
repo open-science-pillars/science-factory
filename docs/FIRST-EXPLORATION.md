@@ -171,7 +171,7 @@ printf '# Review\n\nChecked every number against A-001 and A-002.\n\n```points\n
 uv run tools/explore.py review --exploration $X --by $REVIEWER --model "$M" --verdict holes-found --file $X/review/review.md --read-preliminary-result $SHA
 ```
 
-The review sorts its points: one that changes the conclusion sends the preliminary result back (status says `revise-or-end`), and a minor point is taken without a new version (`explore.py correct ... --minor REVIEW-001:2`). Answer each point by looking again and revising, or by writing it in as a limit; a revised preliminary result is reviewed again. When the scientist says the rounds have gone on long enough, the coordinator records it in their words, and the preliminary result goes to the decision with the open points shown:
+The review sorts its points as a referee does: a major one, which could change the conclusion, sends the preliminary result back (status says `revise-or-end`), and a minor point is taken without a new version (`explore.py correct ... --minor REVIEW-001:2`). Answer each point by looking again and revising, or by writing it in as a limit; a revised preliminary result is reviewed again. When the scientist says the rounds have gone on long enough, the coordinator records it in their words, and the preliminary result goes to the decision with the open points shown:
 
 ```
 uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --model "$M" --about end-reviews --told-by "YOUR NAME" \

@@ -345,7 +345,7 @@ def _check_plan(plan, study: Study | None) -> list:
             p.append(f"`dry_runs[{reh['id']}].id`: two dry runs share this id")
         seen.add(reh["id"])
         if "output_record" in reh and not is_text(reh["output_record"]):
-            p.append(f"`dry_runs[{reh['id']}].output record`: a path inside the study")
+            p.append(f"`dry_runs[{reh['id']}].output_record`: a path inside the study")
         if "writes" in reh and not (isinstance(reh["writes"], list) and all(is_text(w) for w in reh["writes"])):
             p.append(f"`dry_runs[{reh['id']}].writes`: a list of paths inside the study that this dry run's own steps write")
         p += figures_problems(f"dry_runs[{reh['id']}]", reh)

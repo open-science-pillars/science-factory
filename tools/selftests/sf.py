@@ -4139,7 +4139,7 @@ ROUND_048 = (_selftest_two_vocabularies, _selftest_plain_refusal, _selftest_plai
 # ---- factory version 0.48.1: what the third documents review found a scientist would meet ---------------------------------------------
 def _selftest_review_3(tmp: Path, check) -> None:
     """Factory version 0.48.1, from the third documents review (a scientist's reading of the docs against the tools at 0.48.0): a simulation
-    check that misses the plan's criteria does not print "pass"; local mode's unblinding report and its refusal of an uncommitted
+    study that misses the plan's criteria does not print "pass"; local mode's unblinding report and its refusal of an uncommitted
     registration speak of this machine, never a merge or a pull request; the person's command after registering says to commit; the
     contribution statement does not call a local act a typed name; the finding's first line and the estimate's sentence use the
     scientist's words; and status gives the fit note a hand-over carried from the exploratory study."""

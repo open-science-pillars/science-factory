@@ -877,7 +877,7 @@ def registration_evidence(study: Study, a) -> dict:
         say(f"  {where}: {launcher} runs {script} (sha256 {code[script][:16]})")
     for reh in plan.get("dry_runs") or []:
         for n in reh.get("needs") or []:
-            say(f"  dry runs[{reh['id']}].needs: {n} (sha256 {code[str(n)][:16]})")
+            say(f"  dry_runs[{reh['id']}].needs: {n} (sha256 {code[str(n)][:16]})")
     environments = study.uv_environments() if uses_uv(plan) else {}
     for key, sha in environments.items():
         say(f"  a virtual environment folder that `uv run` would use: {key} (its pyvenv.cfg and interpreter, sha256 {sha[:16]}; "
@@ -1270,7 +1270,7 @@ def cmd_registration(study: Study, a) -> None:
     got = registration_evidence(study, a)
     for line in got["lines"]:
         print(line)
-    print("THIS IS A PRACTICE REGISTRATION (a practice registration), typed at a command line: no pull request, no approval the platform recorded. The study says so "
+    print("THIS IS A PRACTICE REGISTRATION, typed at a command line: no pull request, no approval the platform recorded. The study says so "
           "in its status, on its scorecard and in its finding, and it cannot close as a signed finding")
     e = study.append(a.by, "registration.recorded", {**got["data"], "evidence": a.evidence, "route": PRACTICE})
     print("The plan is registered (practice: the registration)" + (" (AFTER an unblinding: this study is now exploratory)" if got["data"]["after_unblinding"] else ""))

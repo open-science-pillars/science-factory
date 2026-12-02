@@ -46,8 +46,8 @@ Write each task as a short file. The first, `record/tasks/01.md`, says: take the
 X=explorations/EXPLORATION-0101
 RUN="uv run factory/harnesses/claude-code/run_role.py"
 
-# 1. the analyst: reads the knowledge, sets data
-#    aside, analyses, records choices and notes
+# 1. the analyst: reads the knowledge, holds data
+#    out, analyses, records choices and notes
 $RUN --role analyst --task-file record/tasks/01.md \
   --record record/analyst/01
 

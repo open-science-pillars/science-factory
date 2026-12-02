@@ -205,7 +205,7 @@ def main() -> int:
                 "summary": {"seems_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
                             "how_strong": "Three analyses of one year of one pair of sensors, with the flag screen chosen after the first analysis.",
                             "cannot_settle": "Whether the gain holds in 2025, which was held out, or for any other pair of sensors."},
-                "what_seems_true": f"With degraded readings left out, the second sensor analyses as if it follows the reference with a gain of {gain:.4f} over 2024.",
+                "what_seems_true": f"With degraded readings left out, the second sensor seems to follow the reference with a gain of {gain:.4f} over 2024.",
                 "how_it_was_found": "Read the wiki pages, fitted the gain with an intercept with and without the flag screen.",
                 "evidence": ["A-001", "A-002", "A-003"],
                 "figures": [{"file": "figures/residual.svg", "shows": "what is left of the second sensor after its straight line on the reference, coloured by flag"}],
@@ -249,7 +249,7 @@ def main() -> int:
         step("the preliminary result shows the figure and the order of analyses and choices: the one choice was written down after three analyses",
              "](figures/residual.svg)" in (x / "preliminary-result.md").read_text() and recorded["order"]["choices"]["CHOICE-001"]["after_analyses"] == 3
              and "Written down after A-003" in (x / "preliminary-result.md").read_text())
-        tool("explore.py", "correct", *E, "--by", me, "--old", "analyses as if it follows the reference", "--new", "analyses as if it rises and falls with the reference",
+        tool("explore.py", "correct", *E, "--by", me, "--old", "seems to follow the reference", "--new", "seems to rise and fall with the reference",
              "--why", "follows was too loose a word")
         step("a slip of wording is put right without a new version of the preliminary result, and a correction that changes a number is refused",
              json.loads((x / "preliminary-result.json").read_text())["version"] == 1 and "Corrections of wording" in (x / "preliminary-result.md").read_text()
@@ -590,8 +590,8 @@ def main() -> int:
         step("the finding as attached carries the estimate and its interval from the output record, and the criteria beside the factory's usual values",
              "## The estimate registered in advance, from the output record" in attached_c and "95 percent interval" in attached_c
              and "interval coverage at least 0.90 (the factory's usual value: at least 0.90)" in attached_c)
-        # The result page (factory version 0.49.0): one phone screen, the numbers and the standing the tool's, the plain words the analysis
-        # agent's, written right after the finding.
+        # The result page (factory version 0.49.0): one phone screen, the numbers and the standing the tool's, the plain words the
+        # analyst's, written right after the finding.
         words_c = work / "result-words.yaml"
         words_c.write_text(yaml.safe_dump({"means": "The method recovers the gain of a case it never saw, within a narrow interval, so its "
                                                     "estimate can be used on a record like this one.",

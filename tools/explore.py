@@ -683,8 +683,8 @@ def cmd_start(x: Exploration, a) -> None:
         f = Path(os.path.abspath(page))
         fm = knowledge_tool().front_matter(f)[0] if f.is_file() and f.suffix.lower() == ".md" else None
         if fm is None:
-            raise Refused(f"`--boundary-from {page}` is not a knowledge page (a Markdown page with front matter). Before data is set "
-                          "aside only knowledge is read, never data: the boundary comes from a page, or it is the widest honest one")
+            raise Refused(f"`--boundary-from {page}` is not a knowledge page (a Markdown page with front matter). Before data is held "
+                          "out only knowledge is read, never data: the boundary comes from a page, or it is the widest honest one")
         signed, people = knowledge_tool().signed_by(fm, "")
         pages.append({"path": os.path.relpath(f, x.d), "sha256": sf.sha_file(f), "signed": signed, "signed_by": people})
     gap = None  # data that is neither explored nor held out: nothing protects it, so say so
@@ -742,7 +742,7 @@ def cmd_start(x: Exploration, a) -> None:
             rec.write(json.dumps(ln, sort_keys=True) + "\n")
         rec.flush()
         os.fsync(rec.fileno())
-    print(f"started {a.id} ({WAY}). Held out (the held-out data, held out): {how}"
+    print(f"started {a.id} ({WAY}). Held out (the held-out data): {how}"
           + (f", {'from ' + window['start'] + ' onward' if window.get('open_ended') else window['start'] + ' to ' + window['end']}" if window else "")
           + (", sites " + ", ".join(map(str, sites)) if sites else "") + (", " + ", ".join(map(str, releases)) if releases else "")
           + (f", after the cut-off {cut}, with {len(bound)} working file(s) bound by checksum" if cut else "")
@@ -1122,7 +1122,7 @@ def cmd_choice(x: Exploration, a) -> None:
     x.add(a.by, "choice.recorded", {"id": cid, "choice": a.choice, "alternatives": alts, "rests_on": a.rests_on, "analysis": a.analysis,
                                     "after_analyses": len(analyses), "after": analyses[-1] if analyses else None})
     print(f"{cid} recorded ({WAY}): {a.choice}\n"
-          + (f"[written down after {analyses[-1]}: {len(analyses)} analysis(s) had run, and the preliminary result will say so]" if analyses
+          + (f"[written down after {analyses[-1]}: {len(analyses)} {"analysis" if len(analyses) == 1 else "analyses"} had run, and the preliminary result will say so]" if analyses
              else "[written down before any analysis, and the preliminary result will say so]"))
 
 
@@ -1463,8 +1463,8 @@ def study_problems(x: Exploration, study_dir: Path) -> list:
         if window is None:
             p.append("the plan's held-out window is not two dates")
         elif not (aside["start"] <= window["start"] and window["end"] <= aside["end"]):
-            p.append(f"the plan holds out {window['start']} to {window['end']}, which is not inside what the exploratory study set "
-                     f"aside ({aside['start']} to {'onward' if aside.get('open_ended') else aside['end']})")
+            p.append(f"the plan holds out {window['start']} to {window['end']}, which is not inside what the exploratory study held "
+                     f"out ({aside['start']} to {'onward' if aside.get('open_ended') else aside['end']})")
     if working and (window is None or sf.windows_overlap(window, core(working))):
         p.append("the plan's held-out window touches the window that was explored: data that was used to explore cannot "
                  "be used to confirm what the exploring found")
@@ -1736,7 +1736,7 @@ def trail_of(ev: list) -> dict:
         elif e["kind"] == "choice.recorded":
             out["choices"].append({k: d.get(k) for k in ("id", "choice", "alternatives", "after_analyses")} | {"seq": e["seq"]})
             row("choice", d["id"], f"{d.get('choice')} (instead of {'; '.join(map(str, d.get('alternatives') or [])) or 'nothing named'}), "
-                f"written down after {d.get('after_analyses', 0)} analysis(s)", e["seq"])
+                f"written down after {d.get('after_analyses', 0)} {'analysis' if d.get('after_analyses', 0) == 1 else 'analyses'}", e["seq"])
         elif e["kind"] == "decision.recorded" and d.get("answer") in ("try-something-else", "not-worth-testing"):
             said = d.get("direction") or d.get("reason") or ""
             out["dead_ends"].append({"what": f"preliminary result version {d.get('of_preliminary_result_version')}: {common.decision_label(d['answer'])}",
@@ -1753,7 +1753,7 @@ def trail_in_words(name: str, t: dict) -> list:
     """The trail as a person reads it at a terminal: one sentence of counts, then a compact table, a short sentence to a row."""
     calls = sum(1 for x in t.get("told") or [] if x["what"] == "a judgement call")
     early = sum(1 for x in t.get("told") or [] if x["what"] == "an early answer")
-    head = (f"What was tried in {name}, from its log: {len(t['analyses'])} analysis(s), {len(t['figures'])} figure(s), {len(t['choices'])} "
+    head = (f"What was tried in {name}, from its log: {len(t['analyses'])} {'analysis' if len(t['analyses']) == 1 else 'analyses'}, {len(t['figures'])} figure(s), {len(t['choices'])} "
             f"choice(s), {calls} judgement call(s) put to you, {early} early answer(s), {len(t.get('notes') or [])} note(s) and "
             f"{len(t['dead_ends'])} dead end(s).")
     if not t["rows"]:
@@ -2039,7 +2039,7 @@ def cmd_promote(x: Exploration, a) -> None:
         (dest / "simulation_study.py").write_text(test)
         provenance = (f"\n\n## Where it came from\n\nPromoted by {a.by}" + (f" (model {x.model} as declared)" if x.model else "")
                       + f" from {start['data']['id']} ({WAY}), the script of {a.analysis} (sha256 {e['data']['script_sha']}). Its first simulation "
-                      f"cases are the {len(cases)} analysis(s) of that exploratory study that ran it: {', '.join(sorted(cases))}. They hold the exploratory study's "
+                      f"cases are the {len(cases)} {'analysis' if len(cases) == 1 else 'analyses'} of that exploratory study that ran it: {', '.join(sorted(cases))}. They hold the exploratory study's "
                       "working data, never data it held out. `simulation_study.py` runs them; a confirmatory study that uses this method runs "
                       "it as a dry run, and the study tool refuses its tests and its registration until that passes. A preliminary result is not a finding, and "
                       "neither is a method: it is a tool that worked here.\n")

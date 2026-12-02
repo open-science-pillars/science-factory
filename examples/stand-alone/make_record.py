@@ -9,8 +9,8 @@ row a week. Two readings in each year are flagged degraded (flag 2), and one
 of those is far off. The seed is fixed, so the same file is made every time.
 
   uv run make_record.py --year 2024 --out record-2024.json     the working year (committed)
-  uv run make_record.py --year 2025 --out record-2025.json     the following year: the example sets it
-                                                               aside and never makes it, except in a
+  uv run make_record.py --year 2025 --out record-2025.json     the following year: the example holds it
+                                                               out and never makes it, except in a
                                                                scratch folder to show the sandbox refuse it
 """
 import argparse

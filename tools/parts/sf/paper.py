@@ -2,8 +2,8 @@
 # runs this file from its source text in its own globals at the place it stood (`_part("paper")`), so every name here is the tool's.
 #
 # Facts are split from prose. The tool writes a fact sheet from the record (facts.yaml: numbers already at the page's digits, dates,
-# versions, citations with their titles, figures with captions, who did what) and the skeleton of the whole outline. The analysis
-# agent writes the prose from the fact sheet into a words file, following the style guide of the skill write-a-paper-draft; the
+# versions, citations with their titles, figures with captions, who did what) and the skeleton of the whole outline. The
+# analyst writes the prose from the fact sheet into a words file, following the style guide of the skill write-a-paper-draft; the
 # tool checks it (no word a journal does not use, no number the fact sheet lacks, no identifier, label, colon chain or loose
 # citation key, the venue's lengths) and assembles draft.md, draft.tex and references.bib. The Introduction and the Discussion are
 # the scientist's: the tool gives each an evidence list and marks it "for you to write". A referee pass, by the review agent in a
