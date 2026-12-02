@@ -36,6 +36,7 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **criterion**: a threshold on one of those rates, fixed when the simulation study first runs; changed afterwards only as a recorded change, shown beside the usual value (`criteria`, `sf.py criteria-change`, `criteria.changed`) | **a criterion fixed before the simulations** |
 | **seed**: drawn once at the first simulation run and given to every run, so a rerun gives the same rates (`seed.drawn`, `{seed}`) | (Open Research only: the random seed) |
 | **hard case**: a simulated case where something else is also going on | **a scenario** (a warm end, a step) |
+| **the edge**: a simulated case with the truth put in exactly at the difference that matters, where a rule is most likely to be wrong either way | **the boundary case**, at the smallest effect size of interest |
 | **dry run**: a run of what the unblinding depends on, on working data, before registration (`sf.py dry-run`, `dry_runs` in a plan) | (not in a paper; Open Research, if anywhere) |
 | **decision rule**: what supports the idea, what rules it out; anything else is inconclusive (`rules`, `supported_if`, `refuted_if`) | **decision rule** |
 | **the difference that matters**: the smallest difference that would change what you do (`difference_that_matters`) | **the smallest effect size of interest** |
@@ -58,6 +59,8 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **analysis**: one script or notebook run through the exploring tool, logged with its inputs and output, IDs A-001 and on (`explore.py run`, `analysis.run`) | **an exploratory analysis** (Supporting Information) |
 | **analyst**: the agent that asks the four questions, explores, plans, builds the method and writes the finding (`factory/agents/analyst/`, `agent:analyst`) | **an AI agent** (the Use of AI statement) |
 | **choice**: a decision recorded with its alternatives and what it rests on | **an analysis choice** |
+| **early answer**: what you tell the agent before any choice is written down, such as the difference that matters, recorded in your words (`told-the-agent --about early-answer`, `EARLY-001`) | (not in a paper; the difference that matters goes in the Methods) |
+| **dead end**: an analysis that was refused or failed; the trail lists it, and nothing rests on it | (not in a paper) |
 | **judgement call**: a method choice that decides the answer, put to you in plain words with its options and their effect (`explore.py ask-the-scientist`) | **an analysis choice** made by the authors |
 | **major** and **minor** points: the two kinds of point a review raises; only a major one sends a preliminary result back, and you can end the rounds (`major`, `minor`) | (not in a paper; a referee's major and minor points) |
 | **what is published**: the literature that bears on the question, cited with links; never from memory (`published`) | **the literature**, cited |
@@ -70,6 +73,7 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **metadata**: what may be read before registration because it cannot move the answer: dates, places, versions, counts, flags | **metadata** |
 | **working data**: anything you or your group have already looked at | **the data the method was developed on**, or what they are (the release of 21 January 2017) |
 | **already analysed**: data once unblinded; working data for every later question | **already analysed** |
+| **used up**: held-out data once its unblinding has run: already analysed, so it can test nothing again ("nothing is used up" means none of it was analysed) | **already analysed** |
 | **promoted method**: an analysis made a method, its runs becoming simulation cases (`explore.py promote`) | (not in a paper) |
 
 ## People, agents and how an act stands
