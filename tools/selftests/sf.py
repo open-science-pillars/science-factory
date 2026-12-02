@@ -4530,9 +4530,12 @@ def _selftest_0491_lead_estimate(tmp: Path, check) -> None:
     cmd_request_lock(study, A(by="agent:coordinating"))
     text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
     top = common.thirty_seconds(text)
-    check("0.49.1 estimate so far: a study from an exploration's lead leads with that preliminary result, without the look's id",
-          "Preliminary result (data already seen): 0.131 C per decade (change of rate at 2010) (95 percent interval -0.167 to 0.428)." in top
-          and "LOOK-002" not in top and "Estimate so far" not in top)
+    first = text[:text.index("## What you are deciding")]
+    check("0.49.1 estimate so far: a study from an exploration's lead shows that preliminary result first, named as that and without the "
+          "look's id, and not the working-data test's number under its name",
+          "**The estimate so far.** The preliminary result this study comes from, on the data already seen: 0.131 C per decade (change of "
+          "rate at 2010) (95 percent interval -0.167 to 0.428). The plan registers its own quantity, below." in first
+          and "LOOK-002" not in first + top and "Estimate so far (data already seen)" not in top and not common.top_problems(text))
     check("0.49.1 estimate so far: the details give the plan's analysis on the working data under its own name",
           "The plan's analysis on the data already seen (its working-data test) gives 1.00 times the reference (95 percent interval 0.96 to 1.04)" in text)
 

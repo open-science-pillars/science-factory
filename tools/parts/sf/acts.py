@@ -1153,10 +1153,12 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local="lock" if local else False,
         title=f"Request to register the plan: {plan['study']}",
-        deciding=(working_headline(study, plan, came) + f"Whether to register the plan of {plan['study']}"
+        estimate_so_far=lead_headline(came),
+        deciding=(("" if lead_headline(came) else working_headline(study, plan, came)) + f"Whether to register the plan of {plan['study']}"
                   + (f", an estimate of {estimate_of(plan)[0].lower() + estimate_of(plan)[1:]}. " if is_estimate(plan) and estimate_of(plan) else
                      f": {words_of(plan['question'], 10 if headline_of(plan) else 12)} ")
-                  + ("Registered, its hold-out data is unblinded once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
+                  + ("Registered, its hold-out data is unblinded once" + (
+                      ", with no verdict." if is_estimate(plan) and estimate_of(plan) else ": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
                      if headline_of(plan) else
                      f"Registered, its hold-out data ({what}) is unblinded once, "
                      + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
@@ -1189,17 +1191,22 @@ def working_values(study: Study, plan: dict) -> dict | None:
     return headline_values(plan, receipt)
 
 
+def lead_headline(came: dict | None) -> str:
+    """The preliminary result a study from an exploration comes from, as its hand-over gives it, without the look's id, named as that
+    (definition 0.49.1); empty when the request carries none."""
+    lead = re.sub(r",? from LOOK-\d+(?:,? (?:and )?LOOK-\d+)*\.?$", "", str((came or {}).get("estimate") or "").strip()).rstrip(". ")
+    return (f"The preliminary result this study comes from, on the data already seen: {lead}. The plan registers its own quantity, "
+            "below.") if lead else ""
+
+
 def working_headline(study: Study, plan: dict, came: dict | None = None) -> str:
-    """The first words of a lock request, the estimate so far on the data already seen (the hold-out data is not open yet). For a
-    study from an exploration, the preliminary result the scientist was asked "is it worth testing?" of, as its hand-over gives it
-    (definition 0.49.1: the working-data test's number, shown here before, is the plan's quantity on a window of the working data,
-    often another quantity than the preliminary result; the details give it under its own name). Otherwise the working-data
-    test's number, named as that; or a plain word that it gives none."""
+    """The first words of a lock request for a study that does not come from a preliminary result: the working-data test's number,
+    the plan's quantity on the data already seen; or a plain word that it gives none. A study from an exploration shows the
+    preliminary result instead, above the thirty seconds (lead_headline; definition 0.49.1: the working-data test's number,
+    shown there before as the estimate so far, is the plan's quantity on a window of the working data, often another quantity
+    than the preliminary result; the details give it under its own name)."""
     if not headline_of(plan):
         return ""
-    lead = re.sub(r",? from LOOK-\d+(?:,? (?:and )?LOOK-\d+)*\.?$", "", str((came or {}).get("estimate") or "").strip()).rstrip(". ")
-    if lead:
-        return f"Preliminary result (data already seen): {lead}. "
     hv = working_values(study, plan)
     return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
             "The working data's output record gives no estimate with its interval. ")
@@ -2299,6 +2306,10 @@ def cmd_plain_act(a) -> None:
     page = study.d / RESULT_FILE
     if act == "signature" and page.is_file():  # definition 0.49.1: the result page first, as the request shows it (decision 26)
         print("\n".join(ln for ln in page.read_text(errors="replace").splitlines()))
+        print("")
+    so_far = [ln for ln in (folder / "EVIDENCE.md").read_text().splitlines() if ln.startswith("**The estimate so far.**")]
+    if act == "lock" and so_far:  # definition 0.49.1: the preliminary result the plan comes from, as the request shows it above the decision
+        print(so_far[0])
         print("")
     print(common.thirty_seconds((folder / "EVIDENCE.md").read_text()))
     print("")

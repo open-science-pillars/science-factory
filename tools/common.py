@@ -444,7 +444,7 @@ def _clip(text: str, words: int) -> str:
 
 def layered_summary(*, title: str, deciding: str, recommend: str, why: str, leads_to: dict, wrong: str, asked=(), figures=(),
                     verdict: str = "", tried: str = "", depends_on: str = "", record=(), who: str = "agent", up: str = "", local: bool = False,
-                    alert: str = "", model_knows: str = "") -> list:
+                    alert: str = "", model_knows: str = "", estimate_so_far: str = "") -> list:
     """The top of a request's EVIDENCE.md and of its pull request's body, as Markdown lines. `leads_to` maps each of
     RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
     them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
@@ -458,6 +458,8 @@ def layered_summary(*, title: str, deciding: str, recommend: str, why: str, lead
     out = [f"# {title}", ""]
     out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the thirty seconds: a criterion changed after the tests ran
     out += [f"**What the model may already know.** {' '.join(str(model_knows).split())}", ""] if str(model_knows or "").strip() else []
+    # definition 0.49.1: the preliminary result a request comes from, above the thirty seconds, so its own units are said whole
+    out += [f"**The estimate so far.** {' '.join(str(estimate_so_far).split())}", ""] if str(estimate_so_far or "").strip() else []
     out += [f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
             f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
            f"**{words[recommend][0].upper() + words[recommend][1:]}** ({view}). {' '.join(str(why).split())}", "",
