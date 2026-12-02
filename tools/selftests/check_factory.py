@@ -3,12 +3,24 @@
 # its source text in check_factory.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 # ---------------------------------------------------------------- the self-test
+def outputs_block() -> str:
+    """The `outputs` block of factory/settings.yaml as shipped, every key at its default, with the comments taken off (0.52.0)."""
+    lines = (REPO / "factory" / "settings.yaml").read_text().splitlines()
+    out = []
+    for ln in lines[lines.index("# outputs:"):]:
+        if not ln.strip():
+            break
+        out.append(ln[2:])
+    return "\n".join(out) + "\n"
+
+
 SO_LINE = "    route: told-the-agent                      # told-the-agent (the default), or practice"
 
 
 def selftest() -> int:
     results = []
     tmp = Path(tempfile.mkdtemp(prefix="check-factory-")).resolve()
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")  # the rule `settings` reads your own layer too: an empty folder here (0.52.0)
     try:
         def copy(name: str) -> Path:
             d = tmp / name
@@ -72,15 +84,43 @@ def selftest() -> int:
                 ("the paper draft's setting is true or false", "    after_sign_off: false", "    after_sign_off: sometimes", "`outputs.paper_draft.after_sign_off`"),
                 ("0.50 the paper draft's venue is one the tools know", "    venue: plain ", "    venue: nature ", "`outputs.paper_draft.venue` is one of plain, agu, erl"),
                 ("0.50 the writing sample is a path inside the repository", "    writing_sample: null", "    writing_sample: ../elsewhere.md", "`outputs.paper_draft.writing_sample` is a path from the repository's top")):
-            case(f"0.49 outputs: {name}", lambda d, o=old_, n=new_: edit(d, "factory.yaml", o, n), expect)
+            case(f"0.49 outputs: {name}", lambda d, o=old_, n=new_: write(d, "settings.yaml", outputs_block().replace(o, n)), expect)
         d = copy("outputs-tailored")
-        edit(d, "factory.yaml", "    words: 250 ", "    words: 400 ")
-        edit(d, "factory.yaml", "    sections: [] ", "    sections: [What we do next] ")
+        write(d, "settings.yaml", outputs_block())
+        edit(d, "settings.yaml", "    words: 250 ", "    words: 400 ")
+        edit(d, "settings.yaml", "    sections: [] ", "    sections: [What we do next] ")
         results.append(("0.49 outputs: a tailoring that lengthens the page and adds a section of the scientist's own is valid", result(d)[0] == "valid"))
         d = copy("outputs-venue")
-        edit(d, "factory.yaml", "    venue: plain ", "    venue: agu ")
-        edit(d, "factory.yaml", "    writing_sample: null", "    writing_sample: docs/my-own-paper.md")
+        write(d, "settings.yaml", outputs_block())
+        edit(d, "settings.yaml", "    venue: plain ", "    venue: agu ")
+        edit(d, "settings.yaml", "    writing_sample: null", "    writing_sample: docs/my-own-paper.md")
         results.append(("0.50 outputs: a paper draft set for AGU with a sample of the scientist's own writing is valid", result(d)[0] == "valid"))
+        # settings in layers (factory version 0.52.0): each layer's file against the schema, the group's fixed keys, the floors
+        case("0.52 settings: an unknown key in the study's settings.yaml is refused, with the nearest known key",
+             lambda d: write(d, "settings.yaml", "outputs:\n  result_page:\n    word: 300\n"),
+             "settings.yaml: `outputs.result_page.word` is not a setting; did you mean `outputs.result_page.words`?")
+        case("0.52 settings: the personal layer (settings.local.yaml) is held to the same schema",
+             lambda d: write(d, "settings.local.yaml", "audiance: group\n"), "settings.local.yaml: `audiance` is not a setting; did you mean `audience`?")
+        case("0.52 settings: a key the group fixed (group-settings.yaml at the repository's top) is set in no layer below it",
+             lambda d: (write(d.parent, "group-settings.yaml", "fixed: [outputs.paper_draft.venue]\noutputs:\n  paper_draft:\n    venue: agu\n"),
+                        write(d, "settings.yaml", "outputs:\n  paper_draft:\n    venue: erl\n")),
+             "`outputs.paper_draft.venue` is fixed by the group")
+        case("0.52 settings: hub.yaml's `settings` is the group's layer, held to the same schema",
+             lambda d: write(d.parent, "hub.yaml", "settings:\n  criteria:\n    power: 0.9\n"), "`criteria.power` is not a setting")
+        case("0.52 settings: floors hold: a usual criterion looser than the factory's is refused",
+             lambda d: write(d, "settings.yaml", "criteria:\n  false_confirm_at_edge_max: 0.10\n"),
+             "`criteria.false_confirm_at_edge_max` is at most 0.05")
+        case("0.52 settings: a floor of the factory's own is set by no layer",
+             lambda d: write(d, "settings.yaml", "held_out:\n  unblindings_per_test: 2\n"), "is the factory's own rule, a floor")
+        case("0.52 settings: factory.yaml holds no settings: `outputs` there is refused, saying where it belongs",
+             lambda d: edit(d, "factory.yaml", "\nmcp_servers:", "\noutputs:\n  result_page:\n    words: 300\nmcp_servers:"),
+             "`outputs` is a setting, which is no longer part of the factory's definition (0.52.0): set `outputs` in factory/settings.yaml")
+        case("0.52 settings: factory.yaml's `home.audience` is refused, saying where it belongs",
+             lambda d: edit(d, "factory.yaml", "  borrows: []", "  borrows: []\n  audience: group"), "set `audience` in factory/settings.yaml")
+        d = copy("settings-yours")
+        write(d, "settings.yaml", "criteria:\n  power_to_refute_when_false: 0.90\nmethod:\n  cases: 2000\noutputs:\n  result_page:\n    sections: [Next]\n")
+        results.append(("0.52 settings: a study that makes a usual criterion stricter, names a setting of its method and adds a section is valid",
+                         result(d)[0] == "valid"))
         # form
         case("an unknown key in factory.yaml is refused", lambda d: edit(d, "factory.yaml", "alias: built-in-example", "alias: built-in-example\nnickname: x"),
              "the key `nickname` is not one this schema has")
@@ -571,7 +611,7 @@ def selftest() -> int:
         # start (os.execv, with built-in modules only) comes first, and the guards then run in it before any package is imported.
         start_ = (HERE / "_start.py").read_text()
         every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
-                 if f.name not in ("_start.py", "common.py", "sandbox.py")]
+                 if f.name not in ("_start.py", "common.py", "sandbox.py", "settings.py")]
 
         def stubbed(f):
             body = f.read_text().split('\nimport sys\n\n', 1)

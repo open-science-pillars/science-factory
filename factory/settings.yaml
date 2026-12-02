@@ -6,7 +6,8 @@
 # merges. `uv run tools/sf.py settings` prints what is in force, and `--why KEY` the layer that set it.
 #
 # What touches the science (the usual values of the criteria, and the method's settings) is frozen into a study's record at its
-# registration; the writing below is read as it stands. Without a key here or in another layer, the factory's default holds.
+# registration; the writing below is read as it stands. Every key below is left as a comment, at the factory's default: a key set
+# here overrides your own layer for everyone in this study, so set here only what the study's scientists agree on.
 
 # What a study ends with (docs/FOR-SCIENTISTS.md, "What you get at the end"). The result page is RESULT.md in each study and the
 # top of each preliminary result's preliminary-result.md: one phone screen, its numbers and figures filled by the tool from the
@@ -14,16 +15,16 @@
 # section of your own; none can drop the number with its interval, the caveat that changes the conclusion, or the standing (the
 # floors). The paper draft (methods and results, Markdown and LaTeX) is written on demand; with `after_sign_off: true` also once
 # a finding is signed off.
-outputs:
-  result_page:
-    words: 250          # the page's length in words, every line counted; 120 at least
-    figures: 1          # the most figures it shows
-    caveats: 3          # the most caveats, each one that would change the conclusion; one at least is always shown
-    sections: []        # headings of sections of your own, each written by the agent in plain words; a list, merged across layers
-  paper_draft:
-    after_sign_off: false
-    venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
-    writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
+# outputs:
+#   result_page:
+#     words: 250          # the page's length in words, every line counted; 120 at least
+#     figures: 1          # the most figures it shows
+#     caveats: 3          # the most caveats, each one that would change the conclusion; one at least is always shown
+#     sections: []        # headings of sections of your own, each written by the agent in plain words; a list, merged across layers
+#   paper_draft:
+#     after_sign_off: false
+#     venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
+#     writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
 
 # audience: one-scientist   # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when not set
 

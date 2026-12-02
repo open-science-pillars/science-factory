@@ -494,16 +494,16 @@ def _selftest_figures(tmp: Path, check) -> None:
     aud = Path(tempfile.mkdtemp(prefix="sf-audience-"))
     try:
         (aud / ".github").mkdir()
-        owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud, {}))[1]  # noqa: E731
+        owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud))[1]  # noqa: E731
         hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"responsible_scientists": people[:1], "members": [{"people": people}]})),  # noqa: E731
-                                     common.audience(aud, {}))[1]
+                                     common.audience(aud))[1]
         one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-responsible-scientist\n"),
-                    owners("* @example-org/scientists\n"), common.audience(aud, {"home": {"audience": "group"}})]
+                    owners("* @example-org/scientists\n"), common.audience(aud, "group")]
         (aud / ".github" / "CODEOWNERS").unlink()
-        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-responsible-scientist"]), common.audience(aud, {"home": {"audience": "one-scientist"}})]
+        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-responsible-scientist"]), common.audience(aud, "one-scientist")]
     finally:
         shutil.rmtree(aud, ignore_errors=True)
-    check("quiet standings: a repository is one scientist's when factory.yaml says so, or its CODEOWNERS names one person and no team, or "
+    check("quiet standings: a repository is one scientist's when its setting `audience` says so, or its CODEOWNERS names one person and no team, or "
           "its hub.yaml names one person; otherwise a group's",
           one_said == ["one-scientist", "group", "group", "group", "one-scientist", "group", "one-scientist"])
     check("quiet standings: for one scientist a verified act is \"approved by you\" and a steer \"you told the agent\", naming no standing; "
@@ -2158,6 +2158,10 @@ def selftest() -> int:
     def check(name: str, ok: bool) -> None:
         results.append((name, bool(ok)))
 
+    # factory version 0.52.0: every setting is read through the layers, yours among them; the self-test reads an empty folder of yours,
+    # never the folder of whoever runs it
+    os.environ["SCIENCE_FACTORY_HOME"] = tempfile.mkdtemp(prefix="sf-selftest-home-")
+
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         tmp = Path(t).resolve()
         (tmp / "v.md").write_text("APPROVE")
@@ -3579,6 +3583,16 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.50 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.52 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                os.environ["SCIENCE_FACTORY_HOME"] = kept_home or ""
+                SETTINGS_CLI[:] = []
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -4241,11 +4255,22 @@ def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "
     cmd_result(study, A(by=by, file=str(f), **({"factory": str(factory)} if factory else {})))
 
 
+def outputs_block() -> str:
+    """The `outputs` block of factory/settings.yaml as shipped, every key at its default, with the comments taken off (0.52.0)."""
+    lines = (FACTORY / "settings.yaml").read_text().splitlines()
+    out = []
+    for ln in lines[lines.index("# outputs:"):]:
+        if not ln.strip():
+            break
+        out.append(ln[2:])
+    return "\n".join(out) + "\n"
+
+
 def _outputs_factory(tmp: Path, name: str, change) -> Path:
-    """A copy of this factory whose `outputs` block the scientist changed."""
+    """A copy of this factory whose `outputs` settings the scientist changed (factory/settings.yaml, the study's layer, since 0.52.0)."""
     fac = tmp / name / "factory"
     shutil.copytree(FACTORY, fac, ignore=shutil.ignore_patterns("__pycache__"))
-    (fac / "factory.yaml").write_text(change((fac / "factory.yaml").read_text()))
+    (fac / "settings.yaml").write_text(change(outputs_block()))
     return fac
 
 
@@ -4940,3 +4965,250 @@ def _selftest_050_words_doc(tmp: Path, check) -> None:
 
 
 ROUND_050 = (_selftest_050_facts, _selftest_050_words, _selftest_050_venue, _selftest_050_figures_and_sensitivity, _selftest_050_referee, _selftest_050_words_doc)
+
+
+# ---- factory version 0.52.0: settings in layers (the owner's decision 29) --------------------------------------------------------------
+def _settings_repo(tmp: Path, name: str) -> Path:
+    """A study repository of its own: a copy of this factory at <tmp>/<name>/factory, its settings.yaml as shipped."""
+    fac = tmp / name / "factory"
+    shutil.copytree(FACTORY, fac, ignore=shutil.ignore_patterns("__pycache__", "settings.local.yaml"))
+    return fac
+
+
+def _layer(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+
+def _selftest_052_layers(tmp: Path, check) -> None:
+    """0.52.0: the layers, highest first (floors, group, command line, study personal, study, you); lists merge, single values override."""
+    st = settings_tool()
+    home = tmp / "home"
+    os.environ[st.HOME_VARIABLE] = str(home)
+    fac = _settings_repo(tmp, "layers")
+    words = lambda **kw: st.resolve(fac, kw.get("cli", ()))["keys"]["outputs.result_page.words"]  # noqa: E731
+    _layer(home / "settings.yaml", {"outputs": {"result_page": {"words": 300, "sections": ["Mine"]}}, "audience": "one-scientist"})
+    shipped = (fac / "settings.yaml").read_text()
+    (fac / "settings.yaml").write_text(outputs_block().replace("    words: 250 ", "    words: 260 ").replace("    sections: [] ", "    sections: [Ours, Mine] ")
+                                       .replace("    venue: plain ", "    venue: agu "))
+    a = words()
+    _layer(fac / "settings.local.yaml", {"outputs": {"result_page": {"words": 270}}})
+    b = words()
+    c = words(cli=["outputs.result_page.words=280"])
+    _layer(fac.parent / "group-settings.yaml", {"outputs": {"result_page": {"words": 290, "sections": ["The group's"]}}})
+    d = words(cli=["outputs.result_page.words=280"])
+    check("0.52 layers: a single value comes from the highest layer that sets it: the study over you, the study for you alone over the "
+          "study, the command line over both, the group over the command line, and the layer is named",
+          [(x["value"], x["layer"]) for x in (a, b, c, d)] == [(260, "study"), (270, "study, personal"), (280, "command line"), (290, "group")]
+          and st.resolve(fac)["keys"]["audience"]["layer"] == "you")
+    got = st.resolve(fac)["keys"]["outputs.result_page.sections"]
+    check("0.52 layers: a list merges across the layers, the highest layer's items first, each once, each with the layer it came from",
+          got["value"] == ["The group's", "Ours", "Mine"] and [i["layer"] for i in got["items"]] == ["group", "study", "study"])
+    (fac / "settings.local.yaml").unlink()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "elsewhere")
+    check("0.52 layers: your own layer is read from the folder SCIENCE_FACTORY_HOME names, so another folder gives another layer",
+          st.resolve(fac)["keys"]["audience"]["layer"] == "default" and st.files_of(fac)["you"] == tmp / "elsewhere" / "settings.yaml")
+    os.environ[st.HOME_VARIABLE] = str(home)
+
+    # the group fixes a key
+    _layer(fac.parent / "group-settings.yaml", {"outputs": {"result_page": {"words": 290}}, "fixed": ["outputs.result_page.words"]})
+    fixed = st.resolve(fac)
+    check("0.52 the group fixes a key: a layer below that sets it is refused, naming the key and the group's file, and the group's value holds",
+          any("`outputs.result_page.words` is fixed by the group" in q and "settings.yaml" in q for q in fixed["problems"])
+          and fixed["keys"]["outputs.result_page.words"]["value"] == 290
+          and any("--set" in q and "fixed by the group" in q for q in st.resolve(fac, ["outputs.result_page.words=300"])["problems"]))
+    _layer(fac / "settings.yaml", {"fixed": ["audience"]})
+    check("0.52 the group fixes a key: only the group may (`fixed` in the study's file is refused)",
+          any("only the group fixes a key" in q for q in st.resolve(fac)["problems"]))
+    (fac / "settings.yaml").write_text(shipped)
+    (fac.parent / "group-settings.yaml").unlink()
+    (home / "settings.yaml").unlink()
+
+    # floors
+    _layer(fac / "settings.local.yaml", {"criteria": {"power_to_refute_when_false": 0.70}})
+    looser = st.resolve(fac)["problems"]
+    _layer(fac / "settings.local.yaml", {"criteria": {"power_to_refute_when_false": 0.90, "false_confirm_at_edge_max": 0.01}})
+    stricter = st.resolve(fac)
+    _layer(fac / "settings.local.yaml", {"held_out": {"unblindings_per_test": 2}})
+    floor_key = st.resolve(fac)["problems"]
+    _layer(fac / "settings.local.yaml", {"outputs": {"result_page": {"words": 100, "caveats": 0}}})
+    page = st.resolve(fac)["problems"]
+    check("0.52 floors hold: a value looser than the factory's floor is refused from any layer, a stricter one counts, and a floor's own "
+          "key is set by no layer",
+          any("`criteria.power_to_refute_when_false` is at least 0.8" in q for q in looser)
+          and not stricter["problems"] and stricter["keys"]["criteria.power_to_refute_when_false"]["value"] == 0.90
+          and stricter["keys"]["criteria.false_confirm_at_edge_max"]["value"] == 0.01
+          and any("`held_out.unblindings_per_test` is the factory's own rule, a floor" in q for q in floor_key)
+          and any("`outputs.result_page.words` is at least 120" in q for q in page) and any("`outputs.result_page.caveats`" in q for q in page))
+    _layer(fac / "settings.local.yaml", {"outputs": {"result_page": {"word": 300}}, "critera": {"coverage_when_true": 0.95}})
+    unknown = st.resolve(fac)["problems"]
+    check("0.52 the schema: an unknown key is refused with the nearest known key suggested",
+          any("`outputs.result_page.word` is not a setting; did you mean `outputs.result_page.words`?" in q for q in unknown)
+          and any("`critera` is not a setting" in q for q in unknown))
+    (fac / "settings.local.yaml").unlink()
+    (fac.parent / "hub.yaml").write_text(yaml.safe_dump({"settings": {"audience": "group"}}))
+    in_hub = st.resolve(fac)
+    _layer(fac.parent / "group-settings.yaml", {"audience": "one-scientist"})
+    both = st.resolve(fac)["problems"]
+    check("0.52 the group's layer is hub.yaml's `settings`, or a group-settings.yaml beside it, not both",
+          in_hub["keys"]["audience"]["value"] == "group" and in_hub["keys"]["audience"]["layer"] == "group"
+          and any("in group-settings.yaml and in hub.yaml's `settings` both" in q for q in both))
+    (fac.parent / "group-settings.yaml").unlink()
+    (fac.parent / "hub.yaml").unlink()
+
+    # the one list, and what the tools read
+    check("0.52 the one list of what is frozen: the usual values of the criteria and the method's settings touch the science; the result "
+          "page, the paper draft and the audience only the writing",
+          set(st.SCIENCE) == {"criteria.false_confirm_at_edge_max", "criteria.false_refute_at_edge_max", "criteria.power_to_refute_when_false",
+                              "criteria.coverage_when_true", "method.*"}
+          and all(k.startswith("outputs.") or k == "audience" for k in st.WRITING))
+    check("0.52 the defaults are the values the tools held before: the result page, the paper draft's venues and the usual criteria",
+          st.outputs(st.values_of(st.resolve(fac))) == {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
+                                                         "paper_draft": {"after_sign_off": False, "venue": "plain", "writing_sample": None}}
+          and tuple(st.VENUE_NAMES) == tuple(common.VENUES)
+          and st.usual_criteria(st.values_of(st.resolve(fac))) == USUAL_CRITERIA)
+    before = definition_tool().tree_checksum(fac)["sha256"]
+    _layer(fac / "settings.local.yaml", {"audience": "group"})
+    (fac / "settings.yaml").write_text(outputs_block().replace("    words: 250 ", "    words: 400 "))
+    check("0.52 the study's settings are not the factory's definition: neither settings.yaml nor settings.local.yaml is bound with the tree",
+          definition_tool().tree_checksum(fac)["sha256"] == before)
+    (fac / "settings.yaml").write_text(shipped)
+    (fac / "settings.local.yaml").unlink()
+    gi = (TOOL.parent.parent / ".gitignore").read_text()
+    check("0.52 git ignores the study's personal layer (factory/settings.local.yaml) in this repository's .gitignore and in a hub's",
+          "factory/settings.local.yaml" in gi.splitlines() and "factory/settings.local.yaml" in hub_tool_text())
+
+
+def hub_tool_text() -> str:
+    return (TOOL.parent / "hub.py").read_text()
+
+
+def _selftest_052_command(tmp: Path, check) -> None:
+    """0.52.0: `sf.py settings`, `--why KEY`, `--json`, and `--set` on a command."""
+    import io
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "command")
+    _layer(tmp / "home" / "settings.yaml", {"outputs": {"paper_draft": {"venue": "agu"}}})
+    _layer(fac / "settings.local.yaml", {"outputs": {"paper_draft": {"venue": "erl"}}})
+
+    def said(**kw):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cmd_settings(A(**{"factory": str(fac), "study": None, "why": None, "json": False, **kw}))
+        return code, out.getvalue()
+    _, listing = said()
+    _, why = said(why="outputs.paper_draft.venue")
+    code, js = said(json=True)
+    doc = json.loads(js)
+    check("0.52 sf.py settings lists every setting with the layer that set it, and --why KEY gives the value, its layer, and the layer it overrides",
+          "outputs.paper_draft.venue" in listing and "erl" in listing and "(study, personal)" in listing
+          and why.splitlines()[0] == "outputs.paper_draft.venue = erl" and "set by: study, personal" in why
+          and "also set by you" in why and "to agu" in why and "touches only the writing" in why)
+    check("0.52 sf.py settings --json gives every key with its value, its layer, and whether it is frozen",
+          code == 0 and doc["schema"] == "science-factory/settings/v1" and doc["keys"]["outputs.paper_draft.venue"]["layer"] == "study, personal"
+          and doc["keys"]["criteria.coverage_when_true"]["science"] is True and doc["keys"]["outputs.paper_draft.venue"]["science"] is False)
+    check("0.52 sf.py settings --why: a key that is not a setting is refused with the nearest one",
+          "did you mean `outputs.paper_draft.venue`" in _refusal(cmd_settings, A(factory=str(fac), study=None, why="outputs.paper_draft.venu", json=False)))
+    _layer(fac / "settings.local.yaml", {"outputs": {"paper_draft": {"venue": "nature"}}})
+    check("0.52 sf.py settings refuses settings that break a rule, saying which file and key",
+          "settings.local.yaml: `outputs.paper_draft.venue` is one of plain, agu, erl" in _refusal(cmd_settings, A(factory=str(fac), study=None, why=None, json=False)))
+    (fac / "settings.local.yaml").unlink()
+    p = build_parser()
+    parsed = p.parse_args(["status", "--study", "x", "--set", "outputs.result_page.words=300", "--set", "audience=group"])
+    on_settings = p.parse_args(["settings", "--why", "audience", "--json"])
+    check("0.52 every command of the study tool takes --set KEY=VALUE, the command line's layer, and `settings` takes --why and --json",
+          parsed.set == ["outputs.result_page.words=300", "audience=group"] and on_settings.why == "audience" and on_settings.json)
+    SETTINGS_CLI[:] = ["outputs.paper_draft.venue=plain"]
+    try:
+        cli = output_settings_of(fac)["paper_draft"]["venue"]
+    finally:
+        SETTINGS_CLI[:] = []
+    check("0.52 what a command reads goes through the layers: --set on the command line over the study's and yours",
+          cli == "plain" and output_settings_of(fac)["paper_draft"]["venue"] == "agu")
+
+
+METHOD_TOY = TOY.replace('mode, out = sys.argv[1], sys.argv[2]', 'mode, out = sys.argv[1], sys.argv[2]\nif "--cases" in sys.argv:\n    at = sys.argv.index("--cases")\n    open(out + ".cases", "w").write(sys.argv[at + 1])\n    del sys.argv[at:at + 2]')
+
+
+def _selftest_052_frozen(tmp: Path, check) -> None:
+    """0.52.0: every setting that touches the science is frozen into the record at the registration, with its layer; after it the study
+    reads the frozen values, and a later change in any layer cannot move it. The writing is not frozen."""
+    import io
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "frozen")
+    _layer(tmp / "home" / "settings.yaml", {"criteria": {"coverage_when_true": 0.92}})
+    shipped = (fac / "settings.yaml").read_text()
+    (fac / "settings.yaml").write_text(shipped + "\ncriteria:\n  power_to_refute_when_false: 0.85\nmethod:\n  cases: 400\n")
+    plan = json.loads(json.dumps(PLAN))
+    plan["tests"]["simulation-study"]["command"] += ["--cases", "{method.cases}"]
+    study = _fresh(tmp / "studies", "STUDY-F", plan=plan)
+    study.factory = str(fac)
+    (study.d / "toy.py").write_text(METHOD_TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    ran = (study.d / "output-records" / "simulation-study.json.cases").read_text()
+    check("0.52 the method's settings: a plan's command reads {method.NAME} as the layers give it, and the usual criteria come from the layers",
+          ran == "400" and usual_for(plan, study)["power_to_refute_when_false"] == (">=", 0.85)
+          and usual_for(plan, study)["coverage_when_true"] == (">=", 0.92) and usual_for(plan)["power_to_refute_when_false"] == (">=", 0.80))
+    tested = study.code_hashes(study.plan())
+    (fac / "settings.yaml").write_text(shipped + "\ncriteria:\n  power_to_refute_when_false: 0.85\nmethod:\n  cases: 500\n")
+    stale = stage_checks(study)[0]
+    check("0.52 the method's settings are bound with the code the tests ran on: a change to one before the registration makes the tests run again",
+          METHOD_SETTINGS_KEY in tested and tested != study.code_hashes(study.plan()) and not stale["tests-pass"])
+    (fac / "settings.yaml").write_text(shipped + "\ncriteria:\n  power_to_refute_when_false: 0.85\nmethod:\n  cases: 400\n")
+    cmd_registration(study, A(by="human:throwaway-placeholder", evidence=URL))
+    frozen = study.last("registration.recorded")["data"]["settings"]
+    check("0.52 frozen at the registration: the record holds the value in force of every setting that touches the science, with the layer "
+          "that set it, and none that touches only the writing",
+          frozen["values"] == {"criteria.coverage_when_true": 0.92, "criteria.false_confirm_at_edge_max": 0.05, "criteria.false_refute_at_edge_max": 0.05,
+                               "criteria.power_to_refute_when_false": 0.85, "method.cases": 400}
+          and frozen["layers"] == {"criteria.coverage_when_true": "you", "criteria.false_confirm_at_edge_max": "default",
+                                   "criteria.false_refute_at_edge_max": "default", "criteria.power_to_refute_when_false": "study", "method.cases": "study"}
+          and not any(k.startswith("outputs.") for k in frozen["values"]))
+    code_then = study.code_hashes(study.plan())
+    (fac / "settings.yaml").write_text(outputs_block().replace("    venue: plain ", "    venue: agu ") + "\ncriteria:\n  power_to_refute_when_false: 0.95\nmethod:\n  cases: 900\n")
+    (tmp / "home" / "settings.yaml").unlink()
+    after = stage_checks(study)[0]
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cmd_settings(A(factory=str(fac), study=str(study.d), why="criteria.power_to_refute_when_false", json=False))
+    check("0.52 after the registration the study reads the frozen values: a later change in any layer moves neither the usual criteria, "
+          "nor the method's settings a command reads, nor the registration, and --why says so",
+          usual_for(plan, study)["power_to_refute_when_false"] == (">=", 0.85) and usual_for(plan, study)["coverage_when_true"] == (">=", 0.92)
+          and study.expand("{method.cases}", plan) == "400" and study.code_hashes(study.plan()) == code_then and after["registered"]
+          and "frozen at the registration (set then by study)" in out.getvalue() and "it would be 0.95" in out.getvalue())
+    check("0.52 the writing is not frozen: a registered study reads the result page's and the paper draft's settings as they stand",
+          output_settings_of(fac)["paper_draft"]["venue"] == "agu")
+    check("0.52 a command that reads a method's setting no layer sets is refused, naming it",
+          "`method.unset`, which no layer of the settings sets" in _refusal(study.expand, "{method.unset}", plan))
+
+
+def _selftest_052_request(tmp: Path, check) -> None:
+    """0.52.0: the registration request carries the science settings it froze, and the machine that checks it or records the merge reads
+    them from the request: your layer and the study's personal one are on the machine that wrote it, not on that one."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "request")
+    _layer(tmp / "home" / "settings.yaml", {"criteria": {"power_to_refute_when_false": 0.88}})
+    study = _fresh(tmp / "studies", "STUDY-Q")
+    study.factory = str(fac)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating", factory=str(fac)))
+    manifest = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+    evidence = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    here = request_problems(study, "registration", fac)
+    (tmp / "home" / "settings.yaml").unlink()  # the machine that runs the required check has no home layer
+    elsewhere = request_problems(study, "registration", fac)
+    with settings_of_the_request(study, manifest):
+        carried = science_settings(study, fac)
+    check("0.52 the registration request carries the science settings with their layers, shows them to the person, and is read from the "
+          "request on a machine that has not your layer",
+          manifest["settings"]["values"]["criteria.power_to_refute_when_false"] == 0.88 and manifest["settings"]["layers"]["criteria.power_to_refute_when_false"] == "you"
+          and "`criteria.power_to_refute_when_false` = 0.88, from you" in evidence and here == [] and elsewhere == []
+          and carried["values"]["criteria.power_to_refute_when_false"] == 0.88 and str(study.d) not in SETTINGS_FROM_REQUEST)
+
+
+ROUND_052 = (_selftest_052_layers, _selftest_052_command, _selftest_052_frozen, _selftest_052_request)
