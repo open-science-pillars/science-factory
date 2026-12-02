@@ -340,6 +340,7 @@ def after_the_sign_off(study: Study, factory=None) -> None:
 
 # ---- the notebook, built on demand after the unblinding -------------------------------------------------------------------------
 NOTEBOOK_MARIMO = "marimo==0.26.0"
+REGISTERED_FILE = "registered.py"  # the notebook's helper beside it: the rerun, out of the scientist's way (definition 0.49.1)
 
 
 def registered_command(study: Study, plan: dict, ev: list) -> tuple:
@@ -363,38 +364,92 @@ NOTEBOOK = '''# /// script
 # requires-python = ">=3.11"
 # dependencies = @DEPENDENCIES@
 # ///
-"""The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
+\"\"\"The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
 record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
-Every run is logged in runs.jsonl beside it. Each run makes its copy of the study afresh in rerun/ beside it, in place of the last
-run's, so one copy is kept, never more. The header lists the method's own packages, so a variation can use its code."""
+The rerun itself is in registered.py beside it (definition 0.49.1), which logs every run in runs.jsonl and makes its copy of the
+study afresh in rerun/ on each run, so one copy is kept. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
 
 __generated_with = "0.26.0"
 app = marimo.App()
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
-    import datetime, hashlib, json, os, shutil, subprocess
-    from pathlib import Path
     import marimo as mo
+    import registered  # beside this notebook: the registered analysis, rerun in a copy of the study, each run logged
 
-    STUDY = Path(@STUDY_DIR@)  # read, never written
-    HERE = Path(__file__).resolve().parent
-    COMMAND = @COMMAND@
-    DATA, DATA_SHA = @DATA@, @DATA_SHA@
-    RECEIPT = @RECEIPT@
-    FIELDS = @FIELDS@
-    REGISTERED = @REGISTERED@
-    NOT_COPIED = @NOT_COPIED@
+    run = registered.rerun(in_notebook=mo.running_in_notebook())
+    copy = run["copy"]
+    mo.stop(not run["same"], mo.md(f"**Stopped.** {run['said']} Nothing below runs."))
+    mo.md(f"**{run['said']}**")
+    return copy, mo, registered, run
 
-    def dig(obj, path):
-        for part in path.split("."):
-            obj = obj[int(part)] if isinstance(obj, list) else obj[part]
-        return obj
 
-    work = HERE / "rerun"  # one copy, made afresh on each run in place of the last run's
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(\"\"\"
+    ## Not registered
+
+    Everything below is exploring on data that is now used up. It is not the registered analysis, it changes nothing in the finding,
+    and a number found here is a preliminary result at most: a new question for a new study with hold-out data of its own.
+    \"\"\")
+    return
+
+
+@app.cell
+def _(mo, registered, run):
+    receipt = run["receipt"]  # the rerun's output record, to vary from here
+    mo.md(registered.table(receipt))
+    return (receipt,)
+
+
+if __name__ == "__main__":
+    app.run()
+'''
+
+
+REGISTERED_HELPER = '''\"\"\"The rerun of @ID@'s registered analysis, for the notebook beside this file (written by `sf.py notebook`, definition 0.49.1).
+It copies the study into rerun/ beside this file (afresh on each run, in place of the last run's copy), checks that the inputs are
+the output record's by checksum, runs the registered command there, and compares the number with the registered one. Every run is
+logged in runs.jsonl beside it, with where its copy is. It reads the study and never writes into it.\"\"\"
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+STUDY = Path(@STUDY_DIR@)  # read, never written
+HERE = Path(__file__).resolve().parent
+COMMAND = @COMMAND@
+DATA, DATA_SHA = @DATA@, @DATA_SHA@
+RECEIPT = @RECEIPT@
+FIELDS = @FIELDS@
+REGISTERED = @REGISTERED@
+NOT_COPIED = @NOT_COPIED@
+UNITS, LEVEL, DECIMALS = @UNITS@, @LEVEL@, @DECIMALS@  # the page's rounding: the same digits as the result page
+
+
+def dig(obj, path):
+    for part in path.split("."):
+        obj = obj[int(part)] if isinstance(obj, list) else obj[part]
+    return obj
+
+
+def words(v: dict) -> str:
+    \"\"\"An estimate and its interval, at the result page's digits.\"\"\"
+    def r(x):
+        t = f"{x:.{DECIMALS}f}"
+        return t[1:] if t.startswith("-") and float(t) == 0 else t
+    return f"{r(v['estimate'])} {UNITS} ({LEVEL:g} percent interval {r(v['low'])} to {r(v['high'])})"
+
+
+def rerun(in_notebook: bool = True) -> dict:
+    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, receipt}. Outside a notebook a difference stops.\"\"\"
+    work = HERE / "rerun"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     copy = work / "study"
@@ -407,46 +462,44 @@ def _():
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
     done = subprocess.run(argv, cwd=copy, capture_output=True, text=True, env=env) if seen == DATA_SHA else None
     try:
-        got = {k: float(dig(json.loads((copy / RECEIPT).read_text()), f)) for k, f in FIELDS.items()}
+        receipt = json.loads((copy / RECEIPT).read_text())
+        got = {k: float(dig(receipt, f)) for k, f in FIELDS.items()}
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        got = None
+        receipt, got = None, None
     same = got is not None and all(round(got[k], 10) == round(REGISTERED[k], 10) for k in REGISTERED)
-    why = ("the inputs are not the output record's (the data's checksum differs)" if seen != DATA_SHA else
-           f"the rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
-           f"the rerun gave {got}, and the registered number is {REGISTERED}" if not same else "")
+    said = ("The inputs are not the output record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
+            f"The rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
+            f"The registered analysis, rerun, gives {words(got)}, and the registered number is {words(REGISTERED)}." if not same else
+            f"The registered analysis, rerun, gives {words(got)}, the registered number.")
     with (HERE / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "rerun",
                               "same": same, "got": got, "registered": REGISTERED, "copy": str(copy)}, sort_keys=True) + "\\n")
-    if not same and not mo.running_in_notebook():
-        raise SystemExit(f"STOPPED: the registered number did not come back: {why}")
-    if not mo.running_in_notebook():
-        print(f"The registered number came back: {REGISTERED}. The rerun's copy of the study is {copy}.")
-    mo.stop(not same, mo.md(f"**Stopped.** The registered number did not come back: {why}. Nothing below runs."))
-    mo.md(f"**The registered analysis, rerun on the output record's inputs, gives the registered number:** {REGISTERED}. "
-          f"The rerun's own copy of the study is `{copy}`.")
-    return copy, got, json, mo
+    if not in_notebook:
+        print(said if same else f"STOPPED: {said}")
+        if not same:
+            raise SystemExit(f"STOPPED: {said}")
+    return {"same": same, "said": said, "got": got, "copy": copy, "receipt": receipt}
 
 
-@app.cell
-def _(mo):
-    mo.md("""
-    ## Not registered
+def table(receipt) -> str:
+    \"\"\"The output record as a small table of its named fields (Markdown): the plan's estimate and interval first, then each other
+    number or short word it holds; long checksums are left out.\"\"\"
+    flat = {}
 
-    Everything below is exploring on data that is now used up. It is not the registered analysis, it changes nothing in the finding,
-    and a number found here is a preliminary result at most: a new question for a new study with hold-out data of its own.
-    """)
-    return
-
-
-@app.cell
-def _(copy, json):
-    receipt = json.loads((copy / @RECEIPT@).read_text())  # the rerun's output record, to vary from here
-    receipt
-    return (receipt,)
-
-
-if __name__ == "__main__":
-    app.run()
+    def walk(obj, at=""):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                walk(v, f"{at}.{k}" if at else str(k))
+        elif isinstance(obj, list):
+            for i, v in enumerate(obj):
+                walk(v, f"{at}.{i}")
+        elif isinstance(obj, (int, float, str)) and not isinstance(obj, bool) and not (isinstance(obj, str) and (len(obj) > 60 or len(obj) == 64)):
+            flat[at] = obj
+    walk(receipt or {})
+    named = {f: k for k, f in FIELDS.items()}
+    order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
+    rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
+    return "\\n".join(["**The rerun's output record.**", "", "| field | in the plan | value |", "|---|---|---|", *rows])
 '''
 
 
@@ -498,18 +551,22 @@ def cmd_notebook(study: Study, a) -> None:
     study.check_writer(a.by)
     folder_to_write(out, "notebook")
     name = f"{study.d.name.lower()}-notebook.py"
-    text = NOTEBOOK
-    for k, v in (("@DEPENDENCIES@", json.dumps(notebook_dependencies(study, plan, fin))), ("@ID@", plan["study"]), ("@NAME@", name), ("@STEM@", name[:-3]),
-                 ("@STUDY_DIR@", repr(str(study.d))), ("@COMMAND@", repr(argv)), ("@DATA@", repr(fin["data"]["data"])),
-                 ("@DATA_SHA@", repr(fin["data"]["data_sha"])), ("@RECEIPT@", repr(fin["data"]["receipt"])),
-                 ("@FIELDS@", repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]})),
-                 ("@REGISTERED@", repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]})),
-                 ("@NOT_COPIED@", repr(list(NOT_INTO_A_COPY)))):
-        text = text.replace(k, v)
-    (out / name).write_text(text)
+    fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
+            "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
+            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@RECEIPT@": repr(fin["data"]["receipt"]),
+            "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
+            "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
+            "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),
+            "@DECIMALS@": repr(headline_decimals(hv))}
+    for target, template in ((name, NOTEBOOK), (REGISTERED_FILE, REGISTERED_HELPER)):
+        text = template
+        for k, v in fill.items():
+            text = text.replace(k, v)
+        (out / target).write_text(text)
     with (out / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": now(), "kind": "built", "by": a.by, "model": study.model, "study": study.d.name,
-                              "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name)}, sort_keys=True) + "\n")
+                              "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name),
+                              "helper_sha": sha_file(out / REGISTERED_FILE)}, sort_keys=True) + "\n")
     print(f"notebook written: {out / name}, outside the study. Its first cell reruns the registered analysis and stops if the number "
           f"differs; below it, a section headed \"not registered\". Open it with `uv run marimo edit {out / name}`; for Jupyter, "
           f"`uv run marimo export ipynb {out / name} -o {out / name[:-3]}.ipynb`. Its runs are logged in {out / 'runs.jsonl'}.")

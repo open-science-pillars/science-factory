@@ -4339,7 +4339,8 @@ def _selftest_notebook(tmp: Path, check) -> None:
           and study.log.read_bytes() == log_before and json.loads((nb.parent / "runs.jsonl").read_text().splitlines()[0])["kind"] == "built")
     check("0.49 notebook: its first cell reruns the registered analysis and stops if the number differs; a section headed \"not registered\" "
           "follows, and the header names marimo's export for Jupyter",
-          text.index("REGISTERED = ") < text.index("## Not registered") and "mo.stop(not same" in text and "marimo export ipynb" in text)
+          text.index("registered.rerun(") < text.index("## Not registered") and "mo.stop(not run[\"same\"]" in text and "marimo export ipynb" in text
+          and "REGISTERED = " in (nb.parent / "registered.py").read_text())
     check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(study.d / "nb"))))
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
     if shutil.which("uv"):
@@ -4349,7 +4350,8 @@ def _selftest_notebook(tmp: Path, check) -> None:
         check("0.49 notebook: run as a script, its first cell gives the registered number back and logs the run"
               + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
               ran.returncode == 0 and runs[-1]["kind"] == "rerun" and runs[-1]["same"] is True and study.listing() == before)
-        nb.write_text(text.replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
+        helper = nb.parent / "registered.py"  # definition 0.49.1: the rerun is in the helper beside the notebook
+        helper.write_text(helper.read_text().replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
         ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
                              stdin=subprocess.DEVNULL, timeout=600)
         runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
