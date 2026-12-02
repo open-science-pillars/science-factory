@@ -7,6 +7,6 @@
   "base": {"ref": "BASE_REF", "sha": "BASE_SHA"},
   "merged": true,
   "merged_at": "2026-01-02T13:00:00Z",
-  "merged_by": {"login": "octo-steward", "type": "User"},
+  "merged_by": {"login": "octo-responsible-scientist", "type": "User"},
   "merge_commit_sha": "MERGE_SHA"
 }

@@ -2,7 +2,7 @@
 # the repository where the studies live, and make `factory-check` a required status check on the protected branch. This
 # workflow has never run on GitHub; the validator it runs is tested by `tools/check_factory.py --selftest`.
 #
-# On every pull request that touches factory/ (or tools/), it validates the definition the pull request would merge
+# On every pull request that touches factory/ (or tools/), it validates the factory the pull request would merge
 # and posts, on the pull request and in the job summary, what merging would do to it, in plain words
 # (`check_factory.py --summary` of the protected branch's definition against the pull request's). It fails on
 # `invalid` and on `not validated`, which is never a pass. The validator is the pull request's own tools/check_factory.py,
@@ -43,7 +43,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
-      - name: Validate the definition, and say what merging would do to it
+      - name: Validate the factory, and say what merging would do to it
         run: |
           set +e
           {

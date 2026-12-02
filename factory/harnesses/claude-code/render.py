@@ -22,7 +22,7 @@ What a rendered agent file carries:
   the wiki  the two read-only wiki tools, openwiki_search and openwiki_read,
             from the server named `openwiki` in `.mcp.json`, which this
             script also writes: by default this package's own read-only
-            server on every knowledge base the definition declares
+            server on every knowledge base the factory declares
             (`openwiki/` and each referenced base; the OpenWiki tool's
             server can be named there in its place)
   the factory  `.mcp.json` also names the server `factory`
@@ -32,7 +32,7 @@ What a rendered agent file carries:
   disallowedTools  what Claude Code denies the agent, worked out from its file
             (`deny_rules`): a Read or an Edit of every place its
             `must_never_see` names by `path:` (the review agent is so kept out
-            of the analysis agent's account, record/analysis/), an Edit of
+            of the analyst's account, record/analyst/), an Edit of
             every place the tools keep and no agent writes, the person's acts
             and practice commands, and the factory server's tools
   settings  `.claude/settings.json`, for every session in the repository:
@@ -68,16 +68,16 @@ NOTICE = ("<!-- Rendered from factory/agents/{name}/agent.md by factory/harnesse
 WIKI_TOOLS = ("mcp__openwiki__openwiki_search", "mcp__openwiki__openwiki_read")  # the two read-only wiki tools, from whichever server is named openwiki
 MCP = {"mcpServers": {"openwiki": {"command": "uv", "args": ["run", "--no-config", "--script", "tools/wiki_server.py", "--factory", "factory"]},
                       "factory": {"command": "uv", "args": ["run", "--no-config", "--script", "tools/factory_server.py", "--workspace", ".", "--wiki", "openwiki"]}}}
-# What no agent runs: the person's acts and their practice forms (the lock, the signature, the void, a so what typed,
+# What no agent runs: the person's acts and their practice forms (the registration, the sign-off, the retry, a decision typed,
 # an acceptance typed). On GitHub the act is a person's approval; in local mode it is a command in the person's own
 # terminal, outside Claude. Denied in every session in the repository, and in each agent's own file.
-PERSON_ONLY = ("tools/sf.py lock", "tools/sf.py signature", "tools/sf.py void-unread", "tools/sf.py approve", "tools/sf.py sign",
-               "tools/sf.py retry-opening", "tools/explore.py so-what", "tools/knowledge.py accept")
-# What the tools keep and no agent edits by hand: the definition, the tools, the methods at the top, the wiki, the workflows,
-# the rendered files, the acts ledger, the logs, and the folders of receipts, verdicts, requests and hand-overs.
+PERSON_ONLY = ("tools/sf.py record-registration", "tools/sf.py record-sign-off", "tools/sf.py record-retry", "tools/sf.py approve", "tools/sf.py sign-off",
+               "tools/sf.py retry-unblinding", "tools/explore.py decision", "tools/knowledge.py accept")
+# What the tools keep and no agent edits by hand: the factory, the tools, the methods at the top, the wiki, the workflows,
+# the rendered files, the acts ledger, the logs, and the folders of output records, verdicts, requests and hand-overs.
 NO_AGENT_EDITS = ("./factory/**", "./tools/**", "./methods/**", "./openwiki/**", "./.github/**", "./.claude/**", "./acts/**",
-                  "**/*-log.jsonl", "**/receipts/**", "**/verdicts/**", "**/lock-request/**", "**/signature-request/**",
-                  "**/void-request/**", "**/hand-over/**")
+                  "**/*-log.jsonl", "**/output-records/**", "**/verdicts/**", "**/registration-request/**", "**/sign-off-request/**",
+                  "**/retry-request/**", "**/hand-over/**")
 
 
 def bash_denials() -> list:
@@ -128,7 +128,7 @@ def load(path: Path) -> tuple:
 
 
 def servers(root: Path) -> dict:
-    """The MCP servers the definition declares (`mcp_servers` in factory.yaml), by name."""
+    """The MCP servers the factory declares (`mcp_servers` in factory.yaml), by name."""
     try:
         got = yaml.safe_load((root / "factory" / "factory.yaml").read_text(encoding="utf-8")).get("mcp_servers")
     except (OSError, yaml.YAMLError, AttributeError):
@@ -137,7 +137,7 @@ def servers(root: Path) -> dict:
 
 
 def mcp_json(root: Path) -> dict:
-    """`.mcp.json`: every server the definition declares, as Claude Code starts it. A credential is named, never given: Claude
+    """`.mcp.json`: every server the factory declares, as Claude Code starts it. A credential is named, never given: Claude
     Code puts the variable's value from the environment in place of `${NAME}` when it starts the server."""
     out = {}
     for name, sv in servers(root).items():
@@ -242,7 +242,7 @@ def skill_dirs(factory: Path) -> dict:
 
 
 def skill_folders(root: Path) -> list:
-    """Every skill of the definition: the shared ones and each agent's own. Claude Code keeps them in one flat folder, so a
+    """Every skill of the factory: the shared ones and each agent's own. Claude Code keeps them in one flat folder, so a
     skill's name is its folder's name whichever scope it sits in (the validator refuses two of one name)."""
     found = [(name, folder) for name, (_scope, folder) in skill_dirs(root / "factory").items() if (folder / "SKILL.md").is_file()]
     return [folder for _name, folder in sorted(found)]
@@ -332,29 +332,29 @@ def selftest() -> int:
         results.append(("the review role gets no Write outside its pattern and no Agent tool", "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill\n" in agent and "Agent(" not in agent))
         coord = (tmp / ".claude/agents/coordinating.md").read_text()
         results.append(("the coordinating role gets Write for the files of intake its file lists, its one skill (the fit note), and may start the three other roles",
-                        "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analysis, review, curating)\n" in coord))
+                        "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analyst, review, curating)\n" in coord))
         heads = {p.stem: yaml.safe_load(p.read_text().split("\n---\n")[0][4:]) for p in (tmp / ".claude/agents").glob("*.md")}
         denied = {n: [x.strip() for x in str(h.get("disallowedTools") or "").split(", ")] for n, h in heads.items()}
-        results.append(("ASK 8: the review agent is denied a Read and an Edit of the analysis agent's account (record/analysis/), and of every "
+        results.append(("ASK 8: the review agent is denied a Read and an Edit of the analyst's account (record/analyst/), and of every "
                         "other agent's place in record/, and not of its own",
-                        {"Read(./record/analysis/**)", "Read(./record/*analysis*)", "Edit(./record/analysis/**)", "Read(./record/coordinating/**)",
+                        {"Read(./record/analyst/**)", "Read(./record/*analyst*)", "Edit(./record/analyst/**)", "Read(./record/coordinating/**)",
                          "Read(./record/curating/**)"} <= set(denied["review"])
                         and not any("record/review" in x or "*review*" in x for x in denied["review"])))
-        results.append(("ASK 8: no agent may run the person's acts or their practice forms (lock, signature, void, a typed so what or "
+        results.append(("ASK 8: no agent may run the person's acts or their practice forms (registration, sign-off, retry, a typed decision or "
                         "acceptance), with or without uv's --no-config, and the repository's settings deny them to every session",
-                        all({"Bash(uv run tools/sf.py lock:*)", "Bash(uv run --no-config tools/sf.py lock:*)", "Bash(uv run tools/sf.py signature:*)",
-                             "Bash(uv run tools/sf.py void-unread:*)", "Bash(uv run tools/explore.py so-what:*)",
-                             "Bash(uv run tools/sf.py approve:*)", "Bash(uv run tools/sf.py sign:*)", "Bash(uv run tools/sf.py retry-opening:*)",
+                        all({"Bash(uv run tools/sf.py record-registration:*)", "Bash(uv run --no-config tools/sf.py record-registration:*)", "Bash(uv run tools/sf.py record-sign-off:*)",
+                             "Bash(uv run tools/sf.py record-retry:*)", "Bash(uv run tools/explore.py decision:*)",
+                             "Bash(uv run tools/sf.py approve:*)", "Bash(uv run tools/sf.py sign-off:*)", "Bash(uv run tools/sf.py retry-unblinding:*)",
                              "Bash(uv run tools/knowledge.py accept:*)"} <= set(d) for d in denied.values())
-                        and "Bash(uv run tools/sf.py lock:*)" in json.loads((tmp / ".claude/settings.json").read_text())["permissions"]["deny"]))
-        results.append(("ASK 8: no agent edits the definition, the tools, the wiki, the workflows, the rendered files, the ledger, a log, "
-                        "a receipt, a verdict, a request or a hand-over by hand, and none is given the factory server's tools",
+                        and "Bash(uv run tools/sf.py record-registration:*)" in json.loads((tmp / ".claude/settings.json").read_text())["permissions"]["deny"]))
+        results.append(("ASK 8: no agent edits the factory, the tools, the wiki, the workflows, the rendered files, the ledger, a log, "
+                        "an output record, a verdict, a request or a hand-over by hand, and none is given the factory server's tools",
                         all({"Edit(./factory/**)", "Edit(./tools/**)", "Edit(./openwiki/**)", "Edit(./.github/**)", "Edit(./.claude/**)",
-                             "Edit(./acts/**)", "Edit(**/*-log.jsonl)", "Edit(**/receipts/**)", "Edit(**/verdicts/**)", "Edit(**/lock-request/**)",
-                             "Edit(**/signature-request/**)", "Edit(**/void-request/**)", "Edit(**/hand-over/**)", "mcp__factory"} <= set(d)
+                             "Edit(./acts/**)", "Edit(**/*-log.jsonl)", "Edit(**/output-records/**)", "Edit(**/verdicts/**)", "Edit(**/registration-request/**)",
+                             "Edit(**/sign-off-request/**)", "Edit(**/retry-request/**)", "Edit(**/hand-over/**)", "mcp__factory"} <= set(d)
                             for d in denied.values())))
-        results.append(("ASK 8: an agent whose file names no place it must never see is denied no Read, and the analysis agent may read its "
-                        "own account", not [x for x in denied["analysis"] if x.startswith("Read(")]))
+        results.append(("ASK 8: an agent whose file names no place it must never see is denied no Read, and the analyst may read its "
+                        "own account", not [x for x in denied["analyst"] if x.startswith("Read(")]))
         results.append(("ASK 8: the denials follow the file: a place added to an agent's must_never_see is denied to it on the next rendering",
                         "Read(./secret/**)" in deny_rules({"must_never_see": ["path:secret/*"]}, ["x"])
                         and "Read(./secret/**)" not in deny_rules({}, ["x"])))
@@ -383,9 +383,9 @@ def selftest() -> int:
         (tmp / ".claude/agents/review.md").write_text(agent.replace("Write, Edit, Skill\n", "Write, Edit, Skill, WebFetch\n"))
         results.append(("a rendered file edited by hand fails the check", any("not what the source renders to" in q for q in drift(tmp))))
         write(tmp)
-        role = tmp / "factory/agents/analysis/agent.md"
-        role.write_text(role.read_text().replace('  - "tools/explore.py look"\n', ""))
-        results.append(("a role file changed without rendering fails the check", any(".claude/agents/analysis.md is not what" in q for q in drift(tmp))))
+        role = tmp / "factory/agents/analyst/agent.md"
+        role.write_text(role.read_text().replace('  - "tools/explore.py run"\n', ""))
+        results.append(("a role file changed without rendering fails the check", any(".claude/agents/analyst.md is not what" in q for q in drift(tmp))))
         write(tmp)
         (tmp / ".claude/agents/helper.md").write_text("---\nname: helper\ndescription: defined only here\n---\n")
         results.append(("a role defined only in the platform's files fails the check", any("helper.md has no source" in q for q in drift(tmp))))
@@ -400,13 +400,13 @@ def selftest() -> int:
         fy.write_text(fy.read_text().replace("mcp_servers:\n", "mcp_servers:\n  tide-api:\n    description: an outside server\n"
                                               "    command: [npx, -y, tide-mcp@1.2.3]\n    package: {name: tide-mcp, version: 1.2.3, registry: npm}\n"
                                               "    env: [TIDE_API_TOKEN]\n", 1))
-        role = tmp / "factory/agents/analysis/agent.md"
+        role = tmp / "factory/agents/analyst/agent.md"
         role.write_text(role.read_text().replace("mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]", 1))
         got = rendered(tmp)
         mcp = json.loads(got[".mcp.json"])["mcpServers"]
         results.append(("each agent is rendered with its own MCP servers only, and a credential is named in .mcp.json, never given",
-                        "mcp__tide-api" in got[".claude/agents/analysis.md"].decode().split("\n---\n")[0]
-                        and "mcpServers:\n- openwiki\n- tide-api" in got[".claude/agents/analysis.md"].decode()
+                        "mcp__tide-api" in got[".claude/agents/analyst.md"].decode().split("\n---\n")[0]
+                        and "mcpServers:\n- openwiki\n- tide-api" in got[".claude/agents/analyst.md"].decode()
                         and "tide-api" not in got[".claude/agents/review.md"].decode()
                         and mcp["tide-api"]["env"] == {"TIDE_API_TOKEN": "${TIDE_API_TOKEN}"} and mcp["tide-api"]["args"] == ["-y", "tide-mcp@1.2.3"]))
     finally:

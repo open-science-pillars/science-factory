@@ -1,16 +1,16 @@
 # A runner: where a job computes. The name of this runner is the name of this file. Only `local` is built: the study
 # tool and the exploring tool run every command on the machine they are called on. A runner elsewhere (a cluster
 # scheduler, a batch service, a platform beside the data) is not built; the job contract written for one, and its test,
-# were removed in definition 0.42.0, and git history holds them (`compute/` at definition 0.41.0).
+# were removed in factory version 0.42.0, and git history holds them (`compute/` at factory version 0.41.0).
 description: 'This machine: the tools run each command where they are called.'
 platform:
   os: the machine the tool is called on
   arch: the same
 status: built
-basis: 'tools/sf.py and tools/explore.py run each step here, fenced (tools/fence.py), with its receipt. The interpreter and libraries are those of the method builder''s machine, and the job runs as the same user: what keeps the withheld values from whoever built the method is procedure and evidence.'
+basis: 'tools/sf.py and tools/explore.py run each step here, sandboxed (tools/sandbox.py), with its output record. The interpreter and libraries are those of the method builder''s machine, and the job runs as the same user: what keeps the withheld values from whoever built the method is procedure and evidence.'
 for:
-- known-answer tests on cheap cases
+- simulation study on cheap cases
 - working data
-- rehearsals
-- the openings, by hand from a fresh clone of the merged lock
-- the system trial's tests (its opening runs by hand in the workspace)
+- dry runs
+- the unblindings, by hand from a fresh clone of the merged registration
+- the system trial's tests (its unblinding runs by hand in the workspace)

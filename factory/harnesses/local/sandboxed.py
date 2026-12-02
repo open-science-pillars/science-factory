@@ -8,10 +8,10 @@
   sandboxed.py [--repo DIR] -- COMMAND [ARGS...]    for example: sandboxed.py -- claude
   sandboxed.py --selftest
 
-It becomes COMMAND with the ledger's guard on (tools/fence.py, `ledger_command`: read and run anything, write anything but the
+It becomes COMMAND with the ledger's guard on (tools/sandbox.py, `ledger_command`: read and run anything, write anything but the
 ledger's folder, acts/ at the repository's top), so the session and everything it starts can read the ledger and never write
 it. The guard is the kernel's: Landlock on Linux, Seatbelt on macOS (sandbox-exec with a profile that denies writing the
-ledger's folder). The act commands (`sf.py approve`, `sign`, `retry-opening` and the long forms) refuse unless they can write the ledger, so none of
+ledger's folder). The act commands (`sf.py register`, `sign-off`, `retry-unblinding` and the long forms) refuse unless they can write the ledger, so none of
 them can run inside this session. Where the machine has no kernel backend it says so on standard error and starts the command
 all the same: then the rendered Claude Code settings are the only guard, and every local standing says so. Before the guard
 goes on it makes the folders the agents write in (harness.yaml, `folders_made_at_start`): nothing new can be made at the
@@ -60,22 +60,22 @@ def main(argv: list) -> int:
     if argv[:1] != ["--"] or len(argv) < 2:
         print("usage: sandboxed.py [--repo DIR] -- COMMAND [ARGS...]", file=sys.stderr)
         return 2
-    fence = neighbour("fence")
+    sandbox = neighbour("sandbox")
     made = [f for f in WORKING_FOLDERS if not (Path(repo) / f).exists()]
     for f in made:
         (Path(repo) / f).mkdir()
     print("sandboxed: nothing new can be made at the repository's top inside the session; the agents write in "
           + ", ".join(f"{f}/" for f in WORKING_FOLDERS) + " (the intake files, the request and the fit note, go in intake/)"
           + (f"; made now: {', '.join(made)}" if made else ""), file=sys.stderr)
-    command, why = fence.ledger_command(ledger_dir(repo), argv[1:])
-    print("sandboxed: " + (f"NOT ENFORCED BY THE KERNEL: {why}" if why else fence.ledger_guard()["words"]) + f"; the ledger: {ledger_dir(repo)}",
+    command, why = sandbox.ledger_command(ledger_dir(repo), argv[1:])
+    print("sandboxed: " + (f"NOT ENFORCED BY THE KERNEL: {why}" if why else sandbox.ledger_guard()["words"]) + f"; the ledger: {ledger_dir(repo)}",
           file=sys.stderr)
     sys.stderr.flush()
     os.execvp(command[0], command)
 
 
 def selftest() -> int:
-    fence = neighbour("fence")
+    sandbox = neighbour("sandbox")
     results = []
     with tempfile.TemporaryDirectory() as t:
         repo = Path(t).resolve()
@@ -87,7 +87,7 @@ def selftest() -> int:
                  "    except PermissionError:\n        print(what, 'denied')\n    print(open(sys.argv[1]).read() == '', 'read')\n")
         done = subprocess.run([sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "--repo", str(repo), "--", sys.executable, "-I", "-c", probe,
                                str(ledger), str(repo / "studies" / "log.jsonl")], capture_output=True, text=True)
-        guard = fence.ledger_guard()
+        guard = sandbox.ledger_guard()
         if guard["kernel"]:
             results.append((f"inside the sandbox ({guard['backend']}) the session can read the ledger and cannot write it, and can write a study",
                             "ledger denied" in done.stdout and "study written" in done.stdout and "True read" in done.stdout
@@ -99,7 +99,7 @@ def selftest() -> int:
             pass
         results.append(("outside the sandbox the same ledger can be written", True))
         results.append(("the launcher refuses to start without a command", main(["--repo", str(repo)]) == 2))
-    with tempfile.TemporaryDirectory() as t:  # definition 0.47.0: the folders the agents write in are made before the guard goes on
+    with tempfile.TemporaryDirectory() as t:  # factory version 0.47.0: the folders the agents write in are made before the guard goes on
         repo = Path(t).resolve()
         (repo / "acts").mkdir()
         probe = ("import sys, os\nfor p in sys.argv[1:]:\n    try:\n        os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').close(); print(p.rsplit('/', 2)[-2], 'made')\n"

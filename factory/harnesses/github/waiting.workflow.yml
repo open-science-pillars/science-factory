@@ -5,7 +5,7 @@
 # On a schedule and on every push to the protected branch it runs `tools/waiting.py` on the repository, writes the list
 # in plain words to the job summary, and keeps one label, `waiting-on-a-person` (.github/labels.yml), in step on each
 # study's and exploration's tracking issue: on when something there waits on a person, off when nothing does. Which
-# issue tracks which study or exploration is said by `tracking-issues.yaml` at the top of the repository
+# issue tracks which study or exploratory study is said by `tracking-issues.yaml` at the top of the repository
 # (`studies/STUDY-1: 12`); a study with no line there has no label to keep. The job's token reads contents and pull
 # requests, so the standings of the acts are asked of GitHub now; it writes issues, for the label, and nothing else.
 #
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write           # only to push waiting.json to the branch factory-status, for a hub
-      pull-requests: read       # the standings of the locks and signatures, asked of GitHub
+      pull-requests: read       # the standings of the registrations and sign-offs, asked of GitHub
       issues: write             # the label on the tracking issues, and reading their assignees
     steps:
       - uses: actions/checkout@v5

@@ -1,30 +1,30 @@
-# Code owners for the acts by people: the lock, the signature and the void. When the
+# Code owners for the acts by people: the registration, the sign-off and the retry. When the
 # repository's GitHub App opens a request, GitHub asks the code owners of its folder to review it: that request for review is
 # how a person learns that something waits on them (with the waiting list, waiting.py, and the factory server's briefing). A template: copy these lines into .github/CODEOWNERS of the repository
 # where the studies live, and put the platform logins or teams of the people who may make each act in place of
 # the names in capitals. With "Require review from Code Owners" switched on for the protected branch, a pull
 # request that touches one of these paths cannot be merged without an approval from one of the people named.
 #
-# The second reader. GitHub never counts the pull request's author, so whoever opens a lock or signature request
-# cannot approve it: somebody else must, and a repository that names one person can lock nothing for real unless the
+# The second reader. GitHub never counts the pull request's author, so whoever opens a registration or sign-off request
+# cannot approve it: somebody else must, and a repository that names one person can register nothing for real unless the
 # repository's GitHub App opens the request (agent-requests.workflow.yml), when the App's bot is the author. Name at
 # least two accounts on each act's line. In a group with a hub (docs/A-GROUP.md), name the people of this repository
-# and the group's stewards; GitHub asks every code owner to review when the request opens, and the group's rule says
-# who answers: for a lock, one person who did not write the request and did not do the exploration; for a signature,
-# a steward who is not the scientist who asked. `tools/hub.py check` warns of a member that names only one person, or
+# and the group's responsible scientists; GitHub asks every code owner to review when the request opens, and the group's rule says
+# who answers: for a registration, one person who did not write the request and did not do the exploratory study; for a sign-off,
+# a responsible scientist who is not the scientist who asked. `tools/hub.py check` warns of a member that names only one person, or
 # a line here with fewer than two accounts.
 #
-# A lock: the scientist who asked, the steward of the knowledge the study belongs to, and the group's second reader.
-studies/*/lock-request/          @THE-STEWARD @THE-SCIENTIST @THE-SECOND-READER
-# A void of an opening whose fetch failed: the same people as the lock.
-studies/*/void-request/          @THE-STEWARD @THE-SCIENTIST @THE-SECOND-READER
-# A signature: the steward, and the group's other stewards, never only the scientist who asked.
-studies/*/signature-request/     @THE-STEWARD @THE-OTHER-STEWARD
-# Drafted knowledge waiting in the queue, and the wiki: the stewards, who review the pull request that brings pages in.
-knowledge-queue/                 @THE-STEWARD @THE-OTHER-STEWARD
-/openwiki/                       @THE-STEWARD @THE-OTHER-STEWARD
+# A registration: the scientist who asked, the responsible scientist of the knowledge the study belongs to, and the group's second reader.
+studies/*/registration-request/          @THE-RESPONSIBLE-SCIENTIST @THE-SCIENTIST @THE-SECOND-READER
+# A retry of an unblinding whose fetch failed: the same people as the registration.
+studies/*/retry-request/          @THE-RESPONSIBLE-SCIENTIST @THE-SCIENTIST @THE-SECOND-READER
+# A sign-off: the responsible scientist, and the group's other responsible scientists, never only the scientist who asked.
+studies/*/sign-off-request/     @THE-RESPONSIBLE-SCIENTIST @THE-OTHER-RESPONSIBLE-SCIENTIST
+# Drafted knowledge waiting in the queue, and the wiki: the responsible scientists, who review the pull request that brings pages in.
+knowledge-queue/                 @THE-RESPONSIBLE-SCIENTIST @THE-OTHER-RESPONSIBLE-SCIENTIST
+/openwiki/                       @THE-RESPONSIBLE-SCIENTIST @THE-OTHER-RESPONSIBLE-SCIENTIST
 # What the acts rest on. A change to any of these is reviewed by the same people, in a pull request of its own:
 # the required check refuses a pull request that carries a request and also changes one of them.
-/tools/                          @THE-STEWARD
-/factory/                        @THE-STEWARD
-/.github/                        @THE-STEWARD
+/tools/                          @THE-RESPONSIBLE-SCIENTIST
+/factory/                        @THE-RESPONSIBLE-SCIENTIST
+/.github/                        @THE-RESPONSIBLE-SCIENTIST

@@ -11,7 +11,7 @@
 # hub reads those files, never a member's logs. A member that cannot be read is listed on the page with why.
 #
 # Who can see the page. On a public repository the page is public. It names every public member's studies and
-# explorations, their stages, the time each spent waiting on a person, the models used, and, once fresh data has been
+# exploratory studies, their stages, the time each spent waiting on a person, the models used, and, once held-out data has been
 # opened, the outcome (supported, refuted, inconclusive). If an outcome must not be public before its people choose to
 # say it, keep this workflow off, keep the hub private, or use Pages with access control where your plan offers it.
 # With `page: public` in hub.yaml a private member is read and listed and nothing it holds is shown; with `page: private`

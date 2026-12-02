@@ -8,13 +8,13 @@
 # allowed; everything else is.
 #
 # Words used below.
-#   fresh data       data nobody working on the question has looked at; the tools call it held-out data,
-#                    and nobody opens it before the lock
+#   held-out data       data nobody working on the question has looked at; the tools call it held-out data,
+#                    and nobody opens it before the registration
 #   working data     anything you or your group have already looked at
-#   run receipt      the record a run writes, with its code and inputs by checksum and every number it
+#   output record      the record a run writes, with its code and inputs by checksum and every number it
 #                    produced: one JSON file. Each test below names where its command writes one.
 #   the difference that matters   the smallest difference that would change what you do
-#   criterion        a pass or fail threshold on a rate the known-answer tests measure
+#   criterion        a pass or fail threshold on a rate the simulation study measure
 #
 # Placeholders, filled in by the tool wherever a command or the code list uses them.
 #   {python}   the Python the study tool itself runs under: the standard library and the tools' own packages
@@ -22,7 +22,7 @@
 #              `uv run` and names them in its `# /// script` block; the plan check refuses a `{python}` script
 #              that imports a package this Python lacks. The examples below use `uv run` for the method's scripts.
 #   {study}    this study directory
-#   {seed}     the study's seed: a number the tool draws once, at the first run of the known-answer tests,
+#   {seed}     the study's seed: a number the tool draws once, at the first run of the simulation study,
 #              records, and gives to every run, so a re-run on the same code and plan gives the same rates
 #   {name}     a folder you name under `roots`
 # A relative path in a command or in `code` is read from the study directory, wherever the tool is called
@@ -30,54 +30,54 @@
 #
 # A command is a list of words: a launcher the tool knows, then a script file, then the script's own
 # arguments. The launchers are `{python}` followed directly by the script, and `uv run` followed by the
-# script (a file whose name ends in .py, or any file after `--script`). The script must exist; the lock binds
+# script (a file whose name ends in .py, or any file after `--script`). The script must exist; the registration binds
 # it and prints, for each command, which script that is. Any other program is refused by the plan check (a
 # shell, `env`, `make`, `{python} -c`, `uv run python`), because a script named inside another program's
-# text is one the lock would never see. A step that is not yet a script goes into one, and the plan names it.
+# text is one the registration would never see. A step that is not yet a script goes into one, and the plan names it.
 #
-# A command runs the way a look does (tools/fence.py): in a scratch copy of this study that holds no study log,
-# under the kernel fence where the machine has one, and with nothing left running afterwards. It can read its
-# copy, the files the lock binds, one by one (a bound script's folder it may list, not read), and the system's
+# A command runs the way an analysis does (tools/sandbox.py): in a scratch copy of this study that holds no study log,
+# under the kernel sandbox where the machine has one, and with nothing left running afterwards. It can read its
+# copy, the files the registration binds, one by one (a bound script's folder it may list, not read), and the system's
 # folders, and write its copy; it is never given the tools, nor a bound file holding a date of the held-out
 # window (the test is refused). What it wrote is brought back into the study. It is given an environment the tool builds and nothing of yours: a PATH, a home
 # and a temporary folder inside its scratch folder, your language and time zone. No UV_ variable, certificate
 # setting or home folder of yours arrives. A token your fetch needs is named under `passes_environment` on that
-# test or rehearsal (the name, never the value); the lock prints the names and each run records them.
+# test or dry run (the name, never the value); the registration prints the names and each run records them.
 #
 # `uv run SCRIPT` means the script's own inline dependencies (its `# /// script` block), installed from wheels
 # into a throwaway environment before the script starts; a project file above the study is not used.
 #
 # When a command runs through `uv run`, the settings uv reads from this study directory and the folders
-# above it (pyproject.toml, uv.toml, uv.lock, .python-version) are locked with the code, and a .venv
-# folder that appears or changes there after the lock blocks the opening.
+# above it (pyproject.toml, uv.toml, uv.lock, .python-version) are registered with the code, and a .venv
+# folder that appears or changes there after the registration blocks the unblinding.
 
 study: STUDY-0002                 # required: this study's id
 study_kind: confirmatory          # optional: confirmatory (the default); estimate, for an estimate registered in
                                   #   advance with no verdict (it has `estimates` in place of `rules`, see below);
-                                  #   or system_trial for a blind test case made at its own opening
+                                  #   or system_trial for a blind test case made at its own unblinding
                                   #   (see examples/stand-alone/system-trial)
 question: "Is monthly mean sea level at the harbor tide gauge rising faster than 2 mm per year?"   # required; ends in a question mark
 quantity_estimated: >             # required: what is estimated and how its interval is made
   The linear rate of monthly mean sea level over the window, in mm per year, with a 95 percent interval
   under a lag-1 model of the residuals.
 
-headline:                         # required (for a plan not yet locked): the estimate and its interval in the plan's units, which
-  estimate: rate.estimate         #   lead the lock request, the finding and the signature request. `estimate`, `interval.low` and
-  interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # `interval.high` are receipt fields every receipt carries;
+headline:                         # required (for a plan not yet registered): the estimate and its interval in the plan's units, which
+  estimate: rate.estimate         #   preliminary result the registration request, the finding and the sign-off request. `estimate`, `interval.low` and
+  interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # `interval.high` are output record fields every output record carries;
   units: mm per year              #   `units` is the plan's units in words. A plan of kind `estimate` may give only `units` (its
                                   #   primary estimate gives the rest). The finding's first sentence carries the estimate and its
                                   #   interval in these units, then the verdict; the tool refuses one that does not.
 
 model_may_already_know: "The gauge's record is public, so the model may know roughly how fast it rose before 2005."
-                                  # required (for a plan not yet locked): one plain sentence, written by the agent, on what the
-                                  #   model may already know about this data and this question from its training; the lock request
-                                  #   shows it first. Fresh data that does not exist yet is the one kind no model can know.
+                                  # required (for a plan not yet registered): one plain sentence, written by the agent, on what the
+                                  #   model may already know about this data and this question from its training; the registration request
+                                  #   shows it first. Held-out data that does not exist yet is the one kind no model can know.
 
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 
-code:                             # required: the files that make up the method. They are locked by checksum
-  - "{study}/trend.py"            #   at the lock, together with every existing file any command below
+code:                             # required: the files that make up the method. They are registered by checksum
+  - "{study}/trend.py"            #   at the registration, together with every existing file any command below
   - "{study}/trend_cases.py"      #   names (scripts, fixtures, parameter files) and everything Python could
                                   #   import from the folder of each of them.
 
@@ -89,72 +89,72 @@ data:
     # study's id in its place. Text or a mapping of names to text.
     pair: {gauge: "HARBOR-TIDE-GAUGE", series: "altimetry at the gauge, never loaded"}
     window: {start: "2005-01-01", end: "2024-12-31"}   # required: exactly `start` and `end`, dates as YYYY-MM-DD
-    withheld_values: [monthly altimetric sea level]    # required: what nobody reads before the opening
+    withheld_values: [monthly altimetric sea level]    # required: what nobody reads before the unblinding
     path: data/altimetry.json     # required: where, inside the study, the access gate puts the held-out data.
                                   #   This path, or its folder, must appear in the held-out test's `fetch` command.
-    observation_metadata: [month, number of passes, quality flag]   # for people: what may be read before the lock
+    observation_metadata: [month, number of passes, quality flag]   # for people: what may be read before the registration
     why_this_window: "The series begins in 2005; none of it has been loaded by this group."   # for people
     metadata_note: "Months and pass counts say nothing about the rate."                       # for people
-    # fresh_data: ../../explorations/EXPLORATION-1/hand-over/fresh-data.yaml
-    #   Optional, and expected: the proposal of the fresh data that `tools/fresh_data.py propose` wrote from
-    #   metadata only, as a path from this study directory (a study that came from an exploration names the copy in
-    #   its hand-over). The lock refuses one that is not on the record beside the studies, or whose random draw its
-    #   seed does not give, and shows it to the people locking in words. Left out, the lock request says plainly
-    #   that nothing records who chose the fresh data or why.
+    # held_out_data: ../../explorations/EXPLORATION-1/hand-over/held-out-data.yaml
+    #   Optional, and expected: the proposal of the held-out data that `tools/held_out.py propose` wrote from
+    #   metadata only, as a path from this study directory (a study that came from an exploratory study names the copy in
+    #   its hand-over). The registration refuses one that is not on the record beside the studies, or whose random draw its
+    #   seed does not give, and shows it to the people registering in words. Left out, the registration request says plainly
+    #   that nothing records who chose the held-out data or why.
 
 tests:
-  # The two tests that run before the lock, as often as you like. Each needs `command` and `receipt`.
-  known-answers:                  # synthetic data with the truth put in; its receipt carries the criteria (see rules)
+  # The two tests that run before the registration, as often as you like. Each needs `command` and `output-record`.
+  simulation-study:                  # synthetic data with the truth put in; its output record carries the criteria (see rules)
     command: ["uv", "run", "{study}/trend_cases.py", "--plan", "{study}/analysis-plan.yaml",
-              "--seed", "{seed}", "--out", "{study}/receipts/known-answers.json"]
-    receipt: receipts/known-answers.json   # records the seed it was given as `seed`. Its Python files draw randomness only
+              "--seed", "{seed}", "--out", "{study}/output-records/simulation-study.json"]
+    output-record: output-records/simulation-study.json   # records the seed it was given as `seed`. Its Python files draw randomness only
                                   #   from a generator made from that seed; the plan check refuses a draw from the operating
                                   #   system's entropy, a generator with no seed, or an unseeded shared generator, unless the
-                                  #   line says `# unseeded on purpose: <why>` (it changes no rate), which the lock lists
+                                  #   line says `# unseeded on purpose: <why>` (it changes no rate), which the registration lists
   working-data:                   # the same method on data already seen
     command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/working/gauge_1990_2004.json",
-              "--out", "{study}/receipts/working-data.json"]
-    receipt: receipts/working-data.json   # this receipt must carry every field a rule reads, as a number
-    # writes: [working/generated.json]   optional, on any test and any rehearsal: other files inside the study
-    # figures:                           optional, on any test and any rehearsal: pictures the step draws, which the lock
-    #   - {file: figures/coverage.svg, shows: "how often each rule was right, case by case"}   (or the signature, for
+              "--out", "{study}/output-records/working-data.json"]
+    output-record: output-records/working-data.json   # this output record must carry every field a rule reads, as a number
+    # writes: [working/generated.json]   optional, on any test and any dry run: other files inside the study
+    # figures:                           optional, on any test and any dry run: pictures the step draws, which the registration
+    #   - {file: figures/coverage.svg, shows: "how often each rule was right, case by case"}   (or the sign-off, for
     #                                    the held-out test) shows with the caption and binds; a declared figure not drawn fails the step
     #   that this step's own command writes. The tool removes them before each run and keeps them out of the
-    #   locked code. A file you supply (a fixture, parameters) is not listed here: it is locked with the code.
-  # The test on held-out data. It is run only by `sf.py open-held-out`, once, after the lock.
+    #   registered code. A file you supply (a fixture, parameters) is not listed here: it is registered with the code.
+  # The test on held-out data. It is run only by `sf.py unblind`, once, after the registration.
   held-out:
     fetch: ["{python}", "{study}/fetch_series.py", "--start", "2005-01-01", "--end", "2024-12-31",
             "--out", "{study}/data/altimetry.json"]     # required: only the access gate runs this
     command: ["uv", "run", "{study}/trend.py", "--inputs", "{study}/data/altimetry.json",
-              "--out", "{study}/receipts/held-out.json"]
-    receipt: receipts/held-out.json   # this receipt must hold data.sha256, the checksum of the fetched file, every
+              "--out", "{study}/output-records/held-out.json"]
+    output-record: output-records/held-out.json   # this output record must hold data.sha256, the checksum of the fetched file, every
                                       #   field a rule reads, and `refused: "why"` when the method declines to estimate
-    # passes_environment: [EARTHDATA_TOKEN]   optional, on any test and any rehearsal: environment variables
+    # passes_environment: [EARTHDATA_TOKEN]   optional, on any test and any dry run: environment variables
     #   this step's commands are given beside the short list. Names only. The step is refused, before
-    #   anything runs and without using the opening, when a name listed here is not set.
+    #   anything runs and without using the unblinding, when a name listed here is not set.
     # data: data/other.json       optional: where this test's fetch puts its data, if not data.held_out.path
     # pair: ... and window: ...   optional: this test's own subject and window, if not those of data.held_out
   # independent-site:             optional: a second test on held-out data, written like `held-out`, with its own
-  #   fetch, command and receipt, and its own `data`, `pair` and `window`
+  #   fetch, command and output record, and its own `data`, `pair` and `window`
 
-rehearsals:                       # optional: things the opening depends on, run once on working data
-  - id: opening-path              #   required for each: `id` and `steps` (a list of commands)
-    why: "the fetch and the analysis have run end to end before the one opening is spent"   # for people
+dry-runs:                       # optional: things the unblinding depends on, run once on working data
+  - id: unblinding-path              #   required for each: `id` and `steps` (a list of commands)
+    why: "the fetch and the analysis have run end to end before the one unblinding is already analysed"   # for people
     steps:
       - ["{python}", "{study}/fetch_series.py", "--start", "1990-01-01", "--end", "2004-12-31",
-         "--out", "{study}/rehearsal/gauge_again.json"]
-      - ["uv", "run", "{study}/trend.py", "--inputs", "{study}/rehearsal/gauge_again.json",
-         "--out", "{study}/receipts/rehearsal-opening-path.json"]
-    receipt: receipts/rehearsal-opening-path.json   # optional; when given it must carry every field a rule reads
-    writes: [rehearsal/gauge_again.json]            # what the rehearsal's own steps write, besides the receipt
-    # needs: ["{lab}/findings/rehearsal-finding.md"]   optional: files that must exist for this rehearsal to
-    #   pass. The tool looks for them before any step runs (it runs no `test -f`), and the lock binds them.
+         "--out", "{study}/dry-run/gauge_again.json"]
+      - ["uv", "run", "{study}/trend.py", "--inputs", "{study}/dry-run/gauge_again.json",
+         "--out", "{study}/output-records/dry-run-unblinding-path.json"]
+    output-record: output-records/dry-run-unblinding-path.json   # optional; when given it must carry every field a rule reads
+    writes: [dry-run/gauge_again.json]            # what the dry run's own steps write, besides the output record
+    # needs: ["{lab}/findings/dry-run-finding.md"]   optional: files that must exist for this dry run to
+    #   pass. The tool looks for them before any step runs (it runs no `test -f`), and the registration binds them.
 
 rules:                            # required: one or more decision rules, each with its own `id`
   - id: rate-above-allowance
     role: primary                 # primary (at least one rule) or secondary
     statement: "The rate is above 2 mm per year."   # for people
-    # A condition is {field, op, value}: `field` is a dotted path into the receipt, `op` is one of
+    # A condition is {field, op, value}: `field` is a dotted path into the output record, `op` is one of
     # >= <= > < ==, `value` is a number.
     supported_if:                 # required: every condition must hold
       - {field: rate.ci_low, op: ">=", value: 2.0}
@@ -165,8 +165,8 @@ rules:                            # required: one or more decision rules, each w
     # For an equivalence ("within five percent of one") the same keys read:
     #   supported_if: [{field: gain.ci_low, op: ">=", value: 0.95}, {field: gain.ci_high, op: "<=", value: 1.05}]
     #   refuted_if:   [[{field: gain.ci_high, op: "<", value: 0.95}], [{field: gain.ci_low, op: ">", value: 1.05}]]
-    power_evidence:               # required: what the known-answer tests must have shown before the lock
-      path: rules.rate-above-allowance   # where in the known-answers receipt this rule's block sits. The block
+    power_evidence:               # required: what the simulation study must have shown before the registration
+      path: rules.rate-above-allowance   # where in the simulation-study output record this rule's block sits. The block
                                   #   must hold `tested_rule: {supported_if: ..., refuted_if: ...}`, copied from
                                   #   the plan it ran on, and each field named below as a rate between 0 and 1.
       require:                    # the criteria, each a condition on that block. The tool requires these four
@@ -176,30 +176,30 @@ rules:                            # required: one or more decision rules, each w
         - {field: false_refute_at_edge_max, op: "<=", value: 0.05}     # how often it refutes right at that difference
         - {field: power_to_refute_when_false, op: ">=", value: 0.80}   # how often it refutes when the idea is false
         - {field: coverage_when_true, op: ">=", value: 0.90}           # how often the interval covers the value put in
-        # more criteria of your own may follow, on any field the known-answers receipt reports
+        # more criteria of your own may follow, on any field the simulation-study output record reports
       # waived:                   optional: a required criterion this rule cannot be held to, with the reason.
       #   - {criterion: coverage_when_true, reason: "the rule is on a count with no interval to cover"}
-      #   The lock prints every waiver for the people locking. `power_to_refute_when_false` cannot be
+      #   The registration prints every waiver for the people registering. `power_to_refute_when_false` cannot be
       #   waived: a rule has a refutation, and that criterion is what shows the rule can refute.
 
 # An estimate registered in advance (study_kind: estimate) has no `rules`. It says what will be estimated on the
-# held-out data and how it will be reported, and the opening reports that, with no supported or refuted verdict:
+# held-out data and how it will be reported, and the unblinding reports that, with no supported or refuted verdict:
 # estimates:
 #   - id: rate
 #     role: primary
 #     statement: "The rate of sea level at the gauge, with its 95 percent interval."   # for people
-#     estimate: rate.estimate                       # the receipt field that holds the estimate
+#     estimate: rate.estimate                       # the output record field that holds the estimate
 #     interval: {low: rate.ci_low, high: rate.ci_high, level: 0.95}   # the two ends, and the interval's level
 #     units: "mm per year"                          # for people
-#     coverage_evidence:                            # what the known-answer tests must have shown before the lock
+#     coverage_evidence:                            # what the simulation study must have shown before the registration
 #       path: estimates.rate                        #   the block must echo `tested_estimate: {estimate: ..., interval: ...}`
 #       require:
 #         - {field: coverage_when_true, op: ">=", value: 0.90}   # required, and never waived
 # Its finding says, word for word, "This is an estimate registered in advance: ...", reports the estimate and its
-# interval (the tool adds them from the receipt), and uses no verdict word (supported, refuted, inconclusive).
+# interval (the tool adds them from the output record), and uses no verdict word (supported, refuted, inconclusive).
 
-openings_allowed: 1               # required: 1, or a mapping such as {held-out: 1, independent-site: 1}.
-                                  #   More than one opening of the same data is refused.
+unblindings_allowed: 1               # required: 1, or a mapping such as {held-out: 1, independent-site: 1}.
+                                  #   More than one unblinding of the same data is refused.
 
 planned_handling:                 # for people: what is done to the data, written down beforehand
   quality: "Months with fewer than three passes are excluded before the fit; the count is reported."

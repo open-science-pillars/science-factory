@@ -3,8 +3,8 @@
 # never run on GitHub; `tools/factory_update.py selftest` tests what it runs, in throwaway git repositories.
 #
 # On a schedule it clones the science factory, asks `factory_update.py status` whether the source has moved past the
-# pinned commit with a change to the definition or the tools, and if so writes the update on a branch
-# (`factory_update.py update`: this repository's own edits kept, a field changed on both sides refused, a locked study
+# pinned commit with a change to the factory or the tools, and if so writes the update on a branch
+# (`factory_update.py update`: this repository's own edits kept, a field changed on both sides refused, a registered study
 # that is not closed refused, the pin moved, a record added to the change log) and opens a pull request whose
 # description is the summary of the change and the change-log records between the two versions. A refused update opens
 # nothing: the job fails and its summary says why. Nobody's act is made here: the pull request is reviewed and merged by

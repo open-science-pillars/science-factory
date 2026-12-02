@@ -1,10 +1,10 @@
-# The acts by people, as a GitHub workflow: the lock, the signature and the void, each a pull request an agent opened and a
+# The acts by people, as a GitHub workflow: the registration, the sign-off and the retry, each a pull request an agent opened and a
 # person approves.
 # A template: copy it to .github/workflows/acts.yml in the repository where the studies live, with tools/ and factory/ of the science factory in that repository. README.md beside this
 # file is the checklist that goes with it. It has run on GitHub in one study repository (docs/reviews/README.md, G); the
 # two scripts it calls are tested as ordinary programs (their own --selftest).
 #
-# request: on a pull request that touches a study's lock-request/, signature-request/ or void-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
+# request: on a pull request that touches a study's registration-request/, sign-off-request/ or retry-request/, checks that the manifest matches the files, that the pull request targets the protected branch,
 #   that enough people other than its author have approved, and that nothing an approval covered changed afterwards;
 #   shows the evidence summary on the pull request; and posts the result as the check run `request-check`, which is the
 #   required status check on the protected branch. Before anyone has approved, and with nothing else wrong, its conclusion
@@ -12,16 +12,16 @@
 #   neutral as passing, so the merge stays blocked until the approval, when the check runs again and passes, and auto-merge
 #   (agent-requests.workflow.yml) merges. On the pull request that sets the factory up, whose base has no factory yet, it
 #   passes with a note, and fails if that pull request also carries a request.
-# record: after the merge, writes the lock, the signature or the void into the study log, citing the merge commit; then
+# record: after the merge, writes the registration, the sign-off or the retry into the study log, citing the merge commit; then
 #   asks the platform itself who approved (`sf.py verify-acts`) and records its answer; then commits the log under the repository's name. Until the platform has
-#   answered, the act stands as `merge found, people not verified`.
+#   answered, the act stands as `approved on GitHub, not checked`.
 #   The second reader: GitHub does not count the pull request's author, so the approval comes from somebody else, one
 #   of the code owners CODEOWNERS names for the request's folder, whom GitHub asks to review when the pull request opens.
 #   In a group with a hub, the group's rule says who answers (CODEOWNERS.template beside this file, docs/FIRST-STUDY.md):
-#   for a lock, a person who did not write the request and did not do the exploration; for a signature, a steward who is
+#   for a registration, a person who did not write the request and did not do the exploratory study; for a sign-off, a responsible scientist who is
 #   not the scientist who asked. With the App as the author (agent-requests.workflow.yml) one scientist alone can approve;
-#   without it, a repository that names one person can lock nothing for real.
-# A so what or a knowledge acceptance is told to the agent: no pull request, and nothing here.
+#   without it, a repository that names one person can register nothing for real.
+# A decision or a knowledge acceptance is told to the agent: no pull request, and nothing here.
 name: acts by people
 
 on:
@@ -51,7 +51,7 @@ jobs:
       pull-requests: write
       checks: write            # the check run request-check, posted with the result in words
     steps:
-      # The scripts, the tools and the definition come from the protected branch, never from the pull request, so a
+      # The scripts, the tools and the factory come from the protected branch, never from the pull request, so a
       # pull request cannot bring its own check with it. The study comes from the pull request.
       - uses: actions/checkout@v5
         with:
@@ -80,7 +80,7 @@ jobs:
           if [ ! -f base/factory/harnesses/github/verify_request.py ]; then
             # The pull request that sets the factory up: its base has no factory to check with, and the check never takes
             # the pull request's own.
-            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(lock|signature|void)-request/(manifest\.json|EVIDENCE\.md)$' || true)
+            touched=$(git -C head diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -E '(^|/)(registration|sign-off|retry)-request/(manifest\.json|EVIDENCE\.md)$' || true)
             if [ -n "$touched" ]; then
               echo "the protected branch has no factory yet: a request is checked with the factory of the protected branch, so merge the factory first, in a pull request of its own. This one carries: $touched" | tee -a "$GITHUB_STEP_SUMMARY"
               rc=1

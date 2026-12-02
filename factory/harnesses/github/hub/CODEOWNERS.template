@@ -1,10 +1,10 @@
-# Code owners of the hub. A template: `tools/hub.py init` writes it as .github/CODEOWNERS with the stewards hub.yaml names.
+# Code owners of the hub. A template: `tools/hub.py init` writes it as .github/CODEOWNERS with the responsible scientists hub.yaml names.
 # With "Require review from Code Owners" switched on for the hub's protected branch, nothing joins the group's shared
-# records without a steward's approval: a page signed into the knowledge base, a change to who the members are. A page is signed only by its own `verified` line,
-# which a steward adds in a pull request here; `hub.py check` refuses a signed page whose signer is not a steward.
-/hub.yaml           @THE-STEWARDS
-/knowledge/         @THE-STEWARDS
+# records without a responsible scientist's approval: a page signed into the knowledge base, a change to who the members are. A page is signed only by its own `verified` line,
+# which a responsible scientist adds in a pull request here; `hub.py check` refuses a signed page whose signer is not a responsible scientist.
+/hub.yaml           @THE-RESPONSIBLE-SCIENTISTS
+/knowledge/         @THE-RESPONSIBLE-SCIENTISTS
 # What the hub's workflows run. A change to any of these is reviewed by the same people.
-/tools/             @THE-STEWARDS
-/factory/           @THE-STEWARDS
-/.github/           @THE-STEWARDS
+/tools/             @THE-RESPONSIBLE-SCIENTISTS
+/factory/           @THE-RESPONSIBLE-SCIENTISTS
+/.github/           @THE-RESPONSIBLE-SCIENTISTS
