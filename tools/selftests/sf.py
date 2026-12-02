@@ -4632,4 +4632,32 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
               and "a" * 64 not in table and "| method |  | toy |" in table)
 
 
-ROUND_0491 = (_selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
+def _selftest_0491_dry_run_data(tmp: Path, check) -> None:
+    """0.49.1: a dry run that writes a data file inside the study, where git would commit it, fails then and says how to ignore it,
+    instead of the validator finding it at the close."""
+    if not shutil.which("git"):
+        check("0.49.1 dry run: git is here to test the data file a dry run writes (no git on this machine)", False)
+        return
+    repo = tmp / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    reh = copy_of(PLAN)
+    reh["rehearsals"] = [{"id": "opening-path", "why": "the fetch and the command have run once on working data",
+                          "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/rehearsal/again.csv"],
+                                    ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/rehearsal.json", "{study}/rehearsal/again.csv"]],
+                          "receipt": "receipts/rehearsal.json", "writes": ["rehearsal/again.csv"]}]
+    study = _fresh(repo / "studies", "STUDY-45", plan=reh)
+    (study.d / "rehearsal").mkdir(exist_ok=True)
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    said = _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis"))
+    last = study.last("rehearsal.run")
+    check("0.49.1 dry run: one that writes a data file inside the study that git would commit fails when it happens, and says which line "
+          "to put in the study's .gitignore",
+          "did not pass" in said and last is not None and last["data"]["exit"] == 96 and "studies/STUDY-45/rehearsal/again.csv" in last["data"]["problem"]
+          and "`rehearsal/*.csv` in STUDY-45/.gitignore" in last["data"]["problem"])
+    (study.d / ".gitignore").write_text("rehearsal/*.csv\n")
+    check("0.49.1 dry run: with the file ignored by git, the same dry run passes",
+          _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis")) == "" and study.last("rehearsal.run")["data"]["exit"] == 0)
+
+
+ROUND_0491 = (_selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
