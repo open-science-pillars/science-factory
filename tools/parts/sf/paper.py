@@ -63,6 +63,9 @@ def cite_fields(c: dict) -> dict:
         y = re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", cite)
         if y:
             f["year"] = y[0]
+        short = re.fullmatch(r"([A-Z][\w'. -]*?(?: and [A-Z][\w'.-]*)?(?: et al\.?)?),?\s*\(?(1[5-9]\d\d|20\d\d)\)?", cite)
+        if short:  # `Klemes 1986`: an author and a year, and no title (0.50.0: cited as Klemes (1986), not by its whole cite)
+            f["author"] = re.sub(r"\s+et al\.?$", " and others", short.group(1).strip())
     if str(c.get("says") or "").strip():
         f["annote"] = " ".join(str(c["says"]).split())
     return f
@@ -461,7 +464,7 @@ def fact_numbers(facts) -> list:
 MARK_PAREN = re.compile(r"\[(@[\w:-]+(?:\s*;\s*@[\w:-]+)*)\]")
 MARK_TEXT = re.compile(r"(?<![\w\[@;])@([\w:-]+)")
 FIGURE_REF = re.compile(r"\b(?:Figures?|Fig\.|Tables?|Sections?|Supplement)\s+S?\d+(?:\s*(?:,|and|to)\s*S?\d+)*")
-IDENTIFIER = re.compile(r"\b[A-Z]{2,}(?:-[A-Z]+)*-\d+\b|\b(?:agent|human|platform):[\w.-]*|\b[0-9a-f]{12,}\b")
+IDENTIFIER = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)+\b|\b(?:agent|human|platform):[\w.-]*|\b[0-9a-f]{12,}\b")
 FILE_NAME = re.compile(r"`|\b[\w.-]+\.(?:py|jsonl?|ya?ml|csv|md|tex|bib|png|svg|pdf)\b|(?:[\w.-]+/){2,}")
 LABEL = re.compile(r"^\s*[A-Z][\w ,'()/-]{0,48}:\s")
 CITE_LIST = re.compile(r"(?:\[@[\w:;@\s-]+\]|(?<![\w\[])@[\w:-]+)(?:[\s,;]|and)+(?:\[@[\w:;@\s-]+\]|(?<![\w\[])@[\w:-]+)")

@@ -368,7 +368,8 @@ NOTEBOOK = '''# /// script
 record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
 The rerun itself is in registered.py beside it (definition 0.49.1), which logs every run in runs.jsonl and makes its copy of the
-study afresh in rerun/ on each run, so one copy is kept. The header lists the method's own packages, so a variation can use its code.\"\"\"
+study afresh in rerun/ on each run, so one copy is kept. A variation is logged there too, with registered.log_variation(label,
+values), and the paper draft lists it as a sensitivity analysis, not preregistered. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
 
 __generated_with = "0.26.0"
@@ -402,7 +403,7 @@ def _(mo):
 
 @app.cell
 def _(mo, registered, run):
-    receipt = run["receipt"]  # the rerun's output record, to vary from here
+    receipt = run["receipt"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
     mo.md(registered.table(receipt))
     return (receipt,)
 
@@ -481,6 +482,17 @@ def rerun(in_notebook: bool = True) -> dict:
         if not same:
             raise SystemExit(f"STOPPED: {said}")
     return {"same": same, "said": said, "got": got, "copy": copy, "receipt": receipt}
+
+
+def log_variation(label: str, values: dict, note: str = "") -> dict:
+    \"\"\"Log a variation the notebook computed (definition 0.50.0): what it is, in words, and its numbers by name. It is not
+    registered, and the paper draft lists it under its sensitivity analyses as not preregistered. Returns the logged line.\"\"\"
+    flat = {str(k): float(v) for k, v in dict(values).items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    line = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "variation",
+            "label": " ".join(str(label).split()), "values": flat, "note": " ".join(str(note or "").split()), "registered": False}
+    with (HERE / "runs.jsonl").open("a") as log:
+        log.write(json.dumps(line, sort_keys=True) + "\\n")
+    return line
 
 
 def table(receipt) -> str:
