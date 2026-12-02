@@ -224,22 +224,28 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
     return facts
 
 
-def figure_candidates(study: Study, plan: dict, ev: list) -> list:
-    """The study's figures a paper may show, results first: those the analysis of the later data drew, those the finding shows, those
-    of the simulation runs and the other tests, and those of the exploratory analysis the study was started from; each with the
-    caption the record gives it."""
+def figure_candidates(study: Study, plan: dict, ev: list, variations: list = ()) -> list:
+    """The study's figures a paper may show, results first: those the analysis of the later data drew, those the finding shows, a
+    figure a notebook variation drew (named as not preregistered), those of the simulation runs and the other tests, and those of
+    the exploratory analysis the study was started from; each with the caption the record gives it. `file` is from the study's
+    folder, or from the repository's top for a notebook's."""
     seen, out = set(), []
 
-    def add(file, caption, source):
-        f = study.d / file
-        if file in seen or not f.is_file() or not f.resolve().is_relative_to(study.d.resolve()):
+    def add(file, caption, source, base=None):
+        f = (base or study.d) / file
+        if file in seen or not f.is_file() or not f.resolve().is_relative_to((base or study.d).resolve()):
             return
         seen.add(file)
-        out.append({"id": f"fig{len(out) + 1}", "file": file, "caption": " ".join(str(caption or "").split()), "source": source})
+        out.append({"id": f"fig{len(out) + 1}", "file": file, "caption": " ".join(str(caption or "").split()), "source": source,
+                    **({"from": "the repository's top"} if base else {})})
     for f in opening_figures(study, ev):
         add(f["file"], f["caption"], "the analysis of the later data")
     for f in page_figures(study, ev):
         add(f["file"], f["caption"], "the result")
+    for v in variations:
+        if v.get("figure"):
+            add(v["figure"], f"{v['label']} (a sensitivity analysis, not preregistered)", "a notebook variation, not preregistered",
+                base=beside_the_studies(study, "notebooks").parent.parent)
     for e in ev:
         if e["kind"] == "test.run":
             for f in e["data"].get("figures") or []:
@@ -259,8 +265,11 @@ def notebook_variations(study: Study, d: int) -> list:
         with contextlib.suppress(ValueError):
             e = json.loads(line)
             if e.get("kind") == "variation":
+                fig = e.get("figure") if isinstance(e.get("figure"), dict) else None
+                f = log.parent / str((fig or {}).get("file") or "")
                 out.append({"label": " ".join(str(e.get("label") or "").split()), "values": numbers_at(e.get("values") or {}, d),
-                            "note": " ".join(str(e.get("note") or "").split()) or None, "date": dated(e.get("at"))})
+                            "note": " ".join(str(e.get("note") or "").split()) or None, "date": dated(e.get("at")),
+                            "figure": f"notebooks/{study.d.name}/{fig['file']}" if fig and f.is_file() and sha_file(f) == fig.get("sha256") else None})
     return out
 
 
@@ -378,7 +387,8 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
     cites = paper_citations(plan)
     people, agents = who_did_what(study, factory)
     page = result_page_words(study, ev)
-    figs = figure_candidates(study, plan, ev)
+    variations = notebook_variations(study, d)
+    figs = figure_candidates(study, plan, ev, variations)
     sim = simulation_facts(study, plan, ev, d)
     smallest = [{"rule": r.get("id"), "value": r.get("difference_that_matters")} for r in plan.get("rules") or []
                 if isinstance(r, dict) and r.get("difference_that_matters") is not None]
@@ -417,7 +427,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "simulation": sim,
         "results": result,
         "the_result_in_words": page or None,
-        "sensitivity_not_preregistered": notebook_variations(study, d),
+        "sensitivity_not_preregistered": variations,
         "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
         "figures": figs,
         "citations": [{k: v for k, v in c.items() if k != "_cite"} for c in cites],
@@ -442,7 +452,7 @@ def fact_numbers(facts) -> list:
     out = []
 
     def walk(v, key=""):
-        if key in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "file", "dest", "id", "key", "link", "log_head"):
+        if key in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "file", "dest", "figure", "from", "id", "key", "link", "log_head"):
             return
         if isinstance(v, dict):
             for k, x in v.items():
@@ -1011,7 +1021,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     (out / "figures").mkdir(exist_ok=True)
     for f in facts["figures"]:
         dest = Path("figures") / Path(f["file"]).name
-        shutil.copyfile(study.d / f["file"], out / dest)
+        base = beside_the_studies(study, "notebooks").parent.parent if f.get("from") else study.d
+        shutil.copyfile(base / f["file"], out / dest)
         f["dest"] = dest.as_posix()
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     writer = by[6:] if words and str(by or "").startswith("agent:") else None

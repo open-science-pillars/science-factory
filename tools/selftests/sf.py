@@ -4852,9 +4852,10 @@ def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
     study = _paper_study(tmp)
     cmd_notebook(study, A(by="agent:analysis"))
     nb = tmp / "notebooks" / "STUDY-PD"
+    (nb / "cut.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
     ran = subprocess.run([sys.executable, "-B", "-c", "import registered; registered.log_variation('the later data cut at mid-year', "
-                          "{'estimate': 0.31, 'low': -0.2, 'high': 0.82}, 'by the scientist')"], cwd=nb, capture_output=True, text=True,
-                         stdin=subprocess.DEVNULL, timeout=120)
+                          "{'estimate': 0.31, 'low': -0.2, 'high': 0.82, 'months': 6}, 'by the scientist', figure='cut.svg')"], cwd=nb,
+                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
     cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
     out = tmp / "paper-drafts" / "STUDY-PD"
     facts = yaml.safe_load((out / "facts.yaml").read_text())
@@ -4862,8 +4863,12 @@ def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
     check("0.50 sensitivity: a variation the notebook logged is in the fact sheet at the page's digits, and the draft has a section "
           "labelled not preregistered" + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {ran.stderr[-200:]})"),
           ran.returncode == 0 and sens and sens[0]["label"] == "the later data cut at mid-year" and sens[0]["values"].get("low") == "-0.20"
-          and "Sensitivity analyses (not preregistered)" in (out / "draft.md").read_text())
-    words = {**PAPER_WORDS_GOOD, "figures": ["fig1"], "captions": {"fig1": "How often the interval covered the gain put in, in the simulations."},
+          and sens[0]["values"].get("months") == 6 and "Sensitivity analyses (not preregistered)" in (out / "draft.md").read_text())
+    check("0.50 sensitivity: a figure the variation drew is among the draft's figures, its caption saying it was not preregistered",
+          any(f["file"] == "notebooks/STUDY-PD/cut.svg" and f["caption"].endswith("(a sensitivity analysis, not preregistered)")
+              for f in facts.get("figures") or []) and (out / "figures" / "cut.svg").is_file())
+    sim_id = next((f["id"] for f in facts.get("figures") or [] if f["file"] == "figures/sim.svg"), "none")
+    words = {**PAPER_WORDS_GOOD, "figures": [sim_id], "captions": {sim_id: "How often the interval covered the gain put in, in the simulations."},
              "sensitivity": "In an analysis that was not preregistered, with the later data cut at mid-year the gain was 0.31 times the reference (from -0.20 to 0.82)."}
     said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "fig", words)))
     md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
