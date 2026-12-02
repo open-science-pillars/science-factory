@@ -124,7 +124,7 @@ def as_written(number: str) -> str:
 CONSTANTS = ("1.645", "1.96", "2.576", "0.05", "0.01", "0.95", "0.99")
 CONSTANT_SHARES = ("90", "95", "99")
 COUNT = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d.,])(?=\s+[A-Za-z])")
-ANALYSIS_NAMED = re.compile(r"\bLOOK-\d{3,}\b")
+ANALYSIS_NAMED = re.compile(r"\bA-\d{3,}\b")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -313,7 +313,7 @@ def render_preliminary_result(preliminary_result: dict) -> str:
         lines += [f"**Open explanations, not things seen.** {preliminary_result['open_explanations'].strip()}", ""]
     lines += [f"**How it was found.** {preliminary_result['how_it_was_found'].strip()}", "",
               f"**How many things were tried.** {tried['analyses']} analyses were run and logged, {tried['failed']} of them failed, and "
-              f"{tried['refused']} more {'was' if tried['refused'] == 1 else 'were'} refused at the sandbox. The preliminary result rests on {', '.join(preliminary_result['evidence'])}. The count is "
+              f"{tried['refused']} more {'was' if tried['refused'] == 1 else 'were'} refused at the hold-out guard. The preliminary result rests on {', '.join(preliminary_result['evidence'])}. The count is "
               "taken from the exploratory study log, not from memory."
               + (f" The analyses themselves declare {tried['comparisons_declared']} comparisons inside them (fits, cuts, groups)."
                  if tried.get("comparisons_declared") else "")

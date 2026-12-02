@@ -1327,7 +1327,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         *([estimate_line(preliminary_result), ""] if preliminary_result.get("estimate") else []),
         f"**The preliminary result.** {preliminary_result['what_seems_true'].strip()}", "",
         f"**How it was found.** {preliminary_result['how_it_was_found'].strip()} {preliminary_result['tried']['analyses']} analyses were run, "
-        f"{preliminary_result['tried']['failed']} failed, {preliminary_result['tried']['refused']} {'was' if preliminary_result['tried']['refused'] == 1 else 'were'} refused at the sandbox."
+        f"{preliminary_result['tried']['failed']} failed, {preliminary_result['tried']['refused']} {'was' if preliminary_result['tried']['refused'] == 1 else 'were'} refused at the hold-out guard."
         + (f" {preliminary_result['sandboxed']['in_a_scratch_folder_only']} of the analyses ran in a scratch folder only, with no kernel sandbox."
            if (preliminary_result.get("sandboxed") or {}).get("in_a_scratch_folder_only") else "")
 , "",
@@ -1556,7 +1556,7 @@ def stage_of(x: Exploration) -> dict:
     preliminary_result, ended, over = last(ev, "preliminary-result.recorded"), last(ev, "exploration.ended"), last(ev, "handed.over")
     verdict = last(ev, "review.verdict")
     counts = {"analyses": count(ev, "analysis.run"), "analyses_failed": sum(1 for e in ev if e["kind"] == "analysis.run" and e["data"]["exit_code"] != 0),
-              "analyses_refused_at_the_sandbox": count(ev, "analysis.refused"), "choices": count(ev, "choice.recorded"),
+              "analyses_refused_at_the_guard": count(ev, "analysis.refused"), "choices": count(ev, "choice.recorded"),
               "knowledge_read": count(ev, "knowledge.read"), "listed_and_not_read": len(listed_not_read(ev)),
               "open_notes": [e["data"]["id"] for e in open_notes(ev)]}
     if count(ev, "reviewer.named"):
@@ -1675,7 +1675,7 @@ def status_in_plain_words(st: dict, one: bool) -> list:
                    + (f", after the cut-off {sa['cut_off']}" if sa.get("cut_off") else "") + ".")
     if "analyses" in st:
         calls = st.get("judgement_calls") or []
-        out.append(f"Analyses: {st['analyses']} ({st.get('analyses_failed', 0)} failed, {st.get('analyses_refused_at_the_sandbox', 0)} refused at the sandbox); "
+        out.append(f"Analyses: {st['analyses']} ({st.get('analyses_failed', 0)} failed, {st.get('analyses_refused_at_the_guard', 0)} refused at the hold-out guard); "
                    f"choices recorded: {st.get('choices', 0)}" + (f"; judgement calls put to the scientist: {len(calls)}, "
                                                                   f"{sum(1 for c in calls if c.get('answered'))} answered" if calls else "") + ".")
     if st.get("estimate"):
@@ -1705,7 +1705,7 @@ def cmd_status(x: Exploration, a) -> None:
 
 def trail_of(ev: list) -> dict:
     """What was tried, from the exploratory study log only (factory version 0.49.0): each analysis, each figure an analysis drew, each choice, and each dead
-    end (an analysis that failed, one refused at the sandbox, a direction dropped on your answer, an exploratory study ended without a preliminary result), in order;
+    end (an analysis that failed, one refused at the hold-out guard, a direction dropped on your answer, an exploratory study ended without a preliminary result), in order;
     from 0.49.1 also each judgement call put to the scientist with their answer, each early answer, and each note."""
     rows, out = [], {"analyses": [], "figures": [], "choices": [], "dead_ends": [], "told": [], "notes": []}
 
@@ -1726,8 +1726,8 @@ def trail_of(ev: list) -> dict:
                 row("dead end", d["id"], "the analysis failed, and nothing rests on it", e["seq"])
         elif e["kind"] == "analysis.refused":
             why = (d.get("refused_because") or ["it reached for what was held out"])[0]
-            out["dead_ends"].append({"what": "an analysis refused at the sandbox", "ref": None, "why": why, "seq": e["seq"]})
-            row("dead end", "-", f"an analysis refused at the sandbox: {why}", e["seq"])
+            out["dead_ends"].append({"what": "an analysis refused at the hold-out guard", "ref": None, "why": why, "seq": e["seq"]})
+            row("dead end", "-", f"an analysis refused at the hold-out guard: {why}", e["seq"])
         elif e["kind"] == "early.answered":  # factory version 0.49.1: an early answer, told the agent
             out["told"].append({"what": "an early answer", "question": d.get("question"), "in_words": d.get("in_words"), "seq": e["seq"]})
             row("told", "-", f"asked: {d.get('question')} Told the agent by {d.get('told_by')}: \"{d.get('in_words')}\"", e["seq"])

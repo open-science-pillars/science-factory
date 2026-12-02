@@ -87,6 +87,7 @@ def files_of(root: Path, checked: list) -> list:
 def found_in(line: str, words: list) -> list:
     """[(old word as written, the one word)] in one line: each refused match that no allowed use covers."""
     out = []
+    line = ESCAPE.sub("  ", line)  # an escape of a regular expression (a word boundary, a space) is no letter: the word after it is whole
     if isinstance(words, dict):  # the map as load() gives it: a line with no refused word at all is passed over at once
         if not words["any"].search(line):
             return out
@@ -129,7 +130,7 @@ SEEN = {}
 def found_in_text(text: str, m: dict, history: bool) -> list:
     """[(line number, old word, the one word)] in a file's text; in the change log, records before 0.51.0 are passed over."""
     out = []
-    if not m["any"].search(WRAP.sub(" ", text)):  # most files hold no old word at all, on a line or across two
+    if not m["any"].search(WRAP.sub(" ", ESCAPE.sub("  ", text))):  # most files hold no old word at all, on a line or across two
         return out
     lines, skip = text.splitlines(), set()
     for n, line in enumerate(lines, 1):
@@ -152,6 +153,7 @@ def found_in_text(text: str, m: dict, history: bool) -> list:
     return out
 
 
+ESCAPE = re.compile(r"\\[bBdDsSwWnt]")
 WRAP = re.compile(r"[ \t]*\"?\s*\n\s*(?:#\s*|\+\s*)?[rf]?\"?")  # a line break inside a sentence: a comment, a string carried on
 CARRIED = re.compile(r"^\s*(?:#\s*|\+\s*|//\s*)?(?:[rfb]?\")?")
 

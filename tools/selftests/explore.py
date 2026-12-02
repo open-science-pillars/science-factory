@@ -1783,7 +1783,7 @@ def selftest() -> int:
         sc2 = script(nbx, "peek.py", "import json, sys\nrows = json.load(open(sys.argv[1]))['rows']\nlater = [r for r in rows if r['time'] >= '2025-06-01']\n")
         r_nb, r_sc = analysis(nbx, ["uv", "run", nb2, str(data)]), analysis(nbx, ["uv", "run", sc2, str(data)])
         ev_ = nbx.events()
-        ok("a notebook analysis that names held-out data is refused at the sandbox and the refusal logged, exactly as a script's is",
+        ok("a notebook analysis that names held-out data is refused at the hold-out guard and the refusal logged, exactly as a script's is",
            "held out" in r_nb and "held out" in r_sc and [q["kind"] for q in ev_[-2:]] == ["analysis.refused", "analysis.refused"]
            and [q.split("`", 2)[2] for q in ev_[-2]["data"]["refused_because"]] == [q.split("`", 2)[2] for q in ev_[-1]["data"]["refused_because"]])
         built_nb = (nb_head + "@app.cell\ndef _():\n    import os\n    parts = " + repr(list((held2 / "record-2025.json").parts)) + "\n"
@@ -2613,7 +2613,7 @@ def _selftest_review_3(tmp: Path, ok) -> None:
     ok("0.48.1 plain: `explore.py status` for a person reads as sentences in the scientist's words, with no JSON; to a script it is the JSON"
        + ("" if "Is it worth testing? Worth testing" in words else f" (said: {words[:200]})"),
        words.startswith("E-R3: ") and "{" not in words and "Is it worth testing? Worth testing" in words and "preliminary result" in words
-       and not re.search(r"\b(preliminary result|decision|held-out data|held out)\b", words.split("Fit note:")[0].split("\n", 2)[-1], re.I)
+       and not [old for line in words.splitlines() for old, _ in sf.neighbour("check_words").found_in(line, sf.neighbour("check_words").load(sf.REPO))]
        and json.loads(piped.getvalue())["stage"] == st["stage"])
     quiet(cmd_end, y, A(by="agent:tester-analysis", outcome="preliminary-result", summary="A seems to rise", file=None))
     quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-R3", local_practice=False))

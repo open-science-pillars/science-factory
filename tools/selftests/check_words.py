@@ -38,6 +38,7 @@ def selftest(root: Path) -> int:
         case("an old phrase wrapped onto the next line is refused, in a page and in a string carried on",
              {"docs/w.md": "the data was set\nas|ide before any analysis\n"}, "docs/w.md:1:")
         case("a wrapped string in a tool is read across the break", {"tools/w.py": 'MSG = ("the proposal of the fre|sh "\n       "data says")\n'}, "tools/w.py:1:")
+        case("an old word right after a regular expression's escape is refused", {"tools/r.py": 'NAMED = re.compile(r"\\bLO|OK-\\d{3}")\n'}, "`LO|OK`")
         case("an old standing is refused", {"docs/s.md": "it stands `me|rge found, people not verified`\n"}, "me|rge found")
         case("an old answer of the decision is refused", {"tools/a.py": 'ANSWERS = ("wo|rth-confirming",)\n'}, "wo|rth-confirming")
         case("an old factory version word is refused", {"docs/v.md": "since de|finition 0.50.0\n"}, "`de|finition 0.50`")
