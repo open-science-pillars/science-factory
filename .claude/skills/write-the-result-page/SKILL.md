@@ -5,12 +5,12 @@ description: "Write the plain words of a study's result page (RESULT.md), one ph
 
 # Write the result page
 
-The result page is what the scientist reads first: one phone screen, at the top of the study folder, and first in the request to sign off. The tool writes its lines from the record (the estimate with its interval, the verdict or "an estimate registered in advance, with no verdict", how the study stands, the figures) and you write only the plain-words slots. The scientist's settings (`outputs.result_page` in `factory/factory.yaml`: about 250 words, one figure, at most three caveats, and any sections they add) set its size, and the tool refuses a page over them.
+The result page is what the scientist reads first: one phone screen, at the top of the study folder, and first in the request to sign off. The tool writes its lines from the record (what the estimate is of, from the plan's `headline.of` or the primary estimate's statement; the estimate with its interval at the digits the interval supports; the verdict or "an estimate registered in advance, with no verdict"; how the study stands; the unblinding's figure, else the finding's, else a line saying there is none) and you write only the plain-words slots. The scientist's settings (`outputs.result_page` in `factory/factory.yaml`: about 250 words, one figure, at most three caveats, and any sections they add) set its size, and the tool refuses a page over them.
 
 ## Steps
 
 1. **After `sf.py attach`**, write the words file, `studies/<STUDY>/finding-draft/result-words.yaml`:
-   - `means`: one or two sentences, in the scientist's words, on what the number means for their question. No number the output record does not hold: quote a number as a receipt gives it, or say it in words.
+   - `means`: one or two sentences, in the scientist's words, on what the number means for their question. No result the output record does not hold: quote a number as a receipt gives it, or say it in words. Years and version numbers are words (1970 to 2009, version 3 and 4), and a decimal, a negative number or a count is a result.
    - `caveats`: a list, at most as many as the settings allow, each a sentence on something that would change the conclusion (a review point marked changes-the-conclusion, what the hold-out data cannot cover, a choice the plan fixed that would move the number). At least one: the caveat that changes the conclusion is never left off. Tidies do not go here.
    - `sections`: only when the settings add sections; one entry for each heading, in plain words.
 2. **Write the page.** `uv run tools/sf.py result --study studies/<STUDY> --by agent:analysis --model <your model> --file studies/<STUDY>/finding-draft/result-words.yaml`. A refusal says what to change: too many words, a missing caveat, a number no output record holds. Fix your words, never the page by hand: a page edited after it was written is refused at the review.
