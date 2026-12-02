@@ -23,7 +23,7 @@ phrases:
 # against words inside these, wherever they stand (the tool adds the standings it names itself).
 factory_terms:
   - "approved on this machine"
-  - "confirming study"
+  - "confirmatory study"
   - "worth-testing"
   - "worth testing"
   - "supported"

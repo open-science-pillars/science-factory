@@ -71,7 +71,7 @@ MCP = {"mcpServers": {"openwiki": {"command": "uv", "args": ["run", "--no-config
 # What no agent runs: the person's acts and their practice forms (the registration, the sign-off, the retry, a decision typed,
 # an acceptance typed). On GitHub the act is a person's approval; in local mode it is a command in the person's own
 # terminal, outside Claude. Denied in every session in the repository, and in each agent's own file.
-PERSON_ONLY = ("tools/sf.py record-registration", "tools/sf.py record-sign-off", "tools/sf.py record-retry", "tools/sf.py approve", "tools/sf.py sign-off",
+PERSON_ONLY = ("tools/sf.py record-registration", "tools/sf.py record-sign-off", "tools/sf.py record-retry", "tools/sf.py register", "tools/sf.py sign-off",
                "tools/sf.py retry-unblinding", "tools/explore.py decision", "tools/knowledge.py accept")
 # What the tools keep and no agent edits by hand: the factory, the tools, the methods at the top, the wiki, the workflows,
 # the rendered files, the acts ledger, the logs, and the folders of output records, verdicts, requests and hand-overs.
@@ -344,7 +344,7 @@ def selftest() -> int:
                         "acceptance), with or without uv's --no-config, and the repository's settings deny them to every session",
                         all({"Bash(uv run tools/sf.py record-registration:*)", "Bash(uv run --no-config tools/sf.py record-registration:*)", "Bash(uv run tools/sf.py record-sign-off:*)",
                              "Bash(uv run tools/sf.py record-retry:*)", "Bash(uv run tools/explore.py decision:*)",
-                             "Bash(uv run tools/sf.py approve:*)", "Bash(uv run tools/sf.py sign-off:*)", "Bash(uv run tools/sf.py retry-unblinding:*)",
+                             "Bash(uv run tools/sf.py register:*)", "Bash(uv run tools/sf.py sign-off:*)", "Bash(uv run tools/sf.py retry-unblinding:*)",
                              "Bash(uv run tools/knowledge.py accept:*)"} <= set(d) for d in denied.values())
                         and "Bash(uv run tools/sf.py record-registration:*)" in json.loads((tmp / ".claude/settings.json").read_text())["permissions"]["deny"]))
         results.append(("ASK 8: no agent edits the factory, the tools, the wiki, the workflows, the rendered files, the ledger, a log, "

@@ -79,9 +79,9 @@ def selftest() -> int:
                                                       f"base64.b64decode({base64.b64encode(PNG).decode()!r}))\nprint('drawn')\n")
             explore.cmd_run(x, A(by="agent:analyst-x", argv=["--", "{python}", "analyses/ratio.py", str(data)], why="how many rows there are"))
             explore.cmd_run(x, A(by="agent:analyst-x", argv=["--", "{python}", "analyses/picture.py"], why="a picture of one dot, for the self-test"))
-            preliminary_result = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+            preliminary_result = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One analysis of one year of working data.",
                                 "cannot_settle": "Whether it holds in 2025, which was held out."},
-                    "what_seems_true": "y analyses as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
+                    "what_seems_true": "y analyses as if it follows x over the 2024 rows.", "how_it_was_found": "One analysis of the rows.",
                     "evidence": ["A-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
                     "proposed_plan": {"question": "Over 2025, does y follow x within five percent?", "quantity_estimated": "the ratio of y to x",
                                       "difference_that_matters": "five percent, proposed", "rule_sketch": "supported if the interval lies inside the band"}}
@@ -302,7 +302,7 @@ def selftest() -> int:
         names = [t["name"] for t in got.get(2, {}).get("result", {}).get("tools", [])]
         check("it offers exactly the ten read tools and three intake tools", names == TOOL_NAMES and len(names) == 13)
         bf = doc(49).get("waiting_on_a_person") or []
-        check("briefing gives Claude, at the start of a conversation, what waits on a person, each with its request's thirty-second summary "
+        check("briefing gives Claude, at the start of a conversation, what waits on a person, each with its request's summary "
               "where there is a request, the page to open, and how to walk them through it without deciding for them",
               any(i["what"] == "registration-request-not-merged" and str(i["summary_part"]).startswith("## What you are deciding")
                   and str(i["open"]).startswith("https://github.com/") for i in bf)
@@ -344,7 +344,7 @@ def selftest() -> int:
               not e3(205) and "the-shared-gauge.md" in t3(205) and not done3.stderr.strip().startswith("factory_server:"))
         check("no entry of the allow list is a forbidden command or carries a forbidden option",
               not {c for _, c in ALLOW} & FORBIDDEN_COMMANDS and not set().union(*(e["options"] | e.get("flags", set()) for e in ALLOW.values())) & FORBIDDEN_OPTIONS)
-        refused_lists = [["sf.py", "registration", "--study=/s", f"--by={people}", "--local-practice"], ["explore.py", "decision", "--exploration=/x"],
+        refused_lists = [["sf.py", "record-registration", "--study=/s", f"--by={people}", "--local-practice"], ["explore.py", "decision", "--exploration=/x"],
                          ["sf.py", "verify-acts", "--study=/s"], ["sf.py", "unblind", "--study=/s"], ["explore.py", "promote", "--exploration=/x"],
                          ["sf.py", "log-change", "--study=/s"], ["explore.py", "run", "--exploration=/x", "--", "python3", "x.py"],
                          ["held_out.py", "reveal", "--proposal=/p"], ["explore.py", "start", f"--by={people}"],
@@ -356,7 +356,7 @@ def selftest() -> int:
         check("the allow check refuses every list of words that would make an act, run a script or pass a forbidden option",
               all(allowed(w) for w in refused_lists))
         try:
-            run_tool(["sf.py", "registration", "--study=/s"], tmp)
+            run_tool(["sf.py", "record-registration", "--study=/s"], tmp)
             check("run_tool refuses what the allow check refuses, before starting anything", False)
         except Refusal:
             check("run_tool refuses what the allow check refuses, before starting anything", True)

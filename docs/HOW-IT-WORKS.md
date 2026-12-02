@@ -24,7 +24,7 @@ A random hold-out is drawn at the unblinding, on GitHub from the merge commit of
 
 ![The held-out data is proposed by an agent from metadata only, checked by the review agent, and approved by people at the registration; only then is it opened, once, by steps that read only what the registration binds.](diagrams/held-out-data.svg)
 
-![One dataset over three releases: working data explored freely, a release held out and held out, spent at the unblinding and working data from then on, the next release fresh, and the record of unblindings marking a second study of the same data as exploratory.](diagrams/life-of-a-dataset.svg)
+![One dataset over three releases: working data explored freely, a release held out, already analysed at the unblinding and working data from then on, the next release new, and the record of unblindings marking a second study of the same data as exploratory.](diagrams/life-of-a-dataset.svg)
 
 ## Exploring: most of the work
 
@@ -46,7 +46,7 @@ A preliminary result that others will rely on is tested once on the held-out dat
 |---|---|
 | 1. Ask | Your request in your words (`factory/templates/request.md`, or the issue form). The coordinating agent gives a fit note, as advice: how well it suits agents, what it needs from you. The analyst asks four questions back; the study starts with the request bound by checksum. |
 | 2. Plan | The analyst reads the wiki, reads only metadata, proposes the held-out data, and writes the plan: what is estimated, on which data, what counts for or against. |
-| 3. Test on known answers | The plan check, simulation study (the simulation study: synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and dry runs of the unblinding, repeated freely. |
+| 3. Test by simulation | The plan check, simulation study (the simulation study: synthetic data with the truth put in, false ideas and cases at the smallest difference you care about among them), the working data and dry runs of the unblinding, repeated freely. |
 | The registration (registering the plan) | People approve plan, code and held-out data together, after reading the request: the evidence in plain words and every figure. On GitHub they approve its pull request; in local mode they run the registration in their own terminal. |
 | 4. Check once (the unblinding) | At the coordinating agent's call, not the agent that ran the tests, the tool fetches the held-out data and runs the registered analysis on it, once. Each step is given only the files the registration binds. |
 | 5. Review, sign, learn | The finding is written from the run's records, with who did each step. A review agent that did none of the study checks every number. The responsible scientist signs, or declines, the same way as the registration. Notes go to the wiki as drafts; what should change goes into the factory. |

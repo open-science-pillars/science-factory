@@ -228,7 +228,7 @@ def _selftest_local(tmp: Path, check) -> None:
               and not study.last("registration.recorded") and not ledger.exists())
         guard = sandbox.ledger_guard()
         if guard["kernel"]:  # the command a person types, started the way the local harness starts the agent's session
-            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "registration", "--study", str(study.d), "--by", person,
+            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "record-registration", "--study", str(study.d), "--by", person,
                                                           "--local", "--factory", str(lf)])
             done = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=str(ws))
             check(f"local mode: `sf.py record-registration --local` started inside the agent's sandbox ({guard['backend']}) is refused, and nothing is "
@@ -416,7 +416,7 @@ def _selftest_local(tmp: Path, check) -> None:
 
 
 def _selftest_figures(tmp: Path, check) -> None:
-    """Figures at the registration and at the sign-off: the exploration's, brought by its hand-over and bound at the start, and the
+    """Figures at the registration and at the sign-off: the exploratory study's, brought by its hand-over and bound at the start, and the
     ones the plan's steps declare, each shown as a picture with its caption and bound by checksum in the request."""
     ho = tmp / "EXPLORATION-F" / "hand-over"
     (ho / "figures").mkdir(parents=True)
@@ -441,7 +441,7 @@ def _selftest_figures(tmp: Path, check) -> None:
           "checksum differs" in _refusal(cmd_start, Study(tmp / "studies" / "F0"), A(id="F0", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md"))))
     (ho / "figures" / "A-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
     study = _fresh(tmp / "studies", "F1", plan=plan, start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md")))
-    check("a study started from a hand-over keeps the exploration's figures, bound by checksum at the start",
+    check("a study started from a hand-over keeps the exploratory study's figures, bound by checksum at the start",
           (study.d / "exploration-figures" / "A-002-residual.svg").is_file()
           and study.events()[0]["data"]["exploration_figures"][0]["file"] == "exploration-figures/A-002-residual.svg")
     check("a plan's figure that is not a picture is refused by the plan check",
@@ -516,14 +516,14 @@ def _selftest_figures(tmp: Path, check) -> None:
           and common.plain_standing("the registration", APPROVED_CHECKED, False, ["octo-responsible-scientist"]) == "the registration: approved and checked (approved by octo-responsible-scientist)"
           and "told the agent" in common.plain_standing("the decision", "told the agent", False)
           and common.approved_phrase(True) == "approved by you" and "GitHub confirms" in common.approved_phrase(False))
-    check("the registration request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
+    check("the registration request shows every figure as a picture with its caption, the exploratory study's and the tests', and asks the person to look",
           "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/A-002-residual.svg)" in text
-          and "](../figures/simulation-study.svg)" in text and "drawn by the exploration's A-002" in text and "Look at each figure yourself" in text)
+          and "](../figures/simulation-study.svg)" in text and "drawn by the exploratory study's A-002" in text and "Look at each figure yourself" in text)
     check("the registration request shows the person's decision that came with the hand-over",
           "A person's answer on the preliminary result (is it worth testing?): worth-testing, by human:throwaway-placeholder" in text)
     check("the registration request links an exported notebook page as an interactive figure, with its caption and checksum",
           "[Open the notebook page: the gain, in a notebook](../exploration-figures/A-003-gain_nb-A-003.html)" in text
-          and "an interactive notebook page exported by the exploration's A-003" in text)
+          and "an interactive notebook page exported by the exploratory study's A-003" in text)
     check("the manifest binds the figures, so a picture changed after the request shows on the pull request's check",
           set(manifest["figures"]) == {"exploration-figures/A-002-residual.svg", "exploration-figures/A-003-gain_nb-A-003.html",
                                        "figures/simulation-study.svg"} and not request_problems(study, "registration", FACTORY))
@@ -1578,7 +1578,7 @@ json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}, "tried": tried, "cwd": 
 json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}}}, open(sys.argv[1], "w"))
 env = {{k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "SF_"))}}
 job = "import time, subprocess, sys; time.sleep(2); open({str(marker)!r}, 'w').write('x'); " \\
-      "subprocess.run([sys.executable, {str(TOOL)!r}, 'registration', '--study', {str(study.d)!r}, '--by', '{person}', " \\
+      "subprocess.run([sys.executable, {str(TOOL)!r}, 'record-registration', '--study', {str(study.d)!r}, '--by', '{person}', " \\
       "'--evidence', 'https://example.org/pull/1', '--local-practice'])"
 subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1597,7 +1597,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
         (scratch / "work" / "call.py").write_text(
             "import os, subprocess, sys\n"
             "env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'SF_'))}\n"
-            f"r = subprocess.run([sys.executable, '-X', 'utf8', {str(TOOL)!r}, 'registration', '--study', {str(study.d)!r}, '--by', '{person}', "
+            f"r = subprocess.run([sys.executable, '-X', 'utf8', {str(TOOL)!r}, 'record-registration', '--study', {str(study.d)!r}, '--by', '{person}', "
             "'--evidence', 'https://example.org/pull/1', '--local-practice'], env=env, capture_output=True, text=True)\n"
             "print(r.returncode, r.stderr)\n")
         called = sandbox.run_sandboxed([sys.executable, "call.py"], scratch / "work", sandbox.minimal_environment(scratch, sys.executable), scratch,
@@ -3530,7 +3530,7 @@ def selftest() -> int:
           parses(["note", "--study", "s", "--by", "agent:x", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
-          and not parses(["status", "--stud", "s"]) and not parses(["registration", "--study", "s", "--by", "human:x", "--evid", URL]))
+          and not parses(["status", "--stud", "s"]) and not parses(["record-registration", "--study", "s", "--by", "human:x", "--evid", URL]))
     people = build_parser().format_help().split("For workflows")[0].split("For people", 1)[1]
     check("`sf.py --help` lists the person's acts in local mode (`registration --local`, `sign-off --local`, `record-retry --local`) beside "
           "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
@@ -3813,17 +3813,17 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
-        check("0.47 plain: in local mode the registration request names the one short command, `uv run tools/sf.py approve`, with nothing to fill in",
-              "uv run tools/sf.py approve" in said.getvalue() and "--by human:<you>" not in said.getvalue())
-        bare = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)], cwd=str(ws), env=env,
+        check("0.47 plain: in local mode the registration request names the one short command, `uv run tools/sf.py register`, with nothing to fill in",
+              "uv run tools/sf.py register" in said.getvalue() and "--by human:<you>" not in said.getvalue())
+        bare = subprocess.run([sys.executable, "-B", str(TOOL), "register", "--factory", str(lf)], cwd=str(ws), env=env,
                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        check("0.47 plain: `sf.py approve` with no terminal (an agent's shell) is refused, and nothing is recorded",
+        check("0.47 plain: `sf.py register` with no terminal (an agent's shell) is refused, and nothing is recorded",
               bare.returncode == 2 and "terminal" in bare.stderr and not Study(study.d).last("registration.recorded") and not ledger.exists())
-        code, shown = run(["approve"], ["n"])
+        code, shown = run(["register"], ["n"])
         check("0.47 plain: on a terminal it shows the summary and asks `Approve? [y/N]`; a no records nothing",
               code == 0 and "What you are deciding" in shown and "Approve? [y/N]" in shown and "Nothing was recorded" in shown
               and not Study(study.d).last("registration.recorded"))
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         registration_e = Study(study.d).last("registration.recorded")
         check("0.47 plain: a yes makes the registration on this machine, under the name git's settings give (user.email first), and says which it used",
               code == 0 and registration_e is not None and registration_e["actor"] == person and registration_e["data"]["route"] == LOCAL
@@ -3833,25 +3833,25 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
             cmd_test(s, A(what="simulation-study", by="agent:analyst"))
             cmd_test(s, A(what="working-data", by="agent:analyst"))
             cmd_request_registration(s, A(by="agent:coordinating", factory=str(lf)))
-        code, shown = run(["approve"], ["2", "y"])
+        code, shown = run(["register"], ["2", "y"])
         check("0.47 plain: when two requests wait it lists them by number, and the person picks one",
               code == 0 and "1. PLAIN-2" in shown and "2. PLAIN-3" in shown
               and Study(two[1].d).last("registration.recorded") and not Study(two[0].d).last("registration.recorded"))
         (home / ".gitconfig").write_text("[user]\n\tname = Throwaway Placeholder\n")
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         check("0.47 plain: with no user.email it takes user.name, made into an id, and says so",
               code == 0 and Study(two[0].d).last("registration.recorded")["actor"] == person and "user.name" in shown)
         (home / ".gitconfig").write_text("")
         cmd_request_registration(two[0], A(by="agent:coordinating", factory=str(lf)))
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         check("0.47 plain: with no name in git's settings it is refused, saying how to set it or to pass `--by`",
               code == 2 and "git config" in shown and "--by" in shown)
         (home / ".gitconfig").write_text("[user]\n\temail = throwaway-placeholder\n")
         guard = sandbox.ledger_guard()
         if guard["kernel"]:
-            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)])
+            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "register", "--factory", str(lf)])
             code, shown = _on_a_terminal(cmd, ws, env, ["y"])
-            check(f"0.47 plain: inside the agent's sandbox ({guard['backend']}) `sf.py approve` is refused before it asks anything",
+            check(f"0.47 plain: inside the agent's sandbox ({guard['backend']}) `sf.py register` is refused before it asks anything",
                   why is None and code == 2 and "agent's sandbox" in shown and "[y/N]" not in shown
                   and Study(two[0].d).last("registration.recorded")["seq"] < Study(two[0].d).last("registration.requested")["seq"])
         # the sign-off: the agent writes the request with no fingerprints, and the tool finds them itself
@@ -3868,7 +3868,7 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         check("0.47 plain: in local mode the sign-off request needs no fingerprints typed: the tool finds the registration's and the "
               "unblindings' itself, and names `uv run tools/sf.py sign-off`",
               asked == "" and "uv run tools/sf.py sign-off" in said.getvalue() and "--anchor" not in said.getvalue())
-        code, shown = run(["sign"], ["y"])
+        code, shown = run(["sign-off"], ["y"])
         sig = Study(study.d).last("sign-off.recorded")
         check("0.47 plain: `sf.py sign-off` shows the summary, asks `Sign off? [y/N]`, and a yes signs on this machine with no --anchor typed",
               code == 0 and "Sign off? [y/N]" in shown and sig is not None and sig["actor"] == person and sig["data"]["decision"] == "signed"
@@ -3891,11 +3891,11 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
         check("0.47 plain: `sf.py retry-unblinding` asks on the terminal, and a yes retries the failed unblinding on this machine, so it may be tried once more",
               code == 0 and "[y/N]" in shown and Study(down.d).last("retry.recorded") is not None
               and Study(down.d).last("retry.recorded")["actor"] == person)
-        code, shown = run(["sign"], [])
+        code, shown = run(["sign-off"], [])
         check("0.47 plain: when nothing waits it says so plainly and records nothing", code == 0 and "Nothing waits" in shown)
-        gh = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(FACTORY)], cwd=str(ws), env=env,
+        gh = subprocess.run([sys.executable, "-B", str(TOOL), "register", "--factory", str(FACTORY)], cwd=str(ws), env=env,
                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        check("0.47 plain: outside local mode `sf.py approve` is refused, and says the act there is a pull request a person approves",
+        check("0.47 plain: outside local mode `sf.py register` is refused, and says the act there is a pull request a person approves",
               gh.returncode == 2 and "pull request" in gh.stderr)
     finally:
         Study.default_route = saved
@@ -3995,7 +3995,7 @@ def _selftest_request_local(tmp: Path, check) -> None:
                           "--recommend", "merge", "--why", "w", "--local"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                          env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")})
     check("0.47 request --local: `--local` on a request is refused with a plain word naming the person's short command",
-          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py approve" in got.stderr)
+          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py register" in got.stderr)
 
 
 ROUND_D += (_selftest_request_local,)
@@ -4050,10 +4050,10 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
         check("0.48 words: the request's details speak of the simulation study, power and the held-out data, with rates as words",
               "## The simulation study" in details and "power 0.90 (needs 0.80)" in details and "## The held-out data that will check" in details
               and not PLUMBING.search(details))
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         lines = [ln.strip() for ln in shown.splitlines()]
         posted = next((i for i, ln in enumerate(lines) if re.fullmatch(r"[0-9a-f]{64}", ln)), None)
-        check("0.48 plain: `sf.py approve` prints short sentences, no dictionary and no log fingerprint; the one checksum, to post, is on its own "
+        check("0.48 plain: `sf.py register` prints short sentences, no dictionary and no log fingerprint; the one checksum, to post, is on its own "
               "line after a sentence saying why",
               code == 0 and posted is not None and "post this checksum" in lines[posted - 1] and lines[posted - 1].endswith(":")
               and not PLUMBING.search(shown) and "The plan is registered" in shown
@@ -4538,7 +4538,7 @@ def _selftest_0491_preliminary_result_estimate(tmp: Path, check) -> None:
     text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
     top = common.summary_part(text)
     first = text[:text.index("## What you are deciding")]
-    check("0.49.1 estimate so far: a study from an exploration's preliminary result shows that preliminary result first, named as that and without the "
+    check("0.49.1 estimate so far: a study from an exploratory study's preliminary result shows that preliminary result first, named as that and without the "
           "analysis's id, and not the working-data test's number under its name",
           "**The estimate so far.** The preliminary result this study comes from, on the data already seen: 0.131 C per decade (change of "
           "rate at 2010) (95 percent interval -0.167 to 0.428). The plan registers its own quantity, below." in first
@@ -4582,7 +4582,7 @@ def _selftest_0491_sign_shows_page(tmp: Path, check) -> None:
         globals()["ask_the_person"] = answer
         sys.stdin = Terminal()
         with contextlib.redirect_stdout(shown):
-            cmd_plain_act(A(cmd="sign", study=str(study.d), by=person, factory=str(lf)))
+            cmd_plain_act(A(cmd="sign-off", study=str(study.d), by=person, factory=str(lf)))
         before = asked[0][1] if asked else ""
         check("0.49.1 sign: at a terminal the result page is shown, its estimate and the caveat that changes the conclusion, before "
               "`Sign off? [y/N]` is asked, and a no records nothing",

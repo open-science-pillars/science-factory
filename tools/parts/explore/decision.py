@@ -147,7 +147,7 @@ def open_points_for_the_question(ev: list, verdict: dict) -> list:
 
 
 def repo_path(x: Exploration) -> str:
-    """The exploration's path from the top of the repository that holds it, for text a person or a comment reads: never a
+    """The exploratory study's path from the top of the repository that holds it, for text a person or a comment reads: never a
     path of the machine the command ran on (G4). Outside a repository, `explorations/<name>` where it sits in such a folder."""
     repo = sf.repo_of(x)
     d = x.d.resolve()
@@ -238,7 +238,7 @@ def cmd_decision(x: Exploration, a) -> None:
     ev = x.events()
     x.started()
     if breached(ev):
-        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no lead to answer")
+        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no preliminary result to answer")
     if last(ev, "exploration.ended"):
         raise Refused("this exploratory study has ended; a decision is given on a reviewed preliminary result before the end")
     on = preliminary_result_on_file(ev)
@@ -350,7 +350,7 @@ def decision_wanting(x: Exploration, ev: list) -> tuple:
     """(the preliminary result on file, its review) when a person's decision may be written up for it now, or a refusal: the checks `decision`
     makes, and that no decision stands on the preliminary result as it stands (but one that asks for an expert, whose answer is still wanted)."""
     if breached(ev):
-        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no lead to answer")
+        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no preliminary result to answer")
     if last(ev, "exploration.ended"):
         raise Refused("this exploratory study has ended; a decision is given on a reviewed preliminary result before the end")
     on = preliminary_result_on_file(ev)

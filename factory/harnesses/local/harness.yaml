@@ -20,7 +20,7 @@ ledger:
       filesystem:
         denyWrite: ["./acts"]
 holds:
-  - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py approve, sign and retry-unblinding, or registration, sign-off and record-retry with --local)"
+  - "that a local act is recorded only by a command that could write the ledger, under a person's name (`human:`), never `agent:`, and only on a request that matches the files (sf.py register, sign and retry-unblinding, or registration, sign-off and record-retry with --local)"
   - "that an act stands `approved on this machine` only while the ledger holds its entry, chained by hash, naming the act's event in the study log by sequence and hash"
   - "that, where the kernel has a backend (Landlock on Linux, Seatbelt on macOS), a session started by sandboxed.py cannot write the ledger's folder (tools/sandbox.py, ledger_command)"
 by_instruction_only:

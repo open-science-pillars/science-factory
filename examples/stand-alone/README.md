@@ -11,7 +11,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 | In the scratch folder | What it is |
 |---|---|
 | `explorations/EXPLORATION-A/` | the exploratory study: `held-out-data.yaml` (the proposal of the held-out data), `exploration-log.jsonl`, `held-out-data.json`, `analyses/` and `output-records/`, `figures/`, `notes/`, `preliminary-result.md`, `review/` and `verdicts/`, `decision/` (the question put to a person), `contribution.md` (who did what), and `hand-over/` (the request, a plan stub, a copy of the proposal, the figures) |
-| `studies/STUDY-A/` | a study started from that hand-over, at the plan stage, holding the exploration's figures |
+| `studies/STUDY-A/` | a study started from that hand-over, at the plan stage, holding the exploratory study's figures |
 | `studies/STUDY-B/` | a system trial taken through its tests: its plan, log, output records, a dry run figure, `registration-request/` (what a person would approve, the figure among it), a practice registration and `contribution.md` |
 | `factory-copy/` | a scratch copy of the factory, with `methods/gain-with-intercept/` promoted from an analysis and recorded in its change log |
 | `studies/unblindings.jsonl`, `studies/held-out.jsonl`, `studies/held-out-proposals.jsonl` | the records beside the studies: what was held out and opened, every held-out block a study declared, every proposal of held-out data |
@@ -39,7 +39,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 
 11. Updates a study repository's copy of the factory in a throwaway pair of git repositories: upstream changes an agent's file, the update keeps the repository's name, gives a local version, moves the pin and writes the pull request's description.
 
-12. Describes a gauge record as STAC, sets 2025 aside from it and analyses with DuckDB over Parquet inside the sandbox; then analyses through a marimo notebook (`analyses/gauge_nb.py`).
+12. Describes a gauge record as STAC, holds 2025 out from it and analyses with DuckDB over Parquet inside the sandbox; then analyses through a marimo notebook (`analyses/gauge_nb.py`).
 
 13. Writes a report of the workspace (`tools/report.py`), in Markdown and as one HTML page.
 

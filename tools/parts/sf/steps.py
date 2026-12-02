@@ -27,7 +27,7 @@ def cmd_start(study: Study, a) -> None:
             shutil.copyfile(src, dest)
         data["request"] = {"file": dest.relative_to(study.d).as_posix(), "sha": sha_file(dest)}
         figs = exploration_figures_beside(src)
-        if figs:  # a request from an exploration's hand-over brings the exploration's figures, bound here by checksum
+        if figs:  # a request from an exploratory study's hand-over brings the exploratory study's figures, bound here by checksum
             (study.d / "exploration-figures").mkdir(exist_ok=True)
             for f in figs:
                 shutil.copyfile(src.parent / f["file"], study.d / "exploration-figures" / Path(f["file"]).name)
@@ -48,7 +48,7 @@ def cmd_start(study: Study, a) -> None:
 
 
 def exploration_figures_beside(request: Path) -> list:
-    """The figures an exploration's hand-over put beside the request (hand-over/figures.json), each checked against
+    """The figures an exploratory study's hand-over put beside the request (hand-over/figures.json), each checked against
     its checksum: [{file (from the hand-over folder), sha256, analysis, caption}]. Empty when the request is not a hand-over."""
     listing = Path(request).parent / "figures.json"
     if Path(request).name != "request.md" or not listing.is_file() or not (Path(request).parent / "hand-over.json").is_file():
@@ -64,12 +64,12 @@ def exploration_figures_beside(request: Path) -> list:
 
 
 def figures_for_the_registration(study: Study, plan: dict, ev: list, bound_events: list) -> list:
-    """Every figure the people registering are asked to look at: the exploration's (bound at the start), then each test's and
+    """Every figure the people registering are asked to look at: the exploratory study's (bound at the start), then each test's and
     dry run's from the run the registration binds. Each {file, sha256, caption, by}; a picture changed since it was kept is refused."""
     out = []
     start = next((e for e in ev if e["kind"] == "study.started"), None)
     for f in (start["data"].get("exploration_figures") or []) if start else []:
-        out.append({"file": f["file"], "sha256": f["sha256"], "caption": f["caption"], "by": f"the exploration's {f['analysis']}"})
+        out.append({"file": f["file"], "sha256": f["sha256"], "caption": f["caption"], "by": f"the exploratory study's {f['analysis']}"})
     for e in bound_events:
         who = TEST_NAMES.get(e["data"].get("test"), "") or f"the dry run {e['data'].get('id')}"
         for f in e["data"].get("figures") or []:
@@ -84,7 +84,7 @@ def figures_for_the_registration(study: Study, plan: dict, ev: list, bound_event
 def figures_in_words(figs: list, up: str = "../") -> list:
     """The figures as Markdown a pull request shows: each picture, with its caption from the step that drew it."""
     if not figs:
-        return ["No figure was drawn: neither the exploration's analyses nor the plan's steps kept one. A number can agree with a claim "
+        return ["No figure was drawn: neither the exploratory study's analyses nor the plan's steps kept one. A number can agree with a claim "
                 "that a picture would show to be wrong; ask for a figure if one would help.", ""]
     out = [f"Look at each figure yourself before you approve. Do not take the captions, or anyone's \"good agreement\", for it: "
            f"{len(figs)} figure(s), each bound by checksum in the manifest.", ""]

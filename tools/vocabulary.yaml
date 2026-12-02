@@ -20,6 +20,9 @@
 #   allow    the English uses of a refused word that stand (matched where the refused word begins)
 #   kept     names in the record that keep an old word on purpose, with the reason
 
+# The places the words rule reads (every text file below each)
+checked: [AGENTS.md, README.md, .claude, .github, docs, examples, factory, methods, openwiki, tools]
+
 words:
 
   # ---- the agents ------------------------------------------------------------------------------------------------
@@ -334,7 +337,7 @@ words:
       spending the: using up the
       spends its: uses up its
     refuse: ['spent', 'unspent', 'spends? held-out', 'spends nothing']
-    allow: ['spent (waiting|at|discovering|away)']
+    allow: ['spent (waiting|discovering|away)', '(?<=time )spent at']
 
   - word: 'sandbox; the hold-out guard'
     was: 'fence; the kernel fence'
@@ -377,7 +380,7 @@ words:
       leads: preliminary results
       lead: preliminary result
     refuse: ['leads?', "lead's"]
-    allow: ['leads? to', 'leads_to', 'leads?[ _]with', 'lead-in']
+    allow: ['(?<!a )(?<!the )(?<!no )(?<!reviewed )(?<!its )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
 
   - word: 'analysis'
     was: 'look'
@@ -400,7 +403,7 @@ words:
       looks: analyses
       look: analysis
     refuse: ['looks?', "look's"]
-    allow: ['(?<!a )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)', 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close']
+    allow: ["(?<!a )(?<!one )(?<!two )(?<!three )(?<!logged )(?<!notebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
     kept:
       looked, looking: English verbs, which name no record
 

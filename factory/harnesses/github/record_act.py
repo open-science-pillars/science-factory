@@ -108,7 +108,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
             uv = ["uv", "run", "--no-config", "--quiet"]
-            argv = uv + [str(tools / "sf.py"), "record-retry" if act == "retry" else act, "--study", str(repo / study), "--factory", str(factory)]
+            argv = uv + [str(tools / "sf.py"), "record-" + act, "--study", str(repo / study), "--factory", str(factory)]
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))

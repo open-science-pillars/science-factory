@@ -15,7 +15,7 @@ the command line that gives it. It runs no language model.
 
 Read (write nothing):
   briefing         at the start of a conversation: what waits on this person, each
-                   with its request's thirty-second summary, to walk them through
+                   with its request's summary, to walk them through
   waiting          what waits on a person, across the workspaces (waiting.py); given a
                    person or the hub, the hub's combined list, filtered by that person's
                    GitHub login (hub.py waiting, reading what hub.py gather last wrote)
@@ -326,7 +326,7 @@ TOOLS = [
           {"workspace": WS, "format": {"type": "string", "enum": ["text", "json"], "description": "plain words (default) or JSON"},
            "person": _s("a GitHub login: the hub's combined list, only what waits on that person"),
            "hub": _s("the hub by its folder's name (the server's --hub): its combined list")}),
-    _tool("briefing", "At the start of a conversation: what waits on this person, each with its thirty-second summary (what they are "
+    _tool("briefing", "At the start of a conversation: what waits on this person, each with its summary (what they are "
           "deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost), the GitHub page to "
           "open, and the agent's next step where an agent acts first, so Claude can walk them through it. From tools/waiting.py; read-only.",
           {"workspace": WS}),
@@ -382,7 +382,7 @@ TOOLS = [
           ["step", "what"]),
     _tool("start_exploration", "Start an exploratory study (tools/explore.py start): the data held out first, exactly as its proposal of the fresh "
           "data says, and the working data the analyses may be given. It runs no analysis.",
-          {"workspace": WS, "id": _s("the exploration's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
+          {"workspace": WS, "id": _s("the exploratory study's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
            "request": _s("the request file below the workspace, such as requests/NAME.md"),
            "held_out_data": _s("the proposal (propose_held_out_data) this start holds out, below the workspace: its kind, window, sites or release, "
                             "cut-off, subject and reason are what is held out"),
@@ -512,7 +512,7 @@ class Server:
         items.sort(key=lambda i: (i["since"] is None, str(i["since"])))
         lone = bool(audiences) and set(audiences.values()) == {"one-scientist"}
         return runs, {"composed": True, "answer": {
-            "how_to_use": "Start the conversation here. For each item, read its thirty-second summary to the person in plain words, offer the "
+            "how_to_use": "Start the conversation here. For each item, read its summary to the person in plain words, offer the "
                           "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to where they act: the pull "
                           "request to approve, or, for a decision or a draft, telling you their answer, which you record in their words. Never "
                           "approve, merge or decide for them. Speak the scientist's words (docs/WORDS.md): register the plan, held-out data, "
@@ -604,7 +604,7 @@ class Server:
                 for f in d.get("exploration_figures") or []:
                     if isinstance(f, dict):
                         figs.append({"analysis": f.get("analysis"), "file": f.get("file"), "sha256": f.get("sha256"), "caption": f.get("caption"),
-                                     "drawn_by": f"the exploration's {f.get('analysis')}"})
+                                     "drawn_by": f"the exploratory study's {f.get('analysis')}"})
             elif kind == "study" and isinstance(d.get("figures"), list):
                 for f in d["figures"]:
                     if isinstance(f, dict) and f.get("sha256"):
@@ -882,7 +882,7 @@ class Server:
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "science-factory", "version": "0.1.0"},
                       "instructions": "Read tools and three intake tools of a science factory. At the start of a conversation call "
-                                      "`briefing`: it gives what waits on this person, each with its thirty-second summary, so you can walk "
+                                      "`briefing`: it gives what waits on this person, each with its summary, so you can walk "
                                       "them through it. None makes a person's act (the decision, the registration, the sign-off, a retry, an "
                                       "acceptance): where a person acts, the result gives the GitHub page. Say a standing in the tool's words, "
                                       "and never call a preliminary result a finding."}

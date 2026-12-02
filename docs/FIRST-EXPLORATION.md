@@ -138,7 +138,7 @@ estimate: {none: "the analysis fits the gain by least squares and prints no inte
 published: {no_search: "no web search was to hand in this session, so no published work was read"}
 summary:
   seems_true: "Over 2024 the second sensor looks to follow the reference with a gain of 1.0281, degraded readings left out."
-  how_strong: "Two looks at one year of one pair of sensors; the flag screen was chosen after the first."
+  how_strong: "Two analyses of one year of one pair of sensors; the flag screen was chosen after the first."
   cannot_settle: "Whether the gain holds in 2025, which was held out, or for another pair of sensors."
 what_seems_true: >
   Over 2024 the second sensor looks to follow the reference with a gain of 1.0281
@@ -188,7 +188,7 @@ uv run tools/explore.py told-the-agent --exploration $X --by $COORDINATOR --mode
   --in-words "Yes, that is worth a proper test on next year's data." --read-preliminary-result $SHA
 ```
 
-Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirming study's plan; that study's registration is still the person's own act (an approval on GitHub, or a command in their own terminal in local mode). The tool's message after `ask-decision` says the same: the person tells the agent, which records their words with `told-the-agent`. The answers: `worth-testing`, `try-something-else --direction "..."` (explore that way, review, ask again), `not-worth-testing --reason "..."` (it ends as a preliminary result noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
+Its standing is `told the agent`: exactly that, checked by nothing. It starts the confirmatory study's plan; that study's registration is still the person's own act (an approval on GitHub, or a command in their own terminal in local mode). The tool's message after `ask-decision` says the same: the person tells the agent, which records their words with `told-the-agent`. The answers: `worth-testing`, `try-something-else --direction "..."` (explore that way, review, ask again), `not-worth-testing --reason "..."` (it ends as a preliminary result noted), `needs-an-expert --expertise "..."`. To try the tools out, the person types it, and it is practice:
 
 ```
 uv run tools/explore.py decision --exploration $X --by $ME --answer worth-testing --read-preliminary-result $SHA --local-practice

@@ -13,7 +13,7 @@ study tool and the exploring tool where the work stands (`sf.py status`,
 what is stuck, grouped by study or exploratory study, oldest first, each with what
 is wanted, since when, who acts next and the exact next step:
 
-  decision-wanted               a reviewed lead with no person's decision
+  decision-wanted               a reviewed preliminary result with no person's decision
   expert-wanted                a preliminary result a person said needs an expert, waiting for one
   try-something-else-not-picked-up    a person said try instead, and no agent has looked since
   registration-request-not-merged      a registration request written, and no registration recorded after it

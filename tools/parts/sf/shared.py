@@ -361,7 +361,7 @@ NOTE_ROUTES = {"missing": "draft the page at status draft in the queue of drafts
                "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
 NOTE_OPTIONS = ((["--kind"], {"required": True, "help": ", ".join(NOTE_KINDS)}), (["--about"], {"required": True, "help": "what the note is about: a page, a field, a step"}),
                 (["--text"], {"required": True, "help": "what was seen, in words"}),
-                (["--evidence"], {"default": None, "help": "a file that shows it, by a path inside the study's or exploration's own folder (no `..`, not absolute, no link); it must exist"}))
+                (["--evidence"], {"default": None, "help": "a file that shows it, by a path inside the study's or exploratory study's own folder (no `..`, not absolute, no link); it must exist"}))
 RESOLVE_OPTIONS = ((["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
                    (["--disposition"], {"required": True, "help": ", ".join(NOTE_DISPOSITIONS)}),
                    (["--ref"], {"default": None, "help": "for drafted: the draft's path in the queue or the pull request; for linked: the page's "
@@ -445,7 +445,7 @@ def curation_notes(work: Study, ev: list) -> dict:
 
 def resolve_note(work: Study, ev: list, a, append, where: str, guard=None) -> dict:
     """Resolve an open note of a study or an exploratory study: drafted or linked, naming where it went, or declined, saying why. A
-    note is never deleted, and is resolved once. `guard()` is the work's own condition (an exploration's notes wait for its
+    note is never deleted, and is resolved once. `guard()` is the work's own condition (an exploratory study's notes wait for its
     end), checked once the note is known to be open."""
     if a.disposition not in NOTE_DISPOSITIONS:
         raise Refused(f"the disposition is one of {', '.join(NOTE_DISPOSITIONS)}")

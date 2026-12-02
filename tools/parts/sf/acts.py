@@ -38,8 +38,8 @@ ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` wr
           "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "
           "To try the tools out, `sf.py {act} --local-practice --by human:<id> --evidence URL` "
           "records it from the command line; a study whose {act} was typed says so everywhere and never closes as a signed finding. "
-          "In local mode (`harness: local`), the person runs one short command in a terminal of their own (`uv run tools/sf.py approve`, "
-          "`sign` or `retry-unblinding`), which asks them on that terminal")
+          "In local mode (`harness: local`), the person runs one short command in a terminal of their own (`uv run tools/sf.py register`, "
+          "`sign-off` or `retry-unblinding`), which asks them on that terminal")
 
 
 def acts_declared(factory: Path) -> dict:
@@ -623,7 +623,7 @@ def write_request(study: Study, folder: str, summary: list, manifest: dict, by: 
 
 
 def from_the_request(study: Study, ev: list) -> dict:
-    """What a request that came from an exploration's hand-over says about the exploring and its review."""
+    """What a request that came from an exploratory study's hand-over says about the exploring and its review."""
     req = request_of(ev)
     try:
         text = (study.d / req["file"]).read_text() if req else ""
@@ -696,7 +696,7 @@ def explorations_of(study: Study, plan: dict | None, ev: list) -> list:
 
 def decision_for_study(study: Study, plan: dict | None, ev: list, needs_confirmed: bool) -> tuple:
     """(why not, what to show at the registration): a study that comes from an exploratory study, however it was started, needs the person's
-    `worth-testing` on that exploration's latest reviewed preliminary result. Told to the agent, it is taken and shown as that: it starts the
+    `worth-testing` on that exploratory study's latest reviewed preliminary result. Told to the agent, it is taken and shown as that: it starts the
     plan, and the registration that follows is the person's own act; it never stands in for that registration. One an older log holds as a comment
     or a merged pull request is taken the same way. A decision typed at a command line (practice) is taken only where
     `needs_confirmed` is false (a practice registration), and is marked."""
@@ -736,7 +736,7 @@ def decision_for_study(study: Study, plan: dict | None, ev: list, needs_confirme
         if link in by_data:
             held_back.append(problems.pop())
     if named or len(held_back) < len(by_data):
-        held_back = []  # named exploratory studies each need the person's word; for data alone one exploration's is enough. Every one is shown
+        held_back = []  # named exploratory studies each need the person's word; for data alone one exploratory study's is enough. Every one is shown
     return problems + held_back, lines
 
 
@@ -1013,7 +1013,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out = [f"# Request to register the plan: {plan['study']}", "",
            "This is a request to register a study's plan and code together (the factory's registration), so that its held-out data can be "
            "unblinded once. Nothing is registered by this file. Registering is a person's act: "
-           + ("`uv run tools/sf.py approve`, run on this machine in a terminal of their own, which checks that the checksums in "
+           + ("`uv run tools/sf.py register`, run on this machine in a terminal of their own, which checks that the checksums in "
               "`manifest.json` beside this file still match the files. Read what follows before you approve." if local_declared(factory) else
               "approving and merging the pull request that carries this folder, on the protected branch. Read what follows before you "
               "approve; the checksums are in `manifest.json` beside this file, and the required check on the pull request says whether "

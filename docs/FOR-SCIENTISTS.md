@@ -73,7 +73,7 @@ Then what you told the agent, a five-minute version (the figures, what the revie
 **On your machine,** Claude tells you a request is ready. If the decision is yours, run one short command in a terminal of your own, in the repository, not in Claude's session:
 
 ```
-uv run tools/sf.py approve          # register the plan
+uv run tools/sf.py register          # register the plan
 uv run tools/sf.py sign-off             # sign off (or decline, if that is what the request asks)
 uv run tools/sf.py retry-unblinding    # try a failed unblinding once more
 ```
@@ -119,7 +119,7 @@ You need `git` and [`uv`](https://docs.astral.sh/uv/).
 
 ![doctor.py on a repository in local mode: the kernel sandbox is here, the analyses are sandboxed, the folder of the record of approvals is not made yet, and the rendered settings deny the agent writes to it.](screenshots/terminal-doctor-local.png)
 
-The same kernel sandbox (Seatbelt on a Mac, Landlock on Linux) keeps each of the agent's looks at the data to its scratch folder. On Windows local approvals still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
+The same kernel sandbox (Seatbelt on a Mac, Landlock on Linux) keeps each of the agent's analyses of the data to its scratch folder. On Windows local approvals still work, and every standing says "the agent's sandbox is not enforced by the kernel here".
 
 Two things to know. A local history can be rewritten: to show when you registered the plan, push the repository to any remote, or post the checksum the command prints somewhere that keeps dates. And a random hold-out is drawn from a random value your first registration makes and keeps in your record of approvals, where the agent cannot change it; registering again does not draw again.
 

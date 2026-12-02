@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["marimo==0.26.0", "duckdb"]
 # ///
-# A notebook look at the gauge record: the slope of the stage on the day, by least squares, with DuckDB over Parquet.
+# A notebook analysis of the gauge record: the slope of the stage on the day, by least squares, with DuckDB over Parquet.
 # Exploring. It runs as a script (`uv run gauge_nb.py FILE`), its cells in the order they depend on each other, and only
 # what it prints is the analysis's output.
 import marimo

@@ -22,7 +22,7 @@ Commands, by stage. Each has one name.
     start                 a study exists; with --request, the request it
                           answers is bound to it by checksum. A release
                           is bound too: its cut-off and the working data
-                          by checksum, from the exploration's start (a
+                          by checksum, from the exploratory study's start (a
                           hand-over) or from a next-release proposal
                           (--held-out-data, --working-data)
     status                where the study stands, read from the
@@ -1113,7 +1113,7 @@ def stage_checks(study: Study) -> tuple:
 
 # In local mode the factory's words for the two acts' stages, which speak of pull requests, are said for this machine
 LOCAL_DOES = {"register": "the scientist and the responsible scientist register the plan and the code together on this machine: `sf.py request-registration` writes the "
-                      "request, and the person runs `uv run tools/sf.py approve` in a terminal of their own, which is the registration",
+                      "request, and the person runs `uv run tools/sf.py register` in a terminal of their own, which is the registration",
               "sign-off": "the responsible scientist signs the finding, or records the decision not to, on this machine: `sf.py request-sign-off` writes "
                            "the request, and the responsible scientist runs `uv run tools/sf.py sign-off` in a terminal of their own"}
 
@@ -1167,7 +1167,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
         if not e:
             asked = study.last(f"{name}.requested")
             out[name] = (("requested, not made: the request waits for the person, who runs `uv run tools/sf.py "
-                          + ("approve" if name == "registration" else "sign") + "` in a terminal of their own" if local_declared(factory) else
+                          + ("register" if name == "registration" else "sign-off") + "` in a terminal of their own" if local_declared(factory) else
                           "requested, not made: the request waits for a pull request to be approved and merged") if asked else "not made")
         elif route_of(e) == PULL_REQUEST:
             m = e["data"]["merge"]
@@ -1259,7 +1259,7 @@ def status_in_plain_words(st: dict) -> list:
 
 def fit_of_the_study(study: Study) -> str:
     """The fit note as status says it: the study's own, or, for a study handed over from an exploratory study, the one its hand-over
-    carries from the exploration's intake, as the registration request shows it (0.48.1)."""
+    carries from the exploratory study's intake, as the registration request shows it (0.48.1)."""
     fit = study.last("fit.noted")
     if fit:
         return " ".join(fit_in_words(fit)[:2])
@@ -1831,7 +1831,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--asked-by"], {"default": None, "dest": "asked_by", "help": "the person who asked, as human:<id>"}),
         (["--held-out-data"], {"default": None, "dest": "held_out_data",
                             "help": "a proposal of the next release (tools/held_out.py): its cut-off is bound at the start. Not with a hand-over, "
-                                    "which brings the exploration's"}),
+                                    "which brings the exploratory study's"}),
         (["--working-data"], {"default": None, "dest": "working_data", "action": "append",
                               "help": "with --held-out-data: a file of the working data, bound by checksum at the start (repeat for each)"}))
     add("check-plan", cmd_check_plan)

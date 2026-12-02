@@ -21,7 +21,7 @@ Usage: uv run plot_xy.py FILE.json --x KEY --y KEY --out figures/NAME.svg
        uv run plot_xy.py --selftest
 
 Run it through `explore.py run` with `--out figures/<name>.svg`: a file a
-analysis writes into the exploration's `figures/` folder is logged by checksum.
+analysis writes into the exploratory study's `figures/` folder is logged by checksum.
 """
 import argparse
 import datetime as dt

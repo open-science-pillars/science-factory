@@ -11,11 +11,10 @@ nothing else, with no language model:
   - studies and exploratory studies by stage, and by outcome: supported, refuted,
     inconclusive and run failed (a study's primary rule at its unblinding);
     preliminary result, preliminary result noted (a person said not interesting), note, method and
-    stopped (an exploration's end, or a study closed before any unblinding);
+    stopped (an exploratory study's end, or a study closed before any unblinding);
     and no outcome yet;
   - the time spent at each stage, and the time spent waiting on a person
-    (a registration or sign-off request to its merge, a reviewed lead to its so
-    what), from the event times in the logs;
+    (a registration or sign-off request to its merge, a reviewed preliminary result to its decision), from the event times in the logs;
   - the models the logs record at each stage, beside what the factory
     declares, and the token and cost figures where an agent's event carries
     them (`--cost` on the study and exploring tools, never required); it
@@ -268,7 +267,7 @@ def tables(r: dict) -> list:
     """[(heading, paragraph or None, header, rows)]: the report as small tables, for Markdown and for HTML alike."""
     t = r["totals"]
     out = [("What there is, by stage", None, ["kind: stage", "how many"], [[say(k), n] for k, n in sorted(t["by_stage"].items())]),
-           ("By outcome", "A study's outcome is its primary rule at its unblinding; an exploration's is how it ended. Counted, and graded by nothing.",
+           ("By outcome", "A study's outcome is its primary rule at its unblinding; an exploratory study's is how it ended. Counted, and graded by nothing.",
             ["outcome", "how many"], [[say(o), n] for o, n in t["by_outcome"].items()]),
            ("Time at each stage", "Summed over the studies and exploratory studies at that stage, from the logs' event times.",
             ["kind: stage", "time"], [[say(k), span(s)] for k, s in t["seconds_by_stage"].items()]),

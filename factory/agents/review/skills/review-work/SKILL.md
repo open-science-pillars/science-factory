@@ -1,13 +1,13 @@
 ---
 name: review-work
-description: "Check work you did not do: the record first, then every number against an output record, then the reasoning, then what the knowledge says, and record a verdict with the tool. Use on an exploration's preliminary result, a study's plan or finding, or a queue of drafts."
+description: "Check work you did not do: the record first, then every number against an output record, then the reasoning, then what the knowledge says, and record a verdict with the tool. Use on an exploratory study's preliminary result, a study's plan or finding, or a queue of drafts."
 ---
 
 # Review work
 
 A review is by someone who did none of the work, starting from the files, to pick holes, not to agree. This skill carries no facts about any dataset. If you did any part of this work, or were given the reasoning of the agent that did, stop and say so.
 
-**Where you write.** Write the review file in the work's `review/` folder (the exploring tool makes one at the start). `explore.py review` copies it to `verdicts/REVIEW-00N.md` and logs the copy by checksum: the copy is the record, and your file stays as you wrote it. Your account for the coordinating agent goes in `record/review/`, your own place, when the launcher keeps one; in a plain exploratory study, with no `record/` folder, it goes in the exploration's `review/` folder beside your review file. You never read `record/analyst/`, or any file in `record/` with `analysis` in its name, where the analyst's own account is: the harness refuses it, and if you see it by accident you say so and stop, so that a fresh review agent can be started.
+**Where you write.** Write the review file in the work's `review/` folder (the exploring tool makes one at the start). `explore.py review` copies it to `verdicts/REVIEW-00N.md` and logs the copy by checksum: the copy is the record, and your file stays as you wrote it. Your account for the coordinating agent goes in `record/review/`, your own place, when the launcher keeps one; in a plain exploratory study, with no `record/` folder, it goes in the exploratory study's `review/` folder beside your review file. You never read `record/analyst/`, or any file in `record/` with `analysis` in its name, where the analyst's own account is: the harness refuses it, and if you see it by accident you say so and stop, so that a fresh review agent can be started.
 
 ## 1. The record
 
@@ -25,11 +25,11 @@ Use the `read-what-is-known` skill on the question before reading what the work 
 
 ## 3. Every number against an output record
 
-Find each number of the preliminary result, plan or finding in an analysis's output (`output-records/A-00N.out.txt`) or an output record. One in none is a hole; so is one rounded to read better than the output record. `uv run tools/explore.py recheck --exploration <x> --analysis A-00N` runs a logged look again, says whether the output is identical, and what was pinned (every file a scratch-folder analysis was given, by checksum; for an older analysis, only its script and the files its command names): recheck the analyses the preliminary result rests on. To check what a script does, write a variant in `review/` and run it in the analysis's place with `uv run tools/explore.py recheck --exploration <x> --analysis A-00N --variant review/<name>.py` (same files, same sandbox, logged nowhere), and list each variant in your review with what it showed.
+Find each number of the preliminary result, plan or finding in an analysis's output (`output-records/A-00N.out.txt`) or an output record. One in none is a hole; so is one rounded to read better than the output record. `uv run tools/explore.py recheck --exploration <x> --analysis A-00N` runs a logged analysis again, says whether the output is identical, and what was pinned (every file a scratch-folder analysis was given, by checksum; for an older analysis, only its script and the files its command names): recheck the analyses the preliminary result rests on. To check what a script does, write a variant in `review/` and run it in the analysis's place with `uv run tools/explore.py recheck --exploration <x> --analysis A-00N --variant review/<name>.py` (same files, same sandbox, logged nowhere), and list each variant in your review with what it showed.
 
 ## 4. The reasoning
 
-Ask of an exploration's preliminary result:
+Ask of an exploratory study's preliminary result:
 
 - **What was held out**, and does any analysis, script or data file reach into it? Read the scripts, not only their names.
 - **How many things were tried**, and does the claim survive the count? Twenty analyses and one striking number is one in twenty.

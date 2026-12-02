@@ -14,7 +14,7 @@ For a scientist who works alone, on one machine (Linux or a Mac), with no platfo
 The agent writes the request (`sf.py request-registration`, `request-sign-off`, `request-retry`) and tells you. If it is yours, run one short command in your own terminal, in the repository, not in the agent's session:
 
 ```
-uv run tools/sf.py approve          # the registration
+uv run tools/sf.py register          # the registration
 uv run tools/sf.py sign-off             # the sign-off, or the decision not to sign that the request asks for
 uv run tools/sf.py retry-unblinding    # the retry of an unblinding whose fetch failed and read nothing
 ```

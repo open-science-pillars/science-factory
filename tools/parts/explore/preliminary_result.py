@@ -41,7 +41,7 @@ def preliminary_result_problems(preliminary_result, ev: list, x=None) -> list:
     cited = preliminary_result["evidence"] if isinstance(preliminary_result["evidence"], list) else []
     p += estimate_problems(preliminary_result["estimate"], cited, analyses, x)
     if not cited:
-        p.append("`evidence` lists the analyses the preliminary result rests on (A-001, ...): a lead with no analysis behind it is a guess")
+        p.append("`evidence` lists the analyses the preliminary result rests on (A-001, ...): a preliminary result with no analysis behind it is a guess")
     for lid in cited:
         if lid not in analyses:
             p.append(f"`evidence` names {lid}, which is not in the log")

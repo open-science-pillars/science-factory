@@ -133,7 +133,7 @@ Is the held-out data I proposed fair to the question?
 (That "estimate so far" is the method on the release's own months 2010 to 2016, not the preliminary result's 0.131.) Below it are your answers, in your words. If it is yours, run this in a terminal of your own, not in my session:
 
 ```
-uv run tools/sf.py approve
+uv run tools/sf.py register
 ```
 
 Inside my sandbox it refuses: "this machine's record of approvals cannot be written here (Permission denied)".

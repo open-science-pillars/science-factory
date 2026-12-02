@@ -70,7 +70,7 @@ Commands.
                  refused until this has run
   read           say which concepts were read and what each changes
   analysis           run one script on working data; logged with checksums
-  recheck        run a logged look again, on the same files by checksum, and
+  recheck        run a logged analysis again, on the same files by checksum, and
                  compare the output; adds nothing to the log (for the
                  review agent), and says what was pinned
   choice         a choice, its alternatives, what it rests on
@@ -105,7 +105,7 @@ Commands.
   check-log      everything re-checked from the files
   fingerprint    the log's fingerprint, to post outside the workspace
   promote        an analysis's script that proved useful becomes a method under
-                 methods/<name>/: the script, the exploration's runs of it as
+                 methods/<name>/: the script, the exploratory study's runs of it as
                  simulation cases, the agent's README, a test file, and
                  where it came from; a change to the factory
   contribution   who did each step, from the log: a paragraph for a paper,
@@ -153,7 +153,7 @@ not checked: the list above is the whole of what is read.
 
 What keeps held-out data out of an analysis, in four layers, and what does not.
 
-  What an analysis can be given at all. An analysis is given the exploration's own
+  What an analysis can be given at all. An analysis is given the exploratory study's own
   files and files in the places the exploratory study declared as working data
   when it started (`start --working-data`), and nothing else. A file that
   is in neither is refused whatever it holds. The declaration is the first
@@ -295,7 +295,7 @@ OPEN_END = "9999-12-31"
 TOOLS = ("sf.py", "explore.py", "knowledge.py", "system_trial.py")  # an analysis does not run these
 TIME_KEYS = ("time", "t", "date", "datetime", "timestamp")
 DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
-# The second line of the sandbox reads dates out of text. It is not the defence (an analysis is given only the exploration's
+# The second line of the sandbox reads dates out of text. It is not the defence (an analysis is given only the exploratory study's
 # own files and the working data declared at its start); it catches held-out data that got into those by mistake.
 # The forms it reads: year, month, day with a hyphen, a slash or a point between them, with or without leading zeros;
 # the same eight digits run together; day or month first with the year last; a month by its English name; any
@@ -1033,7 +1033,7 @@ def run_variant(x: Exploration, sa: dict, d: dict, output_record: dict, variant:
         raise Refused(f"{d['id']} was logged before analyses ran in a scratch folder: a variant runs only in an analysis's scratch folder")
     f = Path(os.path.normpath(x.d / variant))
     if not (f.is_file() and not f.is_symlink() and f.suffix == ".py" and f.parent == x.d / "review"):
-        raise Refused("`--variant` is a Python script the reviewer wrote in the exploration's review/ folder")
+        raise Refused("`--variant` is a Python script the reviewer wrote in the exploratory study's review/ folder")
     problems = text_problems(f.read_text(errors="replace"), sa, f"the variant `{variant}`")
     problems += cut_off_problems(x, sa, {variant: f})
     for g in how_run["placed"]:
@@ -1056,7 +1056,7 @@ def run_variant(x: Exploration, sa: dict, d: dict, output_record: dict, variant:
 
 
 def cmd_recheck(x: Exploration, a) -> None:
-    """Run a logged look again and compare what comes out, without adding an analysis: for the review agent. With
+    """Run a logged analysis again and compare what comes out, without adding an analysis: for the review agent. With
     `--variant`, run the reviewer's own script in the analysis's place instead, unlogged."""
     ev = x.events()
     sa = x.started()["data"]["held_out"]
@@ -1115,7 +1115,7 @@ def cmd_choice(x: Exploration, a) -> None:
     alts = [s.strip() for s in a.alternative or [] if s.strip()]
     if not alts:
         raise Refused("a choice has at least one alternative (`--alternative`, repeatable): what else could have been done")
-    if a.analysis and not any(e["kind"] == "analysis.run" and e["data"]["id"] == a.look for e in ev):
+    if a.analysis and not any(e["kind"] == "analysis.run" and e["data"]["id"] == a.analysis for e in ev):
         raise Refused(f"there is no {a.analysis} in the log")
     cid = f"CHOICE-{count(ev, 'choice.recorded') + 1:03d}"
     analyses = [e["data"]["id"] for e in ev if e["kind"] == "analysis.run"]
@@ -1285,7 +1285,7 @@ def handover_problems(x: Exploration, ev: list) -> list:
     mark = f"{start['seq']}:{start['hash']}"
     lines = [ln for ln in record_lines(x.record()) if ln.get("started") == mark]
     if not any(ln.get("kind") == "explored" for ln in lines) or (sa["how"] != "nothing" and not any(ln.get("kind") == "held-out" for ln in lines)):
-        p.append(f"the record ({start['data']['record']['path_from_exploration']}) no longer holds this exploration's lines")
+        p.append(f"the record ({start['data']['record']['path_from_exploration']}) no longer holds this exploratory study's lines")
     here = held_out_present(sa)
     if here:
         p.append(f"held-out data is in the workspace ({here[0]})")
@@ -1301,7 +1301,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
     if a.by.casefold() in did_the_work(ev):
         raise Refused(f"{a.by} did the exploring; the hand-over is made by the coordinating agent, which did not")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a.study_id or "") or a.study_id == x.d.name:
-        raise Refused("`--study-id` names the confirmatory study (for example STUDY-0002); it is not the exploration's name")
+        raise Refused("`--study-id` names the confirmatory study (for example STUDY-0002); it is not the exploratory study's name")
     said = decision_now(ev)
     standing = decision_standing(ev, said)
     if standing == sf.PRACTICE and not practice_decision(a):
@@ -1332,7 +1332,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
           if sa.get("held_out_data") else []),
         "**Held out.** Only what the exploratory study held out: " + (f"{w['start']} to {'onward' if w.get('open_ended') else w['end']}" if w
                                                                else ", ".join(sa.get("sites") or sa.get("releases") or []))
-        + (f", after the cut-off {sa['cut_off']}; the study takes the cut-off and the working data's checksums from this exploration's "
+        + (f", after the cut-off {sa['cut_off']}; the study takes the cut-off and the working data's checksums from this exploratory study's "
            "start" if sa.get("cut_off") else "") + f". {sa.get('why')}", "",
         f"**The review of the preliminary result.** {verdict['data']['verdict']} ({verdict['data']['file']} in the exploratory study), recorded "
         f"under the name {verdict['actor']}"
@@ -1404,7 +1404,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
                 shutil.copyfile(src_fig, out / "figures" / name)
                 figs.append({"file": f"figures/{name}", "sha256": fig["sha256"], "analysis": e["data"]["id"],
                              "caption": " ".join(str(e["data"].get("why") or "").split())[:300]})
-    write_json(out / "figures.json", {"kind": "the exploration's figures, for the registration", "figures": figs})
+    write_json(out / "figures.json", {"kind": "the exploratory study's figures, for the registration", "figures": figs})
     sha = write_json(out / "hand-over.json", {
         "kind": "hand-over", "from": start["data"]["id"], "for": "sf.py start", "study_id": a.study_id,
         "study_directory_from_exploration": study_dir, "question": stub["question"],
@@ -1437,7 +1437,7 @@ def study_problems(x: Exploration, study_dir: Path) -> list:
     if not over:
         return ["this exploratory study was never handed over"]
     if (sf.request_of(sev) or {}).get("sha") != over["data"]["request_sha"]:
-        p.append("the study was not started from this exploration's hand-over (its request is not hand-over/request.md)")
+        p.append("the study was not started from this exploratory study's hand-over (its request is not hand-over/request.md)")
     if sa.get("cut_off"):  # the release the exploratory study held out, as its start bound it, is the one the study started with
         rel = sf.release_of(sev) or {}
         bound = sorted(b["sha256"] for b in sa.get("bound") or [])
@@ -1493,7 +1493,7 @@ def study_problems(x: Exploration, study_dir: Path) -> list:
             f = study.d / str(e["data"].get("file") or e["data"].get("path") or "")
             text = f.read_text(errors="replace") if f.is_file() else ""
             if sha in preliminary_result_shas or PRELIMINARY_RESULT_STATUS in text or PRELIMINARY_RESULT_STATUS_WORDS in text or BANNER[:40] in text or OLD_BANNER in text:
-                p.append("the finding attached to the study is the exploration's preliminary result: a preliminary result is never a finding")
+                p.append("the finding attached to the study is the exploratory study's preliminary result: a preliminary result is never a finding")
     return p
 
 
@@ -1508,7 +1508,7 @@ def cmd_check_study(x: Exploration, a) -> None:
 
 
 def cmd_curation_list(x: Exploration, a) -> None:
-    """The exploration's open notes for the curating agent (tools/parts/sf/shared.py), with the preliminary result they came beside."""
+    """The exploratory study's open notes for the curating agent (tools/parts/sf/shared.py), with the preliminary result they came beside."""
     ev = x.events()
     start = x.started()
     preliminary_result = last(ev, "preliminary-result.recorded")
@@ -1524,7 +1524,7 @@ def cmd_curation_list(x: Exploration, a) -> None:
 
 
 def not_yet_ended(ev: list) -> None:
-    """AG-S4: an exploration's notes are resolved only once it has ended, since until then they can still change and its preliminary result can
+    """AG-S4: an exploratory study's notes are resolved only once it has ended, since until then they can still change and its preliminary result can
     still be revised after a review."""
     if not last(ev, "exploration.ended"):
         raise Refused("this exploratory study has not ended: its notes can still change and its preliminary result can still be revised after a "
@@ -1561,7 +1561,7 @@ def stage_of(x: Exploration) -> dict:
         here = {"stage": "read-what-is-known", "who": "analyst", "does": "list and read the knowledge that bears on the question (explore.py known, read)"}
     elif ended:
         if ended["data"]["outcome"] == "preliminary-result" and not over:
-            here = {"stage": "hand-over", "who": "coordinating agent", "does": "hand the lead to the confirming way (explore.py hand-over), or leave it"}
+            here = {"stage": "hand-over", "who": "coordinating agent", "does": "hand the preliminary result to a confirmatory study (explore.py hand-over), or leave it"}
             blockers = handover_problems(x, ev)
             if blockers:
                 here.update(stage="review", who="review agent", still_needs=blockers)
@@ -1806,7 +1806,7 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
     mark = f"{start['seq']}:{start['hash']}"
     mine = [ln for ln in record_lines(x.record()) if ln.get("started") == mark]
     if not any(ln.get("kind") == "explored" and ln.get("key") == subject_key(sa["subject"]) for ln in mine):
-        p.append("the record of what has been opened does not hold this exploration's explored line")
+        p.append("the record of what has been opened does not hold this exploratory study's explored line")
     if sa["how"] != "nothing" and not any(ln.get("kind") == "held-out" and ln.get("held_out", {}).get("window") == sa.get("window") for ln in mine):
         p.append("the record of what has been opened does not hold what this exploratory study held out")
     for e in ev:
@@ -1952,7 +1952,7 @@ def inline_dependencies(script: Path) -> list:
 
 
 def not_working_data(x: "Exploration", sa: dict, placed: list) -> str | None:
-    """Why an analysis's inputs are not the exploration's working data as it stood, or None: under a release held out, a working
+    """Why an analysis's inputs are not the exploratory study's working data as it stood, or None: under a release held out, a working
     file that is not the file the start bound, by checksum, and any input that holds a date past the cut-off or rows the
     tool cannot date. A promoted method's cases are working data and never what was held out (A4-07)."""
     cut = sa.get("cut_off")
@@ -1973,7 +1973,7 @@ def not_working_data(x: "Exploration", sa: dict, placed: list) -> str | None:
 
 
 def cmd_promote(x: Exploration, a) -> None:
-    """An analysis's script that proved useful becomes a method: copied under methods/<name>/, with the exploration's runs of it as its
+    """An analysis's script that proved useful becomes a method: copied under methods/<name>/, with the exploratory study's runs of it as its
     first simulation cases, the agent's README, a test file the study tool can run, and where it came from. It is a change
     to the factory: `sf.py log-change` records it with a prediction, and `check_factory.py` validates it."""
     ev = x.events()
@@ -2005,7 +2005,7 @@ def cmd_promote(x: Exploration, a) -> None:
     sa = start["data"]["held_out"]
     left_out = {r["data"]["id"]: why for r in runs for why in [not_working_data(x, sa, r["data"]["ran_in"].get("placed") or [])] if why}
     if a.analysis in left_out:
-        raise Refused(f"{a.analysis} was given what is not the exploration's working data as it stood ({left_out[a.analysis]}); nothing is promoted")
+        raise Refused(f"{a.analysis} was given what is not the exploratory study's working data as it stood ({left_out[a.analysis]}); nothing is promoted")
     runs = [r for r in runs if r["data"]["id"] not in left_out]
     dest.mkdir(parents=True)
     try:
@@ -2039,7 +2039,7 @@ def cmd_promote(x: Exploration, a) -> None:
         (dest / "simulation_study.py").write_text(test)
         provenance = (f"\n\n## Where it came from\n\nPromoted by {a.by}" + (f" (model {x.model} as declared)" if x.model else "")
                       + f" from {start['data']['id']} ({WAY}), the script of {a.analysis} (sha256 {e['data']['script_sha']}). Its first simulation "
-                      f"cases are the {len(cases)} analysis(s) of that exploratory study that ran it: {', '.join(sorted(cases))}. They hold the exploration's "
+                      f"cases are the {len(cases)} analysis(s) of that exploratory study that ran it: {', '.join(sorted(cases))}. They hold the exploratory study's "
                       "working data, never data it held out. `simulation_study.py` runs them; a confirmatory study that uses this method runs "
                       "it as a dry run, and the study tool refuses its tests and its registration until that passes. A preliminary result is not a finding, and "
                       "neither is a method: it is a tool that worked here.\n")
@@ -2113,8 +2113,8 @@ def build_parser() -> argparse.ArgumentParser:
             "review": "the named reviewer's verdict on the preliminary result it read", "ask-decision": "the question to a person about a reviewed preliminary result",
             "ask-the-scientist": "a judgement call that decides the answer, put to the scientist with its options",
             "told-the-agent": "what the person told the agent, in their words: the decision, the end of the review rounds, a judgement call", "decision": "the person's decision, typed (practice)",
-            "end": "the exploratory study ends: a preliminary result, a stop, or a preliminary result noted", "hand-over": "a lead with its decision handed to a confirmatory study",
-            "promote": "a useful analysis made a method with its simulation study", "check-study": "a confirmatory study's plan keeps this exploration's sandbox",
+            "end": "the exploratory study ends: a preliminary result, a stop, or a preliminary result noted", "hand-over": "a preliminary result with its decision handed to a confirmatory study",
+            "promote": "a useful analysis made a method with its simulation study", "check-study": "a confirmatory study's plan keeps this exploratory study's sandbox",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploratory study stands",
             "trail": "what was tried, from the log only: analyses, figures, choices and dead ends, as a compact table",
             "check-log": "everything re-checked from the files", "fingerprint": "the log's fingerprint, to post outside the workspace",
@@ -2161,7 +2161,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--working"], {"default": None, "help": "what will be explored, in words"}),
         (["--working-data"], {"action": "append", "default": None, "dest": "working_data",
                               "help": "a file or a folder outside the exploratory study that holds the data to explore; repeatable. An analysis "
-                                      "is given the exploration's own files and files in these places, and nothing else"}),
+                                      "is given the exploratory study's own files and files in these places, and nothing else"}),
         (["--working-window"], {"default": None, "help": "START:END of the data that will be explored"}),
         (["--time-keys"], {"default": None, "help": "the keys under which a data file carries its times (default: " + ",".join(TIME_KEYS) + ")"}),
         (["--studies"], {"default": None, "help": "the folder of confirmatory studies, where the record is (default: ../../studies from the exploratory study)"}))

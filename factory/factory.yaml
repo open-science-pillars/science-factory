@@ -175,7 +175,7 @@ procedure:
       route: pull-request                      # how a real study makes this act, on the platform above; `--local-practice` is the named exception
       unblinding_needs: approved-and-checked     # the held-out data is unblinded only on a registration the platform has confirmed
       shows: [the question, the plan's rules and each criterion with its measured rate, "the proposal of the held-out data in words, the held-out block in words, and every change to it",
-              "every figure the exploration's analyses and the plan's tests and dry runs drew, as a picture with its caption, bound by checksum",
+              "every figure the exploratory study's analyses and the plan's tests and dry runs drew, as a picture with its caption, bound by checksum",
               the simulation study and the output records, the bound code by checksum, the factory by checksum and the models it declares,
               open notes, what the reviewer of the preliminary result said, how many things were tried in the exploratory study that led here]
       evidence: "the merge commit of the approved pull request on the protected branch, the pull request, and the approving reviews as the platform records them"

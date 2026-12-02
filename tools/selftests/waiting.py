@@ -48,7 +48,7 @@ def selftest() -> int:
         sf.cmd_request_registration(s, A(by="agent:coordinating"))
         got = items("registration-request-not-merged", "studies/REGISTERING")
         check("a registration request written and not merged appears once, for people, with the evidence to read, the pull requests to open and "
-              "the request's thirty-second summary",
+              "the request's summary",
               len(got) == 1 and got[0]["who"] == "people" and "studies/REGISTERING/registration-request/EVIDENCE.md" in got[0]["next_step"]["do"]
               and got[0]["details"]["summary"].startswith("## What you are deciding") and "## What being wrong would cost" in got[0]["details"]["summary"]
               and got[0]["next_step"]["open"].startswith("https://github.com/example-org/example-studies/pulls?q=")
@@ -89,7 +89,7 @@ def selftest() -> int:
         (s.d / "fetch-is-down").unlink()
         sf.cmd_request_retry(s, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7"))
         got = items("retry-request-not-merged", "studies/REGISTERING")
-        check("once the agent writes the retry request it waits on a person, with its thirty-second summary, in place of the failed unblinding",
+        check("once the agent writes the retry request it waits on a person, with its summary, in place of the failed unblinding",
               len(got) == 1 and got[0]["who"] == "people" and "Whether to let unblinding 1" in got[0]["details"]["summary"]
               and not items("unblinding-fetch-failed", "studies/REGISTERING"))
         sf.cmd_retry(s, A(test="held-out", by=person, evidence=sf.URL, reason="the provider was down"))
@@ -196,13 +196,13 @@ def selftest() -> int:
         else:
             check("git is needed for the merged-registration checks", False)
 
-        # exploratory studies: a reviewed lead with no decision, try-something-else, and an expert
+        # exploratory studies: a reviewed preliminary result with no decision, try-something-else, and an expert
         xw = tmp / "xw"
         (xw / "studies").mkdir(parents=True)
         x = _exploration_to_review(tmp, xw)
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"]]
         sw = [i for i in got if i["what"] == "decision-wanted"]
-        check("a reviewed lead with no decision appears once, for a person, who tells the agent; the step is the agent's command that records "
+        check("a reviewed preliminary result with no decision appears once, for a person, who tells the agent; the step is the agent's command that records "
               "their words, standing told the agent, with the path from the workspace and the preliminary result's checksum",
               len(sw) == 1 and sw[0]["who"] == "people" and "tells the coordinating agent" in sw[0]["next_step"]["do"]
               and "standing `told the agent`" in sw[0]["next_step"]["do"]
@@ -304,9 +304,9 @@ def _exploration_to_review(tmp: Path, ws: Path, name: str = "X1"):
     (x.d / "analyses" / "ratio.py").write_text("import json, sys\nrows = json.load(open(sys.argv[1]))['rows']\n"
                                             "print('rows', len(rows))\n")
     explore.cmd_run(x, A(by="agent:analyst-x", argv=["--", "{python}", "analyses/ratio.py", str(data)], why="how many rows there are"))
-    preliminary_result = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One look at one year of working data.",
+    preliminary_result = {"estimate": {"none": "the analyses count rows and give no estimate with an interval"}, "summary": {"seems_true": "In 2024 y seems to follow x over twelve months.", "how_strong": "One analysis of one year of working data.",
                         "cannot_settle": "Whether it holds in 2025, which was held out."},
-            "what_seems_true": "y analyses as if it follows x over the 2024 rows.", "how_it_was_found": "One look at the rows.",
+            "what_seems_true": "y analyses as if it follows x over the 2024 rows.", "how_it_was_found": "One analysis of the rows.",
             "evidence": ["A-001"], "choices_that_would_change_it": [], "choices_that_would_not": [], "pitfalls": ["one year only"],
             "proposed_plan": {"question": "Over 2025, does y follow x within five percent?", "quantity_estimated": "the ratio of y to x",
                               "difference_that_matters": "five percent, proposed", "rule_sketch": "supported if the interval lies inside the band"}}
@@ -337,8 +337,8 @@ def _selftest_local_words(tmp: Path, check) -> None:
         w = waiting([ws], lf)
         got = [i for g in w["groups"] for i in g["items"] if i["what"] == "registration-request-not-merged"]
         text = in_words(w)
-        check("0.47 local words: in local mode the registration that waits names `sf.py approve`, nothing to fill in",
-              len(got) == 1 and got[0]["next_step"]["command"].endswith("sf.py approve") and "YOUR-ID" not in got[0]["next_step"]["command"])
+        check("0.47 local words: in local mode the registration that waits names `sf.py register`, nothing to fill in",
+              len(got) == 1 and got[0]["next_step"]["command"].endswith("sf.py register") and "YOUR-ID" not in got[0]["next_step"]["command"])
         check("0.47 local words: in local mode the standings speak of this machine's ledger, with no token and no GitHub",
               "token" not in w["standings"]["words"] and "GH_TOKEN" not in text and "GitHub" not in text and "record of approvals" in w["standings"]["words"])
         sf.cmd_registration(s, A(by=person, local=True, factory=str(lf)))

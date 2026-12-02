@@ -203,7 +203,7 @@ def main() -> int:
         # the preliminary result, the review, the end, the hand-over
         preliminary_result = {"estimate": {"none": "the analysis fits the gain by least squares and gives no interval for it, so there is no estimate with an interval yet"},
                 "summary": {"seems_true": f"In 2024 the second sensor seems to track the reference, with a gain of {gain:.4f} once degraded readings are left out.",
-                            "how_strong": "Three looks at one year of one pair of sensors, with the flag screen chosen after the first analysis.",
+                            "how_strong": "Three analyses of one year of one pair of sensors, with the flag screen chosen after the first analysis.",
                             "cannot_settle": "Whether the gain holds in 2025, which was held out, or for any other pair of sensors."},
                 "what_seems_true": f"With degraded readings left out, the second sensor analyses as if it follows the reference with a gain of {gain:.4f} over 2024.",
                 "how_it_was_found": "Read the wiki pages, fitted the gain with an intercept with and without the flag screen.",
@@ -339,7 +339,7 @@ def main() -> int:
              and stub["data"]["held_out"]["held_out_data"].endswith("hand-over/held-out-data.yaml"))
         study = studies / "STUDY-A"
         tool("sf.py", "start", "--study", study, "--id", "STUDY-A", "--question", hand["question"], "--request", x / "hand-over" / "request.md", "--by", coordinator)
-        step("a study started from the hand-over keeps the exploration's figures, each bound by checksum, for the registration to show",
+        step("a study started from the hand-over keeps the exploratory study's figures, each bound by checksum, for the registration to show",
              (study / "exploration-figures" / "A-003-residual.svg").read_bytes() == (x / "figures" / "residual.svg").read_bytes()
              and json.loads((study / "study-log.jsonl").read_text().splitlines()[0])["data"]["exploration_figures"][0]["caption"].startswith("a picture"))
 
@@ -375,7 +375,7 @@ def main() -> int:
         tool("explore.py", "promote", *E, "--by", me, "--analysis", "A-002", "--name", "gain-with-intercept", "--readme", readme, "--methods", repo_copy / "methods")
         method = repo_copy / "methods" / "gain-with-intercept"
         kat = ran(["uv", "run", str(method / "simulation_study.py")])
-        step("an analysis's script is promoted to a method, with the exploration's runs of it as simulation cases, and its tests reproduce them",
+        step("an analysis's script is promoted to a method, with the exploratory study's runs of it as simulation cases, and its tests reproduce them",
              sorted(json.loads((method / "method.json").read_text())["cases"]) == ["A-001", "A-002"] and "PASS (2 of 2)" in kat)
         step("the promotion is a change to the factory: the validator refuses it until the change log records it with a prediction",
              "no record of the change log names" in tool("check_factory.py", repo_copy / "factory", expect=1))
@@ -461,7 +461,7 @@ def main() -> int:
              and trial_status["models"]["recorded_in_the_log"] == {coordinator: [MODEL], me: [MODEL]}
              and len(trial_status["models"]["remarks"]) == 2)
         step("with its tests and its dry run passed the study stands at the registration, which is a person's act: no tool and no agent takes it further",
-             trial_status["stage"] == "registration" and "PASS" not in tool("sf.py", "registration", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
+             trial_status["stage"] == "registration" and "PASS" not in tool("sf.py", "record-registration", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
              and not any(json.loads(ln)["kind"] in ("registration.recorded", "held-out.opened", "sign-off.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
 
         # The registration itself. In a real study it is a pull request: an agent writes the request, and people approve and
@@ -499,8 +499,8 @@ def main() -> int:
              and [g["path"] for g in waits["groups"]][0] == "explorations/EXPLORATION-A")
         (work / "waiting.md").write_text(tool("waiting.py", "--workspace", work, answer=True))
         step("a registration typed at a command line, under a person's name and with a link, is refused unless it says it is practice",
-             "the registration is a pull request" in tool("sf.py", "registration", *S, "--by", person, "--evidence", "https://example.invalid/not-a-review", expect=2))
-        tool("sf.py", "registration", *S, "--by", person, "--evidence", "https://example.invalid/not-a-review", "--local-practice")
+             "the registration is a pull request" in tool("sf.py", "record-registration", *S, "--by", person, "--evidence", "https://example.invalid/not-a-review", expect=2))
+        tool("sf.py", "record-registration", *S, "--by", person, "--evidence", "https://example.invalid/not-a-review", "--local-practice")
         step("once the registration is recorded the request leaves the waiting list", not waiting_for("registration-request-not-merged", "studies/STUDY-B"))
         credit = tool("sf.py", "contribution", *S)
         step("the study's contribution statement credits the practice registration to the name typed, the tests to the analyst with its declared model, "
@@ -562,7 +562,7 @@ def main() -> int:
         step("the registration request says in its summary that this is an estimate registered in advance, with no verdict, and shows the seed",
              "estimate registered in advance" in sf_common.summary_part(asked_c) and "no verdict" in sf_common.summary_part(asked_c)
              and not sf_common.top_problems(asked_c) and "the simulation study ran with seed" in asked_c)
-        tool("sf.py", "registration", *C, "--by", person, "--evidence", "https://example.invalid/not-a-review", "--local-practice")
+        tool("sf.py", "record-registration", *C, "--by", person, "--evidence", "https://example.invalid/not-a-review", "--local-practice")
         opened = tool("sf.py", "unblind", *C, "--by", coordinator, "--local-practice")
         done_c = [json.loads(ln) for ln in (est / "study-log.jsonl").read_text().splitlines() if json.loads(ln)["kind"] == "unblinding.finished"][-1]["data"]
         step("the unblinding reports the estimate and its 95 percent interval, and no verdict",

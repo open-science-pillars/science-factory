@@ -57,7 +57,7 @@ def explore_tool():
 
 # ---- a release: its cut-off and the data as it stood, carried from the start to the unblinding ---------------------
 # A release that arrives as new rows of the same file carries no mark of its own. Decision binds it is the cut-off and the
-# checksum of the working data as it stood, and both come from where a tool fixed them: the exploration's start, or a
+# checksum of the working data as it stood, and both come from where a tool fixed them: the exploratory study's start, or a
 # proposal of the next release that tools/held_out.py wrote from metadata. An agent never types them here.
 
 def _today() -> dt.date:
@@ -69,7 +69,7 @@ TODAY = None  # set only by the self-test, to say what day it is
 
 
 def release_at_start(study: Study, a, src: Path | None) -> dict | None:
-    """The release a study starts with: from the exploration's start when the request is its hand-over, or from a
+    """The release a study starts with: from the exploratory study's start when the request is its hand-over, or from a
     next-release proposal (`--held-out-data`) with the working data named (`--working-data`). None when neither names one."""
     fresh = getattr(a, "held_out_data", None)
     given = list(getattr(a, "working_data", None) or [])
@@ -234,7 +234,7 @@ def release_registration_problems(study: Study, plan: dict, rel: dict | None) ->
     if rel is None:
         if prop and prop.get("kind") == "next-release":
             return [f"the plan names a proposal of the next release, after {(prop.get('rule') or {}).get('cut_off')}, and the study did not "
-                    "bind the release at its start: start the study with `--held-out-data` and `--working-data` (or from the exploration's "
+                    "bind the release at its start: start the study with `--held-out-data` and `--working-data` (or from the exploratory study's "
                     "hand-over), so the cut-off and the working data are bound before any test"]
         return []
     out = []

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 680" width="960" height="680" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">Two ways of working, and the wall between them</title>
-  <desc id="desc">On the left, exploring: read what is known; propose the held-out data from metadata and hold it out; analysis as often as wanted, every analysis logged; record choices and notes; write up a preliminary result, which is reviewed; a person tells the agent decision, which the agent records in their words, and only worth-testing sends the preliminary result on. On the right, confirming: plan; test on known answers; the registration, by people; check once, on held-out data; review; the sign-off, by people (on GitHub an approved pull request; on one machine a command in the person's own terminal). A wall stands between them. Two things cross it: a preliminary result a person found worth testing, handed over to start a plan, and the data kept unopened, which becomes the check and is opened once.</desc>
+  <desc id="desc">On the left, exploring: read what is known; propose the held-out data from metadata and hold it out; analysis as often as wanted, every analysis logged; record choices and notes; write up a preliminary result, which is reviewed; a person tells the agent decision, which the agent records in their words, and only worth-testing sends the preliminary result on. On the right, confirming: plan; test by simulation; the registration, by people; check once, on held-out data; review; the sign-off, by people (on GitHub an approved pull request; on one machine a command in the person's own terminal). A wall stands between them. Two things cross it: a preliminary result a person found worth testing, handed over to start a plan, and the data kept unopened, which becomes the check and is opened once.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -29,7 +29,7 @@
   <rect x="660" y="70" width="270" height="50" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="795.0" y="95.0" text-anchor="middle" dy="0.35em" font-size="14">Plan</text>
   <rect x="660" y="146" width="270" height="50" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="795.0" y="171.0" text-anchor="middle" dy="0.35em" font-size="14">Test on known answers</text>
+  <text x="795.0" y="171.0" text-anchor="middle" dy="0.35em" font-size="14">Test by simulation</text>
   <path d="M 795 120 L 795 146" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="660" y="222" width="270" height="50" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="795.0" y="247.0" text-anchor="middle" dy="0.35em" font-size="14">The registration, by people</text>

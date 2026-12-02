@@ -14,14 +14,14 @@ def working_places(x: Exploration) -> list:
 
 
 def place_problem(x: Exploration, shown: str, f: Path) -> str | None:
-    """Why an analysis may not be given a file: it is neither one of the exploration's own files nor in a place the
+    """Why an analysis may not be given a file: it is neither one of the exploratory study's own files nor in a place the
     exploratory study declared as working data when it started. This, and not the reading of what a file holds, is what
     keeps held-out data out of an analysis: data nobody declared as working data is not there to be named."""
     real = f.resolve()
     if real.is_relative_to(x.d) or any(real == q or real.is_relative_to(q) for q in working_places(x)):
         return None
     return (f"`{shown}` is outside the exploratory study and is not in a place this exploratory study declared as working data when it started "
-            "(`start --working-data`): an analysis reads the exploration's own files and the declared working data, and nothing else")
+            "(`start --working-data`): an analysis reads the exploratory study's own files and the declared working data, and nothing else")
 
 
 def word_problems(x: Exploration, word: str) -> tuple:

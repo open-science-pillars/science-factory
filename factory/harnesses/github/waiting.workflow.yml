@@ -4,7 +4,7 @@
 #
 # On a schedule and on every push to the protected branch it runs `tools/waiting.py` on the repository, writes the list
 # in plain words to the job summary, and keeps one label, `waiting-on-a-person` (.github/labels.yml), in step on each
-# study's and exploration's tracking issue: on when something there waits on a person, off when nothing does. Which
+# study's and exploratory study's tracking issue: on when something there waits on a person, off when nothing does. Which
 # issue tracks which study or exploratory study is said by `tracking-issues.yaml` at the top of the repository
 # (`studies/STUDY-1: 12`); a study with no line there has no label to keep. The job's token reads contents and pull
 # requests, so the standings of the acts are asked of GitHub now; it writes issues, for the label, and nothing else.

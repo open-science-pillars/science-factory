@@ -347,7 +347,7 @@ def selftest() -> int:
         ok("a link with an innocent name that points at held-out data is refused", "held out" in analysis(x, ["{python}", s1, "analyses/innocent.json"]))
         link.unlink()
         ok("an analysis cannot run the study tool, this tool or the knowledge tool",
-           "not an analysis" in analysis(x, ["{python}", str(HERE / "sf.py"), "registration", "--study", "s", "--by", "human:someone"])
+           "not an analysis" in analysis(x, ["{python}", str(HERE / "sf.py"), "record-registration", "--study", "s", "--by", "human:someone"])
            and "not an analysis" in analysis(x, ["uv", "run", str(HERE / "explore.py"), "review", "--exploration", str(x.d), "--by", "agent:other", "--verdict", "no-holes-found", "--file", "x"]))
         ok("another exploratory study of the same subject cannot explore what this one held out",
            "another does not explore" in said(_start_typed, Exploration(work / "explorations" / "E-REACH"),
@@ -657,7 +657,7 @@ def selftest() -> int:
         why_06 = [said(cmd_note, y, A(kind="missing", about="x", text="y", evidence=ev_)) for ev_ in
                   ("../outside-a7-06.json", str(y.d.parent / "outside-a7-06.json"), "output-records/link-a7-06.json",
                    "linked-a7-06/outside-a7-06.json", "output-records/../../outside-a7-06.json")]
-        ok("A7-06: a note's evidence outside the exploration's own folder (by `..`, an absolute path, a link to a file or a folder) is "
+        ok("A7-06: a note's evidence outside the exploratory study's own folder (by `..`, an absolute path, a link to a file or a folder) is "
            "refused, and no note is recorded", all("own folder" in w for w in why_06)
            and sum(1 for e in y.events() if e["kind"] == "note.raised") == notes_before)
         (y.d / "output-records" / "link-a7-06.json").unlink()
@@ -726,7 +726,7 @@ def selftest() -> int:
         quiet(cmd_end, y, A(outcome="preliminary-result", summary="A follows B on changes; worth a test"))
         ok("after the end nothing more is looked at", "has ended" in analysis(y, ["{python}", sy, str(data)]))
         ok("the agent that explored cannot make the hand-over", "did the exploring" in said(cmd_hand_over, y, A(study_id="STUDY-T")))
-        ok("the hand-over refuses the exploration's own name for the study", "study-id" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="E-2")))
+        ok("the hand-over refuses the exploratory study's own name for the study", "study-id" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="E-2")))
         ok("a hand-over on a decision that was typed (practice) is refused unless it says practice too",
            "--local-practice" in said(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T")))
         quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-T", local_practice=True))
@@ -753,7 +753,7 @@ def selftest() -> int:
         ok("check-study waits for the plan", any("no analysis plan yet" in q for q in study_problems(y, study.d)))
         loose_so, _lines = sf.decision_for_study(study, None, study.events(), needs_confirmed=False)
         firm_so, lines_so = sf.decision_for_study(study, None, study.events(), needs_confirmed=True)
-        ok("a study from a hand-over carries its exploration's decision: a typed (practice) worth-testing is taken for a practice registration, and "
+        ok("a study from a hand-over carries its exploratory study's decision: a typed (practice) worth-testing is taken for a practice registration, and "
            "named, and refused for the unblinding on a real registration, which needs a decision the platform confirms",
            loose_so == [] and any("typed at a command line (practice)" in q for q in firm_so) and any("worth testing" in ln for ln in lines_so))
 
@@ -787,7 +787,7 @@ def selftest() -> int:
         ok("a study that does not sit beside the record is refused", any("does not sit beside the record" in q for q in study_problems(y, other.d)))
         loose = sf.Study(work / "studies" / "STUDY-LOOSE")
         quiet(sf.cmd_start, loose, argparse.Namespace(id="STUDY-LOOSE", question=ho["question"], by="agent:tester-coordinating", request=str(req), asked_by=None))
-        ok("a study that was not started from the hand-over is refused", any("not started from this exploration's hand-over" in q for q in study_problems(y, loose.d)))
+        ok("a study that was not started from the hand-over is refused", any("not started from this exploratory study's hand-over" in q for q in study_problems(y, loose.d)))
         (study.d / "finding").mkdir()
         shutil.copyfile(y.d / "preliminary-result.md", study.d / "finding" / "finding.md")
         ok("a preliminary result attached to a study as its finding is refused by the study tool before any unblinding",
@@ -810,7 +810,7 @@ def selftest() -> int:
         quiet(cmd_end, xh, A(outcome="preliminary-result", summary="the series rises; worth a test on the next update"))
         quiet(cmd_hand_over, xh, A(by="agent:tester-coordinating", study_id="STUDY-REL", local_practice=True))
         hreq = xh.d / "hand-over" / "request.md"
-        ok("the hand-over of a release says its cut-off, and that the study takes it from the exploration's start",
+        ok("the hand-over of a release says its cut-off, and that the study takes it from the exploratory study's start",
            "after the cut-off 2024-12-31; the study takes the cut-off" in hreq.read_text())
 
         def study_from(name: str, request: Path, **kw):
@@ -821,7 +821,7 @@ def selftest() -> int:
 
         srel = study_from("STUDY-REL", hreq)
         rel = srel.events()[0]["data"].get("release") or {}
-        ok("a study started from the hand-over of a release takes the cut-off and the working file's checksum from the exploration's "
+        ok("a study started from the hand-over of a release takes the cut-off and the working file's checksum from the exploratory study's "
            "start, and says them in the words the registration uses", rel.get("cut_off") == "2024-12-31" and rel.get("exploration") is True
            and [w["sha256"] for w in rel.get("working") or []] == [sf.sha_file(monthly_ho / "monthly.csv")]
            and f"held-out data is the release after 2024-12-31; the data seen while exploring was monthly.csv with checksum "
@@ -885,7 +885,7 @@ def selftest() -> int:
         ok("check-log catches an edited log line", any("broken at event" in q for q in check_log(y)))
         y.log.write_text(keep)
         record.write_text("\n".join(ln for ln in record.read_text().splitlines() if '"E-2"' not in ln) + "\n")
-        ok("check-log catches the exploration's lines being taken out of the record", any("explored line" in q for q in check_log(y)))
+        ok("check-log catches the exploratory study's lines being taken out of the record", any("explored line" in q for q in check_log(y)))
         early.write_text("{}")
         ok("check-log catches held-out data arriving in the workspace later", any("held-out data is in the workspace" in q for q in check_log(x)))
         z = fresh("E-3", subject="reach_id=R6,gauge=G6")
@@ -975,7 +975,7 @@ def selftest() -> int:
            "confidence interval" in preliminary_result_says(how_it_was_found="By fitting one line, with a 95 percent sampling interval."))
         ok("a preliminary result that calls observations unflagged is refused, with the words to use",
            "flag's value" in preliminary_result_says(what_seems_true="An analyses as if it follows B on the unflagged rows of the year."))
-        ok("a lead with a key that is not a preliminary result's is still refused", "not a key of a preliminary result" in preliminary_result_says(conclusions="x"))
+        ok("a preliminary result with a key that is not a preliminary result's is still refused", "not a key of a preliminary result" in preliminary_result_says(conclusions="x"))
         # the preliminary result in a minute, at the top (found by the first real run: its preliminary result ran to 4,700 words before the decision)
         ok("a preliminary result without a summary is refused", "`summary` is missing" in said(cmd_preliminary_result, w, A(file=str(
             (lambda f: (f.write_text(yaml.safe_dump({k: v for k, v in wl.items() if k != "summary"})), f)[1])(wf)))))
@@ -1321,7 +1321,7 @@ def selftest() -> int:
         ok("the question shows the options the preliminary result sets out, none chosen (found by the first real run: they had no key of their own)",
            "b. look at the low-stage readings first" in (sw.d / "decision" / "QUESTION-001.md").read_text())
         qtext = (sw.d / "decision" / "QUESTION-001.md").read_text()
-        ok("G4: the question writes the exploration's path from the top of the repository, never a path of the machine it ran on",
+        ok("G4: the question writes the exploratory study's path from the top of the repository, never a path of the machine it ran on",
            f"--exploration explorations/{sw.d.name} " in qtext and str(tmp) not in qtext and str(sw.d) not in qtext)
         ok("the question tells the person to tell the agent in their own words, and the agent to record them with told-the-agent, the "
            "factory's route; it carries no comment lines, a route the factory no longer takes",
@@ -1389,7 +1389,7 @@ def selftest() -> int:
         quiet(cmd_promote, sw, A(by="agent:tester-analysis", analysis="A-002", name="rows-counted", readme=str(rd), methods=str(methods)))
         mdir = methods / "rows-counted"
         mj = json.loads((mdir / "method.json").read_text())
-        ok("the promoted method holds the script by checksum, the exploration's runs of it as simulation cases with their inputs and "
+        ok("the promoted method holds the script by checksum, the exploratory study's runs of it as simulation cases with their inputs and "
            "outputs, the agent's README with where it came from, and a test file",
            sf.sha_file(mdir / "rows.py") == last(sw.events(), "analysis.run")["data"]["script_sha"] and sorted(mj["cases"]) == ["A-002", "A-003"]
            and (mdir / "simulation-study" / "A-002" / "expected.out.txt").read_text() == "rows 12\n"
@@ -1505,7 +1505,7 @@ def selftest() -> int:
                                                      request=str(pc.d / "hand-over/request.md"), asked_by=None))
         loose_t, _l = sf.decision_for_study(st_t, None, st_t.events(), needs_confirmed=False)
         firm_t, lines_t = sf.decision_for_study(st_t, None, st_t.events(), needs_confirmed=True)
-        ok("tiers: the decision told to the agent starts the confirming study's plan, for a practice registration and for a real one, and the registration "
+        ok("tiers: the decision told to the agent starts the confirmatory study's plan, for a practice registration and for a real one, and the registration "
            "request shows it as told the agent", loose_t == [] and firm_t == [] and any("standing: told the agent" in ln for ln in lines_t))
         ok("tiers: but it never makes the registration: typed, a registration is refused unless it says practice, so the registration stays the person's approval of "
            "a pull request, and nothing is opened without one", "pull request" in said(sf.cmd_registration, st_t, A(by=PERSON, evidence="https://example.org/pull/1"))
@@ -2381,7 +2381,7 @@ def _selftest_published(tmp: Path, ok) -> None:
     lf.write_text(yaml.safe_dump(preliminary_result))
     with contextlib.redirect_stdout(out):
         cmd_preliminary_result(x, A(by="agent:tester-analysis", file=str(lf)))
-    ok("0.46 published: a lead with no `published` is recorded, with a warning that names what to do, and status repeats it",
+    ok("0.46 published: a preliminary result with no `published` is recorded, with a warning that names what to do, and status repeats it",
        "preliminary result check (a warning, not a refusal): the preliminary result has no `published` section" in out.getvalue()
        and "never make a citation up" in " ".join(stage_of(x)["preliminary_result_check_warnings"]) and "## What is published" in (x.d / "preliminary-result.md").read_text())
     lf.write_text(yaml.safe_dump({**preliminary_result, "published": RC_PUBLISHED}))
@@ -2428,7 +2428,7 @@ def _selftest_estimate_first(tmp: Path, ok) -> None:
         lf.write_text(yaml.safe_dump({**preliminary_result, "estimate": {**preliminary_result["estimate"], **change}}))
         ok(f"0.46 estimate first: a preliminary result's estimate is refused when {words}", words in said(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf))))
     lf.write_text(yaml.safe_dump({**preliminary_result, "estimate": {"none": "short"}}))
-    ok("0.46 estimate first: a lead with no estimate says why in words", "five or more" in said(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf))))
+    ok("0.46 estimate first: a preliminary result with no estimate says why in words", "five or more" in said(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf))))
     lf.write_text(yaml.safe_dump(preliminary_result))
     quiet(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf)))
     md = (x.d / "preliminary-result.md").read_text()
