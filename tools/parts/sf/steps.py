@@ -433,7 +433,7 @@ def cmd_test(study: Study, a) -> None:
     if early_data(study, plan, study.events()):
         raise Refused("held-out data is present in the workspace before any unblinding; testing stops here")
     note_held_out(study, plan, study.events())
-    refuse_unrecorded_criteria(plan, study.events(), "Nothing was run")
+    refuse_unrecorded_criteria(plan, study.events(), "Nothing was run", study)
     sandboxed = release_step_problems(study, plan, study.events())
     if sandboxed:
         raise Refused("under the release held out, this test is refused: " + "; ".join(sandboxed[:4]) + ". A step is given no file past the "
@@ -537,7 +537,7 @@ def cmd_criteria_change(study: Study, a) -> None:
     if len(reason.split()) < 5:
         raise Refused("`--reason` says, in a sentence of five words or more, why the criteria changed after the simulation study ran; "
                       "the registration request shows it at its top and the finding shows it beside the factory's usual values")
-    diffs = criteria_differences(plan, ev)
+    diffs = criteria_differences(plan, ev, study)
     if not diffs:
         raise Refused("nothing to record: the plan's criteria are the ones in force (fixed at the first run of the simulation study, "
                       "with every recorded change)")

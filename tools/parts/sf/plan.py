@@ -770,9 +770,15 @@ def evidence_problems(rid: str, pe) -> list:
 
 
 # ---- criteria fixed before the simulation (factory version 0.45.0) --------------
-def usual_for(plan: dict) -> dict:
-    """The factory's usual value of each required criterion, for this kind of plan: {field: (op, value)}."""
-    return USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+def usual_for(plan: dict, study=None) -> dict:
+    """The usual value of each required criterion, for this kind of plan: {field: (op, value)}. With a study, as its settings give
+    them (`criteria.*`, tools/settings.py: the factory's values are the floors, and a layer may make them stricter), frozen at its
+    registration once it is registered; without one, the factory's own (factory version 0.52.0)."""
+    base = USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+    if study is None:
+        return base
+    got = settings_tool().usual_criteria(settings_values(study=study))
+    return {k: got[k] for k in base}
 
 
 def criteria_now(plan: dict) -> dict:
@@ -813,7 +819,7 @@ def at_least_as_strict(c: dict, op: str, usual: float) -> bool:
     return c["op"] in ("<=", "<") and float(c["value"]) <= usual
 
 
-def criteria_differences(plan: dict, ev: list) -> list:
+def criteria_differences(plan: dict, ev: list, study=None) -> list:
     """What differs between the plan's criteria and those in force, each {item, field, was, now, usual}: a criterion of a rule or
     estimate that was there when the tests first ran, changed, added, removed or waived; and a rule or estimate added since
     whose required criteria are looser than the factory's usual values. A rule removed, or a plan that became an estimate,
@@ -821,7 +827,7 @@ def criteria_differences(plan: dict, ev: list) -> list:
     force = criteria_in_force(ev)
     if force is None:
         return []
-    now, usual, out = criteria_now(plan), usual_for(plan), []
+    now, usual, out = criteria_now(plan), usual_for(plan, study), []
 
     def said(cs: list, field: str) -> str:
         return " and ".join(criterion_text(c["op"], c["value"]) for c in cs if c["field"] == field) or "not set"
@@ -854,10 +860,10 @@ def criteria_problems(plan: dict, ev: list) -> list:
     return criteria_differences(plan, ev)
 
 
-def refuse_unrecorded_criteria(plan: dict, ev: list, what: str) -> None:
+def refuse_unrecorded_criteria(plan: dict, ev: list, what: str, study=None) -> None:
     """Refuse to go on while the plan's criteria differ from those fixed at the first run of the simulation study and no
     recorded change accounts for it."""
-    diffs = criteria_differences(plan, ev)
+    diffs = criteria_differences(plan, ev, study)
     if diffs:
         fixed = criteria_fixed_event(ev)
         raise Refused("the plan's criteria are not those fixed when the simulation study first ran (log event "

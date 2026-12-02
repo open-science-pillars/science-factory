@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.51.0                           # the content of this factory; every change to it is in the change log
+version: 0.52.0                           # the content of this factory; every change to it is in the change log
 description: "Tests claims honestly: a plan registered before the held-out data that checks it is unblinded, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -47,7 +47,6 @@ home:
   responsible_scientists: "the repository's code owners"
   holds: {studies: "studies/", record_of_unblindings: "studies/unblindings.jsonl", change_log: "factory/change-log.jsonl"}
   shared_across_factories: ["the tools", "the curating agent's reading across factories", "where jobs run", "knowledge about data providers"]
-  # audience: one-scientist                    # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when one person is named
 
 # What an agent gets when its own file does not say otherwise. The model is a
 # concrete name, never a router and never `auto`: which model wrote a plan or a
@@ -232,22 +231,10 @@ scripts:
 knowledge:
   own: openwiki
 
-# What a study ends with, as the scientist sets it (docs/FOR-SCIENTISTS.md, "What you get at the end"). The result page is
-# RESULT.md in each study and the top of each preliminary result's preliminary-result.md: one phone screen, its numbers and figures filled by the
-# tool from the output record, its plain words written by the agent, refused over these lengths. A setting may change a length or add
-# a section of your own; none can drop the number with its interval, the caveat that changes the conclusion, or the standing. Without
-# this block the values below hold. The paper draft (methods and results, Markdown and LaTeX) is written on demand; with
-# `after_sign_off: true` also once a finding is signed off. The registration binds this file, so set it before registering the plan.
-outputs:
-  result_page:
-    words: 250          # the page's length in words, every line counted
-    figures: 1          # the most figures it shows
-    caveats: 3          # the most caveats, each one that would change the conclusion; one at least is always shown
-    sections: []        # headings of sections of your own, each written by the agent in plain words
-  paper_draft:
-    after_sign_off: false
-    venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
-    writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
+# The settings a study sets (the result page, the paper draft, the usual values of the criteria, the method's settings) are
+# not part of the factory's definition: they are in layers, the study's own in settings.yaml beside this file (factory version
+# 0.52.0; docs/SETTINGS.md). Neither settings.yaml nor settings.local.yaml is bound with the factory: what touches the science is
+# frozen into each study's record at its registration instead.
 
 # The MCP servers an agent may call, each defined once here and named in the agent's own file (`mcp_servers`). A server is
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`

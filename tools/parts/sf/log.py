@@ -163,12 +163,27 @@ class Study:
         is the study's seed (study_seed) when a command is run, and stays as written everywhere else."""
         roots = plan.get("roots") if isinstance(plan.get("roots"), dict) else {}
         roots = {str(k): str((self.d / str(v)).resolve()) for k, v in roots.items()}
+        method = MethodSettings(self.method_settings() if "{method." in str(token) else {})
         try:
             return str(token).format(study=str(study_dir or self.d), python=sys.executable,
-                                     seed="{seed}" if seed is None else str(seed), **roots)
-        except (KeyError, IndexError, ValueError):
-            known = ", ".join("{" + k + "}" for k in ["study", "python", "seed", *roots])
+                                     seed="{seed}" if seed is None else str(seed), method=method, **roots)
+        except KeyError as e:
+            if str(e.args[0] if e.args else "").startswith("method."):
+                raise Refused(f"`{token}` reads the method's setting `{e.args[0]}`, which no layer of the settings sets (set it under "
+                              f"`method:` in factory/settings.yaml; `sf.py settings` lists what is set)")
+            known = ", ".join("{" + k + "}" for k in ["study", "python", "seed", *roots, "method.NAME"])
             raise Refused(f"`{token}` names a root the analysis plan does not define (it can use {known})")
+        except (IndexError, ValueError, AttributeError):
+            known = ", ".join("{" + k + "}" for k in ["study", "python", "seed", *roots, "method.NAME"])
+            raise Refused(f"`{token}` names a root the analysis plan does not define (it can use {known})")
+
+    def method_settings(self) -> dict:
+        """The method's settings a plan's command reads as `{method.NAME}` (factory version 0.52.0): as the layers give them, or
+        as the registration froze them."""
+        return settings_tool().method_values(settings_values(study=self))
+
+    def reads_method_settings(self, plan: dict) -> bool:
+        return any("{method." in str(w) for _, argv in self.commands(plan) for w in argv)
 
     def word(self, token, plan: dict) -> Path:
         """What a word of a command points at. A relative word is read from the study directory, where the
@@ -284,8 +299,8 @@ class Study:
             for word in argv:
                 word = str(word)
                 for tok in ([word] + ([word.split("=", 1)[1]] if word.startswith("-") and "=" in word else [])):
-                    if tok in tokens or tok == "{python}" or "{seed}" in tok or not tok:
-                        continue  # the seed is a number the tool gives, never a file
+                    if tok in tokens or tok == "{python}" or "{seed}" in tok or "{method." in tok or not tok:
+                        continue  # the seed is a number the tool gives, never a file; a setting of the method is bound below
                     f = self.word(tok, plan)
                     if f.resolve() in outputs:
                         continue
@@ -297,6 +312,8 @@ class Study:
         out = {c: sha_file(self.word(c, plan)) for c in tokens}
         # the code that evaluates the rules is registered with them: this file, and the sandbox it runs every command through
         out["(the study tool)"] = f"{sha_file(TOOL)}+sandbox:{sha_file(SANDBOX)}"
+        if self.reads_method_settings(plan):  # the method's settings a command reads, bound like its code: a change moves the tests and the registration
+            out[METHOD_SETTINGS_KEY] = sha_text(json.dumps(self.method_settings(), sort_keys=True))
         if uses_uv(plan):
             for key, sha in self.uv_picks_up().items():
                 out.setdefault(key, sha)
@@ -328,6 +345,24 @@ class Study:
 
     def allowed(self, plan: dict | None, test: str) -> int:
         return 1  # one unblinding of each held-out test; more needs sequential inference, which is not built
+
+
+METHOD_SETTINGS_KEY = "(the method's settings)"
+
+
+class MethodSettings:
+    """The method's settings as a plan's command reads them, `{method.NAME}`; a name no layer sets is a KeyError, said as a refusal."""
+
+    def __init__(self, values: dict):
+        self._values = dict(values)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if name not in self._values:
+            raise KeyError(f"method.{name}")
+        v = self._values[name]
+        return ("true" if v else "false") if isinstance(v, bool) else v
 
 
 def same_code(a: dict | None, b: dict | None, tool_too: bool = True) -> bool:

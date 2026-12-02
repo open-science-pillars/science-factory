@@ -156,6 +156,14 @@ Commands, by stage. Each has one name.
     check-log             everything re-checked from the files and
                           against posted fingerprints
     selftest              the tool tests itself, attacks included
+  Settings
+    settings              the settings in force, in layers (the factory's
+                          floors, the group, the command line, the study
+                          for you alone, the study, you), each with the
+                          layer that set it: --why KEY for one, --json.
+                          Every command takes --set KEY=VALUE, the
+                          command line's layer. What touches the science
+                          is frozen at the registration (docs/SETTINGS.md)
 
 What a command is. Every command in a plan (a test, a fetch, a dry run
 step) is a launcher the tool knows, then a script file, then the script's
@@ -638,7 +646,7 @@ def cmd_attach(study: Study, a) -> None:
             out.write("\n\n## The estimate registered in advance, from the output record\n\n" + ESTIMATE_WORDS + "\n\n"
                       + "\n".join("- " + re.sub(r"^(\S+) (\S+) \((.*)\)$", r"\1: \2, \3", estimates_in_words({k: v}))  # 0.49.1: at the page's digits
                                   for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
-        out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev)) + "\n")
+        out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev, study)) + "\n")
         out.write("\n\n## Who did what, from the logs\n\n" + c["paragraph"] + "\n\n" + c["cannot_show"] + "\n")
     study.append(a.by, "finding.attached", {"file": f"finding/{dest.name}", "sha": sha_file(dest)})
     said = study_overclaiming(study, Path(getattr(a, "factory", None) or FACTORY))
@@ -695,10 +703,10 @@ def headline_first(study: Study, plan: dict, finished: list, text: str) -> None:
                       f"requires, for example: The estimate is {headline_words(hv)}; {then} Nothing was attached")
 
 
-def criteria_in_the_finding(plan: dict, ev: list) -> list:
+def criteria_in_the_finding(plan: dict, ev: list, study=None) -> list:
     """The plan's criteria for the finding: each beside the factory's usual value, when they were fixed, and every change recorded
     after the simulation study first ran, with when, by whom and why."""
-    usual, out = usual_for(plan), []
+    usual, out = usual_for(plan, study), []
 
     def bound(op, value) -> str:  # ">= 0.8" as a person reads it: "at least 0.80"
         return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
@@ -1775,6 +1783,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell, "Reproduce the registered result", runs the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
     'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the analyst's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains and the venue's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), the Introduction and Discussion marked for you to write, citations only from the plan's record of what is published, stamped as a draft with its standing in the header; it never edits the finding",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
+    'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1802,6 +1811,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                                                     "record-sign-off --local-practice", "record-retry --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "record-registration --record-merge", "record-sign-off --record-merge",
                                                                           "record-retry --record-merge"]),
+        ("For anyone:", ["settings"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>", parser_class=_Parser)
@@ -1813,7 +1823,12 @@ def build_parser() -> argparse.ArgumentParser:
             args = (*args, model, cost)
         for names, kw in args:
             p.add_argument(*names, **kw)
+        p.add_argument(*settings_set[0], **settings_set[1])
         p.set_defaults(fn=fn)
+
+    settings_set = (["--set"], {"action": "append", "default": None, "dest": "set", "metavar": "KEY=VALUE",
+                                "help": "a setting for this one command, the command line's layer (docs/SETTINGS.md): above the study's and "
+                                        "yours, below the group's and the floors; repeatable"})
 
     by = (["--by"], {"required": True, "help": "who acts: human:<id> or agent:<id>"})
     model = (["--model"], {"default": None, "help": "the model that acts, when an agent does: required with --by agent:<id>, declared "
@@ -1904,6 +1919,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--by", default=None, help="who acts, as human:<your id>; by default your name from git's settings (user.email, else user.name)")
         p.add_argument("--factory", default=str(FACTORY), help="the factory (default: factory/, this factory's own)")
         p.set_defaults(fn=cmd_plain_act)
+    p = sub.add_parser("settings", allow_abbrev=False, description=DESCRIBE.get("settings"))
+    p.add_argument("--factory", default=str(FACTORY), help="the study repository's factory/ (default: factory/, this factory's own)")
+    p.add_argument("--study", default=None, help="a study: once it is registered, its science settings are shown as its registration froze them")
+    p.add_argument("--why", default=None, metavar="KEY", help="one setting: its value, the layer that set it, and every other layer that set it")
+    p.add_argument("--json", action="store_true", help="print every setting as JSON (schema science-factory/settings/v1)")
+    p.add_argument(*settings_set[0], **settings_set[1])
     sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
@@ -1915,12 +1936,16 @@ def main() -> int:
         refuse_inside_an_analysis()
         if a.cmd == "selftest":
             return selftest()
+        SETTINGS_CLI[:] = list(getattr(a, "set", None) or [])  # the command line's layer of the settings (factory version 0.52.0)
+        if a.cmd == "settings":
+            return cmd_settings(a)
         if a.cmd in PLAIN_ACTS:
             a.fn(a)
             return 0
         global LIVE
         LIVE = {}  # this command asks the platform about each act once, at the first point that needs it
         study = Study(a.study)
+        study.factory = getattr(a, "factory", None)  # the factory whose study repository's settings it reads
         study.model = getattr(a, "model", None)
         if str(getattr(a, "by", "")).startswith("agent:") and not study.model:
             raise Refused(NO_MODEL)  # said before anything is run or written

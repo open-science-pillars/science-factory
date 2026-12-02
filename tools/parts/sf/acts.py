@@ -385,10 +385,10 @@ def one_scientist(where, factory=None) -> bool:
     scientist-facing words say "approved by you" and name no standing unless something does not check out."""
     root = (repo_of(where) or where.d) if hasattr(where, "d") else Path(where)
     try:
-        spec = definition_of(Path(factory or FACTORY))
+        said = settings_values(factory)["audience"]
     except Refused:
-        spec = {}
-    return common.audience(root, spec) == "one-scientist"
+        said = None  # a layer that breaks a rule is said where the settings are read for what they change; the words fall back to CODEOWNERS
+    return common.audience(root, said) == "one-scientist"
 
 
 def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) -> dict:
@@ -402,7 +402,9 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
            # this repository's own knowledge base is read in place and accepts pages while a request waits, so the registration records
            # it (cmd_registration) and a request does not bind it
            "definition": {k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "tools")},
-           "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {}}
+           "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {},
+           # what the registration freezes (factory version 0.52.0): the science settings of the request, carried with it and approved with it
+           "settings": (frozen_settings(study) if act != "registration" else None) or science_settings(study, factory)}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("held_out_data")
     if fresh is not None:  # the proposal and, for a random hold-out, its seed: a change to either after the request shows
         f = study.path(fresh)
@@ -432,7 +434,7 @@ def manifest_difference(asked: dict, now_: dict) -> list:
     out = []
     for key in sorted(set(asked) | set(now_)):
         a_, b_ = asked.get(key), now_.get(key)
-        if a_ == b_ or key in ("log_head", "prepared", "decision"):
+        if a_ == b_ or key in ("log_head", "prepared", "decision", "settings"):
             continue
         if key == "code" and isinstance(a_, dict) and isinstance(b_, dict):
             out += ["a bound file: " + d for d in code_difference(a_, b_)] or ["the study tool itself"]
@@ -762,7 +764,7 @@ def registration_evidence(study: Study, a) -> dict:
     plan = checked_plan(study)
     ev = study.events()
     note_held_out(study, plan, ev)
-    refuse_unrecorded_criteria(plan, ev, "Nothing was recorded")
+    refuse_unrecorded_criteria(plan, ev, "Nothing was recorded", study)
     wanting, decisions_of = decision_for_study(study, plan, ev, needs_confirmed=False)
     if wanting:
         raise Refused("the registration is refused: " + "; ".join(wanting) + ". Nothing was recorded")
@@ -815,7 +817,7 @@ def registration_evidence(study: Study, a) -> dict:
             raise Refused(f"{what} {r['id']}: the simulation evidence is not for the {what} as planned (the output record must echo, as "
                           f"`{echo}`, the " + ("estimate and interval" if is_estimate(plan) else "supported_if and refuted_if") + " it exercised)")
         if not holds(pe["require"], block):
-            raise Refused(cannot_decide(plan, r, pe, block))
+            raise Refused(cannot_decide(plan, r, pe, block, study))
         if is_estimate(plan):
             shown.append(f"  {r['id']} ({r.get('role', 'secondary')}): reports {r['estimate']} with its {level_words(r)} interval, "
                          f"{r['interval']['low']} to {r['interval']['high']}; an estimate registered in advance, with no verdict")
@@ -826,7 +828,7 @@ def registration_evidence(study: Study, a) -> dict:
         for c in pe["require"]:
             need = (" (required of every estimate)" if c["field"] in ESTIMATE_CRITERIA else "") if is_estimate(plan) else (
                 " (required of every rule)" if c["field"] in REQUIRED_CRITERIA else "")
-            usual = usual_for(plan).get(c["field"])
+            usual = usual_for(plan, study).get(c["field"])
             was = changed.get((r["id"], c["field"]))
             shown.append(f"    {common.rate_in_words(c['field'], block.get(c['field']), c['op'], c['value'])}, measured by the simulation study"
                          + (f"; the factory's usual value {float(usual[1]):.2f}" if usual else "")
@@ -956,18 +958,20 @@ def registration_evidence(study: Study, a) -> dict:
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "knowledge", "tools")},
             "models_recorded": recorded, "held_out": held_out_block(plan), "held_out_history": history,
             "held_out_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_registration")} if fresh else None,
-            "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {})}
+            "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}),
+            # every setting that touches the science, frozen into the record with the layer that set it (factory version 0.52.0)
+            "settings": science_settings(study, getattr(a, "factory", None))}
     for line in decisions_of:
         say(f"the exploratory study this study comes from, and its person's decision, asked now: {line}")
     data["decisions_of"] = decisions_of
     return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures}
 
 
-def cannot_decide(plan: dict, r: dict, pe: dict, block: dict) -> str:
+def cannot_decide(plan: dict, r: dict, pe: dict, block: dict, study=None) -> str:
     """The refusal when the simulation study show a rule cannot decide (or an estimate's interval is not one to report), in plain
     words: what was measured beside what the plan needs and the factory's usual value, and the ways on. It never offers to move a
     criterion: the criteria were fixed before the simulation ran."""
-    usual = usual_for(plan)
+    usual = usual_for(plan, study)
     missed = [c for c in pe["require"] if not holds([c], block)]
     said = "; ".join(common.rate_in_words(c["field"], block.get(c["field"]), c["op"], c["value"])
                      + (f", the usual value {float(usual[c['field']][1]):.2f}" if c["field"] in usual and float(usual[c["field"]][1]) != float(c["value"])
@@ -1001,6 +1005,16 @@ def criteria_alert(ev: list) -> str:
 RUN_WORDS = {"simulation-study": "the simulation study", "working-data": "the run on the working data"}  # an output record, in words
 
 
+def frozen_in_words(frozen: dict | None) -> list:
+    """The science settings a registration freezes, one line each with the layer that set it, for the person who approves it."""
+    if not frozen or not frozen.get("values"):
+        return ["None: this registration freezes no setting."]
+    st = settings_tool()
+    return ([f"- `{k}` = {st.shown(v)}, from {(frozen.get('layers') or {}).get(k, 'default')}" for k, v in sorted(frozen["values"].items())]
+            + ["", "Registering fixes these values for this study: a later change in any layer of the settings does not move it "
+               "(`sf.py settings --study ... --why KEY` shows each)."])
+
+
 def registration_summary(study: Study, got: dict, factory: Path) -> list:
     """The evidence summary of a registration request, in plain words: what a person reads before approving the pull
     request. Generated from the study as it stands; the manifest beside it holds the checksums."""
@@ -1027,6 +1041,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (common.published_lines(plan["published"]) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
+    out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]
     rel = d.get("release")
     if rel:
@@ -1258,7 +1273,8 @@ def cmd_registration(study: Study, a) -> None:
         if problems:
             raise Refused("the registration is made on the registration request as it stands, and it does not match the files: " + "; ".join(problems[:6])
                           + ". The agent writes it again (`sf.py request-registration`); nothing was recorded")
-        got = registration_evidence(study, a)
+        with settings_of_the_request(study, json.loads((study.d / "registration-request" / "manifest.json").read_text())):
+            got = registration_evidence(study, a)
         e = record_local_act(study, a, "registration.recorded", {**got["data"], "evidence": None,
                                                           "registration_request": {"manifest_sha": sha_file(study.d / "registration-request" / "manifest.json")}},
                              factory, local_random_value(study, got["plan"]))
@@ -1286,7 +1302,8 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     if act == RETRY_ACT:
         return retry_request_problems(study, merged)
     if merged is not None:
-        here = manifest_now(study, checked_plan(study), study.events(), factory, act)
+        with settings_of_the_request(study, merged):
+            here = manifest_now(study, checked_plan(study), study.events(), factory, act)
         return manifest_difference({k: v for k, v in merged.items() if k in here}, here)
     try:
         asked = json.loads((study.d / folder / "manifest.json").read_text())
@@ -1296,8 +1313,29 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     if asked.get("evidence_summary_sha") != sha_text(text):
         return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
     plan = checked_plan(study)
-    here = manifest_now(study, plan, study.events(), factory, act)
+    with settings_of_the_request(study, asked):
+        here = manifest_now(study, plan, study.events(), factory, act)
     return manifest_difference({k: v for k, v in asked.items() if k in here}, here)
+
+
+@contextlib.contextmanager
+def settings_of_the_request(study: Study, manifest: dict | None):
+    """While a registration request is checked or recorded, the science settings are those it carries (factory version 0.52.0): the
+    ones people approve. The personal layer and yours are on the machine that wrote the request, not on the one that runs the check
+    or records the merge, so they are carried in the request, never worked out again; the method's settings a command reads are
+    bound with the code the tests ran on, so the tests show them too."""
+    frozen = (manifest or {}).get("settings") if isinstance(manifest, dict) and (manifest or {}).get("act") == "registration" else None
+    key = str(study.d)
+    before = SETTINGS_FROM_REQUEST.get(key)
+    if isinstance(frozen, dict) and isinstance(frozen.get("values"), dict):
+        SETTINGS_FROM_REQUEST[key] = frozen
+    try:
+        yield
+    finally:
+        if before is None:
+            SETTINGS_FROM_REQUEST.pop(key, None)
+        else:
+            SETTINGS_FROM_REQUEST[key] = before
 
 
 def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
@@ -1330,6 +1368,12 @@ def record_merged_act(study: Study, a, act: str, factory: Path) -> None:
     differs = request_problems(study, act, factory) or request_problems(study, act, factory, merged=manifest)
     if differs:
         raise Refused(f"the files here are not the ones the merged request binds, so no {act} is recorded: " + "; ".join(differs[:8]))
+    with settings_of_the_request(study, manifest):
+        record_the_merge(study, a, act, factory, rec, branch, declared, found, manifest)
+
+
+def record_the_merge(study: Study, a, act: str, factory: Path, rec: dict, branch, declared: dict, found: dict, manifest: dict) -> None:
+    """The second half of record_merged_act, once the merge checks out: the event, with the request's science settings in force."""
     ev = study.events()
     merge = {"commit": rec["merge_commit"], "branch": branch, "ref_checked": found["ref"], "pull_request": rec["pull_request"],
              "url": rec["url"], "platform": rec["platform"], "merged_at": rec["merged_at"], "people": rec["people"],

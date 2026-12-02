@@ -1,0 +1,40 @@
+# The study's settings: the study layer, committed, for the study's scientists (factory version 0.52.0; docs/SETTINGS.md).
+#
+# Settings come in layers, highest first: the factory's floors, the group (group-settings.yaml at the repository's top),
+# the command line (`--set KEY=VALUE`), this study for you alone (factory/settings.local.yaml, which git ignores), this file,
+# and you in every study (~/.science-factory/settings.yaml). A single value comes from the highest layer that sets it; a list
+# merges. `uv run tools/sf.py settings` prints what is in force, and `--why KEY` the layer that set it.
+#
+# What touches the science (the usual values of the criteria, and the method's settings) is frozen into a study's record at its
+# registration; the writing below is read as it stands. Without a key here or in another layer, the factory's default holds.
+
+# What a study ends with (docs/FOR-SCIENTISTS.md, "What you get at the end"). The result page is RESULT.md in each study and the
+# top of each preliminary result's preliminary-result.md: one phone screen, its numbers and figures filled by the tool from the
+# output record, its plain words written by the agent, refused over these lengths. A setting may change a length or add a
+# section of your own; none can drop the number with its interval, the caveat that changes the conclusion, or the standing (the
+# floors). The paper draft (methods and results, Markdown and LaTeX) is written on demand; with `after_sign_off: true` also once
+# a finding is signed off.
+outputs:
+  result_page:
+    words: 250          # the page's length in words, every line counted; 120 at least
+    figures: 1          # the most figures it shows
+    caveats: 3          # the most caveats, each one that would change the conclusion; one at least is always shown
+    sections: []        # headings of sections of your own, each written by the agent in plain words; a list, merged across layers
+  paper_draft:
+    after_sign_off: false
+    venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
+    writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
+
+# audience: one-scientist   # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when not set
+
+# The usual values of the four criteria every decision rule meets on the simulation study, shown beside a plan's own and held
+# against a rule added after the criteria were fixed. The factory's values are the floors: a value here may be stricter, never looser.
+# criteria:
+#   false_confirm_at_edge_max: 0.05
+#   false_refute_at_edge_max: 0.05
+#   power_to_refute_when_false: 0.80
+#   coverage_when_true: 0.90
+
+# The method's settings: named values a plan's command reads as {method.NAME}, such as `--cases {method.cases}`.
+# method:
+#   cases: 2000

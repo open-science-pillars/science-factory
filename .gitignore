@@ -11,3 +11,6 @@ notebooks/
 paper-drafts/
 knowledge-queue/
 record/
+
+# Your own settings for this study (factory version 0.52.0, docs/SETTINGS.md): the personal layer, never committed.
+factory/settings.local.yaml

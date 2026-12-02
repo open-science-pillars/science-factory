@@ -208,14 +208,11 @@ def run_tool(argv: list, cwd: Path) -> dict:
 
 
 def audience_of(w) -> str:
-    """One scientist or a group, for the words the briefing uses (common.audience): the factory's `home.audience`, or the
-    workspace's CODEOWNERS or hub.yaml."""
-    import yaml
-    try:
-        spec = yaml.safe_load((Path(w.factory) / "factory.yaml").read_text())
-    except (OSError, ValueError, yaml.YAMLError):
-        spec = {}
-    return common.audience(w.root, spec)
+    """One scientist or a group, for the words the briefing uses (common.audience): the setting `audience`, read through the layers of
+    the settings (tools/settings.py), or the workspace's CODEOWNERS or hub.yaml."""
+    got = settings_tool.resolve(Path(w.factory))
+    said = None if got["problems"] else got["keys"]["audience"]["value"]
+    return common.audience(w.root, said)
 
 
 class Workspace:
@@ -289,6 +286,7 @@ def _source_module(name: str, path: Path):
 
 
 common = _source_module("factory_server_common", HERE / "common.py")  # what the tools share: the code of a tree, the words inside an analysis
+settings_tool = _source_module("factory_server_settings", HERE / "settings.py")  # the settings in layers (factory version 0.52.0)
 
 
 # ---------------------------------------------------------------- the tools' schemas
