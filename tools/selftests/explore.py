@@ -2119,7 +2119,7 @@ def selftest() -> int:
         for check in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
             (tmp / check.__name__).mkdir()
             check(tmp / check.__name__, ok)
-        for check in globals().get("ROUND_049", ()):  # definition 0.49.0: the final outputs; a check that cannot run fails, and says why
+        for check in globals().get("ROUND_049", ()) + globals().get("ROUND_0491", ()):  # 0.49.0 the final outputs, 0.49.1 its fix round; a check that cannot run fails, and says why
             (tmp / check.__name__).mkdir()
             try:
                 check(tmp / check.__name__, ok)
@@ -2654,15 +2654,16 @@ def _selftest_final_outputs(tmp: Path, ok) -> None:
        "true, and the caveats that would change the conclusion",
        top.split("\n")[2].startswith("**The estimate.** 0.25 a month (95 percent interval -0.14 to 0.64)") and "**How it stands.** A preliminary result" in top
        and "**What could change the conclusion.**" in top and "- Whether the rate holds in another year." in top
-       and "- independent errors narrow the interval." in top and sf.page_words(top) <= 250 and md.index("## In short") < md.index("**The question.**"))
+       and "- Independent errors narrow the interval." in top and sf.page_words(top) <= 250 and md.index("## In short") < md.index("**The question.**"))
     t = trail_of(x.events())
     ok("0.49 trail: what was tried comes from the log only: each look, figure and choice, and the failed look as a dead end",
        [r["id"] for r in t["looks"]] == ["LOOK-001", "LOOK-002"] and [c["id"] for c in t["choices"]] == ["CHOICE-001", "CHOICE-002"]
-       and [d["ref"] for d in t["dead_ends"]] == ["LOOK-002"] and [r["kind"] for r in t["rows"]] == ["look", "choice", "choice", "look", "dead end"])
+       and [d["ref"] for d in t["dead_ends"]] == ["LOOK-002"] and [r["kind"] for r in t["rows"] if r["kind"] not in ("call", "told")] == ["look", "choice", "choice", "look", "dead end"])  # 0.49.1 adds the calls
     words = trail_in_words("E-FO", t)
     ok("0.49 trail: at a terminal it is a sentence of counts and a compact table of short sentences, no JSON",
-       words[0].startswith("What was tried in E-FO, from its log: 2 look(s), 0 figure(s), 2 choice(s) and 1 dead end(s).")
-       and "in plain words" in words[2] and "{" not in "\n".join(words) and len(words) == 3 + len(t["rows"]))
+       words[0].startswith("What was tried in E-FO, from its log: 2 look(s), 0 figure(s), 2 choice(s)")  # 0.49.1 adds the calls, early answers and notes
+       and words[0].endswith("and 1 dead end(s).")
+       and "in plain words" in words[2] and "{" not in "\n".join(words) and len(words) >= 3 + len(t["rows"]))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         cmd_trail(x, A(json=True))
@@ -2670,3 +2671,62 @@ def _selftest_final_outputs(tmp: Path, ok) -> None:
 
 
 ROUND_049 = (_selftest_final_outputs,)
+
+
+def _selftest_0491_trail_and_early(tmp: Path, ok) -> None:
+    """Definition 0.49.1: the scientist's early answers have a place (told the agent, with the question as put), shown in the lead and
+    the trail; the trail lists the judgement calls with their answers and the notes, and wraps its words, never cutting one."""
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    x, lead, lf = _rc_fixture(tmp, "E-EA", quiet)
+    early = dict(by="agent:tester-coordinating", about="early-answer", told_by=RC_PERSON, in_words="A change of 0.05 a month would matter; less would not.")
+    ok("0.49.1 early answers: one is refused without the question the agent asked, with its question mark",
+       "--question" in said(cmd_told_the_agent, x, A(**early, question="the difference that matters")) and not count(x.events(), "early.answered"))
+    ok("0.49.1 early answers: one is recorded by an agent only, never under a person's id",
+       "recorded by that agent" in said(cmd_told_the_agent, x, A(**{**early, "by": "human:throwaway-placeholder"}, question="What difference would matter to you here?")))
+    quiet(cmd_told_the_agent, x, A(**early, question="What difference in the rate would matter to you, and why?"))
+    e = next((e for e in x.events() if e["kind"] == "early.answered"), None)
+    ok("0.49.1 early answers: the scientist's early answer is recorded in their words with the question as put, standing told the agent",
+       e is not None and e["data"]["in_words"] == early["in_words"] and e["data"]["route"] == "told-the-agent" and e["data"]["told_by"] == RC_PERSON
+       and e["data"]["question"] == "What difference in the rate would matter to you, and why?")
+    _rc_ready(x, quiet)
+    quiet(cmd_note, x, A(by="agent:tester-analysis", kind="missing", about="the record", text="No page on this record in the wiki.", evidence=None))
+    long_why = "whether the rate holds when the start moves, " + "with an extraordinarily-long-hyphenated-word-that-must-not-be-cut " * 3 + "and more"
+    quiet(cmd_look, x, A(argv=["--", "{python}", "looks/rate.py"], why=long_why, by="agent:tester-analysis"))
+    quiet(cmd_lead, x, A(by="agent:tester-analysis", file=str(lf)))
+    md = (x.d / "lead.md").read_text()
+    ok("0.49.1 early answers: the lead shows the early answer under what you told the agent",
+       "What difference in the rate would matter to you, and why? (EARLY-001, an early answer)" in md
+       and early["in_words"] in md)
+    ok("0.49.1 words: the lead's one screen asks plainly for the answer to the question is it worth testing?, and each caveat starts "
+       "with a capital", "then for your answer to the question: is it worth testing?" in md
+       and all(ln[2:3].isupper() for ln in md[md.index("**What could change the conclusion.**"):].split("\n\n")[1].splitlines() if ln.startswith("- ")))
+    t = trail_of(x.events())
+    kinds = [r["kind"] for r in t["rows"]]
+    ok("0.49.1 trail: it lists the early answer, the judgement call with the scientist's answer, and the note",
+       "told" in kinds and "call" in kinds and "note" in kinds and kinds.index("told") < kinds.index("call")
+       and any(early["in_words"] in r["what"] for r in t["rows"]) and any("use lag-one errors" in r["what"] for r in t["rows"]))
+    words = trail_in_words("E-EA", t)
+    body = words[3:]
+    w = max(len(r["ref"]) for r in t["rows"])
+    start = 2 + 3 + 2 + 8 + 2 + w + 2
+    texts = []
+    for ln in body:
+        if ln[:start].strip():
+            texts.append(ln[start:])
+        else:
+            texts[-1] += " " + ln[start:]
+    ok("0.49.1 trail: at a terminal no text is cut: each row's words wrap at word breaks and read back whole",
+       len(texts) == len(t["rows"]) and all(a.split() == r["what"].split() for a, r in zip(texts, t["rows"]))
+       and any("extraordinarily-long-hyphenated-word-that-must-not-be-cut" in ln for ln in body))
+
+
+ROUND_0491 = (_selftest_0491_trail_and_early,)

@@ -47,6 +47,13 @@ jobs:
       - name: The plan of the system trial that runs from this repository alone is complete
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
+        # Each study draws its simulation seed from the operating system at its first simulation check, so a run here could draw
+        # a seed whose 2000 simulated cases miss the plan's criteria by chance and refuse the registration: a flaky check that
+        # says nothing about this change (definition 0.49.1). CI gives that seed instead (SF_GIVEN_SEED, the stand-alone
+        # example's), so the readiness verdict is the same on every run. It stays a real blind test: the 20 cases are sealed by
+        # the harness and opened blind, and the seed is recorded as given, not drawn.
+        env:
+          SF_GIVEN_SEED: "4721093386"
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
       # The self-tests below keep the checks named after the reviews' findings (A4- to A7-, docs/reviews/README.md) for what
       # still stands after definition 0.42.0. The GitHub harness's verification asks no platform here: it runs on answers

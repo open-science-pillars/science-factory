@@ -487,3 +487,46 @@ def working_data_problem(holder: Path, given: Path) -> str | None:
                     f"say INVALID at the close: {cf.WHERE_DATA_BELONGS}. Move the working data to a folder outside the repository (such as "
                     "one beside it) and name that. Nothing was started")
     return None
+
+
+def committable_data(study: Study) -> dict:
+    """{path from the repository's top: sha256} of each data file in the study that git would commit, by the validator's rule D1 (its
+    ending, or over 25 MB), outside the study's held-out data path (definition 0.49.1). Empty outside a git work tree."""
+    cf = definition_tool()
+    top = git("-C", str(study.d), "rev-parse", "--show-toplevel") if study.d.is_dir() else None
+    if top is None or top.returncode != 0 or not top.stdout.strip():
+        return {}
+    top = Path(top.stdout.strip()).resolve()
+    try:
+        held = ((study.plan().get("data") or {}).get("held_out") or {}).get("path")
+    except (OSError, ValueError, Refused, yaml.YAMLError, AttributeError):
+        held = None
+    held = (study.d / held).resolve() if isinstance(held, str) and held.strip() else None
+    out = {}
+    for f in sorted(q for q in study.d.rglob("*") if q.is_file() and ".git" not in q.parts):
+        if held is not None and f.resolve() == held:
+            continue
+        rel = f.resolve().relative_to(top).as_posix() if f.resolve().is_relative_to(top) else None
+        if rel is None or not (cf.is_data_name(rel) or f.stat().st_size > cf.DATA_BYTES):
+            continue
+        ignored = git("-C", str(top), "check-ignore", "-q", rel)
+        if ignored is not None and ignored.returncode == 0:
+            continue
+        out[rel] = sha_file(f)
+    return out
+
+
+def data_written_problem(study: Study, before: dict) -> str | None:
+    """Why a dry run's output may not stand (definition 0.49.1): it wrote a data file inside the study that git would commit, which
+    the validator would find only at the close (INVALID, rule D1). Said when it happens, with the way out."""
+    cf = definition_tool()
+    now_ = committable_data(study)
+    new = [rel for rel, sha in now_.items() if before.get(rel) != sha]
+    if not new:
+        return None
+    top = Path(git("-C", str(study.d), "rev-parse", "--show-toplevel").stdout.strip()).resolve()
+    inside = (top / new[0]).relative_to(study.d.resolve())
+    line = f"{inside.parent.as_posix()}/*{inside.suffix}" if inside.parent != Path(".") else f"*{inside.suffix}"
+    return (f"it wrote {', '.join(f'`{r}`' for r in new[:4])}, a data file inside the repository that git would commit, and the validator "
+            f"would say INVALID at the close: {cf.WHERE_DATA_BELONGS}. Ignore it in the study's own .gitignore (for example the line "
+            f"`{line}` in {study.d.name}/.gitignore), or write it outside the repository, and run the dry run again")

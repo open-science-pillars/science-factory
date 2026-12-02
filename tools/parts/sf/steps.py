@@ -646,6 +646,7 @@ def cmd_rehearse(study: Study, a) -> None:
                       "in the environment; set it and run again. Nothing was run")
     passes = reh.get("passes_environment") or ()
     rp = clear_outputs(study, reh)
+    data_before = committable_data(study)  # definition 0.49.1: a data file this dry run writes where git would commit it is said now
     mark = len(RUNS)
     absent = [str(n) for n in reh.get("needs") or [] if not study.word(n, plan).is_file()]
     if absent:  # what the rehearsal needs is not there: nothing is run, and the attempt is logged as a failure
@@ -662,6 +663,9 @@ def cmd_rehearse(study: Study, a) -> None:
     drawn, undrawn = figures_drawn(study, reh)
     if code == 0 and undrawn:
         code, problem = 94, "the plan declares figures this rehearsal did not draw: " + ", ".join(undrawn)
+    wrote = data_written_problem(study, data_before) if code == 0 else None
+    if wrote:
+        code, problem = 96, wrote
     study.append(a.by, "rehearsal.run", {"id": a.id, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
                                          "code": identity, "receipt_sha": sha_file(rp) if rp else None,
                                          "problem": problem, "env": env_stamp(study, plan),

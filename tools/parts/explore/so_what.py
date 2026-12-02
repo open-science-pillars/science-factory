@@ -422,6 +422,9 @@ def told_in_words(ev: list) -> list:
     """What the scientist told the agent besides the so what, as (question, answer) in plain words: each judgement call with its
     answer, and the end of the review rounds. For the lead, the hand-over and the lock request, under "What you told the agent"."""
     out = []
+    for e in early_answers(ev):  # definition 0.49.1: the scientist's early answers, first, as they were given
+        d = e["data"]
+        out.append((f"{d['question']} ({d['id']}, an early answer)", f"\"{d['in_words']}\", told the agent by {d['told_by']}"))
     for j in judgement_calls(ev):
         d = j["asked"]["data"]
         if j["answered"]:
@@ -514,3 +517,27 @@ def told_judgement_call(x: Exploration, a, ev: list) -> None:
 
 
 TOLD_ABOUT["judgement-call"] = told_judgement_call
+
+
+def early_answers(ev: list) -> list:
+    """The scientist's early answers (definition 0.49.1), told the agent: each question asked before a choice was written down."""
+    return [e for e in ev if e["kind"] == "early.answered"]
+
+
+def told_early_answer(x: Exploration, a, ev: list) -> None:
+    """The scientist's answer to a question the agent asked early, before any choice is written down (such as what difference would
+    matter), told to the agent and recorded in their words, with the question as it was put: standing `told the agent`. It decides
+    nothing by itself; the lead, the trail, the hand-over and the request to register show it under what you told the agent."""
+    told_by, words = told_by_and_words(a)
+    if breached(ev) or last(ev, "exploration.ended"):
+        raise Refused("this exploration has ended or is spoiled; an early answer is recorded while the work can still follow it")
+    q = " ".join(str(getattr(a, "question", None) or "").split())
+    if len(q.split()) < 5 or "?" not in q:
+        raise Refused("an early answer gives the question the agent asked (`--question`), in plain words, five or more, with its question mark")
+    n = len(early_answers(ev)) + 1
+    x.add(a.by, "early.answered", {"id": f"EARLY-{n:03d}", "question": q, "told_by": told_by, "in_words": words, "route": TOLD_ROUTE,
+                                   "told_at": sf.now(), "after_looks": count(ev, "look.run")})
+    print(f"early answer EARLY-{n:03d} recorded ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The lead and the trail show it")
+
+
+TOLD_ABOUT["early-answer"] = told_early_answer

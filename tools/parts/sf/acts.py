@@ -638,7 +638,7 @@ def from_the_request(study: Study, ev: list) -> dict:
         elif inside and ln.startswith("- *") and "* " in ln[3:]:
             q, _, ans = ln[3:].partition("* ")
             told.append((f"In the exploration: {q}", ans.strip()))
-    return {"how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the preliminary result", "The review of the lead"),
+    return {"estimate": pick("The estimate"), "how_it_was_found": pick("How it was found"), "review_of_the_lead": pick("The review of the preliminary result", "The review of the lead"),
             "so_what": pick("Is it worth testing?", "The so what"),
             "fit": pick("The fit note"), "text": text, "told": told}
 
@@ -1054,6 +1054,10 @@ def lock_summary(study: Study, got: dict, factory: Path) -> list:
             f"{len(runs)} attempts are in the log, of which {sum(1 for e in runs if e['data']['exit'] != 0)} failed. The output records this "
             "registration would bind (their checksums are in the manifest):", ""]
     out += [f"- {RUN_WORDS.get(name, name.replace('rehearsal:', 'dry run '))}" for name in sorted(d["receipts"])]
+    wv = working_values(study, plan) if headline_of(plan) else None
+    if wv:
+        out += ["", f"The plan's analysis on the data already seen (its working-data test) gives {headline_words(wv)}: the plan's quantity "
+                "on the working data, which may be another quantity than the preliminary result."]
     out += ["", "## The figures: look at each one yourself", ""] + figures_in_words(got["figures"])
     fenced = sorted({(e["data"].get("ran_in") or {}).get("confined") or "not recorded" for e in runs})
     out += ["", "How the plan's commands ran (the kernel fence, or a scratch folder only): " + ", ".join(fenced) + ".", "",
@@ -1149,7 +1153,10 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
     reviewed = came.get("review_of_the_lead") or ""
     return common.layered_summary(local="lock" if local else False,
         title=f"Request to register the plan: {plan['study']}",
-        deciding=(working_headline(study, plan) + f"Whether to register the plan of {plan['study']}: {words_of(plan['question'], 10 if headline_of(plan) else 12)} "
+        estimate_so_far=lead_headline(came),
+        deciding=(("" if lead_headline(came) else working_headline(study, plan, came)) + f"Whether to register the plan of {plan['study']}"
+                  + (f", an estimate of {estimate_of(plan)[0].lower() + estimate_of(plan)[1:]}. " if is_estimate(plan) and estimate_of(plan) else
+                     f": {words_of(plan['question'], 10 if headline_of(plan) else 12)} ")
                   + ("Registered, its hold-out data is unblinded once" + (": an estimate registered in advance, no verdict." if is_estimate(plan) else ".")
                      if headline_of(plan) else
                      f"Registered, its hold-out data ({what}) is unblinded once, "
@@ -1174,16 +1181,32 @@ def lock_top(study: Study, got: dict, recommend: str, why: str, asked: list, loc
                 ("The study log", "../study-log.jsonl")] + ([("The request", f"../{d['request']['file']}")] if d.get("request") else []))
 
 
-def working_headline(study: Study, plan: dict) -> str:
-    """The first words of a lock request: the estimate and its interval in the plan's units on the data already seen, from the
-    working-data receipt (the fresh data is not open yet), or a plain word that the receipt gives none."""
-    if not headline_of(plan):
-        return ""
+def working_values(study: Study, plan: dict) -> dict | None:
+    """The plan's headline as the working-data test's output record gives it (the plan's own analysis on the data already seen)."""
     try:
         receipt = json.loads((study.d / plan["tests"]["working-data"]["receipt"]).read_text())
     except (OSError, ValueError, KeyError, TypeError):
         receipt = None
-    hv = headline_values(plan, receipt)
+    return headline_values(plan, receipt)
+
+
+def lead_headline(came: dict | None) -> str:
+    """The preliminary result a study from an exploration comes from, as its hand-over gives it, without the look's id, named as that
+    (definition 0.49.1); empty when the request carries none."""
+    lead = re.sub(r",? from LOOK-\d+(?:,? (?:and )?LOOK-\d+)*\.?$", "", str((came or {}).get("estimate") or "").strip()).rstrip(". ")
+    return (f"The preliminary result this study comes from, on the data already seen: {lead}. The plan registers its own quantity, "
+            "below.") if lead else ""
+
+
+def working_headline(study: Study, plan: dict, came: dict | None = None) -> str:
+    """The first words of a lock request for a study that does not come from a preliminary result: the working-data test's number,
+    the plan's quantity on the data already seen; or a plain word that it gives none. A study from an exploration shows the
+    preliminary result instead, above the thirty seconds (lead_headline; definition 0.49.1: the working-data test's number,
+    shown there before as the estimate so far, is the plan's quantity on a window of the working data, often another quantity
+    than the preliminary result; the details give it under its own name)."""
+    if not headline_of(plan):
+        return ""
+    hv = working_values(study, plan)
     return (f"Estimate so far (data already seen): {headline_words(hv)}. " if hv else
             "The working data's output record gives no estimate with its interval. ")
 
@@ -1577,9 +1600,17 @@ def reported_estimates(plan: dict, receipt_path: Path, outcomes: dict) -> dict:
 
 
 def estimates_in_words(estimates: dict) -> str:
-    """`id 1.02 (95 percent interval 0.98 to 1.06)`, for each estimate reported."""
-    return ", ".join(f"{k} {v['estimate']:g} ({float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g})"
-                     for k, v in sorted(estimates.items()))
+    """`id 1.02 (95 percent interval 0.98 to 1.06)`, for each estimate reported, at the digits its interval supports (0.49.1)."""
+    out = []
+    for k, v in sorted(estimates.items()):
+        try:
+            shown = [repr(float(v[x])) for x in ("estimate", "low", "high")]
+            d = headline_decimals({"value": v["estimate"], "low": v["low"], "high": v["high"],
+                                   "reported": max(len(t.partition(".")[2]) if "e" not in t else 99 for t in shown)})
+            out.append(f"{k} {rounded(v['estimate'], d)} ({float(v['level']) * 100:g} percent interval {rounded(v['low'], d)} to {rounded(v['high'], d)})")
+        except (KeyError, TypeError, ValueError):
+            out.append(f"{k} {v.get('estimate')} ({v.get('low')} to {v.get('high')})")
+    return ", ".join(out)
 
 
 MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read
@@ -1840,7 +1871,7 @@ def opening_report(study: Study, test: str, factory=None) -> list:
                   + " You decide at the sign-off."),
         recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
-        leads_to={"merge": "The finding is written and reviewed, then the scientist who signs off is asked to sign off.",
+        leads_to={"merge": "The finding is written and reviewed, then you are asked to sign it off.",
                   "change": ("Tell the agent what to look at again in the write-up; the unblinding itself is not run again." if ran else
                              "A failed fetch that read nothing can be tried once more, on a request you approve."),
                   "close": ("Nothing is asked of you now; the finding comes to you at the sign-off." if local else
@@ -2271,6 +2302,14 @@ def cmd_plain_act(a) -> None:
     if not str(by).startswith("human:"):
         raise Refused(f"{PLAIN_WHAT[act]} is a person's act, under human:<your id>; {by} is not. Nothing was recorded")
     Study.check_actor(by)
+    page = study.d / RESULT_FILE
+    if act == "signature" and page.is_file():  # definition 0.49.1: the result page first, as the request shows it (decision 26)
+        print("\n".join(ln for ln in page.read_text(errors="replace").splitlines()))
+        print("")
+    so_far = [ln for ln in (folder / "EVIDENCE.md").read_text().splitlines() if ln.startswith("**The estimate so far.**")]
+    if act == "lock" and so_far:  # definition 0.49.1: the preliminary result the plan comes from, as the request shows it above the decision
+        print(so_far[0])
+        print("")
     print(common.thirty_seconds((folder / "EVIDENCE.md").read_text()))
     print("")
     print(f"The whole request, with its figures, is in {folder.relative_to(top) if folder.is_relative_to(top) else folder}/EVIDENCE.md.")

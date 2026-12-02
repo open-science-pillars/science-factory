@@ -340,7 +340,7 @@ ID_PREFIX = re.compile(r"^[A-Za-z]{2,10}[-_:]")      # the agency in front of a 
 COMPARISONS = re.compile(r"^comparisons:\s*(\d+)\s*$", re.I | re.M)
 DEPTHS = ("whole", "skimmed")
 NOT_THE_WORK = ("review.verdict", "note.resolved", "handed.over", "reviewer.named", "so-what.asked", "so-what.requested", "so-what.recorded",
-                "so-what.verification", "fit.noted", "reviews.ended", "judgement.asked", "judgement.answered")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
+                "so-what.verification", "fit.noted", "reviews.ended", "judgement.asked", "judgement.answered", "early.answered")  # kinds that do not make their actor part of the exploring (two of them in older logs only)
 # A look runs in a scratch folder of its own, which holds its script and the files its command names and nothing else.
 PATTERN = set("*?[]{}")  # what a script could expand into names the tool never read
 JOINS = re.compile(r"[,:;@|]")  # what joins several paths into one word, or hides one behind a sign
@@ -792,7 +792,8 @@ def cmd_known(x: Exploration, a) -> None:
         "concepts": [{k_: c[k_] for k_ in ("path", "sha256", "type", "status", "signed", "signed_by", "why")} for c in found]})
     print(k.render(found))
     print(f"\nlisted {len(found)} concept(s) in the exploration log ({WAY}). Read each one that bears on the question, "
-          "then record what it changes with `read --concept <the path as listed above, or the file>`. The first look waits for a `read`.")
+          "then record what it changes with `read --concept <the path as listed above, or the file>`."
+          + (" The first look waits for a `read`." if found else " Nothing was listed, so the first look does not wait for a `read`."))
 
 
 def listed_file(x: Exploration, ev: list, concept: str):
@@ -1318,7 +1319,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         *([estimate_line(lead), ""] if lead.get("estimate") else []),
         f"**The preliminary result.** {lead['what_looks_true'].strip()}", "",
         f"**How it was found.** {lead['how_it_was_found'].strip()} {lead['tried']['looks']} looks were run, "
-        f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
+        f"{lead['tried']['failed']} failed, {lead['tried']['refused']} {'was' if lead['tried']['refused'] == 1 else 'were'} refused at the fence."
         + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence."
            if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
 , "",
@@ -1373,7 +1374,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         held["window"] = {"start": (dt.date.fromisoformat(sa["cut_off"]) + dt.timedelta(days=1)).isoformat(),
                           "end": "CHOOSE: the last day of the last period the plan needs"}
     plan_stub = {"study": a.study_id, "question": stub["question"], "quantity_estimated": stub["quantity_estimated"],
-                 "data": {"working": str(sa["working"].get("description") or "") + " Explored in " + start["data"]["id"]
+                 "data": {"working": a_sentence(sa["working"].get("description") or "the working data") + " Explored in " + start["data"]["id"]
                           + ": already seen, never held out.", "held_out": held},
                  "from_the_lead": {k: v for k, v in stub.items() if k not in ("question", "quantity_estimated")},
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
@@ -1420,7 +1421,8 @@ def cmd_hand_over(x: Exploration, a) -> None:
                                 "request_sha": sf.sha_file(out / "request.md"), "study_directory_from_exploration": study_dir})
     print(f"handed over ({WAY}): hand-over/request.md, hand-over/analysis-plan.stub.yaml, hand-over/hand-over.json.\n"
           f"Start the study with:\n  uv run tools/sf.py start --study {study_dir} --id {a.study_id} --question \"{stub['question']}\" "
-          "--request hand-over/request.md --by agent:<the coordinating agent> --model <the model it runs as>\n(paths from the exploration directory)")
+          "--request hand-over/request.md --by agent:<the coordinating agent> --model <the model it runs as>\n(paths from the exploration "
+          "directory; `tools/` is the repository's, so run it from the repository's top with the paths made relative to it)")
 
 
 def study_problems(x: Exploration, study_dir: Path) -> list:
@@ -1695,8 +1697,9 @@ def cmd_status(x: Exploration, a) -> None:
 
 def trail_of(ev: list) -> dict:
     """What was tried, from the exploration log only (definition 0.49.0): each look, each figure a look drew, each choice, and each dead
-    end (a look that failed, one refused at the fence, a direction dropped on your answer, an exploration ended without a lead), in order."""
-    rows, out = [], {"looks": [], "figures": [], "choices": [], "dead_ends": []}
+    end (a look that failed, one refused at the fence, a direction dropped on your answer, an exploration ended without a lead), in order;
+    from 0.49.1 also each judgement call put to the scientist with their answer, each early answer, and each note."""
+    rows, out = [], {"looks": [], "figures": [], "choices": [], "dead_ends": [], "told": [], "notes": []}
 
     def row(kind, ref, words, seq):
         rows.append({"n": len(rows) + 1, "kind": kind, "ref": ref, "what": " ".join(str(words).split()), "seq": seq})
@@ -1717,6 +1720,19 @@ def trail_of(ev: list) -> dict:
             why = (d.get("refused_because") or ["it reached for what was set aside"])[0]
             out["dead_ends"].append({"what": "a look refused at the fence", "ref": None, "why": why, "seq": e["seq"]})
             row("dead end", "-", f"a look refused at the fence: {why}", e["seq"])
+        elif e["kind"] == "early.answered":  # definition 0.49.1: an early answer, told the agent
+            out["told"].append({"what": "an early answer", "question": d.get("question"), "in_words": d.get("in_words"), "seq": e["seq"]})
+            row("told", "-", f"asked: {d.get('question')} Told the agent by {d.get('told_by')}: \"{d.get('in_words')}\"", e["seq"])
+        elif e["kind"] == "judgement.asked":
+            out["told"].append({"what": "a judgement call", "id": d.get("id"), "question": d.get("question"), "seq": e["seq"]})
+            row("call", d.get("id") or "-", f"asked, on {', '.join(d.get('choices') or [])}: {d.get('question')}", e["seq"])
+        elif e["kind"] == "judgement.answered":
+            out["told"].append({"what": "an answer to a judgement call", "id": d.get("call"), "in_words": d.get("in_words"), "seq": e["seq"]})
+            row("told", d.get("call") or "-", f"told the agent by {d.get('told_by')}: \"{d.get('in_words')}\""
+                + (f" (chose: {d['chose']})" if d.get("chose") else ""), e["seq"])
+        elif e["kind"] == "note.raised":
+            out["notes"].append({"id": d.get("id"), "seq": e["seq"]})
+            row("note", d.get("id") or "-", str(d.get("summary") or d.get("title") or d.get("text") or "a note raised"), e["seq"])
         elif e["kind"] == "choice.recorded":
             out["choices"].append({k: d.get(k) for k in ("id", "choice", "alternatives", "after_looks")} | {"seq": e["seq"]})
             row("choice", d["id"], f"{d.get('choice')} (instead of {'; '.join(map(str, d.get('alternatives') or [])) or 'nothing named'}), "
@@ -1735,13 +1751,23 @@ def trail_of(ev: list) -> dict:
 
 def trail_in_words(name: str, t: dict) -> list:
     """The trail as a person reads it at a terminal: one sentence of counts, then a compact table, a short sentence to a row."""
+    calls = sum(1 for x in t.get("told") or [] if x["what"] == "a judgement call")
+    early = sum(1 for x in t.get("told") or [] if x["what"] == "an early answer")
     head = (f"What was tried in {name}, from its log: {len(t['looks'])} look(s), {len(t['figures'])} figure(s), {len(t['choices'])} "
-            f"choice(s) and {len(t['dead_ends'])} dead end(s).")
+            f"choice(s), {calls} judgement call(s) put to you, {early} early answer(s), {len(t.get('notes') or [])} note(s) and "
+            f"{len(t['dead_ends'])} dead end(s).")
     if not t["rows"]:
         return [head, "Nothing has been tried yet."]
+    import textwrap
     w = max(len(r["ref"]) for r in t["rows"])
-    return [head, "", f"  {'#':>3}  {'what':<8}  {'which':<{w}}  in plain words"] + [
-        f"  {r['n']:>3}  {r['kind']:<8}  {r['ref']:<{w}}  {r['what'][:110]}" for r in t["rows"]]
+    lead = 2 + 3 + 2 + 8 + 2 + w + 2
+    width = max(40, (shutil.get_terminal_size((120, 24)).columns or 120) - lead)
+    out = [head, "", f"  {'#':>3}  {'what':<8}  {'which':<{w}}  in plain words"]
+    for r in t["rows"]:  # definition 0.49.1: long words wrap at word breaks, never cut
+        parts = textwrap.wrap(r["what"], width, break_long_words=False, break_on_hyphens=False) or [""]
+        out.append(f"  {r['n']:>3}  {r['kind']:<8}  {r['ref']:<{w}}  {parts[0]}")
+        out += [" " * lead + more for more in parts[1:]]
+    return out
 
 
 def cmd_trail(x: Exploration, a) -> None:
@@ -2187,9 +2213,12 @@ def build_parser() -> argparse.ArgumentParser:
     add("told-the-agent", cmd_told_the_agent, by,
         (["--about"], {"default": "so-what", "help": "what the person told the agent: so-what (the default), end-reviews (they end the "
                                                      "review rounds; the lead goes to the so what with the last review's open points), "
-                                                     "or judgement-call (their answer to a question put with ask-the-scientist)"}),
+                                                     "judgement-call (their answer to a question put with ask-the-scientist), or early-answer "
+                                                     "(their answer to a question asked before any choice is written down, such as "
+                                                     "what difference would matter; with --question)"}),
         (["--answer"], {"default": None, "help": "for the so what: " + ", ".join(SO_WHAT)}),
         (["--call"], {"default": None, "help": "for judgement-call: the call answered, such as CALL-001"}),
+        (["--question"], {"default": None, "help": "for early-answer: the question the agent asked, in plain words, as it was put"}),
         (["--chose"], {"default": None, "help": "for judgement-call: the option the person chose, in their words (optional)"}),
         (["--told-by"], {"required": True, "dest": "told_by", "help": "the person's name or login in words, as they gave it; checked by nothing"}),
         (["--in-words"], {"required": True, "dest": "in_words", "help": "what the person said, in their own words, as they said it"}),

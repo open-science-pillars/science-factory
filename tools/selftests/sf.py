@@ -2235,7 +2235,8 @@ def selftest() -> int:
               set(stage_checks(study)[0]) == set(definition_tool().STAGE_CHECKS)
               and {c for _, c in deterministic_scorers(FACTORY)} == set(definition_tool().SCORER_CHECKS) and len(sc) == 9)
         check("every process check in the procedure passes on the happy path",
-              set(sc.values()) == {"pass"} if have_git else {k: v for k, v in sc.items() if v != "pass"} == {"lock-committed": "fail"})
+              {k: v for k, v in sc.items() if v != "pass"} == ({"independent-review": REVIEW_BY_NAMES} if have_git else  # 0.49.1: names only
+                                                                {"lock-committed": "fail", "independent-review": REVIEW_BY_NAMES}))
         cmd_log_change(study, A(by="agent:curating", log=str(tmp / "changes.jsonl"), factory=str(FACTORY), problem="toy",
                                 change="pr/1", rationale="r", predicted="p", observed=None, model="m"))
         check("a change record lands in the change log and in the study log",
@@ -3566,6 +3567,12 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.49 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_0491", ()):  # definition 0.49.1: the fix round from the third walkthrough replay
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.49.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3645,7 +3652,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     cmd_request_lock(study, A(by="agent:coordinating"))
     top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
     check("0.46 estimate first: the lock request's thirty seconds lead with the estimate on the data already seen, in the plan's units",
-          top.split("\n")[2].startswith("Estimate so far (data already seen): 1 times the reference (95 percent interval 0.96 to 1.04)."))
+          top.split("\n")[2].startswith("Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.96 to 1.04)."))
     cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
     for text, why in (("The gain sits inside the band, so the rule is supported.", "the estimate (1.02)"),
                       ("SUPPORTED: the estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06).", "the estimate before the verdict"),
@@ -4339,7 +4346,8 @@ def _selftest_notebook(tmp: Path, check) -> None:
           and study.log.read_bytes() == log_before and json.loads((nb.parent / "runs.jsonl").read_text().splitlines()[0])["kind"] == "built")
     check("0.49 notebook: its first cell reruns the registered analysis and stops if the number differs; a section headed \"not registered\" "
           "follows, and the header names marimo's export for Jupyter",
-          text.index("REGISTERED = ") < text.index("## Not registered") and "mo.stop(not same" in text and "marimo export ipynb" in text)
+          text.index("registered.rerun(") < text.index("## Not registered") and "mo.stop(not run[\"same\"]" in text and "marimo export ipynb" in text
+          and "REGISTERED = " in (nb.parent / "registered.py").read_text())
     check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(study.d / "nb"))))
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
     if shutil.which("uv"):
@@ -4349,7 +4357,8 @@ def _selftest_notebook(tmp: Path, check) -> None:
         check("0.49 notebook: run as a script, its first cell gives the registered number back and logs the run"
               + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
               ran.returncode == 0 and runs[-1]["kind"] == "rerun" and runs[-1]["same"] is True and study.listing() == before)
-        nb.write_text(text.replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
+        helper = nb.parent / "registered.py"  # definition 0.49.1: the rerun is in the helper beside the notebook
+        helper.write_text(helper.read_text().replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
         ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
                              stdin=subprocess.DEVNULL, timeout=600)
         runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
@@ -4406,3 +4415,264 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
 
 
 ROUND_049 = (_selftest_result_page, _selftest_notebook, _selftest_paper_draft)
+
+
+# ---- definition 0.49.1: the fix round from the third walkthrough replay -----------------------------------------------------------
+FOUR_DECIMALS_TOY = ESTIMATE_TOY.replace('{"value": 1.02}', '{"value": 0.2552}').replace("- 0.04", "- 0.3881").replace("+ 0.04", "+ 0.3881")
+
+
+def _four_decimals_study(tmp: Path, name: str, plan: dict | None = None) -> Study:
+    """An estimate whose output record gives four decimals, as the warming study's did: 0.2552 (-0.1329 to 0.6433)."""
+    plan = plan or _estimate_plan()
+    plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
+    study = _estimate_study(tmp, name, plan=plan)
+    (study.d / "toy.py").write_text(FOUR_DECIMALS_TOY.replace("COVERAGE", "0.94"))
+    return study
+
+
+def _selftest_0491_digits(tmp: Path, check) -> None:
+    """0.49.1: the estimate and its interval at the digits the interval supports, everywhere the tool writes them."""
+    hv = {"value": 0.2552, "low": -0.1329, "high": 0.6433, "level": 0.95, "units": "C per decade", "reported": 4}
+    check("0.49.1 digits: an estimate is given at two significant figures of its interval's width, never four decimals by default",
+          headline_words(hv) == "0.26 C per decade (95 percent interval -0.13 to 0.64)")
+    check("0.49.1 digits: the method's precision, where the plan's headline states it, is used instead",
+          headline_words({**hv, "decimals": 3}) == "0.255 C per decade (95 percent interval -0.133 to 0.643)")
+    check("0.49.1 digits: never more decimals than the output record gives",
+          headline_words({"value": 1.0, "low": 0.96, "high": 1.04, "level": 0.95, "units": "times", "reported": 2}) == "1.00 times (95 percent interval 0.96 to 1.04)")
+    plan = _estimate_plan()
+    plan["headline"] = {**plan["headline"], "decimals": "two", "of": "x"}
+    said = "; ".join(check_plan(plan))
+    check("0.49.1 digits: a headline's `decimals` is a whole number and its `of` a line of words, or the plan is refused",
+          "headline.decimals" in said and "headline.of" in said)
+    plan["headline"] = {**_estimate_plan()["headline"], "decimals": 2, "of": "the gain of the toy method over the reference"}
+    check("0.49.1 digits: a headline with `of` and `decimals` passes the plan check", not any("headline" in q for q in check_plan(plan)))
+
+
+def _selftest_0491_pages(tmp: Path, check) -> None:
+    """0.49.1: the request to register, the result page, the request to sign off, the scorecard and the paper draft, as a scientist
+    reads them: rounded, saying what the estimate is of, years and versions in the words, a figure or none said."""
+    plan = _estimate_plan()
+    plan["published"] = [{"cite": "Foster and Rahmstorf (2011), Global temperature evolution 1979 to 2010, Environmental Research Letters 6, 044022",
+                          "link": "https://example.invalid/fr2011", "says": "the noise is not AR(1); the ARMA(1,1) widening used here"}]
+    study = _four_decimals_study(tmp / "studies", "STUDY-41", plan=plan)
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
+    check("0.49.1 pages: the request to register gives the estimate so far at the digits its interval supports, and says what the plan "
+          "estimates in place of a question cut mid-sentence",
+          "Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.61 to 1.39)." in top
+          and "an estimate of the gain of the toy method over the reference." in top and "0.6119" not in top)
+    cmd_lock(study, A(by="human:throwaway-placeholder", evidence=URL))
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f41.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f41.md")))
+    words = {"means": "Between the 1970 and 2009 runs, and in version 3 and 4 of the record, the gain stays small.",
+             "caveats": ["A single synthetic case cannot speak for real records."]}
+    said = _refusal(_result_page, study, tmp, words)
+    page = (study.d / RESULT_FILE).read_text() if (study.d / RESULT_FILE).is_file() else ""
+    lines = page.splitlines()
+    check("0.49.1 pages: the result page takes years and version numbers as words" + (f" (said: {said[:160]})" if said else ""),
+          not said and "the 1970 and 2009 runs, and in version 3 and 4" in page)
+    check("0.49.1 pages: the result page gives the estimate at the interval's digits and says what it is of, from the plan",
+          len(lines) > 2 and lines[2] == "**The estimate.** The gain of the toy method over the reference: 0.26 times the reference (95 percent "
+          "interval -0.13 to 0.64); an estimate registered in advance, with no verdict." and "0.2552" not in page)
+    check("0.49.1 pages: with no figure from the unblinding or the finding, the page says plainly there is none",
+          "No figure: the unblinding drew none, and the finding shows none." in page)
+    probs = lambda text: "; ".join(result_page_problems(study, study.plan(), study.events(), text, output_settings_of()))  # noqa: E731
+    check("0.49.1 pages: a number that looks like a result and no output record holds is still refused (a decimal, a negative, a count)",
+          "2.5" in probs(page + "\nIt is 2.5 times wider.\n") and "-3" in probs(page + "\nIt fell by -3 here.\n")
+          and "108" in probs(page + "\nIt used 108 months.\n") and "2009" not in probs(page))
+    (tmp / "v41.md").write_text("APPROVE")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v41.md")))
+    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    ev_md = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+    sig_top = common.thirty_seconds(ev_md)
+    check("0.49.1 pages: the request to sign off leads with the estimate at the page's digits and what it is of, nothing at four decimals",
+          "The unblinding's estimate of the gain of the toy method over the reference is 0.26 times the reference (95 percent interval "
+          "-0.13 to 0.64)" in sig_top and "0.2552" not in sig_top and not common.top_problems(ev_md))
+    check("0.49.1 pages: the request to sign off says the reviewer's separation rests on names, and a fresh context is declared, not verified",
+          "By the log's names the reviewer did none of the study; that it worked in a fresh context is declared, not verified." in ev_md)
+    check("0.49.1 pages: the scorecard's independent review says what it checked: declared in a fresh context, not verified, never a plain pass",
+          run_checks(study, FACTORY, _posted(study))["independent-review"] == "declared in a fresh context, not verified")
+    out = write_paper_draft(study)
+    bib, md = (out / "references.bib").read_text(), (out / "draft.md").read_text()
+    tex_text = (out / "draft.tex").read_text()
+    head = re.search(r"\\markright\{([^}]*)\}", tex_text)
+    check("0.49.1 pages: the paper draft's BibTeX holds author, year and title in their fields, the summary in annote, never as the title",
+          "author = {Foster and Rahmstorf}" in bib and "title = {{Global temperature evolution 1979 to 2010}}" in bib and "year = {2011}" in bib
+          and "annote = {the noise is not AR(1); the ARMA(1,1) widening used here}" in bib and "title = {the noise" not in bib)
+    check("0.49.1 pages: the paper draft's running header fits the page, and its numbers are rounded as the page's are",
+          head is not None and len(head.group(1)) <= 60 and "0.26 times the reference (95 percent interval -0.13 to 0.64)" in md
+          and "0.2552" not in md + tex_text)
+    # a figure the finding shows, when the unblinding drew none
+    fig = _four_decimals_study(tmp / "studies", "STUDY-42")
+    _to_lock(fig, by="human:throwaway-placeholder")
+    cmd_open_held_out(fig, A(test="held-out", by="agent:coordinating"))
+    (fig.d / "figures").mkdir(exist_ok=True)
+    (fig.d / "figures" / "gain.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>gain</text></svg>")
+    (tmp / "f42.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n"
+                                + ESTIMATE_WORDS + "\n\n![the gain against the reference](../figures/gain.svg)\n")
+    cmd_attach(fig, A(by="agent:analysis", file=str(tmp / "f42.md")))
+    _result_page(fig, tmp, {"means": "The gain stays small in this one synthetic case.", "caveats": ["A single synthetic case cannot speak for real records."]})
+    check("0.49.1 pages: when the unblinding drew no figure, the page shows the finding's",
+          "![the gain against the reference](figures/gain.svg)" in (fig.d / RESULT_FILE).read_text())
+
+
+def _selftest_0491_lead_estimate(tmp: Path, check) -> None:
+    """0.49.1: the request to register a study from an exploration gives the preliminary result the scientist judged, not another
+    quantity under its name; the plan's analysis on the data already seen is in the details, named as that."""
+    req = tmp / "from-lead.md"
+    req.write_text("# A request from an exploration\n\n**The estimate.** 0.131 C per decade (change of rate at 2010) (95 percent interval "
+                   "-0.167 to 0.428), from LOOK-002.\n\nThe question, in the scientist's words.\n")
+    study = _fresh(tmp / "studies", "STUDY-43", start=A(id="STUDY-43", question=PLAN["question"], by="human:tester", request=str(req)))
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_request_lock(study, A(by="agent:coordinating"))
+    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+    top = common.thirty_seconds(text)
+    first = text[:text.index("## What you are deciding")]
+    check("0.49.1 estimate so far: a study from an exploration's lead shows that preliminary result first, named as that and without the "
+          "look's id, and not the working-data test's number under its name",
+          "**The estimate so far.** The preliminary result this study comes from, on the data already seen: 0.131 C per decade (change of "
+          "rate at 2010) (95 percent interval -0.167 to 0.428). The plan registers its own quantity, below." in first
+          and "LOOK-002" not in first + top and "Estimate so far (data already seen)" not in top and not common.top_problems(text))
+    check("0.49.1 estimate so far: the details give the plan's analysis on the working data under its own name",
+          "The plan's analysis on the data already seen (its working-data test) gives 1.00 times the reference (95 percent interval 0.96 to 1.04)" in text)
+
+
+def _selftest_0491_sign_shows_page(tmp: Path, check) -> None:
+    """0.49.1: `sf.py sign` at a terminal shows the result page before it asks `Sign off? [y/N]` (decision 26: the page first)."""
+    import contextlib
+    import io
+    lf = local_factory(tmp)
+    ws = tmp / "ws"
+    (ws / "studies").mkdir(parents=True)
+    saved_route, saved_ask, saved_stdin = Study.default_route, globals()["ask_the_person"], sys.stdin
+    Study.default_route = None
+    person = "human:throwaway-placeholder"
+    try:
+        study = _fresh(ws / "studies", "SIGN-1")
+        cmd_test(study, A(what="known-answers", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        cmd_lock(study, A(by=person, local=True, factory=str(lf)))
+        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "sign-f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
+        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "sign-f.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)
+        (tmp / "sign-v.md").write_text("APPROVE")
+        cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "sign-v.md")))
+        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None, factory=str(lf)))
+        shown, asked = io.StringIO(), []
+
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        def answer(question):
+            asked.append((question, shown.getvalue()))
+            return "n"
+        globals()["ask_the_person"] = answer
+        sys.stdin = Terminal()
+        with contextlib.redirect_stdout(shown):
+            cmd_plain_act(A(cmd="sign", study=str(study.d), by=person, factory=str(lf)))
+        before = asked[0][1] if asked else ""
+        check("0.49.1 sign: at a terminal the result page is shown, its estimate and the caveat that changes the conclusion, before "
+              "`Sign off? [y/N]` is asked, and a no records nothing",
+              bool(asked) and asked[0][0].startswith("Sign off? [y/N]") and "**The estimate.**" in before
+              and "**What could change the conclusion.**" in before and before.index("**The estimate.**") < before.index("## What you are deciding")
+              and not study.last("signature.recorded"))
+    finally:
+        Study.default_route, sys.stdin = saved_route, saved_stdin
+        globals()["ask_the_person"] = saved_ask
+
+
+def _selftest_0491_notebook(tmp: Path, check) -> None:
+    """0.49.1: the notebook writes where the local sandbox lets it, lists the method's own packages, keeps one copy of the study, and
+    a folder it cannot write is said as that."""
+    folders = yaml.safe_load((FACTORY / "harnesses" / "local" / "harness.yaml").read_text()).get("folders_made_at_start") or []
+    check("0.49.1 notebook: in local mode the launcher makes notebooks/ and paper-drafts/, the default folders, before the session",
+          "notebooks" in folders and "paper-drafts" in folders)
+    study = _fresh(tmp / "studies", "STUDY-44")
+    toy = study.d / "toy.py"
+    toy.write_text('# /// script\n# dependencies = ["pyyaml>=6"]\n# ///\n' + toy.read_text())
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "a-file").write_text("not a folder")
+    said = _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(tmp / "a-file" / "nb")))
+    check("0.49.1 notebook: a folder that cannot be made or written is said as that, not as a malformed file",
+          "cannot be written in" in said and "malformed" not in said)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", out=str(tmp / "a-file" / "pd"), no_compile=True))
+    check("0.49.1 paper draft: a folder that cannot be made or written is said as that", "cannot be written in" in said)
+    cmd_notebook(study, A(by="agent:analysis"))
+    nb = tmp / "notebooks" / "STUDY-44" / "study-44-notebook.py"
+    text = nb.read_text() if nb.is_file() else ""
+    header = text.split("# ///")[1] if "# ///" in text else ""
+    check("0.49.1 notebook: its PEP 723 header lists the packages the method's own script lists, beside marimo", "pyyaml>=6" in header and "marimo" in header)
+    check("0.49.1 notebook: its first cell is short and hidden in edit view, the rerun in a helper beside it",
+          "@app.cell(hide_code=True)\ndef _():\n    import sys\n    import marimo as mo" in text and "    import registered" in text and (nb.parent / "registered.py").is_file()
+          and "shutil.copytree" not in text)
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
+    if shutil.which("uv"):
+        for _ in range(2):
+            ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
+                                 stdin=subprocess.DEVNULL, timeout=600)
+        copies = sorted(p.name for p in nb.parent.iterdir() if p.is_dir() and p.name.startswith("rerun"))
+        runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
+        check("0.49.1 notebook: two runs leave one copy of the study, not one each" + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
+              ran.returncode == 0 and copies == ["rerun"] and runs[-1]["same"] is True and not (nb.parent / "__pycache__").exists())
+        check("0.49.1 notebook: run as a script it says in one plain sentence, at the page's digits, that the registered number came back, "
+              "and the copy's path is in runs.jsonl only",
+              "The registered analysis, rerun, gives 1.02 times the reference (95 percent interval 0.98 to 1.06), the registered number." in ran.stdout
+              and str(nb.parent / "rerun") not in ran.stdout and runs[-1]["copy"] == str(nb.parent / "rerun" / "study"))
+    helper = nb.parent / "registered.py"
+    if helper.is_file():
+        mod = {"__file__": str(helper), "__name__": "registered"}
+        exec(compile(helper.read_text(), str(helper), "exec"), mod)  # noqa: S102
+        table = mod["table"]({"gain": {"estimate": 1.02, "ci_low": 0.98, "ci_high": 1.06}, "data": {"sha256": "a" * 64}, "method": "toy"})
+        check("0.49.1 notebook: the output record shows as a small table of its named fields, the plan's first, with no checksum",
+              table.splitlines()[2] == "| field | in the plan | value |" and table.splitlines()[4] == "| gain.estimate | estimate | 1.02 |"
+              and "a" * 64 not in table and "| method |  | toy |" in table)
+
+
+def _selftest_0491_dry_run_data(tmp: Path, check) -> None:
+    """0.49.1: a dry run that writes a data file inside the study, where git would commit it, fails then and says how to ignore it,
+    instead of the validator finding it at the close."""
+    if not shutil.which("git"):
+        check("0.49.1 dry run: git is here to test the data file a dry run writes (no git on this machine)", False)
+        return
+    repo = tmp / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    reh = copy_of(PLAN)
+    reh["rehearsals"] = [{"id": "opening-path", "why": "the fetch and the command have run once on working data",
+                          "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/rehearsal/again.csv"],
+                                    ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/rehearsal.json", "{study}/rehearsal/again.csv"]],
+                          "receipt": "receipts/rehearsal.json", "writes": ["rehearsal/again.csv"]}]
+    study = _fresh(repo / "studies", "STUDY-45", plan=reh)
+    (study.d / "rehearsal").mkdir(exist_ok=True)
+    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    said = _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis"))
+    last = study.last("rehearsal.run")
+    check("0.49.1 dry run: one that writes a data file inside the study that git would commit fails when it happens, and says which line "
+          "to put in the study's .gitignore",
+          "did not pass" in said and last is not None and last["data"]["exit"] == 96 and "studies/STUDY-45/rehearsal/again.csv" in last["data"]["problem"]
+          and "`rehearsal/*.csv` in STUDY-45/.gitignore" in last["data"]["problem"])
+    (study.d / ".gitignore").write_text("rehearsal/*.csv\n")
+    check("0.49.1 dry run: with the file ignored by git, the same dry run passes",
+          _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis")) == "" and study.last("rehearsal.run")["data"]["exit"] == 0)
+
+
+def _selftest_0491_ci_blind_test(tmp: Path, check) -> None:
+    """0.49.1: CI's short blind test gives the simulation seed, so its readiness verdict is the same on every run."""
+    ci = TOOL.parent.parent / ".github" / "workflows" / "checks.yml"
+    if not ci.is_file():  # a copy of the tools without the repository's workflows
+        return
+    steps = [st for job in (yaml.safe_load(ci.read_text()).get("jobs") or {}).values() for st in job.get("steps") or []]
+    blind = [st for st in steps if "system_trial.py blind-test" in str(st.get("run", ""))]
+    check("0.49.1 CI: the short blind test is given its simulation seed (SF_GIVEN_SEED), so a seed drawn at random cannot make it flaky",
+          bool(blind) and all(str((st.get("env") or {}).get("SF_GIVEN_SEED", "")).isdigit() for st in blind))
+
+
+ROUND_0491 = (_selftest_0491_ci_blind_test, _selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)

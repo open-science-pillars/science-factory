@@ -207,11 +207,11 @@ The page now says "**How it stands.** Signed off.", and the finding's first line
 
 **Scientist (played):** I'd like to see how much the last years carry.
 
-**Claude:** `sf.py notebook` built a marimo notebook beside the study (in local mode with `--out studies/STUDY-1-notebook`: my sandbox cannot make a folder at the repository's top). Its first cell reruns the registered analysis and stops if the number differs; it gave 0.2552 again. Below, a section headed "not registered" is yours. With the later months ending in 2022-12, before the warm end:
+**Claude:** `sf.py notebook` built a marimo notebook in `notebooks/STUDY-1/`, outside the study (at 0.49.0 it needed `--out` in local mode; from 0.49.1 the launcher makes that folder). Its first cell reruns the registered analysis and stops if the number differs; it gave the registered number again. Below, a section headed "not registered" is yours. Your variation, the later months ending at each year from 2019 to 2025, as `marimo run` shows it:
 
-> later months to 2022-12: {'estimate': -0.22, 'ci_low': -0.77, 'ci_high': 0.33, 'later_rate': -0.04}
+![The notebook as the scientist sees it: one sentence saying the registered analysis, rerun, gives 0.26 C per decade (95 percent interval -0.13 to 0.64), the registered number; the section headed Not registered; the rerun's output record as a table; and the scientist's variation, with the two straight lines the excess compares and the excess for each year the window could end, -0.22 if it ended in 2022.](walkthrough/notebook-variation.png)
 
-Not registered and changing nothing: it puts the first caveat in numbers. (To use the method's code there, add numpy to the notebook's header.)
+Not registered and changing nothing: it puts the first caveat in numbers.
 
 `sf.py paper-draft` (with `--out studies/STUDY-1-paper-draft`) wrote the methods and results as Markdown, LaTeX and BibTeX, each stamped as a draft with the standing, and compiled the LaTeX. It cites only the three works the plan read:
 
@@ -245,5 +245,7 @@ The flow held. A scientist would also notice, at 0.49.0:
 - The early answers still have no place of their own, and a finding still cannot take a review's tidies.
 - The request to register opens with an "estimate so far" (0.3365) that is not the preliminary result's, and shows the change from rule to estimate only near its end.
 - The dry run's refetched file makes the validator say INVALID, and nothing in the flow runs it; here it was run by hand and put right with a `.gitignore`.
+
+Fixed at 0.49.1, the round after this run: the numbers at the digits their interval supports, the page saying what its estimate is of and taking years and versions, a figure or a line saying there is none, `sf.py sign` showing the page first, the default folders of the notebook and the paper draft, the BibTeX fields, the trail's calls and wrapping, a place for early answers, the preliminary result as the estimate so far, and the dry run's data file caught when written.
 
 For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word beside the factory's name, [the words](WORDS.md).

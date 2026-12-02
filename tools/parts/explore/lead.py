@@ -251,7 +251,7 @@ def estimate_line(lead: dict) -> str:
 
 
 LEAD_STANDS = ("**How it stands.** A preliminary result from exploring, tested on nothing: it waits for a review, then for your answer to "
-               "is it worth testing?")
+               "the question: is it worth testing?")
 
 
 def one_screen(lead: dict, settings: dict | None = None) -> list:
@@ -268,7 +268,8 @@ def one_screen(lead: dict, settings: dict | None = None) -> list:
         if not str(fig.get("file")).endswith(PAGE):
             out += [f"![{fig['shows']}]({fig['file']})", ""]
     caveats = [summ.get("cannot_settle")] + [c.get("how") for c in lead.get("choices_that_would_change_it") or [] if isinstance(c, dict)]
-    out += [sf.CAVEATS_HEAD, ""] + [f"- {a_sentence(c)}" for c in caveats[:page["caveats"]] if str(c or "").strip()] + [""]
+    cap = lambda c: (lambda t: t[:1].upper() + t[1:])(" ".join(str(c).split()))  # noqa: E731  (0.49.1: a caveat starts with a capital)
+    out += [sf.CAVEATS_HEAD, ""] + [f"- {a_sentence(cap(c))}" for c in caveats[:page["caveats"]] if str(c or "").strip()] + [""]
     for head in page["sections"]:
         out += [f"### {head}", "", " ".join(str((lead.get("sections") or {}).get(head) or "").split()), ""]
     return out + ["The rest of this page is the preliminary result in full, with every choice and number behind it.", ""]
@@ -312,14 +313,14 @@ def render_lead(lead: dict) -> str:
         lines += [f"**Open explanations, not things seen.** {lead['open_explanations'].strip()}", ""]
     lines += [f"**How it was found.** {lead['how_it_was_found'].strip()}", "",
               f"**How many things were tried.** {tried['looks']} looks were run and logged, {tried['failed']} of them failed, and "
-              f"{tried['refused']} more were refused at the fence. The preliminary result rests on {', '.join(lead['evidence'])}. The count is "
+              f"{tried['refused']} more {'was' if tried['refused'] == 1 else 'were'} refused at the fence. The preliminary result rests on {', '.join(lead['evidence'])}. The count is "
               "taken from the exploration log, not from memory."
               + (f" The looks themselves declare {tried['comparisons_declared']} comparisons inside them (fits, cuts, groups)."
                  if tried.get("comparisons_declared") else "")
               + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence: on that "
                  "machine a script could open any file its user can, and the tool would not have seen it."
                  if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else ""), "",
-              f"**What was held out, and never looked at.** {aside}. Why: {sa.get('why')}"
+              f"**What was held out, and never looked at.** {aside}. Why: {a_sentence(sa.get('why') or 'not said')}"
               + (f" Neither explored nor held out, and so protected by nothing: {sa['in_neither']['start']} to {sa['in_neither']['end']}."
                  if sa.get("in_neither") else ""), "",
               f"**What was explored.** {a_sentence(sa['working'].get('description') or 'see the log')}"

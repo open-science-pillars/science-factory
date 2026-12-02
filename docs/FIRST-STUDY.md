@@ -128,7 +128,7 @@ git commit -m "Signature request: TRIAL-1" -m "Request-Body: $W/signature-reques
 git push -u origin agent/signature-TRIAL-1
 ```
 
-A system trial has no result page. A study whose plan has a headline gets one right after `attach`, before the review: `sf result --study $W --by agent:analysis --model $M --file $D/result-words.yaml` (the skill `write-the-result-page`), and the request to sign off refuses without it and shows it first. After the unblinding, on request: `sf notebook --study $W --by agent:analysis --model $M` and `sf paper-draft --study $W --by agent:analysis --model $M` write beside the studies, never into the study; in local mode, inside the agent's sandbox, give each `--out` a folder under `studies/` (such as `studies/TRIAL-1-notebook`), since nothing new can be made at the repository's top there.
+A system trial has no result page. A study whose plan has a headline gets one right after `attach`, before the review: `sf result --study $W --by agent:analysis --model $M --file $D/result-words.yaml` (the skill `write-the-result-page`), and the request to sign off refuses without it and shows it first. After the unblinding, on request: `sf notebook --study $W --by agent:analysis --model $M` and `sf paper-draft --study $W --by agent:analysis --model $M` write beside the studies (`notebooks/` and `paper-drafts/`, which the local launcher makes), never into the study.
 
 Expect `signature request written`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace opening it.
 

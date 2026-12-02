@@ -70,11 +70,26 @@ def backed_by(token: str, numbers: set) -> bool:
     return any(abs(v - n) <= 0.5 * 10 ** -dec + 1e-12 for n in numbers)
 
 
+YEAR = re.compile(r"[12]\d{3}")  # a four-digit whole number from 1000 to 2999, unsigned, read as a year
+AFTER_VERSION = re.compile(r"\b(?:versions?|releases?|v)\s+(?:\d+(?:\.\d+)*\s*(?:,|and|or|to)\s*)*$", re.I)
+
+
+def not_a_result(body: str, m) -> bool:
+    """A number in the words that does not look like a result (definition 0.49.1): a year (1000 to 2999, whole and unsigned, with no
+    percent sign after it), or a version number (after "version", "versions" or "release", alone or in a list such as 3 and 4)."""
+    t = m.group(0)
+    if YEAR.fullmatch(t) and not body[m.end():m.end() + 2].lstrip().startswith("%"):
+        return True
+    return bool(AFTER_VERSION.search(body[max(0, m.start() - 60):m.start()]))
+
+
 def loose_numbers(text: str, numbers: set) -> list:
-    """The numbers of a page that no output record holds, in the order they stand: the footer and the links to figures apart."""
-    body = "\n".join(ln for ln in text.splitlines() if not ln.startswith(FOOTER))
+    """The numbers of a page that look like results and that no output record holds, in the order they stand: the footer, the tool's
+    estimate line (its numbers are the output record's, checked apart) and the links to figures apart; years and version numbers
+    are words, not results."""
+    body = "\n".join(ln for ln in text.splitlines() if not ln.startswith((FOOTER, ESTIMATE_LINE)))
     body = re.sub(r"\]\([^)]*\)", "]", body)
-    return [m.group(0) for m in PAGE_NUMBER.finditer(body) if not backed_by(m.group(0), numbers)]
+    return [m.group(0) for m in PAGE_NUMBER.finditer(body) if not backed_by(m.group(0), numbers) and not not_a_result(body, m)]
 
 
 def page_words(text: str) -> int:
@@ -125,11 +140,38 @@ def estimate_sentence(study: Study, plan: dict, ev: list) -> str:
     if not hv:
         raise Refused("the output record of the unblinding does not carry the plan's headline (the estimate and its interval), so the page "
                       "has no number to show; the finding says what the method gave")
+    of = estimate_of(plan)
+    said = f"{of[0].upper() + of[1:]}: {headline_words(hv)}" if of else headline_words(hv)
     if is_estimate(plan):
-        return f"{ESTIMATE_LINE} {headline_words(hv)}; an estimate registered in advance, with no verdict."
+        return f"{ESTIMATE_LINE} {said}; an estimate registered in advance, with no verdict."
     outcomes = finished[-1]["data"].get("outcomes") or {}
     primary = next((r["id"] for r in items_of(plan) if r.get("role") == "primary"), None)
-    return f"{ESTIMATE_LINE} {headline_words(hv)}; under the registered rule {primary}: {common.outcome_words(outcomes.get(primary, 'no result'))}."
+    return f"{ESTIMATE_LINE} {said}; under the registered rule {primary}: {common.outcome_words(outcomes.get(primary, 'no result'))}."
+
+
+NO_FIGURE = "*No figure: the unblinding drew none, and the finding shows none.*"
+
+
+def page_figures(study: Study, ev: list) -> list:
+    """The figures the page may show (definition 0.49.1): those the unblinding drew; else those the attached finding shows (an image it
+    links that is a file in the study); else none, and the page says so."""
+    figs = opening_figures(study, ev)
+    if figs:
+        return figs
+    att = attached_finding(ev)
+    if not att:
+        return []
+    f = study.d / att["data"]["file"]
+    try:
+        text = f.read_text(errors="replace")
+    except OSError:
+        return []
+    out = []
+    for alt, target in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)\)", text):
+        q = (f.parent / target).resolve()
+        if q.is_file() and q.is_relative_to(study.d.resolve()) and alt.strip():
+            out.append({"file": q.relative_to(study.d.resolve()).as_posix(), "caption": alt.strip()})
+    return out
 
 
 def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dict, factory=None) -> str:
@@ -139,8 +181,11 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     finished = [e for e in ev if e["kind"] == "opening.finished"]
     lines = [f"# The result of {plan['study']}", "", estimate_sentence(study, plan, ev), "", f"{STANDS} {page_standing(study, ev, factory)}", "",
              " ".join(str(words["means"]).split()), ""]
-    for f in opening_figures(study, ev)[:page["figures"]]:
+    figs = page_figures(study, ev)[:page["figures"]]
+    for f in figs:
         lines += [f"![{f['caption']}]({f['file']})", "", f"*{' '.join(str(f['caption']).split())}*", ""]
+    if not figs and page["figures"]:
+        lines += [NO_FIGURE, ""]
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
@@ -295,6 +340,7 @@ def after_the_sign_off(study: Study, factory=None) -> None:
 
 # ---- the notebook, built on demand after the unblinding -------------------------------------------------------------------------
 NOTEBOOK_MARIMO = "marimo==0.26.0"
+REGISTERED_FILE = "registered.py"  # the notebook's helper beside it: the rerun, out of the scientist's way (definition 0.49.1)
 
 
 def registered_command(study: Study, plan: dict, ev: list) -> tuple:
@@ -316,39 +362,98 @@ def registered_command(study: Study, plan: dict, ev: list) -> tuple:
 
 NOTEBOOK = '''# /// script
 # requires-python = ">=3.11"
-# dependencies = ["@MARIMO@", "pyyaml"]
+# dependencies = @DEPENDENCIES@
 # ///
-"""The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
+\"\"\"The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
 record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
-Every run is logged in runs.jsonl beside it."""
+The rerun itself is in registered.py beside it (definition 0.49.1), which logs every run in runs.jsonl and makes its copy of the
+study afresh in rerun/ on each run, so one copy is kept. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
 
 __generated_with = "0.26.0"
 app = marimo.App()
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
-    import datetime, hashlib, json, os, shutil, subprocess, tempfile
-    from pathlib import Path
+    import sys
     import marimo as mo
+    sys.dont_write_bytecode = True  # no bytecode left beside the notebook
+    import registered  # beside this notebook: the registered analysis, rerun in a copy of the study, each run logged
 
-    STUDY = Path(@STUDY_DIR@)  # read, never written
-    HERE = Path(__file__).resolve().parent
-    COMMAND = @COMMAND@
-    DATA, DATA_SHA = @DATA@, @DATA_SHA@
-    RECEIPT = @RECEIPT@
-    FIELDS = @FIELDS@
-    REGISTERED = @REGISTERED@
-    NOT_COPIED = @NOT_COPIED@
+    run = registered.rerun(in_notebook=mo.running_in_notebook())
+    copy = run["copy"]
+    mo.stop(not run["same"], mo.md(f"**Stopped.** {run['said']} Nothing below runs."))
+    mo.md(f"**{run['said']}**")
+    return copy, mo, registered, run
 
-    def dig(obj, path):
-        for part in path.split("."):
-            obj = obj[int(part)] if isinstance(obj, list) else obj[part]
-        return obj
 
-    work = Path(tempfile.mkdtemp(prefix="rerun-", dir=HERE))
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(\"\"\"
+    ## Not registered
+
+    Everything below is exploring on data that is now used up. It is not the registered analysis, it changes nothing in the finding,
+    and a number found here is a preliminary result at most: a new question for a new study with hold-out data of its own.
+    \"\"\")
+    return
+
+
+@app.cell
+def _(mo, registered, run):
+    receipt = run["receipt"]  # the rerun's output record, to vary from here
+    mo.md(registered.table(receipt))
+    return (receipt,)
+
+
+if __name__ == "__main__":
+    app.run()
+'''
+
+
+REGISTERED_HELPER = '''\"\"\"The rerun of @ID@'s registered analysis, for the notebook beside this file (written by `sf.py notebook`, definition 0.49.1).
+It copies the study into rerun/ beside this file (afresh on each run, in place of the last run's copy), checks that the inputs are
+the output record's by checksum, runs the registered command there, and compares the number with the registered one. Every run is
+logged in runs.jsonl beside it, with where its copy is. It reads the study and never writes into it.\"\"\"
+import datetime
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+STUDY = Path(@STUDY_DIR@)  # read, never written
+HERE = Path(__file__).resolve().parent
+COMMAND = @COMMAND@
+DATA, DATA_SHA = @DATA@, @DATA_SHA@
+RECEIPT = @RECEIPT@
+FIELDS = @FIELDS@
+REGISTERED = @REGISTERED@
+NOT_COPIED = @NOT_COPIED@
+UNITS, LEVEL, DECIMALS = @UNITS@, @LEVEL@, @DECIMALS@  # the page's rounding: the same digits as the result page
+
+
+def dig(obj, path):
+    for part in path.split("."):
+        obj = obj[int(part)] if isinstance(obj, list) else obj[part]
+    return obj
+
+
+def words(v: dict) -> str:
+    \"\"\"An estimate and its interval, at the result page's digits.\"\"\"
+    def r(x):
+        t = f"{x:.{DECIMALS}f}"
+        return t[1:] if t.startswith("-") and float(t) == 0 else t
+    return f"{r(v['estimate'])} {UNITS} ({LEVEL:g} percent interval {r(v['low'])} to {r(v['high'])})"
+
+
+def rerun(in_notebook: bool = True) -> dict:
+    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, receipt}. Outside a notebook a difference stops.\"\"\"
+    work = HERE / "rerun"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
     copy = work / "study"
     shutil.copytree(STUDY, copy, ignore=lambda folder, names: [n for n in names if n in NOT_COPIED])
     seen = hashlib.sha256((copy / DATA).read_bytes()).hexdigest() if (copy / DATA).is_file() else None
@@ -359,45 +464,74 @@ def _():
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
     done = subprocess.run(argv, cwd=copy, capture_output=True, text=True, env=env) if seen == DATA_SHA else None
     try:
-        got = {k: float(dig(json.loads((copy / RECEIPT).read_text()), f)) for k, f in FIELDS.items()}
+        receipt = json.loads((copy / RECEIPT).read_text())
+        got = {k: float(dig(receipt, f)) for k, f in FIELDS.items()}
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        got = None
+        receipt, got = None, None
     same = got is not None and all(round(got[k], 10) == round(REGISTERED[k], 10) for k in REGISTERED)
-    why = ("the inputs are not the output record's (the data's checksum differs)" if seen != DATA_SHA else
-           f"the rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
-           f"the rerun gave {got}, and the registered number is {REGISTERED}" if not same else "")
+    said = ("The inputs are not the output record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
+            f"The rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
+            f"The registered analysis, rerun, gives {words(got)}, and the registered number is {words(REGISTERED)}." if not same else
+            f"The registered analysis, rerun, gives {words(got)}, the registered number.")
     with (HERE / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "rerun",
                               "same": same, "got": got, "registered": REGISTERED, "copy": str(copy)}, sort_keys=True) + "\\n")
-    if not same and not mo.running_in_notebook():
-        raise SystemExit(f"STOPPED: the registered number did not come back: {why}")
-    mo.stop(not same, mo.md(f"**Stopped.** The registered number did not come back: {why}. Nothing below runs."))
-    mo.md(f"**The registered analysis, rerun on the output record's inputs, gives the registered number:** {REGISTERED}. "
-          f"The rerun's own copy of the study is `{copy}`.")
-    return copy, got, json, mo
+    if not in_notebook:
+        print(said if same else f"STOPPED: {said}")
+        if not same:
+            raise SystemExit(f"STOPPED: {said}")
+    return {"same": same, "said": said, "got": got, "copy": copy, "receipt": receipt}
 
 
-@app.cell
-def _(mo):
-    mo.md("""
-    ## Not registered
+def table(receipt) -> str:
+    \"\"\"The output record as a small table of its named fields (Markdown): the plan's estimate and interval first, then each other
+    number or short word it holds; long checksums are left out.\"\"\"
+    flat = {}
 
-    Everything below is exploring on data that is now used up. It is not the registered analysis, it changes nothing in the finding,
-    and a number found here is a preliminary result at most: a new question for a new study with hold-out data of its own.
-    """)
-    return
-
-
-@app.cell
-def _(copy, json):
-    receipt = json.loads((copy / @RECEIPT@).read_text())  # the rerun's output record, to vary from here
-    receipt
-    return (receipt,)
-
-
-if __name__ == "__main__":
-    app.run()
+    def walk(obj, at=""):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                walk(v, f"{at}.{k}" if at else str(k))
+        elif isinstance(obj, list):
+            for i, v in enumerate(obj):
+                walk(v, f"{at}.{i}")
+        elif isinstance(obj, (int, float, str)) and not isinstance(obj, bool) and not (isinstance(obj, str) and (len(obj) > 60 or len(obj) == 64)):
+            flat[at] = obj
+    walk(receipt or {})
+    named = {f: k for k, f in FIELDS.items()}
+    order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
+    rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
+    return "\\n".join(["**The rerun's output record.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
 '''
+
+
+def folder_to_write(out: Path, what: str) -> None:
+    """Make the folder an output goes to, or refuse in words that say why (definition 0.49.1: inside the agent's sandbox a folder at
+    the repository's top cannot be made, which was said as a malformed file)."""
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        probe = out / ".can-write"
+        probe.write_text("")
+        probe.unlink()
+    except OSError as e:
+        raise Refused(f"the {what} cannot be written in {out} ({e.strerror or type(e).__name__}): this folder cannot be made or written "
+                      f"here. Inside the agent's sandbox in local mode the launcher makes notebooks/ and paper-drafts/ before the session "
+                      f"(harness.yaml, folders_made_at_start), so start the session again with it, or name a folder you can write with "
+                      f"`--out`, outside the study. Nothing was written")
+
+
+def notebook_dependencies(study: Study, plan: dict, fin: dict) -> list:
+    """The notebook's packages: marimo and pyyaml, and every package a script of the registered command lists in its own PEP 723
+    header (definition 0.49.1: a variation that uses the method's own code needs them)."""
+    deps = [NOTEBOOK_MARIMO, "pyyaml"]
+    for w in plan["tests"][fin["data"]["test"]]["command"]:
+        word = study.expand(w, plan, study_dir=study.d, seed=study_seed(study.events()))
+        f = Path(word)
+        if word.endswith(".py") and f.is_file():
+            with contextlib.suppress(OSError, ValueError):
+                meta = fence.inline_metadata(f.read_text(errors="replace")) or {}
+                deps += [str(d) for d in meta.get("dependencies") or [] if isinstance(d, str)]
+    return list(dict.fromkeys(deps))
 
 
 def cmd_notebook(study: Study, a) -> None:
@@ -417,32 +551,76 @@ def cmd_notebook(study: Study, a) -> None:
     if out == study.d or out.is_relative_to(study.d):
         raise Refused("the notebook never goes into the study: name a folder outside it")
     study.check_writer(a.by)
-    out.mkdir(parents=True, exist_ok=True)
+    folder_to_write(out, "notebook")
     name = f"{study.d.name.lower()}-notebook.py"
-    text = NOTEBOOK
-    for k, v in (("@MARIMO@", NOTEBOOK_MARIMO), ("@ID@", plan["study"]), ("@NAME@", name), ("@STEM@", name[:-3]),
-                 ("@STUDY_DIR@", repr(str(study.d))), ("@COMMAND@", repr(argv)), ("@DATA@", repr(fin["data"]["data"])),
-                 ("@DATA_SHA@", repr(fin["data"]["data_sha"])), ("@RECEIPT@", repr(fin["data"]["receipt"])),
-                 ("@FIELDS@", repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]})),
-                 ("@REGISTERED@", repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]})),
-                 ("@NOT_COPIED@", repr(list(NOT_INTO_A_COPY)))):
-        text = text.replace(k, v)
-    (out / name).write_text(text)
+    fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
+            "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
+            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@RECEIPT@": repr(fin["data"]["receipt"]),
+            "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
+            "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
+            "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),
+            "@DECIMALS@": repr(headline_decimals(hv))}
+    for target, template in ((name, NOTEBOOK), (REGISTERED_FILE, REGISTERED_HELPER)):
+        text = template
+        for k, v in fill.items():
+            text = text.replace(k, v)
+        (out / target).write_text(text)
     with (out / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": now(), "kind": "built", "by": a.by, "model": study.model, "study": study.d.name,
-                              "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name)}, sort_keys=True) + "\n")
+                              "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name),
+                              "helper_sha": sha_file(out / REGISTERED_FILE)}, sort_keys=True) + "\n")
     print(f"notebook written: {out / name}, outside the study. Its first cell reruns the registered analysis and stops if the number "
           f"differs; below it, a section headed \"not registered\". Open it with `uv run marimo edit {out / name}`; for Jupyter, "
           f"`uv run marimo export ipynb {out / name} -o {out / name[:-3]}.ipynb`. Its runs are logged in {out / 'runs.jsonl'}.")
 
 
 # ---- the paper draft: methods and results, as Markdown and LaTeX, citations only from what the work read -------------------------
+RUNNING_HEAD = "DRAFT: not a finding, not for submission"  # short enough for the page's head (definition 0.49.1); the full stamp is in the text
 TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
                "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
 
 def tex(s) -> str:
     return "".join(TEX_SPECIAL.get(c, c) for c in " ".join(str(s).split()))
+
+
+CITE = re.compile(r"^(?P<authors>[^()]+?)\s*\((?P<year>1[5-9]\d\d|20\d\d)[a-z]?\)\s*[,.:]?\s*(?P<rest>.*)$")
+
+
+def cite_fields(c: dict) -> dict:
+    """The BibTeX fields of one citation from the plan's record of what is published (definition 0.49.1): from a `cite` written as
+    `Authors (year), Title, where it appeared`, the author (joined by "and"), the year, the title and the rest as howpublished; a cite
+    in another form is the title whole. The summary (`says`) goes in `annote`, never in the title."""
+    cite = " ".join(str(c.get("cite") or "").split())
+    m = CITE.match(cite)
+    f = {}
+    if m and m.group("rest"):
+        names = [n for n in re.split(r"\s*(?:,|\band\b|&)\s*", re.sub(r"\s+et al\.?$", " and others", m.group("authors").strip())) if n]
+        f["author"] = " and ".join(names)
+        f["year"] = m.group("year")
+        title, _, where = m.group("rest").partition(", ")
+        f["title"] = title.strip().rstrip(".")
+        if where.strip():
+            f["howpublished"] = where.strip().rstrip(".")
+    else:
+        f["title"] = cite.rstrip(".")
+        y = re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", cite)
+        if y:
+            f["year"] = y[0]
+    if str(c.get("says") or "").strip():
+        f["annote"] = " ".join(str(c["says"]).split())
+    return f
+
+
+def bib_entry(key: str, c: dict) -> str:
+    """One @misc entry: the title in double braces so BibTeX keeps its capitals, the link as a url note."""
+    f = cite_fields(c)
+    lines = [f"  author = {{{tex(f['author'])}}}"] if f.get("author") else []
+    lines += [f"  title = {{{{{tex(f['title'])}}}}}"] + ([f"  year = {{{f['year']}}}"] if f.get("year") else [])
+    lines += [f"  howpublished = {{{tex(f['howpublished'])}}}"] if f.get("howpublished") else []
+    lines += [f"  note = {{\\url{{{str(c['link']).strip()}}}}}", f"  annote = {{{tex(f['annote'])}}}"] if f.get("annote") else [
+        f"  note = {{\\url{{{str(c['link']).strip()}}}}}"]
+    return f"@misc{{{key},\n" + ",\n".join(lines) + "\n}"
 
 
 def cite_key(c: dict, n: int) -> str:
@@ -494,7 +672,8 @@ def paper_parts(study: Study, plan: dict, ev: list, factory=None) -> dict:
                 + (f" on {lock['at'][:10]}" if lock else "") + ", then unblinded once" + (f" on {fin[-1]['at'][:10]}" if fin else "") + "."),
                ("What is reported, fixed in advance: the estimate and its interval, with no verdict." if is_estimate(plan) else
                 f"Decision rule: {rule_in_words(plan)}."),
-               "Before registration, a simulation check on synthetic data with the truth put in measured the rule against criteria fixed "
+               "Before registration, a simulation check on synthetic data with the truth put in measured "
+               + ("the estimate's interval" if is_estimate(plan) else "the rule") + " against criteria fixed "
                "when it first ran: " + "; ".join(c.lstrip("- ") for c in criteria_in_the_finding(plan, ev) if c.startswith("- ")) + "."]
     seed = study_seed(ev)
     if seed is not None:
@@ -539,7 +718,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None) -> Pa
     out = Path(out).resolve() if out else beside_the_studies(study, "paper-drafts")
     if out == study.d or out.is_relative_to(study.d):
         raise Refused("the paper draft never goes into the study: name a folder outside it")
-    out.mkdir(parents=True, exist_ok=True)
+    folder_to_write(out, "paper draft")
     cite_md = (" Published work bearing on the question: " + "; ".join(f"[{k}]" for k, _ in parts["cites"]) + ".") if parts["cites"] else ""
     md = [f"> **{parts['stamp']}**", "", f"# {plan['study']}: methods and results (a draft)", "", "## Methods", "",
           " ".join(parts["methods"]) + cite_md, "", "## Results", "", " ".join(parts["results"]), ""]
@@ -550,15 +729,14 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None) -> Pa
     (out / "draft.md").write_text("\n".join(md))
     cite_tex = (" Published work bearing on the question: \\cite{" + ",".join(k for k, _ in parts["cites"]) + "}.") if parts["cites"] else ""
     t = ["\\documentclass{article}", "\\usepackage{url}", f"\\title{{{tex(plan['study'])}: methods and results (a draft)}}", "\\date{}",
-         "\\pagestyle{myheadings}", f"\\markright{{{tex(parts['stamp'][:150])}}}", "\\begin{document}", "\\maketitle",
+         "\\pagestyle{myheadings}", f"\\markright{{{tex(RUNNING_HEAD)}}}", "\\begin{document}", "\\maketitle",
          "\\thispagestyle{myheadings}", f"\\noindent\\textbf{{{tex(parts['stamp'])}}}", "", "\\section*{Methods}", tex(" ".join(parts["methods"])) + cite_tex,
          "", "\\section*{Results}", tex(" ".join(parts["results"]))]
     t += [f"\\par\\noindent Figure: {tex(f['caption'])} ({tex(f['file'])} in the study)." for f in parts["figures"]]
     t += ([] if parts["cites"] else ["", tex(parts["none"])])
     t += (["", "\\bibliographystyle{plain}", "\\bibliography{references}"] if parts["cites"] else []) + ["\\end{document}", ""]
     (out / "draft.tex").write_text("\n".join(t))
-    bib = [f"% {parts['stamp']}"] + [f"@misc{{{k},\n  note = {{{tex(c['cite'])}}},\n  title = {{{tex(c['says'])}}},\n  howpublished = {{\\url{{{str(c['link']).strip()}}}}}\n}}"
-                                     for k, c in parts["cites"]]
+    bib = [f"% {parts['stamp']}"] + [bib_entry(k, c) for k, c in parts["cites"]]
     (out / "references.bib").write_text("\n\n".join(bib) + "\n")
     problems = tex_problems((out / "draft.tex").read_text())
     if problems:

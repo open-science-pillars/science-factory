@@ -976,6 +976,7 @@ def ran_tests(ev: list) -> set:
 
 # ---- the headline: the estimate and its interval in the plan's units, first in every request and finding (definition 0.46.0) ----
 HEADLINE_KEYS = ("estimate", "interval", "units")
+HEADLINE_OPTIONAL = ("of", "decimals")  # definition 0.49.1: what the estimate is of, in one line; the method's reported precision
 
 
 def headline_of(plan) -> dict | None:
@@ -990,7 +991,8 @@ def headline_of(plan) -> dict | None:
         h = {**h, "estimate": (e or {}).get("estimate"), "interval": (e or {}).get("interval")}
     iv = h.get("interval") or {}
     return {"estimate": h.get("estimate"), "low": iv.get("low"), "high": iv.get("high"), "level": iv.get("level"),
-            "units": " ".join(str(h.get("units") or "").split())}
+            "units": " ".join(str(h.get("units") or "").split()), "of": " ".join(str(h.get("of") or "").split()) or None,
+            "decimals": h.get("decimals")}
 
 
 def headline_problems(plan: dict, study: "Study | None") -> list:
@@ -1006,8 +1008,10 @@ def headline_problems(plan: dict, study: "Study | None") -> list:
             "words, such as mm per year}" + ("; a plan of kind `estimate` may give only `units`, and its primary estimate gives the rest"
                                             if is_estimate(plan) else "")]
     h = plan["headline"]
-    if not isinstance(h, dict) or set(h) - set(HEADLINE_KEYS) or ("units" not in h) or (not is_estimate(plan) and set(h) != set(HEADLINE_KEYS)):
-        return ["`headline`: a mapping of exactly `estimate` (a receipt field), `interval` ({low, high, level}) and `units` (words)"
+    core = set(h) - set(HEADLINE_OPTIONAL) if isinstance(h, dict) else set()
+    if not isinstance(h, dict) or core - set(HEADLINE_KEYS) or ("units" not in h) or (not is_estimate(plan) and core != set(HEADLINE_KEYS)):
+        return ["`headline`: a mapping of exactly `estimate` (a receipt field), `interval` ({low, high, level}) and `units` (words), "
+                "and optionally `of` (what the estimate is of, in one line) and `decimals` (the method's reported precision)"
                 + ("; a plan of kind `estimate` may give only `units`" if is_estimate(plan) else "")]
     got = headline_of(plan)
     p = []
@@ -1017,6 +1021,12 @@ def headline_problems(plan: dict, study: "Study | None") -> list:
         p.append("`headline.interval.level`: the interval's level, a number between 0 and 1 such as 0.95")
     if len(got["units"].split()) < 1 or got["units"].replace(".", "").isdigit():
         p.append("`headline.units`: the plan's units, in words (such as mm per year)")
+    if "of" in h and not (got["of"] and 3 <= len(got["of"].split()) <= 20 and "\n" not in str(h["of"]).strip()):
+        p.append("`headline.of`: what the estimate is of, in one line of 3 to 20 words (such as: the excess of the later warming rate "
+                 "over the earlier one)")
+    if "decimals" in h and not (isinstance(h["decimals"], int) and not isinstance(h["decimals"], bool) and 0 <= h["decimals"] <= 6):
+        p.append("`headline.decimals`: the decimals the method reports, a whole number from 0 to 6; leave it out and the tool gives two "
+                 "significant figures of the interval's width")
     return p
 
 
@@ -1032,12 +1042,51 @@ def headline_values(plan, receipt) -> dict | None:
         return None
     if not all(is_num(n) for n in (v, lo, hi)):
         return None
-    return {"value": float(v), "low": float(lo), "high": float(hi), "level": float(h["level"]), "units": h["units"]}
+    shown = [repr(float(n)) if isinstance(n, float) else str(n) for n in (v, lo, hi)]
+    reported = max(len(t.partition(".")[2]) if "e" not in t.lower() else 99 for t in shown)
+    return {"value": float(v), "low": float(lo), "high": float(hi), "level": float(h["level"]), "units": h["units"], "of": h.get("of"),
+            "decimals": h.get("decimals"), "reported": reported}
+
+
+def estimate_of(plan: dict) -> str | None:
+    """What the estimate is of, in one line (definition 0.49.1): the headline's `of`; else the first clause of the primary estimate's
+    or rule's `statement`, or of `quantity_estimated` before its colon, when that clause is 3 to 20 words; else None."""
+    h = headline_of(plan) or {}
+    if h.get("of"):
+        return h["of"].rstrip(".")
+    primary = next((x for x in items_of(plan) if x.get("role") == "primary"), None) if isinstance(plan, dict) else None
+    for text, cut in (((primary or {}).get("statement"), r"[,;:(]"), (plan.get("quantity_estimated") if isinstance(plan, dict) else None, r"[:;,(]")):
+        clause = re.split(cut, " ".join(str(text or "").split()), maxsplit=1)[0].strip().rstrip(".")
+        if 3 <= len(clause.split()) <= 20:
+            return clause
+    return None
+
+
+def headline_decimals(hv: dict) -> int:
+    """The decimals every page gives the estimate and its interval at (definition 0.49.1): the method's precision where the plan's
+    headline states it (`decimals`); else two significant figures of the interval's width, and never more decimals than the output
+    record itself gives. So 0.2552 with an interval of -0.1329 to 0.6433 reads 0.26 (-0.13 to 0.64): never four decimals by default."""
+    d = hv.get("decimals")
+    if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6:
+        return d
+    width = abs(float(hv["high"]) - float(hv["low"]))
+    base = width if width > 0 else abs(float(hv["value"]))
+    by_width = min(6, max(0, 1 - math.floor(math.log10(base)))) if base > 0 else 2
+    reported = hv.get("reported")
+    return min(by_width, reported) if isinstance(reported, int) else by_width
+
+
+def rounded(x: float, d: int) -> str:
+    """x at d decimals, with no minus sign on a zero."""
+    t = f"{float(x):.{d}f}"
+    return t[1:] if t.startswith("-") and float(t) == 0 else t
 
 
 def headline_words(hv: dict) -> str:
-    """`0.25 C per decade (95 percent interval -0.14 to 0.64)`."""
-    return (f"{hv['value']:.4g} {hv['units']} ({hv['level'] * 100:g} percent interval {hv['low']:.4g} to {hv['high']:.4g})")
+    """`0.26 C per decade (95 percent interval -0.13 to 0.64)`, at the decimals headline_decimals gives."""
+    d = headline_decimals(hv)
+    return (f"{rounded(hv['value'], d)} {hv['units']} ({hv['level'] * 100:g} percent interval {rounded(hv['low'], d)} to "
+            f"{rounded(hv['high'], d)})")
 
 
 SIGNED_NUMBER = re.compile(r"[-−]?\d+(?:\.\d+)?")
@@ -1058,7 +1107,7 @@ def leads_with_estimate(sentence: str, hv: dict) -> list:
     p, spots = [], {k: at(hv[k]) for k in ("value", "low", "high")}
     for k, words in (("value", "the estimate"), ("low", "the low end of the interval"), ("high", "the high end of the interval")):
         if spots[k] is None:
-            p.append(f"{words} ({hv[k]:.4g})")
+            p.append(f"{words} ({rounded(hv[k], headline_decimals(hv))})")
     if hv["units"].lower() not in s.lower():
         p.append(f"the plan's units ({hv['units']})")
     verdict = VERDICT_WORDS.search(s)
