@@ -62,8 +62,9 @@ jobs:
       # factory/checkers.yaml parses; the one checker pinned there belongs to another repository and is run only by the
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
-      # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The sandbox, the exploring tool, the held-out data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
+      # options as they are now, so a skill cannot drift from the tool it tells an agent to run. Its words rule (check_words.py, factory version 0.51.0)
+      # refuses an old word of tools/vocabulary.yaml anywhere the map checks, so one vocabulary holds in the tools, the factory, the docs and here.
+      - name: The sandbox, the exploring tool, the held-out data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks of roles and words
         run: |
           uv run --no-config tools/sandbox.py --selftest
           uv run --no-config tools/explore.py selftest
@@ -78,6 +79,7 @@ jobs:
           uv run --no-config tools/report.py --selftest
           uv run --no-config tools/doctor.py --selftest
           uv run --no-config tools/check_roles.py --selftest
+          uv run --no-config tools/check_words.py --selftest
           uv run --no-config factory/harnesses/claude-code/render.py --check
           uv run --no-config factory/harnesses/claude-code/render.py --selftest
           uv run --no-config factory/harnesses/claude-code/run_role.py --selftest
@@ -87,7 +89,7 @@ jobs:
           uv run --no-config factory/harnesses/local/sandboxed.py --selftest
           uv run --no-config factory/agents/analyst/skills/explore-a-record/scripts/describe_record.py --selftest
           uv run --no-config factory/agents/analyst/skills/explore-a-record/scripts/plot_xy.py --selftest
-      # The self-tests above include each fault the first real run found (F1 to F19 of factory version 0.14.0), the release sandbox
+      # The self-tests above include each fault the first real run found (F1 to F19 of factory version 0.14.0), the hold-out guard on a release
       # carried into the confirmatory study (row 1.31), and the checks named "A4-" to "A7-" that still stand: a standing asked
       # of GitHub where it is used, no bytecode read or bound, the random draw at the registration, dates read row by row, the
       # interpreter of every script chosen from the factory's pin, Parquet read by position and as strictly as text, a uv
@@ -95,7 +97,7 @@ jobs:
       # page. explore.py's notebook checks (a marimo notebook as an analysis and its exported page), sf.py's notebook page at the
       # registration and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
       # installs it.
-      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's decision, figures at the registration, a
+      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's decision, figures at the registration, an
       # analysis promoted to a method in a scratch copy of the factory, and a contribution statement.
       - name: The stand-alone example, end to end (both loops, then a study taken to a registration request and a practice registration), in a scratch folder
         run: uv run --no-config examples/stand-alone/run.py

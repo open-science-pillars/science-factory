@@ -32,7 +32,7 @@ suits the question, and what would make it unfair. The tool counts what the
 metadata says about the size of the test (items and observations, fresh and
 working), says plainly what it does not compute (the power of the plan's
 rules at that size, which the method's simulation study measure), adds a
-caution for the kind, and gives the arguments that set the data aside in
+caution for the kind, and gives the arguments that hold the data out in
 `explore.py start` and the block for the plan.
 
 A random hold-out is drawn from something nobody working on the question
@@ -973,7 +973,7 @@ def cmd_check(a) -> None:
                              "chosen after looking")
             fd = ((start.get("data") or {}).get("held_out") or {}).get("held_out_data")
             if start.get("kind") == "exploration.started" and (not fd or fd.get("sha256") != sha_file(Path(a.proposal))):
-                found.append("the exploratory study did not set this proposal aside (`explore.py start --held-out-data`)")
+                found.append("the exploratory study did not hold this proposal out (`explore.py start --held-out-data`)")
             said.append(f"written at {at}; the work started at {start.get('at')}" + (f"; the first analysis or test at {first.get('at')}" if first else "; nothing looked at yet"))
     for q in found:
         print("held-out-data check:", q)

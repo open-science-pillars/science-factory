@@ -534,10 +534,17 @@ def check_roles_module():
 
 
 def check_words_module():
-    spec = _source_spec("check_words", HERE / "check_words.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    """check_words.py, loaded once per process: it keeps what it read of each file's text, so the self-test's many copies of one
+    tree are read once."""
+    if "check_words" not in _LOADED:
+        spec = _source_spec("check_words", HERE / "check_words.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LOADED["check_words"] = mod
+    return _LOADED["check_words"]
+
+
+_LOADED = {}
 
 
 def validate(root: Path, repository: Path | None = None) -> tuple:

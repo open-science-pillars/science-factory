@@ -65,7 +65,7 @@ def selftest() -> int:
             was = str(yaml.safe_load(fy.read_text())["version"])
             edit(fy, f"version: {was} ", f"version: {new_version} ")
             change()
-            record(up / "factory" / LOG, new_version, f"Definition {new_version}: a change upstream.")
+            record(up / "factory" / LOG, new_version, f"Factory version {new_version}: a change upstream.")
             return commit(up, f"upstream {new_version}")
 
         def args(r: Path, **k) -> argparse.Namespace:
@@ -103,7 +103,7 @@ def selftest() -> int:
               "## What this change does to the factory" in body and "The factory's version goes from" in body
               and "agents/review/agent.md" in body and "**0.90.0**" in body and "Factory version 0.90.0: a change upstream." in body
               and "`procedure.platform.repository` stays \"owner/my-science\"" in body and "**valid**" in body)
-        check("the description begins with the layered top every request has, readable in summary, the recommendation labelled as the "
+        check("the description begins with the layered top every request has, readable at a glance, the recommendation labelled as the "
               "update tool's reading of its own check, since the workflow, not an agent, ran it",
               body.startswith("# Update the factory from ") and not sf.common.top_problems(body)
               and "**Approve and merge** (the update tool's reading, not a person's decision)" in sf.common.summary_part(body)

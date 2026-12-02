@@ -263,7 +263,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
             if c.routes.get(act) == sf.PRACTICE:
                 out.append(item(f"{act}-request-not-merged", f"{ACT_WORDS[act]}: this factory's {act} is typed (practice)", asked["at"], "people",
                                 f"read {rel}/{act}-request/EVIDENCE.md and look at each figure; it is then typed, and stays practice",
-                                command=f"{c.tool('sf.py')} {act} {S} --by human:YOUR-ID --evidence https://... --local-practice"))
+                                command=f"{c.tool('sf.py')} record-{act} {S} --by human:YOUR-ID --evidence https://... --local-practice"))
                 continue
             stale = []
             with contextlib.suppress(Refused, OSError, ValueError, KeyError, TypeError):
@@ -281,7 +281,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
                                 "machine, in a terminal of their own", asked["at"], "people",
                                 f"read {rel}/{act}-request/EVIDENCE.md and look at each figure yourself; then run the command in your own "
                                 "terminal, outside the agent's session (it refuses inside the agent's sandbox, which cannot write the record of approvals)",
-                                command=f"{c.tool('sf.py')} {'approve' if act == 'registration' else 'sign'}",
+                                command=f"{c.tool('sf.py')} {'register' if act == 'registration' else 'sign-off'}",
                                 summary=request_summary(study.d / f"{act}-request")))
                 continue
             out.append(item(f"{act}-request-not-merged", f"{ACT_WORDS[act]}: {who} read the request, approve and merge its pull request into "

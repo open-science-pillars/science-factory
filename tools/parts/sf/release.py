@@ -85,7 +85,7 @@ def release_at_start(study: Study, a, src: Path | None) -> dict | None:
         if not sa.get("cut_off"):
             if fresh or given:
                 raise Refused("`--held-out-data` and `--working-data` name a release for a study that is not handed one; this study comes "
-                              "from an exploratory study that set no release aside, and its plan names its held-out data")
+                              "from an exploratory study that hold no release out, and its plan names its held-out data")
             return None
         if fresh or given:
             raise Refused(f"the exploratory study held out the release after {sa['cut_off']}, and its start bound the working data by checksum: "

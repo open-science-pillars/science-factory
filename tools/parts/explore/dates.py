@@ -369,7 +369,7 @@ def stac_problems(x: "Exploration", sa: dict, files: dict) -> list:
     bound = sa.get("stac") or {}
     if not bound:
         return []
-    fresh, working, places, out = bound.get("fresh") or {}, bound.get("working") or {}, working_places(x), []
+    fresh, working, places, out = bound.get("held_out_items") or {}, bound.get("working") or {}, working_places(x), []
     for tok, f in files.items():
         sha = sf.sha_file(f)
         real = f.resolve()

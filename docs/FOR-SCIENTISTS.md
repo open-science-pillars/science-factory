@@ -2,7 +2,7 @@
 
 You ask Claude a question about your data. Claude and the agents it starts do the work: they explore, propose the held-out data that will check the idea, build the method and run its simulation study, review, and write up. You do three things: you answer Claude's questions, you tell it what you think of what it found, and you make the few decisions that cannot be undone. To see a whole study first, read [one study, as a conversation](WALKTHROUGH.md).
 
-The commands, files and rules are for the agents and maintainers ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md), [FIRST-STUDY.md](FIRST-STUDY.md), [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md)); you do not need them. They keep the factory's own names (the registration for registering the plan, the unblinding for unblinding, a preliminary result for a preliminary result); [the words](WORDS.md) set the two side by side.
+The commands, files and rules are for the agents and maintainers ([FIRST-EXPLORATION.md](FIRST-EXPLORATION.md), [FIRST-STUDY.md](FIRST-STUDY.md), [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md)); you do not need them. They use the words you read here: you register the plan with `sf.py register`, the unblinding is `sf.py unblind`, a preliminary result is `preliminary-result.md`; [the words](WORDS.md) list each word and what a paper says.
 
 ## Your first hour
 
@@ -57,7 +57,7 @@ If you do not know, say so. Your answers reach the record in your words: an answ
 
 ## What a request asks you
 
-Every request begins the same way, readable in about summary: **what you are deciding**; **what the agent recommends, and why** (its view, never the decision); **what each answer leads to**; **what being wrong would cost**.
+Every request begins the same way, readable at a glance: **what you are deciding**; **what the agent recommends, and why** (its view, never the decision); **what each answer leads to**; **what being wrong would cost**.
 
 ![The top of a request to register the plan, as the tool writes it.](screenshots/registration-request-summary.png)
 

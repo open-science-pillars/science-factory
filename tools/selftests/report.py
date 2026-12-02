@@ -58,7 +58,7 @@ def selftest() -> int:
         by = rep["totals"]["by_outcome"]
         check("studies and exploratory studies are counted by outcome: supported, refuted, stopped, no outcome yet, and a preliminary result noted",
               (by["supported"], by["refuted"], by["stopped"], by["preliminary result noted (not worth testing)"], by["no outcome yet"]) == (1, 1, 1, 1, 2))
-        check("and by stage", rep["totals"]["by_stage"].get("exploring: decision") == 1 and rep["totals"]["by_stage"].get("confirming: registration") == 1
+        check("and by stage", rep["totals"]["by_stage"].get("exploring: decision") == 1 and rep["totals"]["by_stage"].get("confirming: register") == 1
               and rep["totals"]["by_stage"].get("confirming: closed") == 1)
         done = next(x for x in rep["studies"] if x["id"] == "DONE")
         check("a study's periods run in the order of its stages, each from its first event, and the last says so far",
@@ -99,8 +99,8 @@ def selftest() -> int:
         md = markdown(rep)
         check("0.48 words: the page names the stages and outcomes in the scientist's words, with no checksum, while the JSON keeps the "
               "factory's names", "confirming: registering the plan (it waits on you)" in md and "exploring: is it worth testing?" in md
-              and "| registration |" not in md and "sha256" not in md and "sha256" not in page
-              and rep["totals"]["by_stage"].get("confirming: registration") == 1)
+              and "| register |" not in md and "sha256" not in md and "sha256" not in page
+              and rep["totals"]["by_stage"].get("confirming: register") == 1)
         _ = x1
     failed = [n for n, ok in results if not ok]
     for n, ok in results:

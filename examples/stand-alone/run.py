@@ -48,7 +48,7 @@ MODEL = "stand-alone-run/no-model"       # what this script's events carry where
 
 
 def _common():
-    """tools/common.py, read from its source: the one reading of a request's layered top (its summary, the check that it reads in summary)."""
+    """tools/common.py, read from its source: the one reading of a request's layered top (its summary, the check that it reads at a glance)."""
     import importlib.util
     sys.dont_write_bytecode = True  # nothing is left beside the tools
     spec = importlib.util.spec_from_file_location("sf_common_for_the_example", ROOT / "tools" / "common.py")
@@ -475,7 +475,7 @@ def main() -> int:
         asked = (trial / "registration-request" / "EVIDENCE.md").read_text()
         top = sf_common.summary_part(asked)
         step("the registration request begins with the summary (what you are deciding, the agent's recommendation labelled as its view, what "
-             "each answer leads to, what being wrong would cost), readable in summary, then what the person told the agent and the five-minute version",
+             "each answer leads to, what being wrong would cost), readable at a glance, then what the person told the agent and the five-minute version",
              top and not sf_common.top_problems(asked) and "(the agent's view, not the decision)" in top
              and asked.index("## What you are deciding") < asked.index("## What you told the agent") < asked.index("## The five-minute version")
              < asked.index("## The full record") < asked.index("# The details")
@@ -638,7 +638,7 @@ def main() -> int:
         ufy.write_text(ufy.read_text().replace(f"version: {version} ", "version: 99.0.0 ", 1))
         ran(["uv", "run", str(upstream / "tools" / "sf.py"), "log-change", "--study", str(pair / "CHANGE-99"), "--by", coordinator, "--model", MODEL,
              "--log", str(upstream / "factory" / "change-log.jsonl"), "--factory", str(upstream / "factory"),
-             "--problem", "the review agent reads the plan before the request", "--change", "Definition 99.0.0: the review agent reads the request first.",
+             "--problem", "the review agent reads the plan before the request", "--change", "Factory version 99.0.0: the review agent reads the request first.",
              "--rationale", "a review starts from what was asked", "--predicted", "check_factory.py says VALID"])
         git_in(upstream, "add", "-A")
         git_in(upstream, "commit", "-q", "-m", "upstream 99.0.0")
@@ -656,7 +656,7 @@ def main() -> int:
              and "Read the request before the plan." in (mine / "factory" / "agents" / "review" / "agent.md").read_text()
              and merged["procedure"]["platform"]["repository"] == "owner/my-science" and merged["version"] == "99.0.0+local.1"
              and yaml.safe_load((mine / "factory-pin.yaml").read_text())["version"] == "99.0.0"
-             and "Definition 99.0.0: the review agent reads the request first." in body.read_text() and "**valid**" in body.read_text()
+             and "Factory version 99.0.0: the review agent reads the request first." in body.read_text() and "**valid**" in body.read_text()
              and "check-factory: VALID" in ran(["uv", "run", str(here_tools / "check_factory.py")], answer=True))
 
         # Data described as STAC, and a Parquet analysis inside the sandbox: a synthetic gauge

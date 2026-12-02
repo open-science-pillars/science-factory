@@ -484,7 +484,7 @@ def selftest() -> int:
            and "names a record other than the workspace's own" in elsewhere
            and not any((work / "explorations" / n).exists() for n in ("E-CUT-3", "E-CUT-4", "E-CUT-5")) and not (tmp / "other-studies").exists())
         explored = [ln for ln in record_lines(work / "studies" / "unblindings.jsonl") if ln.get("kind") == "explored" and ln.get("study") == "E-CUT"]
-        ok("A4-14: an exploratory study that set a release aside, with no working window, is on the record as having explored the data up to the "
+        ok("A4-14: an exploratory study that hold a release out, with no working window, is on the record as having explored the data up to the "
            "cut-off, and not the release after it", explored and explored[-1]["window"] == {"start": "0001-01-01", "end": "2024-12-31"})
         rmeta = stac_tool().as_stac(tmp / "fd-release", {"subject": {"reach_id": "R71", "gauge": "G71"},
                                                          "items": [{"id": "A-2024", "series": "A", "start": "2024-01-01", "end": "2024-12-31", "count": 12}],
@@ -592,7 +592,7 @@ def selftest() -> int:
         known(xst)
         sst = script(xst, "rows.py", "import sys\nprint('lines', len(open(sys.argv[1]).read().splitlines()))\n")
         ok("an exploratory study held out from a STAC description binds the Items by the checksums of their files, and an analysis at a working Item's "
-           "file runs", xst.held_out()["stac"]["fresh"] == {sf.sha_file(l25): "second"}
+           "file runs", xst.held_out()["stac"]["held_out_items"] == {sf.sha_file(l25): "second"}
            and xst.held_out()["stac"]["working"] == {sf.sha_file(w24): "first"} and analysis(xst, ["{python}", sst, str(w24)]) == "")
         (stdir / "working" / "extra.csv").write_text("time,a,b\n2024-03-01,1,1\n")
         ok("a file in the working data that is not the file of a working Item is refused: the sandbox checks what it lets an analysis read "
@@ -841,7 +841,7 @@ def selftest() -> int:
                                  "started": "0:" + "0" * 64, "test": WAY}) + "\n")
         theirs = sf.earlier_unblindings(srel, rel_plan, rel_plan["tests"]["held-out"], srel.events())
         rec_h.write_text(kept_rec)
-        ok("A4-14: a study handed over from an exploratory study that set a release aside is not made exploratory by that exploratory study, which "
+        ok("A4-14: a study handed over from an exploratory study that hold a release out is not made exploratory by that exploratory study, which "
            "explored the data up to the cut-off (also as an exploratory study of 0.15.0 wrote its line, with no window); another exploratory study "
            "that explored the subject with no window still makes it exploratory",
            mine == [] and [x["study"] for x in theirs] == ["E-OTHER"])

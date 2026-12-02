@@ -20,7 +20,7 @@ Usage: uv run plot_xy.py FILE.json --x KEY --y KEY --out figures/NAME.svg
          [--rows KEY.PATH] [--color KEY] [--label KEY] [--residual] [--title TEXT]
        uv run plot_xy.py --selftest
 
-Run it through `explore.py run` with `--out figures/<name>.svg`: a file a
+Run it through `explore.py run` with `--out figures/<name>.svg`: a file an
 analysis writes into the exploratory study's `figures/` folder is logged by checksum.
 """
 import argparse

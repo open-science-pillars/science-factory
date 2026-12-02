@@ -34,9 +34,9 @@ LOCAL_WORDS = ("LOCAL: this study's approvals were made on one machine, outside 
 PRACTICE_WORDS = ("PRACTICE REGISTRATION: this study's plan was registered from a command line, not by an approved pull request. It is a "
                   "practice run and cannot close as a signed finding.")
 ROUTES = ("in a real study the {act} is a pull request: `sf.py request-{act}` writes the request into the study, a person approves "
-          "and merges it on the protected branch, and the merge is recorded with `sf.py {act} --record-merge` (the workflow in "
+          "and merges it on the protected branch, and the merge is recorded with `sf.py record-{act} --record-merge` (the workflow in "
           "factory/harnesses/github does that), and the people who approved are verified with the platform (`sf.py verify-acts`). "
-          "To try the tools out, `sf.py {act} --local-practice --by human:<id> --evidence URL` "
+          "To try the tools out, `sf.py record-{act} --local-practice --by human:<id> --evidence URL` "
           "records it from the command line; a study whose {act} was typed says so everywhere and never closes as a signed finding. "
           "In local mode (`harness: local`), the person runs one short command in a terminal of their own (`uv run tools/sf.py register`, "
           "`sign-off` or `retry-unblinding`), which asks them on that terminal")
@@ -650,7 +650,7 @@ def conds_text(conds: list) -> str:
 
 def explorations_of(study: Study, plan: dict | None, ev: list) -> list:
     """The exploratory studies a study comes from, however it was started: the one its hand-over names; one whose folder holds the
-    proposal of the held-out data the plan names, or whose start set that proposal aside, byte for byte; and one whose working
+    proposal of the held-out data the plan names, or whose start hold that proposal out, byte for byte; and one whose working
     files are files the study binds. Looked for beside the study, in the workspace's `explorations/` folder, and up from
     the proposal. Each as {"dir", "how"}."""
     found = {}
@@ -1065,7 +1065,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
             "## The code this registration would bind", "", f"{len(d['code'])} files (their checksums are in the manifest):", ""]
     out += [f"- `{k}`" + ("" if v else " MISSING") for k, v in sorted(d["code"].items())]
     out += ["", "## The factory that made this study", "",
-            f"Definition version {d['definition']['version']}, {d['definition']['files']} files; the tools, {d['definition']['tools']['files']} "
+            f"Factory version {d['definition']['version']}, {d['definition']['files']} files; the tools, {d['definition']['tools']['files']} "
             "files (both by checksum in the manifest). If the factory or the tools change after the registration, the unblinding is "
             "refused until the plan is registered again.", "",
             "The held-out data is unblinded only on a registration " + ("this machine's record of approvals holds." if local_declared(factory)
@@ -1109,7 +1109,7 @@ def recommendation_of(a) -> tuple:
 
 
 def readable_top(lines: list, why: str | None = None) -> list:
-    """The request's lines, refused when its summary would not read in summary (common.top_problems): the agent's
+    """The request's lines, refused when its summary would not read at a glance (common.top_problems): the agent's
     `--why` is the part it controls, so the refusal says how many words it takes and how many it may take here."""
     problems = common.top_problems("\n".join(lines))
     if problems:
@@ -1119,7 +1119,7 @@ def readable_top(lines: list, why: str | None = None) -> list:
             problems[0] += (f"; `--why` takes {mine} of them: say it in {room} or fewer" if room >= 3 else
                             f"; `--why` takes {mine} of them, and the rest already takes {total - mine}: a tool's words are too long here, "
                             "which is a fault to raise")
-        raise Refused("the top of the request would not read in summary: " + "; ".join(problems)
+        raise Refused("the top of the request would not read at a glance: " + "; ".join(problems)
                       + ". Say `--why` in fewer words; the full reasoning belongs in the record. Nothing was written")
     return lines
 

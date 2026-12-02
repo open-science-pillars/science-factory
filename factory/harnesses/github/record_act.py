@@ -396,7 +396,7 @@ def selftest(only: str | None = None) -> int:
             sf.cmd_request_retry(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
                                       asked=["Did the provider say it was down?=Yes, their status page did."]))
             v_text = (s2.d / "retry-request" / "EVIDENCE.md").read_text()
-            ok("request-retry writes a retry request with the layered top, readable in summary, and the person's answer under what they told the agent; "
+            ok("request-retry writes a retry request with the layered top, readable at a glance, and the person's answer under what they told the agent; "
                "nothing is retried", not s2.last("retry.recorded") and not sf.common.top_problems(v_text)
                and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to let unblinding 1 of held-out" in v_text, VD)
             g("add", "-A"), g("commit", "-q", "-m", "Retry request S2")
@@ -426,7 +426,7 @@ def selftest(only: str | None = None) -> int:
                sf.acts_report(s2).get("registration", {}).get("standing") == sf.APPROVED_CHECKED and len([e for e in s2.events() if e["kind"] == "unblinding.started"]) == 2
                and s2.last("unblinding.finished")["data"]["exit"] == 0, VD)
             rep = "\n".join(sf.unblinding_report(s2, "held-out"))
-            ok("the unblinding report tells the person what came out, in the layered shape, readable in summary",
+            ok("the unblinding report tells the person what came out, in the layered shape, readable at a glance",
                rep.startswith("# What came out: STUDY-TEST, unblinding 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
 
         finally:

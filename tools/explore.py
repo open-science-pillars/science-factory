@@ -596,7 +596,7 @@ def cmd_start(x: Exploration, a) -> None:
     if prop and prop.get("stac"):  # the Items the proposal bound, by the checksums of their files: what the sandbox checks an analysis against
         stx = prop["stac"]
         sums = lambda its: {v["sha256"]: i["id"] for i in its or [] for v in (i.get("assets") or {}).values() if v.get("sha256")}  # noqa: E731
-        stac_bound = {"collection": stx.get("collection"), "query": stx.get("query"), "fresh": sums(stx.get("items")),
+        stac_bound = {"collection": stx.get("collection"), "query": stx.get("query"), "held_out_items": sums(stx.get("items")),
                       "working": {k: v for k, v in sums(stx.get("working_items")).items() if k not in sums(stx.get("items"))}}
     if cut and working and working["end"] > cut:
         raise Refused(f"the working window runs to {working['end']}, past the cut-off of the release ({cut}): what is explored is the data as it stands")
@@ -660,9 +660,9 @@ def cmd_start(x: Exploration, a) -> None:
         raise Refused(f"held-out data is already here ({present[0]}); it is held out before it is fetched, and it is not fetched by an exploratory study")
     if stac_bound:
         for f, sha in bound_files([Path(os.path.normpath(x.d.resolve() / q)) for q in places]) if places else []:
-            if sha in stac_bound["fresh"]:
+            if sha in stac_bound["held_out_items"]:
                 raise Refused(f"{f.name}, in the declared working data, is by its checksum the file of the held-out Item "
-                              f"{stac_bound['fresh'][sha]}: data that is held out is not working data. Nothing was started")
+                              f"{stac_bound['held_out_items'][sha]}: data that is held out is not working data. Nothing was started")
     bound = []
     if cut:  # the data as it stands, bound by checksum: an analysis given a working file that changed afterwards is refused
         named = dict((prop or {}).get("rule", {}).get("files") or {})

@@ -935,7 +935,7 @@ def earlier_unblindings(study: Study, plan: dict, spec: dict, ev: list) -> list:
     cuts = {ln.get("started"): (ln.get("held_out") or {}).get("cut_off") for ln in lines if ln.get("kind") == "held-out"}
 
     def explored_window(e: dict):
-        """An exploratory study that set a release aside explored the data as it stood, up to its cut-off, and nothing after it (A4-14)."""
+        """An exploratory study that hold a release out explored the data as it stood, up to its cut-off, and nothing after it (A4-14)."""
         if e.get("kind") == "explored" and not e.get("window") and cuts.get(e.get("started")):
             return {"start": "0001-01-01", "end": cuts[e["started"]]}
         return e.get("window")

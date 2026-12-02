@@ -11,7 +11,7 @@ You propose from metadata only: what data exists (identifiers, sites or regions,
 
 ## 1. Read what is known, and what the scientist has already seen
 
-Use `read-what-is-known` first. What the request says the scientist has looked at is working data and cannot be fresh. A page may say where a record changes (a new sensor, reprocessing, a dam), which decides where a later period can begin. Read the product's versions too: a source's README, change notes and processing scripts, and their history, are metadata, and a change of product or version between the working data and the held-out data (two releases built from different versions of one product, say) goes in `--unfair` and in the registration request, where the scientist sees it before registering.
+Use `read-what-is-known` first. What the request says the scientist has looked at is working data and cannot be held out. A page may say where a record changes (a new sensor, reprocessing, a dam), which decides where a later period can begin. Read the product's versions too: a source's README, change notes and processing scripts, and their history, are metadata, and a change of product or version between the working data and the held-out data (two releases built from different versions of one product, say) goes in `--unfair` and in the registration request, where the scientist sees it before registering.
 
 ## 2. Get the description, as STAC
 
@@ -23,7 +23,7 @@ What it reads, and nothing else: of the Collection, `sf:subject` (what the data 
 
 ## 3. Choose the kind, and say why
 
-**First ask whether any existing data is unseen.** When the whole record is public and has been seen (by the scientist, in published work, or by you in training), none of it is fresh, and setting old data aside is a convenience, not a check. The honest answer is data not yet published: the next release, with `--periods N` future periods to wait for. The tool counts their observations from the cadence and says it cannot use the record's variability, a measured value. Say how long the wait is.
+**First ask whether any existing data is unseen.** When the whole record is public and has been seen (by the scientist, in published work, or by you in training), none of it is unseen, and holding old data out is a convenience, not a check. The honest answer is data not yet published: the next release, with `--periods N` future periods to wait for. The tool counts their observations from the cadence and says it cannot use the record's variability, a measured value. Say how long the wait is.
 
 | Kind | `--kind` | Suits | Unfair when |
 |---|---|---|---|

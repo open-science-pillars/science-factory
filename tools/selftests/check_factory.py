@@ -46,6 +46,10 @@ def selftest() -> int:
 
         own = result(copy("clean"))
         results.append(("this repository's own definition is valid", own[0] == "valid" and own[1] == 0))
+        # the words rule (factory version 0.51.0): an old word of tools/vocabulary.yaml, written here split by `|` so that this file holds none whole
+        case("words: an old word in a skill makes the factory invalid, naming the file, the line and the one word",
+             lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "\n", "\nWrite up the " + "le|ad.\n".replace("|", "")),
+             "words: factory/skills/read-what-is-known/SKILL.md:")
         # the three results
         results.append(("a folder with no factory.yaml is not validated, which is not a pass",
                         result(tmp)[0:2] == ("not validated", 2) and result(tmp / "nowhere")[0:2] == ("not validated", 2)))
@@ -360,37 +364,37 @@ def selftest() -> int:
         # MCP servers per agent
         tide = ("mcp_servers:\n  tide-api:\n    description: an outside server\n    command: [npx, -y, tide-mcp@1.2.3]\n"
                 "    package: {name: tide-mcp, version: 1.2.3, registry: npm}\n    env: [TIDE_API_TOKEN]\n")
-        def named_by_analysis(d: Path, block: str = tide) -> None:
+        def named_by_analyst(d: Path, block: str = tide) -> None:
             edit(d, "factory.yaml", "mcp_servers:\n", block)
             edit(d, "agents/analyst/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]")
         good_server = copy("mcp-good")
-        named_by_analysis(good_server)
+        named_by_analyst(good_server)
         results.append(("an outside MCP server, pinned to an exact version, its credential named and named by one agent, is valid",
-                        result(good_server)[0] == "valid" and "TAKE NOTE: the agent `analysis` may now call the MCP server: tide-api." in "\n".join(summary(clean, good_server))
+                        result(good_server)[0] == "valid" and "TAKE NOTE: the agent `analyst` may now call the MCP server: tide-api." in "\n".join(summary(clean, good_server))
                         and "TAKE NOTE: the MCP server `tide-api` is added." in "\n".join(summary(clean, good_server))))
         case("an agent that names an MCP server the factory does not declare",
              lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, somewhere]"), "which factory.yaml does not declare")
         case("an agent that names the server for a person's own session", lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [factory]"),
              "for a person's own session")
-        case("a server run by npx with no exact version", lambda d: named_by_analysis(d, tide.replace("tide-mcp@1.2.3", "tide-mcp").replace("1.2.3, registry", "latest, registry")),
+        case("a server run by npx with no exact version", lambda d: named_by_analyst(d, tide.replace("tide-mcp@1.2.3", "tide-mcp").replace("1.2.3, registry", "latest, registry")),
              "is not an exact version")
-        case("a server whose credentials are given as values", lambda d: named_by_analysis(d, tide.replace("env: [TIDE_API_TOKEN]", "env: {TIDE_API_TOKEN: abc123}")),
+        case("a server whose credentials are given as values", lambda d: named_by_analyst(d, tide.replace("env: [TIDE_API_TOKEN]", "env: {TIDE_API_TOKEN: abc123}")),
              "which gives values")
         case("a value for a declared credential anywhere in the factory",
-             lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "To try it, set TIDE_API_TOKEN=tk_live_123 first.\n")), "a credential comes from the environment only")
+             lambda d: (named_by_analyst(d), write(d, "templates/notes.md", "To try it, set TIDE_API_TOKEN=tk_live_123 first.\n")), "a credential comes from the environment only")
         case("a server reached by an address that carries a token",
-             lambda d: named_by_analysis(d, "mcp_servers:\n  tide-api:\n    description: x\n    url: https://tok:abc@tides.example.org/mcp\n"), "no user name, token")
+             lambda d: named_by_analyst(d, "mcp_servers:\n  tide-api:\n    description: x\n    url: https://tok:abc@tides.example.org/mcp\n"), "no user name, token")
         # A6-05: a credential written out in the command's words, in a shell string after another command, or in an address's path
         for label, block in (("after --api-key", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/tide/server.js, --api-key, ghp_ATTACK6FAKETOKEN0000000000000000000000]\n    env: [TIDE_TOKEN]\n"),
                              ("in a shell string after `true;`", "mcp_servers:\n  tide-api:\n    description: x\n    command: [sh, -c, \"true; TIDE_TOKEN={ghp_ATTACK6FAKE}; export TIDE_TOKEN; exec node /opt/x.js\"]\n    env: [TIDE_TOKEN]\n"),
                              ("in an address's path", "mcp_servers:\n  tide-api:\n    description: x\n    url: https://mcp.example.org/v1/sk-ATTACK6FAKETOKEN/mcp\n"),
                              ("a long random word with no known prefix", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --header, Zq8vK2mN4pR7sT1wX9yB3cD6fG0hJ5kL]\n"),
                              ("as `--token=` a value", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --token=hunter2]\n")):
-            case(f"A6-05: a credential written out {label} is refused", lambda d, b=block: named_by_analysis(d, b), "credential")
+            case(f"A6-05: a credential written out {label} is refused", lambda d, b=block: named_by_analyst(d, b), "credential")
         case("A6-05: a value in braces for a declared credential, in the factory's text, is a value",
-             lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "Set TIDE_API_TOKEN={tk_live_123} first.\n")), "a credential comes from the environment only")
+             lambda d: (named_by_analyst(d), write(d, "templates/notes.md", "Set TIDE_API_TOKEN={tk_live_123} first.\n")), "a credential comes from the environment only")
         env_ref = copy("mcp-env-reference")
-        named_by_analysis(env_ref, tide.replace("command: [npx, -y, tide-mcp@1.2.3]", "command: [npx, -y, tide-mcp@1.2.3, --api-key, \"${TIDE_API_TOKEN}\"]"))
+        named_by_analyst(env_ref, tide.replace("command: [npx, -y, tide-mcp@1.2.3]", "command: [npx, -y, tide-mcp@1.2.3, --api-key, \"${TIDE_API_TOKEN}\"]"))
         (env_ref / "templates" / "notes.md").write_text("Set TIDE_API_TOKEN=$TIDE_API_TOKEN, or TIDE_API_TOKEN=<your token>, before you start.\n")
         results.append(("A6-05: a credential named by its variable (`${NAME}`) and a placeholder are no value: still valid", result(env_ref)[0] == "valid"))
         # A6-16 and A6-17: the factory server under another name; a uv command that fetches other code
@@ -462,7 +466,7 @@ def selftest() -> int:
                         "TAKE NOTE: the agent `review` may now call: tools/sf.py attach." in said
                         and "no longer has, under `must_never_see`: path:record/analyst/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
         results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed scorer",
-                        "the agent `analysis` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
+                        "the agent `analyst` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
                         and "the scorer `plan-adherence`: `applies_to` was None and is study" in said
                         and "the stage `test` was finished by ['tests-pass', 'dry-runs-pass'] and is now finished by ['tests-pass']" in said
                         and "The scorer `notes-curated` is removed." in said))

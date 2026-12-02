@@ -461,7 +461,7 @@ def _selftest_figures(tmp: Path, check) -> None:
           and "--recommend" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", recommend="approve"))
           and "say it in 30" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", why="because " * 40))
           and "QUESTION=ANSWER" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", asked=["what difference matters"]))
-          and "would not read in summary" in _refusal(readable_top, common.layered_summary(
+          and "would not read at a glance" in _refusal(readable_top, common.layered_summary(
               title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
               wrong="w"))
           and not (study.d / "registration-request").exists())
@@ -838,7 +838,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
     cmd_request_registration(study, A(by="agent:coordinating"))
     asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
     top = common.summary_part(asked)
-    check("the registration request's summary say plainly that this is an estimate registered in advance, with no verdict, and read in summary",
+    check("the registration request's summary says plainly that this is an estimate registered in advance, with no verdict, and read at a glance",
           "estimate registered in advance" in top and "no verdict" in top and not common.top_problems(asked)
           and "reports gain.estimate with its 95 percent interval, gain.ci_low to gain.ci_high" in asked)
     _to_registration(study)
@@ -869,7 +869,7 @@ def _selftest_estimate(tmp: Path, check) -> None:
           rep["status"] == READY and rep["outcomes"]["held-out"] == {"e": "estimated"} and rep["estimates"]["held-out"]["e"]["estimate"] == 1.02)
     cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
     sig = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
-    check("the sign-off request's summary say it is an estimate registered in advance, with its interval and no verdict",
+    check("the sign-off request's summary says it is an estimate registered in advance, with its interval and no verdict",
           "estimate registered in advance" in common.summary_part(sig) and "1.02" in common.summary_part(sig)
           and "no verdict" in common.summary_part(sig) and not common.top_problems(sig))
     failed = _estimate_study(tmp, "est-no-estimate")
@@ -944,7 +944,7 @@ def _selftest_criteria(tmp: Path, check) -> None:
     asked = (weak.d / "registration-request" / "EVIDENCE.md").read_text()
     top = asked.split("## What you are deciding")[0]
     check("the registration request shows the changed criterion at its top, under the title and before the summary: the usual value, the "
-          "changed value, when, and why; and the summary still read in summary",
+          "changed value, when, and why; and the summary still reads at a glance",
           "usual" in top and "0.8" in top and "0.25" in top and changed["at"][:10] in top
           and "weaker test for a first analysis" in top and not common.top_problems(asked))
     check("and in its details each criterion beside the factory's usual value",
@@ -3012,7 +3012,7 @@ def selftest() -> int:
         cmd_unblind(study, unblinding())
         study.log.write_text("\n".join(study.log.read_text().splitlines()[:-1]) + "\n")  # as if killed before it finished
         (study.d / "data" / "held-out.json").unlink(), (study.d / "output-records" / "held-out.json").unlink()
-        check("an unblinding that was started and never finished cannot be retried, and reads as opened without a result",
+        check("an unblinding that was started and never finished cannot be retried, and reads as unblinded without a result",
               "never finished" in _refusal(cmd_retry, study, retry())
               and check_log(study)["status"].startswith("confirmatory study, held-out data unblinded without a result"))
         elsewhere_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "fetch-elsewhere", "{study}/data"]))
@@ -3532,9 +3532,9 @@ def selftest() -> int:
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["status", "--stud", "s"]) and not parses(["record-registration", "--study", "s", "--by", "human:x", "--evid", URL]))
     people = build_parser().format_help().split("For workflows")[0].split("For people", 1)[1]
-    check("`sf.py --help` lists the person's acts in local mode (`registration --local`, `sign-off --local`, `record-retry --local`) beside "
-          "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
-                                    for act in ("registration", "sign-off", "record-retry")))
+    check("`sf.py --help` lists the person's acts in local mode (`record-registration --local`, `record-sign-off --local`, `record-retry --local`) "
+          "beside the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
+                                           for act in ("record-registration", "record-sign-off", "record-retry")))
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_sandbox_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -3657,7 +3657,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     _to_registration(study, by="human:throwaway-placeholder")
     cmd_request_registration(study, A(by="agent:coordinating"))
     top = common.summary_part((study.d / "registration-request" / "EVIDENCE.md").read_text())
-    check("0.46 estimate first: the registration request's summary lead with the estimate on the data already seen, in the plan's units",
+    check("0.46 estimate first: the registration request's summary leads with the estimate on the data already seen, in the plan's units",
           top.split("\n")[2].startswith("Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.96 to 1.04)."))
     cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     for text, why in (("The gain sits inside the band, so the rule is supported.", "the estimate (1.02)"),
@@ -3677,7 +3677,7 @@ def _selftest_estimate_first(tmp: Path, check) -> None:
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
     cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
     top = common.summary_part((study.d / "sign-off-request" / "EVIDENCE.md").read_text())
-    check("0.46 estimate first: the sign-off request's summary lead with the unblinding's estimate, then the verdict",
+    check("0.46 estimate first: the sign-off request's summary leads with the unblinding's estimate, then the verdict",
           top.split("\n")[2].startswith("The unblinding's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule: r supported."))
 
 
@@ -4301,7 +4301,7 @@ def _selftest_result_page(tmp: Path, check) -> None:
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
     cmd_request_sign_off(study, sig())
     ev_md = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
-    check("0.49 result page: the request to sign off shows the page first, above the summary, and still reads in summary",
+    check("0.49 result page: the request to sign off shows the page first, above the summary, and still reads at a glance",
           ev_md.index("## The result, on one screen") < ev_md.index("## What you are deciding") and "**The estimate.** 1.02" in ev_md
           and not common.top_problems(ev_md))
     cmd_sign_off(study, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(study), comment=None))

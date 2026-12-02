@@ -58,7 +58,8 @@ def load(root: Path) -> dict:
         allow = [re.compile(rf"(?<![{LETTER}])(?:{p})(?![{LETTER}])", re.I) for p in e.get("allow") or []]
         if refuse:
             words.append({"word": str(e.get("word")), "was": str(e.get("was")), "refuse": refuse, "allow": allow})
-    return {"checked": [str(c) for c in m.get("checked") or []], "words": words}
+    every = re.compile("|".join(rx.pattern for w in words for rx in w["refuse"]) or "(?!)", re.I)
+    return {"checked": [str(c) for c in m.get("checked") or []], "words": words, "any": every}
 
 
 def version_of(record: dict) -> tuple:
@@ -86,6 +87,10 @@ def files_of(root: Path, checked: list) -> list:
 def found_in(line: str, words: list) -> list:
     """[(old word as written, the one word)] in one line: each refused match that no allowed use covers."""
     out = []
+    if isinstance(words, dict):  # the map as load() gives it: a line with no refused word at all is passed over at once
+        if not words["any"].search(line):
+            return out
+        words = words["words"]
     for w in words:
         # an English use stands only as words: not as part of a name (after `.`, `_`, `/`, `-`, a quote or a bracket)
         allowed = [(m.start(), m.end()) for a in w["allow"] for m in a.finditer(line)
@@ -111,15 +116,29 @@ def problems(root: Path) -> list:
             text = (root / rel).read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        for n, line in enumerate(text.splitlines(), 1):
-            if rel == HISTORY:
-                try:
-                    if version_of(json.loads(line)) < FIRST:
-                        continue
-                except (ValueError, AttributeError):
-                    pass
-            for old, new in found_in(line, m["words"]):
-                out.append(f"{rel}:{n}: the old word `{old}`; the one word is now: {new} ({MAP})")
+        key = (rel == HISTORY, m["any"].pattern, text)
+        if key not in SEEN:  # the same text is read once per process: the validator's self-test reads many copies of one tree
+            SEEN[key] = found_in_text(text, m, rel == HISTORY)
+        out += [f"{rel}:{n}: the old word `{old}`; the one word is now: {new} ({MAP})" for n, old, new in SEEN[key]]
+    return out
+
+
+SEEN = {}
+
+
+def found_in_text(text: str, m: dict, history: bool) -> list:
+    """[(line number, old word, the one word)] in a file's text; in the change log, records before 0.51.0 are passed over."""
+    out = []
+    if not m["any"].search(text):  # most files hold no old word at all
+        return out
+    for n, line in enumerate(text.splitlines(), 1):
+        if history:
+            try:
+                if version_of(json.loads(line)) < FIRST:
+                    continue
+            except (ValueError, AttributeError):
+                pass
+        out += [(n, old, new) for old, new in found_in(line, m)]
     return out
 
 

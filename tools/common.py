@@ -400,7 +400,7 @@ def post_this(checksum: str, why: str) -> list:
 
 # ---------------------------------------------------------------- the layered summary at the top of every request
 # Every pull request a person approves (a registration, a sign-off, a decision, a retry, a knowledge acceptance, the factory update)
-# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in summary, first
+# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads at a glance, first
 # thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
@@ -426,7 +426,7 @@ def recommendation_problem(recommend, why, words: int = WHY_WORDS) -> str | None
     if len(said.split()) < 3:
         return "`--why` says why the agent recommends that, in a sentence or two (three words or more)"
     if len(said.split()) > words:
-        return (f"`--why` takes {len(said.split())} words, and the top of a request is read in summary: say it in {words} "
+        return (f"`--why` takes {len(said.split())} words, and the top of a request is read at a glance: say it in {words} "
                 "or fewer; the full reasoning belongs in the record below it")
     return None
 
@@ -510,7 +510,7 @@ def counted_words(text: str) -> int:
 
 
 def top_problems(text: str) -> list:
-    """Why the summary of `text` would not read in summary, first thing, wherever it is read (a page, a pull
+    """Why the summary of `text` would not read at a glance, first thing, wherever it is read (a page, a pull
     request, a chat); empty when it does."""
     part = summary_part(text)
     if not part:
@@ -580,7 +580,7 @@ def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -
 
 
 def approved_phrase(one: bool) -> str:
-    """How the summary say what makes an approval count: nothing about standings for one scientist."""
+    """How the summary says what makes an approval count: nothing about standings for one scientist."""
     return "approved by you" if one else "once GitHub confirms who approved"
 
 

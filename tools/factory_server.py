@@ -128,7 +128,7 @@ ALLOW = {
 }
 # What no entry may ever name: the acts by people, their verification, an unblinding, a promotion, a change to the
 # definition, anything that runs a script, and every option that types a person's act or records the platform's.
-FORBIDDEN_COMMANDS = {"registration", "sign-off", "decision", "told-the-agent", "verify-acts", "unblind", "record-retry", "promote", "log-change",
+FORBIDDEN_COMMANDS = {"record-registration", "record-sign-off", "register", "sign-off", "retry-unblinding", "decision", "told-the-agent", "verify-acts", "unblind", "record-retry", "promote", "log-change",
                       "run", "recheck", "test", "dry-run", "review", "preliminary-result", "end", "hand-over", "resolve", "close", "attach", "reveal",
                       "request-registration", "request-sign-off", "request-retry", "held-out-change", "reviewer", "ask-decision", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}

@@ -23,7 +23,7 @@ Several parts these rounds attacked were removed in factory version 0.42.0 (the 
 | R1 | First independent attack on the tools | 2026-11-26 | yes | 12: 2 blockers, 5 serious, 5 minor | git history | R2 |
 | R2 | Second independent attack on the tools | 2026-11-26 | yes | 14: 2 blockers, 4 serious, 8 minor | git history | R3 |
 | R3 | Third independent attack, the pull request route included | 2026-11-26 | yes | 5: 1 serious, 4 minor | git history | the author only |
-| R4 | Fourth independent attack: the three standings, `verify-acts`, the random draw, the exception's gate, the release sandbox | 2026-11-27 | yes | 15: 2 blockers, 9 serious, 4 minor | git history | the author only |
+| R4 | Fourth independent attack: the three standings, `verify-acts`, the random draw, the exception's gate, the hold-out guard on a release | 2026-11-27 | yes | 15: 2 blockers, 9 serious, 4 minor | git history | the author only |
 | R5 | Fifth independent attack: what was added since R4 (the sandbox's prepared interpreter, Parquet and DuckDB, STAC and the registry, notebooks, the hub) | 2026-11-28 | yes | 11: 1 blocker, 3 serious, 7 minor | git history | R6, where it reached them |
 | R6 | Sixth independent attack: factory version 0.24.0 (extensions by reference, the knowledge bases, the MCP servers, the hub) and R5's fixes | 2026-11-28 | yes | 22: 1 blocker, 10 serious, 11 minor | git history | R7, where it reached them |
 | R7 | Seventh independent attack: factory version 0.36.0 (the simplification's parts, R6's fixes) and every blocker and serious finding of R1 to R6 again | 2026-11-29 | yes | 10: 1 blocker, 3 serious, 6 minor | git history | the author only |

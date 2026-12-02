@@ -151,7 +151,7 @@ words:
       is held out first: is held out first
       held out names: held-out names
       held out data: held-out data
-    refuse: ['fresh[ _-]data', 'set[ _-]aside', 'sets? \w+ aside', 'sets aside', 'setting aside', 'fresh items', 'hold-out data']
+    refuse: ['fresh[ _-]data', 'set[ _-]aside', 'sets? (\S+ ){1,3}aside', 'sets aside', 'setting aside', 'fresh items', 'hold-out data']
     kept:
       held_out: the plan's block, as before (`data.held_out`)
 
