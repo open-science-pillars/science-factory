@@ -19,18 +19,18 @@ record is the one under test, the second the one it is compared with, and
 nothing here knows what either measures.
 
 The quantity estimated. Regress the first record on the second and on time
-across the pairs of a pairing receipt:
+across the pairs of a pairing output record:
     satellite = intercept + gain * gauge + drift * years + residual
 The gain says whether the first record sees the same size of rise and fall
 as the second (1.0 means yes), as an average over the range the window
 visited.
 The intercept absorbs any constant offset between the two vertical
 references, so an unknown constant difference between them cannot touch
-the gain. The time term is there because the known-answer
+the gain. The time term is there because the simulation
 tests demanded it: without it, a slow drift between the two records leaks
 into the gain through the seasonal cycle and the interval covered the gain
 that was put in only 81 percent of the time (measured in an early run whose
-receipt was not kept). With it the gain is estimated at fixed time.
+output record was not kept). With it the gain is estimated at fixed time.
 
 The interval allows for serial correlation: lag-1 autocorrelation
 of the residuals, an effective sample size n(1-r1)/(1+r1) capped at n, the
@@ -38,8 +38,8 @@ residual variance on n_eff - 3 degrees of freedom, and a two-sided
 Student-t interval on those degrees of freedom. It declines below ten pairs
 and below four effective degrees of freedom.
 
-Where the interval holds and where it does not, as the known-answer tests
-measured it (known_answer_tests.py): it covers at about 93 percent in a
+Where the interval holds and where it does not, as the simulation study
+measured it (simulation_study.py): it covers at about 93 percent in a
 kind case, under drift, under zero-mean gross errors, under flagged
 low-stage faults (once the plan's quality screen removes them) and with
 residual autocorrelation up to about 0.6. It does not survive low-stage
@@ -47,11 +47,11 @@ errors the record's own flag does not mark, autocorrelation near 0.9, a relation
 that bends with stage, or an offset step inside the window (which the
 plan's processing guard declines instead).
 
-Input: a receipt written by a pairing step (its `pairs` list), such as
+Input: an output record written by a pairing step (its `pairs` list), such as
 methods/built-in-pairing/pair_records.py. Output: a gain block as JSON.
 
 Usage:
-  gain.py --receipt pairing-receipt.json [--out gain.json]
+  gain.py --output-record pairing-output-record.json [--out gain.json]
   gain.py --selftest
 """
 import sys
@@ -141,16 +141,16 @@ def selftest() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    ap.add_argument("--receipt", type=Path)
+    ap.add_argument("--output-record", type=Path)
     ap.add_argument("--out", type=Path)
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
-    src = json.loads(a.receipt.read_text())
+    src = json.loads(a.output_record.read_text())
     block = {"computation": "gain-prototype", "sanctioned": False,
              "code_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-             "source_receipt_sha256": hashlib.sha256(a.receipt.read_bytes()).hexdigest(),
+             "source_output_record_sha256": hashlib.sha256(a.output_record.read_bytes()).hexdigest(),
              "gain": gain_block(src["pairs"])}
     text = json.dumps(block, indent=1)
     if a.out:

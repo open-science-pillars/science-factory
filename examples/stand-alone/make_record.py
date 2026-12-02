@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Make the synthetic two-sensor record of the stand-alone example, with a known answer.
+"""Make the synthetic two-sensor record of the stand-alone example, with a simulation.
 
 The truth, put in by hand: sensor = OFFSET + GAIN * reference + noise, one
 row a week. Two readings in each year are flagged degraded (flag 2), and one
@@ -11,7 +11,7 @@ of those is far off. The seed is fixed, so the same file is made every time.
   uv run make_record.py --year 2024 --out record-2024.json     the working year (committed)
   uv run make_record.py --year 2025 --out record-2025.json     the following year: the example sets it
                                                                aside and never makes it, except in a
-                                                               scratch folder to show the fence refuse it
+                                                               scratch folder to show the sandbox refuse it
 """
 import argparse
 import datetime as dt
@@ -35,7 +35,7 @@ def make(year: int) -> dict:
             flag = 2                            # degraded and fine
         rows.append({"time": f"{day.isoformat()}T12:00:00Z", "reference": round(reference, 4), "sensor": round(sensor, 4), "flag": flag})
         day += dt.timedelta(days=7)
-    return {"what": "a synthetic two-sensor record with a known answer; see openwiki/the-two-sensor-record.md",
+    return {"what": "a synthetic two-sensor record with a simulation; see openwiki/the-two-sensor-record.md",
             "window": {"start": f"{year}-01-01", "end": f"{year}-12-31"}, "units": "metres", "rows": rows}
 
 

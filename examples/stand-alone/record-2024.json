@@ -1,5 +1,5 @@
 {
- "what": "a synthetic two-sensor record with a known answer; see openwiki/the-two-sensor-record.md",
+ "what": "a synthetic two-sensor record with a simulation; see openwiki/the-two-sensor-record.md",
  "window": {
   "start": "2024-01-01",
   "end": "2024-12-31"

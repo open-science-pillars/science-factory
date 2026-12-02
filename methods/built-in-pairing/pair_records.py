@@ -11,7 +11,7 @@ hands the screened input to a pairing script, named on its command line as
 the executor, and estimates the gain from the pairs that come back. A
 study of a real record names the pairing script its own discipline keeps.
 This file stands in the same place for studies that touch no real record:
-a system trial, whose data is a synthetic record with a known answer, made
+a system trial, whose data is a synthetic record with a simulation, made
 by methods/gain/test_cases.py.
 
 It is not the checked computation of any discipline. It is small on
@@ -26,7 +26,7 @@ What it does, in order:
   2. Refuse when fewer than ten pairs remain.
   3. Report the pairs, and three plain scores on the changes between
      consecutive pairs (the mean difference with a 95 percent interval, the
-     root mean square difference, the correlation). The known-answer tests
+     root mean square difference, the correlation). The simulation study
      show that the first of those cannot see a gain; the gain method is
      what estimates one.
 
@@ -35,12 +35,12 @@ the names of the method's first use, a satellite record of river height
 against a river gauge, and are names only: `satellite.rows` (each with `time`,
 `wse_m`, `wse_u_m`) and `gauge.readings_by_pass` (for each pass, readings
 with `t`, `stage_ft`, `approval`), with `gauge.gauge_datum_altitude_ft`.
-It writes the keys the gain method reads from a pairing receipt. It is
+It writes the keys the gain method reads from a pairing output record. It is
 deterministic: the same input gives the same bytes, with no clock, no
 random number and no network in it.
 
 Usage:
-  pair_records.py --inputs TREE.json [--tolerance-minutes 15] --out receipt.json
+  pair_records.py --inputs TREE.json [--tolerance-minutes 15] --out output-record.json
   pair_records.py --selftest [--compare-with PATH/another_pairing_script.py]
 """
 import sys
@@ -124,7 +124,7 @@ def pair(tree: dict, tolerance_minutes: int) -> tuple:
     return pairs, left_out
 
 
-def receipt_for(tree: dict, tolerance_minutes: int, source: Path | None = None) -> dict:
+def output_record_for(tree: dict, tolerance_minutes: int, source: Path | None = None) -> dict:
     pairs, left_out = pair(tree, tolerance_minutes)
     if len(pairs) < FEWEST_PAIRS:
         raise ValueError(f"{len(pairs)} pairs; at least {FEWEST_PAIRS} are needed before a score means anything")
@@ -171,14 +171,14 @@ def main() -> int:
     if a.inputs is None:
         ap.error("--inputs is required")
     try:
-        receipt = receipt_for(json.loads(a.inputs.read_text()), a.tolerance_minutes, a.inputs)
+        output_record = output_record_for(json.loads(a.inputs.read_text()), a.tolerance_minutes, a.inputs)
     except ValueError as refusal:
         print(f"REFUSED: {refusal}", file=sys.stderr)
         return 2
-    text = json.dumps(receipt, indent=1)
+    text = json.dumps(output_record, indent=1)
     if a.out:
         a.out.write_text(text)
-        print(f"{a.out}: {receipt['matching']['pairs']} pairs", file=sys.stderr)
+        print(f"{a.out}: {output_record['matching']['pairs']} pairs", file=sys.stderr)
     else:
         print(text)
     return 0
@@ -198,15 +198,15 @@ def selftest(other: Path | None) -> int:
     cases = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cases)
     tree, put_in = cases.make_case(11, gain=0.9)
-    receipt = receipt_for(tree, 15)
+    output_record = output_record_for(tree, 15)
     by_time = {row["time"]: (row, readings) for row, readings in zip(tree["satellite"]["rows"], tree["gauge"]["readings_by_pass"])}
     check("every pair is a pass with the reading nearest to it in time, and none is farther than the tolerance",
           all(p["offset_s"] <= 900 and p["offset_s"] == min(abs((when(r["t"]) - when(p["time"])).total_seconds())
-                                                             for r in by_time[p["time"]][1]) for p in receipt["pairs"]))
+                                                             for r in by_time[p["time"]][1]) for p in output_record["pairs"]))
     check("a pass with no reading is left out and named, never matched farther away",
-          receipt["matching"]["pairs"] + len(receipt["matching"]["unmatched"]) == receipt["matching"]["passes_offered"]
-          and all(not by_time[u["time"]][1] for u in receipt["matching"]["unmatched"]))
-    check("the same input gives the same bytes", json.dumps(receipt_for(tree, 15)) == json.dumps(receipt))
+          output_record["matching"]["pairs"] + len(output_record["matching"]["unmatched"]) == output_record["matching"]["passes_offered"]
+          and all(not by_time[u["time"]][1] for u in output_record["matching"]["unmatched"]))
+    check("the same input gives the same bytes", json.dumps(output_record_for(tree, 15)) == json.dumps(output_record))
     few = {**tree, "satellite": {**tree["satellite"], "rows": tree["satellite"]["rows"][:6]},
            "gauge": {**tree["gauge"], "readings_by_pass": tree["gauge"]["readings_by_pass"][:6]}}
     with tempfile.TemporaryDirectory() as tmp:
@@ -215,8 +215,8 @@ def selftest(other: Path | None) -> int:
                               "--out", str(Path(tmp) / "out.json")], capture_output=True, text=True)
         check("fewer than ten pairs is refused, and nothing is written",
               ran.returncode == 2 and "REFUSED" in ran.stderr and not (Path(tmp) / "out.json").exists())
-        check("the receipt carries no key that names what was put in (the gain, the seed)",
-              put_in["gain"] == 0.9 and not any(key in json.dumps(receipt) for key in ('"put_in"', '"seed"', '"gain"')))
+        check("the output record carries no key that names what was put in (the gain, the seed)",
+              put_in["gain"] == 0.9 and not any(key in json.dumps(output_record) for key in ('"put_in"', '"seed"', '"gain"')))
         if other is not None:
             same = True
             for seed in range(20, 30):
@@ -225,7 +225,7 @@ def selftest(other: Path | None) -> int:
                 subprocess.run([sys.executable, str(other), "--inputs", str(Path(tmp) / "case.json"), "--tolerance-minutes", "15",
                                 "--out", str(Path(tmp) / "theirs.json")], capture_output=True, text=True)
                 theirs = json.loads((Path(tmp) / "theirs.json").read_text())
-                ours = receipt_for(tree, 15)
+                ours = output_record_for(tree, 15)
                 same = same and theirs["pairs"] == ours["pairs"] and all(
                     theirs["confrontation_on_changes"][k] == ours["confrontation_on_changes"][k]
                     for k in ("n", "mean_error_m", "mean_error_95pct", "rmsd_m", "correlation"))

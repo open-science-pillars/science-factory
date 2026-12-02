@@ -29,7 +29,7 @@
   "record": "two-sensor",
   "sensor": "second"
  },
- "sf:written_by": "by hand, from the provider's listing of passes; this is the description an agent proposes the fresh data from (tools/fresh_data.py propose)",
+ "sf:written_by": "by hand, from the provider's listing of passes; this is the description an agent proposes the held-out data from (tools/held_out.py propose)",
  "links": [
   {
    "rel": "root",

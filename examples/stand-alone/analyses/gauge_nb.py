@@ -4,7 +4,7 @@
 # ///
 # A notebook look at the gauge record: the slope of the stage on the day, by least squares, with DuckDB over Parquet.
 # Exploring. It runs as a script (`uv run gauge_nb.py FILE`), its cells in the order they depend on each other, and only
-# what it prints is the look's output.
+# what it prints is the analysis's output.
 import marimo
 
 app = marimo.App()
@@ -17,7 +17,7 @@ def _():
 
     import duckdb
 
-    path = os.path.abspath(sys.argv[1])  # a path the fence allowed: the look's own folder
+    path = os.path.abspath(sys.argv[1])  # a path the sandbox allowed: the analysis's own folder
     con = duckdb.connect()
     return con, path
 

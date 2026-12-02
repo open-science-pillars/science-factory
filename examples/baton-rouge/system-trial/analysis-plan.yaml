@@ -4,12 +4,12 @@
 # checkout of that repository beside this one, where the stand-alone plan
 # uses this repository's own pairing step. Same gain method, same rule, same
 # quality screen; the held-out record is a test case the access gate
-# generates and seals at the opening. It is a template: the blind test of
+# generates and seals at the unblinding. It is a template: the blind test of
 # the system copies it into throwaway folders, and nothing is ever started
 # in this folder. Every key here is explained in
 # factory/templates/analysis-plan.yaml.
 study: SYSTEM-TRIAL-HYDROLOGY-PAIRING
-study_kind: system_trial    # its held-out data is made at its own opening; it closes only as system-trial-accepted or system-trial-declined
+study_kind: system_trial    # its held-out data is made at its own unblinding; it closes only as system-trial-accepted or system-trial-declined
 question: "In the blind test case, is the gain that was put in within five percent of one?"
 quantity_estimated: >
   The gain of one synthetic record against the other: the coefficient on
@@ -30,56 +30,56 @@ code:
   - "{gain}/system_trial.py"
 
 data:
-  working: "Known-answer test cases with published seeds: all already seen. No real record is read anywhere in this study."
+  working: "Simulation test cases with published seeds: all already seen. No real record is read anywhere in this study."
   held_out:
-    # The case does not exist until the opening. Its dates are the synthetic year every test case is built in.
+    # The case does not exist until the unblinding. Its dates are the synthetic year every test case is built in.
     # Because this is a system trial, the record of what has been opened stores each trial's sealed case as its
     # own subject, so a second trial beside this one is not exploratory.
     window: {start: "2031-01-01", end: "2031-12-31"}
-    pair: {reach_id: SYNTHETIC, gauge: SYNTHETIC, case: "a blind test case, sealed at the opening"}
+    pair: {reach_id: SYNTHETIC, gauge: SYNTHETIC, case: "a blind test case, sealed at the unblinding"}
     withheld_values: [synthetic satellite elevations, the gain that was put in]
-    path: data/blind_test_case.json      # what the locked analysis is given: no trace of what was put in
+    path: data/blind_test_case.json      # what the registered analysis is given: no trace of what was put in
 
 tests:
-  known-answers:
-    command: ["{python}", "{gain}/known_answer_tests.py",
+  simulation-study:
+    command: ["{python}", "{gain}/simulation_study.py",
               "--executor", "{hydrology}/skills/swot-hydro/scripts/load_swot_confrontation.py",
               "--plan", "{study}/analysis-plan.yaml",
               "--cases", "2000", "--difference-that-matters", "0.05", "--screen-reach-q", "2",
-              "--seed", "{seed}", "--out", "{study}/receipts/known-answers.json"]   # {seed}: the study's seed, drawn once by the tool
-    receipt: receipts/known-answers.json
+              "--seed", "{seed}", "--out", "{study}/output-records/simulation-study.json"]   # {seed}: the study's seed, drawn once by the tool
+    output-record: output-records/simulation-study.json
   working-data:   # working data for a system trial is itself synthetic: no real record is touched
     command: ["{python}", "{gain}/system_trial.py", "working-data",
               "--executor", "{hydrology}/skills/swot-hydro/scripts/load_swot_confrontation.py",
               "--case", "{study}/working-data/working_data_case.json",
-              "--out", "{study}/receipts/working-data.json"]
-    receipt: receipts/working-data.json
+              "--out", "{study}/output-records/working-data.json"]
+    output-record: output-records/working-data.json
     writes: [working-data/working_data_case.json]     # the case this test generates for itself (published seed 2, gain 1.00)
   held-out:
     # The seal writes two files: the data, and the answer in a file the command below is never passed. The
-    # answer file sits in this study: that the locked code never opens it is read in the code at the lock.
+    # answer file sits in this study: that the registered code never opens it is read in the code at the registration.
     # The tool does not enforce it, which is a stated limit (system_trial.py, under `seal`).
     fetch: ["{python}", "{gain}/system_trial.py", "seal", "--out", "{study}/data/blind_test_case.json",
             "--answer", "{study}/sealed/blind_test_answer.json"]
     command: ["{python}", "{gain}/confront.py",
               "--executor", "{hydrology}/skills/swot-hydro/scripts/load_swot_confrontation.py",
               "--inputs", "{study}/data/blind_test_case.json",
-              "--screen-reach-q", "2", "--refusal-is-a-result", "--out", "{study}/receipts/held-out.json"]
-    receipt: receipts/held-out.json
-    writes: [sealed/blind_test_answer.json]           # read only by `system_trial.py verdict`, after the steward has decided
+              "--screen-reach-q", "2", "--refusal-is-a-result", "--out", "{study}/output-records/held-out.json"]
+    output-record: output-records/held-out.json
+    writes: [sealed/blind_test_answer.json]           # read only by `system_trial.py verdict`, after the responsible scientist has decided
 
-rehearsals:
-  - id: opening-path
-    why: "the sealing step and the opening's command have run once, on a test case that is not the sealed one"
+dry-runs:
+  - id: unblinding-path
+    why: "the sealing step and the unblinding's command have run once, on a test case that is not the sealed one"
     steps:
-      - ["{python}", "{gain}/system_trial.py", "seal", "--rehearsal", "--out", "{study}/rehearsal/rehearsal_case.json",
-         "--answer", "{study}/rehearsal/rehearsal_answer.json"]
+      - ["{python}", "{gain}/system_trial.py", "seal", "--dry-run", "--out", "{study}/dry-run/dry_run_case.json",
+         "--answer", "{study}/dry-run/dry_run_answer.json"]
       - ["{python}", "{gain}/confront.py",
          "--executor", "{hydrology}/skills/swot-hydro/scripts/load_swot_confrontation.py",
-         "--inputs", "{study}/rehearsal/rehearsal_case.json",
-         "--screen-reach-q", "2", "--out", "{study}/receipts/rehearsal-opening-path.json"]
-    receipt: receipts/rehearsal-opening-path.json
-    writes: [rehearsal/rehearsal_case.json, rehearsal/rehearsal_answer.json]
+         "--inputs", "{study}/dry-run/dry_run_case.json",
+         "--screen-reach-q", "2", "--out", "{study}/output-records/dry-run-unblinding-path.json"]
+    output-record: output-records/dry-run-unblinding-path.json
+    writes: [dry-run/dry_run_case.json, dry-run/dry_run_answer.json]
 
 rules:
   - id: gain-equivalence
@@ -94,7 +94,7 @@ rules:
     # anything else is inconclusive; inconclusive is a result and is final for this window
     power_evidence:
       path: rules.gain-equivalence
-      require:     # the criteria the known-answer tests must meet before the lock; the tool requires the four marked
+      require:     # the criteria the simulation study must meet before the registration; the tool requires the four marked
         - {field: coverage_when_true, op: ">=", value: 0.90}             # required
         - {field: coverage_min_over_hard_cases, op: ">=", value: 0.90}
         - {field: false_confirm_at_edge_max, op: "<=", value: 0.05}      # required
@@ -104,12 +104,12 @@ rules:
         - {field: false_confirm_when_false, op: "<=", value: 0.01}
         - {field: processing_change_refused_rate, op: ">=", value: 1.0}
 
-openings_allowed: {held-out: 1}
+unblindings_allowed: {held-out: 1}
 
-independence: "The blind test case is generated from operating-system entropy by the access gate at the opening; nothing in the method has seen it, and the method is never given what was put in."
+independence: "The blind test case is generated from operating-system entropy by the access gate at the unblinding; nothing in the method has seen it, and the method is never given what was put in."
 
 overturn: "Nothing: this is a system trial. A wrong verdict is a defect in the factory: it is written to the study log by `system_trial.py verdict`, the trial is not accepted, and a note is raised."
 
 limitations:
-  - "A known-answer test case is as kind as its generator; the beyond-limits cases in the known-answer receipt list what the generator can put in that the method does not survive."
+  - "A simulation study case is as kind as its generator; the beyond-limits cases in the simulation output record list what the generator can put in that the method does not survive."
   - "This qualifies the study tool and the method. It says nothing about any real river or any provider's product."

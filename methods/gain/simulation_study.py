@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""known_answer_tests: the known-answer tests for a claim about the gain
+"""simulation_study: the simulation study for a claim about the gain
 of one record against another.
 
 Runs synthetic test cases with the truth put in by hand (test_cases.py)
@@ -24,7 +24,7 @@ Three groups of test case, and what each is for:
                   faults, autocorrelated error), each at the true gain and
                   right at the difference that matters on both sides; cases
                   where the idea is far from true; and a processing change,
-                  which the plan's guard must refuse. The criteria the lock
+                  which the plan's guard must refuse. The criteria the registration
                   requires apply here.
   beyond-limits   cases the method is known not to survive, reported and
                   never required, so the finding can say so (unflagged
@@ -32,7 +32,7 @@ Three groups of test case, and what each is for:
                   relation, error that grows with stage, a noisier
                   satellite).
   curve           the rule's outcome against the gain put in: what the
-                  opening can and cannot tell apart.
+                  unblinding can and cannot tell apart.
 
 With --sampling the test cases are built on the real pass times, quality
 flags and second record of a window, so the power reported is power for the
@@ -57,34 +57,34 @@ What that separation protects against: a method that looks for the answer
 where it runs. Its own stack, every object in its memory, its arguments,
 its environment and the file it is given hold no trace of what was put in
 (--selftest searches all of them from inside). What it does not protect
-against: a method written to recognise a known-answer test case and behave
+against: a method written to recognise a simulation study case and behave
 differently on it. The seed and the configurations are published in this
 file and the test cases say that they are synthetic, so such a method
 could make the cases again for itself; and a process can ask the operating
 system about another process of the same user. The answer to both is the
-one the lock gives for all code: the method is read by the people locking
+one the registration gives for all code: the method is read by the people registering
 it, and it is bound by checksum, so the method that was read is the method
-that ran here and the method that runs at the opening.
+that ran here and the method that runs at the unblinding.
 
 For a plan of kind `estimate` (an estimate registered in advance, read with
---plan) the same cases are run, and the receipt reports how often the
+--plan) the same cases are run, and the output record reports how often the
 estimate's interval covers the gain put in, under `estimates.<id>`, echoing
 the estimate it tested as `tested_estimate`; no rule is judged.
 
 Deterministic for a given seed, case count and platform; no network; no
-language model. The study tool gives the seed (`--seed {seed}` in the plan). The receipt (a run receipt: the record a run writes, with
+language model. The study tool gives the seed (`--seed {seed}` in the plan). The output record (an output record: the record a run writes, with
 its code and inputs by checksum and every number it produced) echoes the
-rule it exercised, so the lock can refuse evidence that was produced for
+rule it exercised, so the registration can refuse evidence that was produced for
 some other rule.
 
 Usage:
-  known_answer_tests.py --executor PATH/pair_records.py
+  simulation_study.py --executor PATH/pair_records.py
       [--plan analysis-plan.yaml --rule ID] [--sampling TREE.json]
       [--cases 2000] [--seed 20261125] [--difference-that-matters 0.05]
-      [--jobs N] --out known-answers.json
-  known_answer_tests.py --executor PATH [--sampling TREE.json]
-      --check known-answers.json
-  known_answer_tests.py --selftest [--executor PATH]
+      [--jobs N] --out simulation-study.json
+  simulation_study.py --executor PATH [--sampling TREE.json]
+      --check simulation-study.json
+  simulation_study.py --selftest [--executor PATH]
 """
 import sys
 
@@ -114,7 +114,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def neighbour(name: str):
-    """Load a file of this folder by its path, so what runs is the file the lock hashed and nothing that
+    """Load a file of this folder by its path, decision runs is the file the registration hashed and nothing that
     shares its name somewhere else on the import path."""
     if name not in sys.modules:
         spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
@@ -130,7 +130,7 @@ BATCH = 1000  # the most cases one method process is given
 
 OPS = {">=": operator.ge, "<=": operator.le, ">": operator.gt, "<": operator.lt, "==": operator.eq}
 DIFFERENCES = (0.03, 0.05, 0.08, 0.10)
-# the criteria the lock requires of the plan's rule
+# the criteria the registration requires of the plan's rule
 CRITERIA = {"coverage_low": 0.90, "coverage_high": 0.985, "max_false_at_edge": 0.05, "min_power": 0.80,
             "max_false_confirm_far": 0.01, "processing_change_refused": 1.0}
 HARD_CASES = {  # the idea is true or false, and something else is also going on
@@ -161,10 +161,10 @@ def default_rule(m: float) -> dict:
                            [{"field": "gain.ci_low", "op": ">", "value": hi}]]}
 
 
-def holds(conds: list, receipt: dict) -> bool:
+def holds(conds: list, output_record: dict) -> bool:
     try:
         for c in conds:
-            v = receipt
+            v = output_record
             for part in c["field"].split("."):
                 v = v[part]
             if not isinstance(v, (int, float)) or not math.isfinite(v) or not OPS[c["op"]](float(v), float(c["value"])):
@@ -174,13 +174,13 @@ def holds(conds: list, receipt: dict) -> bool:
         return False
 
 
-def outcome(rule: dict, receipt: dict) -> str:
+def outcome(rule: dict, output_record: dict) -> str:
     """The plan's three-valued rule; a refusal is inconclusive."""
-    if "refused" in receipt:
+    if "refused" in output_record:
         return "inconclusive"
-    if holds(rule["supported_if"], receipt):
+    if holds(rule["supported_if"], output_record):
         return "supported"
-    if any(holds(g, receipt) for g in rule["refuted_if"]):
+    if any(holds(g, output_record) for g in rule["refuted_if"]):
         return "refuted"
     return "inconclusive"
 
@@ -236,7 +236,7 @@ def method_batch(job: tuple) -> list:
     if sampling_path and sampling_path not in _SAMPLING:
         _SAMPLING[sampling_path] = json.loads(Path(sampling_path).read_text())
     sampling = _SAMPLING.get(sampling_path)
-    with tempfile.TemporaryDirectory(prefix="known-answer-cases-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="simulation-cases-") as tmp:
         tmp = Path(tmp)
         given, back, work = tmp / f"{secrets.token_hex(8)}.jsonl", tmp / f"{secrets.token_hex(8)}.jsonl", tmp / "work"  # unseeded on purpose: file names, never a rate
         work.mkdir()
@@ -283,7 +283,7 @@ def run_method(configs: list, seed: int, executor: Path, sampling: Path | None, 
         else:
             parts = [method_batch(j) for j in todo]
     except RuntimeError as e:
-        raise SystemExit(f"known-answer tests: {e}")
+        raise SystemExit(f"simulation study: {e}")
     for part in parts:
         for index, w, c in part:
             reported[(index, w)] = c
@@ -333,7 +333,7 @@ def score(over: dict, n: int, reported: list) -> dict:
 
 def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, rule_id: str,
         sampling: Path | None, passes: int | None, jobs: int, handling: dict, estimate: dict | None = None) -> dict:
-    """The known-answer tests of the plan's rule; with `estimate` (an estimate registered in advance: {id, tested_estimate}),
+    """The simulation study of the plan's rule; with `estimate` (an estimate registered in advance: {id, tested_estimate}),
     of its interval: how often it covers the gain put in. The cases are the same either way."""
     probe = {"gain": {"ci_low": 1 - difference, "ci_high": 1 + difference}}
     wide = {"gain": {"ci_low": 1 - difference - 0.01, "ci_high": 1 + difference}}
@@ -343,7 +343,7 @@ def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, ru
     configs = build_configs(difference, cases, passes)
     reported = run_method(configs, seed, executor, sampling, handling, jobs, rule)
     cfg = {name: score(over, n, [reported[(i, w)] for w in range(n)]) for i, (name, over, n) in enumerate(configs)}
-    out = {"experiment": "known-answer tests", "cases_per_required_config": cases, "seed": seed,
+    out = {"experiment": "simulation study", "cases_per_required_config": cases, "seed": seed,
            "difference_that_matters": difference,
            "passes": passes, "criteria": CRITERIA, "planned_handling": handling,
            "cases_built_on": ({"sampling": sampling.name, "sha256": sha(sampling)} if sampling else "a synthetic river"),
@@ -425,7 +425,7 @@ def planned_rule(plan_path: Path, rule_id: str | None) -> tuple:
 
     NoDuplicateKeys.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
     plan = yaml.load(plan_path.read_text(), Loader=NoDuplicateKeys)
-    if plan.get("study_kind") == "estimate":  # an estimate registered in advance: its id and what the receipt echoes
+    if plan.get("study_kind") == "estimate":  # an estimate registered in advance: its id and what the output record echoes
         est = plan["estimates"]
         e = next((x for x in est if x["id"] == rule_id), None) if rule_id else next(x for x in est if x.get("role") == "primary")
         if e is None:
@@ -438,8 +438,8 @@ def planned_rule(plan_path: Path, rule_id: str | None) -> tuple:
     return {"supported_if": r["supported_if"], "refuted_if": r["refuted_if"]}, r["id"], None
 
 
-# A stand-in method for this file's own check. It is started exactly as the method is, and it looks everywhere a
-# method could look without asking the operating system about another process: its arguments, its environment,
+# A stand-in method for this file's own check. It is started exactly as the method is, and it analyses everywhere a
+# method could analysis without asking the operating system about another process: its arguments, its environment,
 # every frame of its stack, every object its interpreter holds, and the file it is given. It carries only the
 # digests of what the harness knows, so it can recognise a secret without holding one.
 SEARCHER = '''import gc, hashlib, json, os, re, sys
@@ -524,11 +524,11 @@ def selftest(executor: Path | None) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         searcher = Path(tmp) / "searcher.py"
         searcher.write_text(SEARCHER.replace("__NEEDLES__", json.dumps(digests)))
-        os.environ["KNOWN_ANSWER_SEED"] = str(seed)  # as if a careless caller had left the seed in the environment
+        os.environ["SIMULATION_SEED"] = str(seed)  # as if a careless caller had left the seed in the environment
         try:
             reported = run_method(configs, seed, Path(tmp) / "no-executor", None, handling, 1, default_rule(0.05), method=searcher)
         finally:
-            del os.environ["KNOWN_ANSWER_SEED"]
+            del os.environ["SIMULATION_SEED"]
         saw = list(reported.values())
         check("a method that looks for the answer in its own process finds nothing: not in its arguments, its environment, "
               "its stack, any object in its memory, or the file it is given",
@@ -602,19 +602,19 @@ def main() -> int:
     ap.add_argument("--cases", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=20261125)
     ap.add_argument("--difference-that-matters", type=float, default=0.05)
-    ap.add_argument("--tolerance-minutes", type=int, default=15, help="the plan's handling, as in the opening's command")
-    ap.add_argument("--screen-reach-q", type=int, default=2, help="the plan's handling, as in the opening's command")
-    ap.add_argument("--require-crid", action="store_true", help="the plan's handling, as in the opening's command")
+    ap.add_argument("--tolerance-minutes", type=int, default=15, help="the plan's handling, as in the unblinding's command")
+    ap.add_argument("--screen-reach-q", type=int, default=2, help="the plan's handling, as in the unblinding's command")
+    ap.add_argument("--require-crid", action="store_true", help="the plan's handling, as in the unblinding's command")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     ap.add_argument("--out", type=Path)
-    ap.add_argument("--check", type=Path, help="run again and require agreement with a stored receipt")
+    ap.add_argument("--check", type=Path, help="run again and require agreement with a stored output record")
     a = ap.parse_args()
     if a.selftest:
         return selftest(a.executor)
     if not a.executor:
         ap.error("--executor is required: the pairing step the method wraps (methods/built-in-pairing/pair_records.py is this repository's own)")
     if not a.executor.is_file():
-        print(f"known-answer tests: refused. The executor {a.executor} is not there; it ships with the repository it belongs "
+        print(f"simulation study: refused. The executor {a.executor} is not there; it ships with the repository it belongs "
               "to, so check that repository out where the plan's roots point. Nothing was run", file=sys.stderr)
         return 2
     if a.check:
@@ -622,14 +622,14 @@ def main() -> int:
         rid = next(iter(old["rules"]))
         built_on = old["cases_built_on"]
         if isinstance(built_on, dict) and (not a.sampling or sha(a.sampling) != built_on["sha256"]):
-            print(f"check: FAIL (the receipt's test cases were built on {built_on['sampling']}; pass that file with --sampling)")
+            print(f"check: FAIL (the output record's test cases were built on {built_on['sampling']}; pass that file with --sampling)")
             return 1
         new = run(a.executor, old["cases_per_required_config"], old["seed"], old["difference_that_matters"],
                   old["rules"][rid]["tested_rule"],
                   rid, a.sampling if isinstance(built_on, dict) else None, old.get("passes"), a.jobs,
                   old["planned_handling"])
         same = json.dumps(new, sort_keys=True) == json.dumps(old, sort_keys=True)
-        print("check:", "PASS (recomputed identically)" if same else "FAIL (the receipt does not reproduce)")
+        print("check:", "PASS (recomputed identically)" if same else "FAIL (the output record does not reproduce)")
         return 0 if same and new["readiness"]["verdict"] == "PASS" else 1
     rule, rid, estimate = (planned_rule(a.plan, a.rule) if a.plan
                            else (default_rule(a.difference_that_matters), a.rule or "gain-equivalence", None))
