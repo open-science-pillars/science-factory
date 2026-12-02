@@ -2654,7 +2654,7 @@ def _selftest_final_outputs(tmp: Path, ok) -> None:
        "true, and the caveats that would change the conclusion",
        top.split("\n")[2].startswith("**The estimate.** 0.25 a month (95 percent interval -0.14 to 0.64)") and "**How it stands.** A preliminary result" in top
        and "**What could change the conclusion.**" in top and "- Whether the rate holds in another year." in top
-       and "- independent errors narrow the interval." in top and sf.page_words(top) <= 250 and md.index("## In short") < md.index("**The question.**"))
+       and "- Independent errors narrow the interval." in top and sf.page_words(top) <= 250 and md.index("## In short") < md.index("**The question.**"))
     t = trail_of(x.events())
     ok("0.49 trail: what was tried comes from the log only: each look, figure and choice, and the failed look as a dead end",
        [r["id"] for r in t["looks"]] == ["LOOK-001", "LOOK-002"] and [c["id"] for c in t["choices"]] == ["CHOICE-001", "CHOICE-002"]
@@ -2706,6 +2706,9 @@ def _selftest_0491_trail_and_early(tmp: Path, ok) -> None:
     ok("0.49.1 early answers: the lead shows the early answer under what you told the agent",
        "What difference in the rate would matter to you, and why? (EARLY-001, an early answer)" in md
        and early["in_words"] in md)
+    ok("0.49.1 words: the lead's one screen asks plainly for the answer to the question is it worth testing?, and each caveat starts "
+       "with a capital", "then for your answer to the question: is it worth testing?" in md
+       and all(ln[2:3].isupper() for ln in md[md.index("**What could change the conclusion.**"):].split("\n\n")[1].splitlines() if ln.startswith("- ")))
     t = trail_of(x.events())
     kinds = [r["kind"] for r in t["rows"]]
     ok("0.49.1 trail: it lists the early answer, the judgement call with the scientist's answer, and the note",

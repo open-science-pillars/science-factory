@@ -792,7 +792,8 @@ def cmd_known(x: Exploration, a) -> None:
         "concepts": [{k_: c[k_] for k_ in ("path", "sha256", "type", "status", "signed", "signed_by", "why")} for c in found]})
     print(k.render(found))
     print(f"\nlisted {len(found)} concept(s) in the exploration log ({WAY}). Read each one that bears on the question, "
-          "then record what it changes with `read --concept <the path as listed above, or the file>`. The first look waits for a `read`.")
+          "then record what it changes with `read --concept <the path as listed above, or the file>`."
+          + (" The first look waits for a `read`." if found else " Nothing was listed, so the first look does not wait for a `read`."))
 
 
 def listed_file(x: Exploration, ev: list, concept: str):
@@ -1318,7 +1319,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         *([estimate_line(lead), ""] if lead.get("estimate") else []),
         f"**The preliminary result.** {lead['what_looks_true'].strip()}", "",
         f"**How it was found.** {lead['how_it_was_found'].strip()} {lead['tried']['looks']} looks were run, "
-        f"{lead['tried']['failed']} failed, {lead['tried']['refused']} were refused at the fence."
+        f"{lead['tried']['failed']} failed, {lead['tried']['refused']} {'was' if lead['tried']['refused'] == 1 else 'were'} refused at the fence."
         + (f" {lead['fenced']['in_a_scratch_folder_only']} of the looks ran in a scratch folder only, with no kernel fence."
            if (lead.get("fenced") or {}).get("in_a_scratch_folder_only") else "")
 , "",
@@ -1373,7 +1374,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         held["window"] = {"start": (dt.date.fromisoformat(sa["cut_off"]) + dt.timedelta(days=1)).isoformat(),
                           "end": "CHOOSE: the last day of the last period the plan needs"}
     plan_stub = {"study": a.study_id, "question": stub["question"], "quantity_estimated": stub["quantity_estimated"],
-                 "data": {"working": str(sa["working"].get("description") or "") + " Explored in " + start["data"]["id"]
+                 "data": {"working": a_sentence(sa["working"].get("description") or "the working data") + " Explored in " + start["data"]["id"]
                           + ": already seen, never held out.", "held_out": held},
                  "from_the_lead": {k: v for k, v in stub.items() if k not in ("question", "quantity_estimated")},
                  "choices_to_fix_in_the_plan": [f"{c['choice']}: {c['how']}" for c in lead["choices_that_would_change_it"]],
@@ -1420,7 +1421,8 @@ def cmd_hand_over(x: Exploration, a) -> None:
                                 "request_sha": sf.sha_file(out / "request.md"), "study_directory_from_exploration": study_dir})
     print(f"handed over ({WAY}): hand-over/request.md, hand-over/analysis-plan.stub.yaml, hand-over/hand-over.json.\n"
           f"Start the study with:\n  uv run tools/sf.py start --study {study_dir} --id {a.study_id} --question \"{stub['question']}\" "
-          "--request hand-over/request.md --by agent:<the coordinating agent> --model <the model it runs as>\n(paths from the exploration directory)")
+          "--request hand-over/request.md --by agent:<the coordinating agent> --model <the model it runs as>\n(paths from the exploration "
+          "directory; `tools/` is the repository's, so run it from the repository's top with the paths made relative to it)")
 
 
 def study_problems(x: Exploration, study_dir: Path) -> list:

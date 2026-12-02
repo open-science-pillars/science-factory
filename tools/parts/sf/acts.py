@@ -1872,7 +1872,7 @@ def opening_report(study: Study, test: str, factory=None) -> list:
                   + " You decide at the sign-off."),
         recommend="merge" if ran else "change",
         why=("Read the outcome and the figures; nothing waits on you yet." if ran else "See what failed before anything else."),
-        leads_to={"merge": "The finding is written and reviewed, then the scientist who signs off is asked to sign off.",
+        leads_to={"merge": "The finding is written and reviewed, then you are asked to sign it off.",
                   "change": ("Tell the agent what to look at again in the write-up; the unblinding itself is not run again." if ran else
                              "A failed fetch that read nothing can be tried once more, on a request you approve."),
                   "close": ("Nothing is asked of you now; the finding comes to you at the sign-off." if local else

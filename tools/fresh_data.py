@@ -832,7 +832,8 @@ def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
     if future:
         return False, ("**Whether it exists yet.** It does not exist yet, so no model can have seen it in training: the test is out of "
                        "sample for this work and for what the model knows.")
-    return True, ("**Whether it exists yet.** It exists already. This work kept it unopened, but a model trained on public data may "
+    return True, ("**Whether it exists yet.** " + ("It may be out already" if kind == "next-release" else "It exists already")
+                  + ". This work kept it unopened, but a model trained on public data may "
                   "have seen it, so the test is out of sample for this work and not for what the model knows. Where there is a choice, "
                   "data that does not exist yet (the next release, a later period, forecasts scored later) avoids this.")
 
