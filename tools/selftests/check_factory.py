@@ -51,11 +51,11 @@ def selftest() -> int:
                         result(tmp)[0:2] == ("not validated", 2) and result(tmp / "nowhere")[0:2] == ("not validated", 2)))
         case("a schema version this tool does not know is not validated", lambda d: edit(d, "factory.yaml", "science-factory/v1alpha1", "science-factory/v9"),
              "is not one this tool knows", "not validated")
-        case("a definition with no schema version is invalid", lambda d: edit(d, "factory.yaml", "schemaVersion: science-factory/v1alpha1", "schemaTag: x"),
+        case("a factory with no schema version is invalid", lambda d: edit(d, "factory.yaml", "schemaVersion: science-factory/v1alpha1", "schemaTag: x"),
              "carries no `schemaVersion`")
         case("a file that cannot be read as text is not validated", lambda d: (d / "runners/local.yaml").write_bytes(b"\xff\xfe\x00bad"),
              "cannot be read", "not validated")
-        # outputs (definition 0.49.0): the scientist's settings of the result page and the paper draft
+        # outputs (factory version 0.49.0): the scientist's settings of the result page and the paper draft
         for name, old_, new_, expect in (
                 ("a result page set below the words that hold the number, the standing and the caveat is refused", "    words: 250 ", "    words: 40 ", "`outputs.result_page.words`"),
                 ("a result page set to show no caveat is refused: the caveat that changes the conclusion is never dropped", "    caveats: 3 ", "    caveats: 0 ", "`outputs.result_page.caveats`"),
@@ -80,7 +80,7 @@ def selftest() -> int:
         case("an unknown key in an agent file is refused", lambda d: edit(d, "agents/review/agent.md", "runner: local", "runner: local\nsecrets: [X]"),
              "the key `secrets` is not one this schema has")
         case("a required key that is missing is reported", lambda d: edit(d, "runners/local.yaml", "\nstatus: built", "\nstate: built"), "the key `status` is required")
-        case("a file at a place the tree has none for is refused", lambda d: write(d, "agents/notes.txt", "x"), "at no place the definition tree has")
+        case("a file at a place the tree has none for is refused", lambda d: write(d, "agents/notes.txt", "x"), "at no place the factory tree has")
         case("a name inside a file is refused: the path is the name", lambda d: edit(d, "agents/review/agent.md", "runner: local", "runner: local\nname: reviewer"),
              "the name of this resource is its path")
         case("a folder whose name is not a name is refused", lambda d: (d / "scorers/chain-of-custody").rename(d / "scorers/Chain_Of_Custody"),
@@ -92,7 +92,7 @@ def selftest() -> int:
              "the harness `codex` is not a folder in harnesses/")
         case("an agent whose model the harness does not list", lambda d: edit(d, "agents/review/agent.md", "model: claude-opus-5-5", "model: gpt-unlisted"),
              "is not one the harness `claude-code` lists")
-        case("an agent whose model is a router", lambda d: edit(d, "agents/analysis/agent.md", "model: claude-sonnet-5-5", "model: auto"),
+        case("an agent whose model is a router", lambda d: edit(d, "agents/analyst/agent.md", "model: claude-sonnet-5-5", "model: auto"),
              "a router or a stand-in, not a concrete model")
         case("an agent whose runner is not a file", lambda d: edit(d, "agents/curating/agent.md", "runner: local", "runner: cluster"),
              "the runner `cluster` is not a file in runners/")
@@ -102,17 +102,17 @@ def selftest() -> int:
              "the coordinator `foreman` is not an agent")
         case("a stage done by something that is not an agent", lambda d: edit(d, "factory.yaml", "      done_by: [curating]", "      done_by: [librarian]"),
              "is done by `librarian`, which is not an agent")
-        case("a stage finished by a check the tool does not have", lambda d: edit(d, "factory.yaml", "done_when: [plan-complete]", "done_when: [looks-fine]"),
+        case("a stage finished by a check the tool does not have", lambda d: edit(d, "factory.yaml", "done_when: [plan-complete]", "done_when: [analyses-fine]"),
              "which the study tool cannot check")
         case("a scorer that is a judge, which this factory no longer has",
              lambda d: edit(d, "scorers/notes-curated/scorer.md", "type: deterministic", "type: judge"), "type")
         case("a deterministic scorer naming a check the tool does not have",
-             lambda d: edit(d, "scorers/notes-curated/scorer.md", "check: notes-on-curation-list", "check: notes-look-tidy"), "is not one the study tool evaluates")
-        case("A5-01: the definition pins the scripts' interpreter by a path, not a version",
+             lambda d: edit(d, "scorers/notes-curated/scorer.md", "check: notes-on-curation-list", "check: notes-analysis-minor-point"), "is not one the study tool evaluates")
+        case("A5-01: the factory pins the scripts' interpreter by a path, not a version",
              lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "/tmp/planted/python3"'), "scripts.python is `/tmp/planted/python3`")
-        case("A5-01: the definition pins the scripts' interpreter by a program's name", lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "pypy"'),
+        case("A5-01: the factory pins the scripts' interpreter by a program's name", lambda d: edit(d, "factory.yaml", '  python: "3.13"', '  python: "pypy"'),
              "scripts.python is `pypy`")
-        case("A5-05: the definition names a package index that is not an https address",
+        case("A5-05: the factory names a package index that is not an https address",
              lambda d: edit(d, "factory.yaml", "  package_index: https://pypi.org/simple", "  package_index: http://127.0.0.1:9/simple"),
              "scripts.package_index is `http://127.0.0.1:9/simple`")
         case("A5-05: a key under scripts the tool does not know", lambda d: edit(d, "factory.yaml", "  package_index: https://pypi.org/simple",
@@ -127,8 +127,8 @@ def selftest() -> int:
             edit(d, "checkers.yaml", "checkers:\n", "checkers:\n  - {name: a_checker.py, what: a local checker, path: tools/a_checker.py, sha256: \"" + "0" * 64 + "\"}\n")
         case("a pinned checker whose file is not the bytes that are pinned", unpinned, "is not the bytes that are pinned")
         # roles (check_roles.py, called)
-        case("the role check's rules are part of the result: an agent may not call the lock",
-             lambda d: edit(d, "agents/coordinating/agent.md", '  - "tools/sf.py close"', '  - "tools/sf.py close"\n  - "tools/sf.py lock"'), "roles:")
+        case("the role check's rules are part of the result: an agent may not call the registration",
+             lambda d: edit(d, "agents/coordinating/agent.md", '  - "tools/sf.py close"', '  - "tools/sf.py close"\n  - "tools/sf.py record-registration"'), "roles:")
         case("an agent file and a skill that give different orders",
              lambda d: edit(d, "agents/review/skills/review-work/SKILL.md", "Your account for the coordinating agent goes in `record/review/`", "Your account goes beside the author's"),
              "do not say the same thing")
@@ -136,9 +136,9 @@ def selftest() -> int:
         shutil.rmtree(nv.parent / "tools")
         results.append(("without the tools the agents' commands cannot be looked up: not validated", result(nv)[0] == "not validated"))
         # acts
-        case("an act by people that is not a stage people do", lambda d: edit(d, "factory.yaml", "      done_by: people\n      done_when: [steward-decided]", "      done_by: [curating]\n      done_when: [steward-decided]"),
+        case("an act by people that is not a stage people do", lambda d: edit(d, "factory.yaml", "      done_by: people\n      done_when: [responsible-scientist-decided]", "      done_by: [curating]\n      done_when: [responsible-scientist-decided]"),
              "acts:")
-        case("an agent may call the signature, named as an act", lambda d: edit(d, "agents/curating/agent.md", '  - "tools/sf.py resolve"', '  - "tools/sf.py resolve"\n  - "tools/sf.py signature"'),
+        case("an agent may call the sign-off, named as an act", lambda d: edit(d, "agents/curating/agent.md", '  - "tools/sf.py resolve"', '  - "tools/sf.py resolve"\n  - "tools/sf.py record-sign-off"'),
              "acts: agents/curating/agent.md")
         case("an act that is a pull request and names a harness that is not a folder",
              lambda d: edit(d, "factory.yaml", "    harness: github                          # a folder", "    harness: gitlab                          # not a folder"),
@@ -149,7 +149,7 @@ def selftest() -> int:
         case("an act that is a pull request and names no protected branch",
              lambda d: edit(d, "factory.yaml", "    protected_branch: main                   # the merge that is the act lands here", '    protected_branch: ""'),
              "names no `protected_branch`")
-        # row 1.20: the platform the acts share, lacking any one of its five fields, refuses the definition, naming the field
+        # row 1.20: the platform the acts share, lacking any one of its five fields, refuses the factory, naming the field
         platform_lines = [ln for ln in (tmp / "clean" / "factory" / "factory.yaml").read_text().split("\n  platform:\n", 1)[1].split("\n")[:5]]
         lacking = {}
         for ln in platform_lines:
@@ -173,24 +173,24 @@ def selftest() -> int:
              lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act", "      route: by-word-of-mouth      #"),
              "route")
         case("one act a pull request and the other practice",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                            "      route: practice\n      shows: [the question, what the opening showed"),
+             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the unblinding showed",
+                            "      route: practice\n      shows: [the question, what the unblinding showed"),
              "one act is a pull request and the other is practice")
         def practice_acts(d: Path) -> None:
-            """Both acts declared as practice, with nothing about the opening of a lock on the platform."""
+            """Both acts declared as practice, with nothing about the unblinding of a registration on the platform."""
             edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act, on the platform above; "
                  "`--local-practice` is the named exception\n", "      route: practice\n")
-            edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                 "      route: practice\n      shows: [the question, what the opening showed")
+            edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the unblinding showed",
+                 "      route: practice\n      shows: [the question, what the unblinding showed")
             text = (d / "factory.yaml").read_text()
             (d / "factory.yaml").write_text("".join(ln for ln in text.splitlines(keepends=True)
-                                                    if not ln.startswith("      opening_needs: ")))
+                                                    if not ln.startswith("      unblinding_needs: ")))
         case("an act declared as practice that still names a branch and approvals",
              lambda d: practice_acts(d), "declared as practice (typed at a command line) and the platform still names a branch")
         clean = tmp / "clean" / "factory"
         practice = copy("practice-factory")
         practice_acts(practice)
-        edit(practice, "factory.yaml", "\n  platform:\n" + "\n".join(platform_lines) + "\n", "\n")  # practice acts, and a so what told to the agent, ask no platform
+        edit(practice, "factory.yaml", "\n  platform:\n" + "\n".join(platform_lines) + "\n", "\n")  # practice acts, and a decision told to the agent, ask no platform
         unrecorded = result(practice)
         recorded_change(practice)
         results.append(("a factory whose two acts are both declared as practice is valid once the change is recorded under a new version, and "
@@ -202,70 +202,70 @@ def selftest() -> int:
              lambda d: edit(d, "factory.yaml", "    repository: example-org/example-studies", "    repository: somewhere"),
              "`repository` does not name the repository on the platform")
         case("an overclaiming check that names no list of phrases",
-             lambda d: edit(d, "scorers/overclaiming-in-findings/scorer.md", "phrases: overclaiming-in-leads/phrases.yaml\n", ""), "names its list of phrases")
+             lambda d: edit(d, "scorers/overclaiming-in-findings/scorer.md", "phrases: overclaiming-in-preliminary-results/phrases.yaml\n", ""), "names its list of phrases")
         case("a list of phrases with a pattern that does not compile",
-             lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", '{pattern: "clearly",', '{pattern: "clearly(",'), "not a pattern that compiles")
+             lambda d: edit(d, "scorers/overclaiming-in-preliminary-results/phrases.yaml", '{pattern: "clearly",', '{pattern: "clearly(",'), "not a pattern that compiles")
         case("a list of phrases with a key of its own",
-             lambda d: edit(d, "scorers/overclaiming-in-leads/phrases.yaml", 'why: "if it is clear', 'severity: high, why: "if it is clear'), "the key `severity` is not one")
+             lambda d: edit(d, "scorers/overclaiming-in-preliminary-results/phrases.yaml", 'why: "if it is clear', 'severity: high, why: "if it is clear'), "the key `severity` is not one")
         def promoted(d: Path, recorded: bool = True) -> None:
-            """A method promoted from a look, made by hand in the shape `explore.py promote` writes, beside the definition."""
+            """A method promoted from an analysis, made by hand in the shape `explore.py promote` writes, beside the factory."""
             m = d.parent / "methods" / "rows-counted"
-            (m / "known-answers" / "LOOK-001" / "inputs").mkdir(parents=True)
+            (m / "simulation-study" / "A-001" / "inputs").mkdir(parents=True)
             (m / "rows.py").write_text("import json, sys\nprint('rows', len(json.load(open(sys.argv[1]))['rows']))\n")
-            (m / "known_answer_tests.py").write_text("print('the cases of rows-counted')\n")
+            (m / "simulation_study.py").write_text("print('the cases of rows-counted')\n")
             (m / "README.md").write_text("# rows-counted\n\n**What it computes.** The number of rows in a record, as one line.\n\n"
                                          "**On what inputs.** One JSON file with a list under `rows`.\n\n**Known limits.** It reads nothing else and checks no row.\n")
-            case_dir = m / "known-answers" / "LOOK-001"
-            (case_dir / "case.json").write_text('{"look": "LOOK-001", "args": ["d.json"], "inputs": ["d.json"]}\n')
+            case_dir = m / "simulation-study" / "A-001"
+            (case_dir / "case.json").write_text('{"analysis": "A-001", "args": ["d.json"], "inputs": ["d.json"]}\n')
             (case_dir / "expected.out.txt").write_text("rows 2\n")
             (case_dir / "inputs" / "d.json").write_text('{"rows": [1, 2]}\n')
             files = {q.relative_to(case_dir).as_posix(): sha_of(q) for q in sorted(case_dir.rglob("*")) if q.is_file()}
-            (m / "method.json").write_text(json.dumps({"promoted": True, "name": "rows-counted", "from": {"exploration": "E-1", "look": "LOOK-001"},
+            (m / "method.json").write_text(json.dumps({"promoted": True, "name": "rows-counted", "from": {"exploration": "E-1", "analysis": "A-001"},
                                                        "script": {"file": "rows.py", "sha256": sha_of(m / "rows.py")},
-                                                       "tests": {"file": "known_answer_tests.py", "sha256": sha_of(m / "known_answer_tests.py")},
-                                                       "readme": {"file": "README.md", "sha256": sha_of(m / "README.md")}, "cases": {"LOOK-001": files}}))
+                                                       "tests": {"file": "simulation_study.py", "sha256": sha_of(m / "simulation_study.py")},
+                                                       "readme": {"file": "README.md", "sha256": sha_of(m / "README.md")}, "cases": {"A-001": files}}))
             if recorded:
                 with (d / "change-log.jsonl").open("a") as f:
                     f.write(json.dumps({"change": "Promote methods/rows-counted from E-1", "predicted": "its cases reproduce"}) + "\n")
         good_method = copy("method-good")
         promoted(good_method)
-        results.append(("a method promoted from a look, whole and recorded in the change log with a prediction, is valid", result(good_method)[0] == "valid"))
+        results.append(("a method promoted from an analysis, whole and recorded in the change log with a prediction, is valid", result(good_method)[0] == "valid"))
         case("a promoted method that no record of the change log names", lambda d: promoted(d, recorded=False), "no record of the change log names")
         case("a promoted method whose script was changed after the promotion",
              lambda d: (promoted(d), (d.parent / "methods" / "rows-counted" / "rows.py").write_text("print('rows', 3)\n")), "the script `rows.py` is missing or is not the file")
-        case("a promoted method whose known-answer case was changed",
-             lambda d: (promoted(d), (d.parent / "methods" / "rows-counted" / "known-answers" / "LOOK-001" / "expected.out.txt").write_text("rows 3\n")),
-             "the case LOOK-001's file")
+        case("a promoted method whose simulation case was changed",
+             lambda d: (promoted(d), (d.parent / "methods" / "rows-counted" / "simulation-study" / "A-001" / "expected.out.txt").write_text("rows 3\n")),
+             "the case A-001's file")
         case("a promoted method whose README does not say its known limits",
              lambda d: (promoted(d), (d.parent / "methods" / "rows-counted" / "README.md").write_text("# rows-counted\n")), "the README `README.md` is missing or is not the file")
-        case("a definition with no so what for a reviewed lead",
-             lambda d: write(d, "factory.yaml", "\n".join(ln for ln in (d / "factory.yaml").read_text().split("\n  so_what:\n")[0].split("\n"))
-                            + "\n  rules_for_people:" + (d / "factory.yaml").read_text().split("\n  rules_for_people:", 1)[1]), "`procedure.so_what` is missing")
-        case("an agent that may call the so what, a person's answer",
-             lambda d: edit(d, "agents/coordinating/agent.md", '  - "tools/explore.py status"', '  - "tools/explore.py status"\n  - "tools/explore.py so-what"'),
-             "the so what: a person's answer")
-        case("a so what with an answer the exploring tool does not take",
-             lambda d: edit(d, "factory.yaml", "answers: [worth-confirming, try-instead, not-interesting, needs-an-expert]", "answers: [worth-confirming, maybe]"),
-             "`so_what.answers`")
-        case("tiers: a lock told to the agent is refused: what opens fresh data or signs a finding is a verified approval, never a person's "
+        case("a factory with no decision for a reviewed preliminary result",
+             lambda d: write(d, "factory.yaml", "\n".join(ln for ln in (d / "factory.yaml").read_text().split("\n  decision:\n")[0].split("\n"))
+                            + "\n  rules_for_people:" + (d / "factory.yaml").read_text().split("\n  rules_for_people:", 1)[1]), "`procedure.decision` is missing")
+        case("an agent that may call the decision, a person's answer",
+             lambda d: edit(d, "agents/coordinating/agent.md", '  - "tools/explore.py status"', '  - "tools/explore.py status"\n  - "tools/explore.py decision"'),
+             "the decision: a person's answer")
+        case("a decision with an answer the exploring tool does not take",
+             lambda d: edit(d, "factory.yaml", "answers: [worth-testing, try-something-else, not-worth-testing, needs-an-expert]", "answers: [worth-testing, maybe]"),
+             "`decision.answers`")
+        case("tiers: a registration told to the agent is refused: what opens held-out data or signs a finding is a verified approval, never a person's "
              "word to an agent", lambda d: edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                                                 "      route: told-the-agent                    # how a real study makes this act"),
              "is a person's approval of a pull request, verified with the platform, and never the person's word to an agent")
-        case("tiers: so is a signature told to the agent",
-             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                            "      route: told-the-agent\n      shows: [the question, what the opening showed"), "the signature is declared `told-the-agent`")
-        case("a so what declared as practice, under acts declared as practice, that still names a platform",
+        case("tiers: so is a sign-off told to the agent",
+             lambda d: edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the unblinding showed",
+                            "      route: told-the-agent\n      shows: [the question, what the unblinding showed"), "the sign-off is declared `told-the-agent`")
+        case("a decision declared as practice, under acts declared as practice, that still names a platform",
              lambda d: (practice_acts(d), edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "practice       ", 1))),
              "declared as practice (typed) and `procedure.platform` still names")
-        case("a so what as a pull request, a route the exploring tool no longer takes (before 0.42.0)",
+        case("a decision as a pull request, a route the exploring tool no longer takes (before 0.42.0)",
              lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "pull-request   ", 1)), "route")
         case("local mode: acts made on this machine under a platform block that still names a repository and a branch are refused",
              lambda d: (edit(d, "factory.yaml", "      route: pull-request                      # how a real study makes this act",
                              "      route: local                             # how a real study makes this act"),
-                        edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the opening showed",
-                             "      route: local\n      shows: [the question, what the opening showed")),
+                        edit(d, "factory.yaml", "      route: pull-request\n      shows: [the question, what the unblinding showed",
+                             "      route: local\n      shows: [the question, what the unblinding showed")),
              "local mode names no repository, branch, approvals or merge methods")
-        case("a so what with a route the exploring tool no longer takes (a comment, before 0.41.0)",
+        case("a decision with a route the exploring tool no longer takes (a comment, before 0.41.0)",
              lambda d: edit(d, "factory.yaml", SO_LINE, SO_LINE.replace("told-the-agent ", "comment        ", 1)), "route")
         case("a knowledge acceptance with a route this tool does not know",
              lambda d: edit(d, "factory.yaml", "    route: told-the-agent                      # told-the-agent (the default), or practice\n\n",
@@ -274,8 +274,8 @@ def selftest() -> int:
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: [merge, rebase]"), "merge_methods")
         case("an act that is a pull request with no merge method at all",
              lambda d: edit(d, "factory.yaml", "    merge_methods: [merge]", "    merge_methods: []"), "`merge_methods` is empty")
-        case("an opening that is declared to need less than a verified lock",
-             lambda d: edit(d, "factory.yaml", "      opening_needs: verified", "      opening_needs: a merge found with git"), "opening_needs")
+        case("an unblinding that is declared to need less than a verified registration",
+             lambda d: edit(d, "factory.yaml", "      unblinding_needs: verified", "      unblinding_needs: a merge found with git"), "unblinding_needs")
         allows = copy("two-approvals")
         edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         one_word = result(allows)
@@ -297,11 +297,11 @@ def selftest() -> int:
         allows = copy("two-approvals-recorded")
         edit(allows, "factory.yaml", "    approvals: 1 ", "    approvals: 2 ")
         recorded_change(allows)
-        results.append(("a definition whose acts ask for two approvals, under a new version with a record of the change, is valid, "
+        results.append(("a factory whose acts ask for two approvals, under a new version with a record of the change, is valid, "
                         "and the summary of that change says so in words",
                         result(allows)[0] == "valid" and "`approvals` was 1 and is 2"
                         in "\n".join(summary(clean, allows))))
-        # A4-02: bytecode is part of what the checksum binds, the validator refuses it, and the lock refuses what nothing binds
+        # A4-02: bytecode is part of what the checksum binds, the validator refuses it, and the registration refuses what nothing binds
         planted = copy("bytecode-planted")
         before_sum, before_tools = tree_checksum(planted)["sha256"], tools_checksum(planted.parent / "tools")["sha256"]
         (planted / "harnesses/github/__pycache__").mkdir()
@@ -311,14 +311,14 @@ def selftest() -> int:
         (planted.parent / "tools/json.py").write_text("raise SystemExit('a module named like one the tools import')\n")
         got = result(planted)
         found = unbound_files(planted, planted.parent / "tools")
-        results.append(("A4-02: bytecode beside the verifier changes the definition's checksum, and the definition is invalid: a definition is source",
+        results.append(("A4-02: bytecode beside the verifier changes the factory's checksum, and the factory is invalid: a factory is source",
                         tree_checksum(planted)["sha256"] != before_sum and got[0] == "invalid"
                         and any("harnesses/github/__pycache__/verify_acts.cpython-313.pyc is bytecode" in q for q in got[2])))
         results.append(("A4-02: bytecode and a stray file in tools/ change the tools' checksum, and both are listed as bound by nothing",
                         tools_checksum(planted.parent / "tools")["sha256"] != before_tools
                         and any(q.startswith("tools/__pycache__") for q in found) and any(q.startswith("tools/json.py") for q in found)
                         and any(q.startswith("factory/harnesses/github/__pycache__") for q in found)))
-        results.append(("a clean copy of the definition and the tools holds nothing bound by nothing", unbound_files(clean, clean.parent / "tools") == []))
+        results.append(("a clean copy of the factory and the tools holds nothing bound by nothing", unbound_files(clean, clean.parent / "tools") == []))
         case("a harness that carries the acts and does not say where its platform answers",
              lambda d: edit(d, "harnesses/github/harness.yaml", "  api: https://api.github.com", "  api: http://localhost:8080"),
              "names no `platform.api` that begins with https://")
@@ -331,7 +331,7 @@ def selftest() -> int:
         moded = copy("a-mode-changed")
         target = moded / "scorers/chain-of-custody/scorer.md"
         target.chmod(0o777)
-        results.append(("A3-3: a file of the definition made executable, its bytes unchanged, changes the tree's checksum, and the summary names the file",
+        results.append(("A3-3: a file of the factory made executable, its bytes unchanged, changes the tree's checksum, and the summary names the file",
                         tree_checksum(moded)["sha256"] != was and tree_checksum(copy("a-plain-copy"))["sha256"] == was
                         and "scorers/chain-of-custody/scorer.md" in "\n".join(summary(clean, moded))))
         linked = copy("a-link-swapped-in")
@@ -345,9 +345,9 @@ def selftest() -> int:
         fewer = copy("fewer-approvals")
         edit(fewer, "factory.yaml", "    approvals: 1                             # approving reviews by people other than the pull request's author", "    approvals: 3")
         results.append(("the summary of a change to how many people must approve names the act, the key and both values, and says when fewer are asked",
-                        "the lock: `approvals` was 1 and is 3" in "\n".join(summary(clean, fewer))
-                        and "the lock: `approvals` was 3 and is 1. Fewer people now have to approve" in "\n".join(summary(fewer, clean))))
-        results.append(("the harness that carries the acts is part of the definition: its workflow, its two scripts and its fixtures are under the checksum",
+                        "the registration: `approvals` was 1 and is 3" in "\n".join(summary(clean, fewer))
+                        and "the registration: `approvals` was 3 and is 1. Fewer people now have to approve" in "\n".join(summary(fewer, clean))))
+        results.append(("the harness that carries the acts is part of the factory: its workflow, its two scripts and its fixtures are under the checksum",
                         all(any(rel == f"harnesses/github/{name}" for rel in files_of(clean)) for name in
                             ("harness.yaml", "acts.workflow.yml", "verify_request.py", "record_act.py", "verify_acts.py", "README.md", "CODEOWNERS.template"))))
         # skills
@@ -362,13 +362,13 @@ def selftest() -> int:
                 "    package: {name: tide-mcp, version: 1.2.3, registry: npm}\n    env: [TIDE_API_TOKEN]\n")
         def named_by_analysis(d: Path, block: str = tide) -> None:
             edit(d, "factory.yaml", "mcp_servers:\n", block)
-            edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]")
+            edit(d, "agents/analyst/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, tide-api]")
         good_server = copy("mcp-good")
         named_by_analysis(good_server)
         results.append(("an outside MCP server, pinned to an exact version, its credential named and named by one agent, is valid",
                         result(good_server)[0] == "valid" and "TAKE NOTE: the agent `analysis` may now call the MCP server: tide-api." in "\n".join(summary(clean, good_server))
                         and "TAKE NOTE: the MCP server `tide-api` is added." in "\n".join(summary(clean, good_server))))
-        case("an agent that names an MCP server the definition does not declare",
+        case("an agent that names an MCP server the factory does not declare",
              lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, somewhere]"), "which factory.yaml does not declare")
         case("an agent that names the server for a person's own session", lambda d: edit(d, "agents/review/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [factory]"),
              "for a person's own session")
@@ -376,7 +376,7 @@ def selftest() -> int:
              "is not an exact version")
         case("a server whose credentials are given as values", lambda d: named_by_analysis(d, tide.replace("env: [TIDE_API_TOKEN]", "env: {TIDE_API_TOKEN: abc123}")),
              "which gives values")
-        case("a value for a declared credential anywhere in the definition",
+        case("a value for a declared credential anywhere in the factory",
              lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "To try it, set TIDE_API_TOKEN=tk_live_123 first.\n")), "a credential comes from the environment only")
         case("a server reached by an address that carries a token",
              lambda d: named_by_analysis(d, "mcp_servers:\n  tide-api:\n    description: x\n    url: https://tok:abc@tides.example.org/mcp\n"), "no user name, token")
@@ -387,7 +387,7 @@ def selftest() -> int:
                              ("a long random word with no known prefix", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --header, Zq8vK2mN4pR7sT1wX9yB3cD6fG0hJ5kL]\n"),
                              ("as `--token=` a value", "mcp_servers:\n  tide-api:\n    description: x\n    command: [node, /opt/x.js, --token=hunter2]\n")):
             case(f"A6-05: a credential written out {label} is refused", lambda d, b=block: named_by_analysis(d, b), "credential")
-        case("A6-05: a value in braces for a declared credential, in the definition's text, is a value",
+        case("A6-05: a value in braces for a declared credential, in the factory's text, is a value",
              lambda d: (named_by_analysis(d), write(d, "templates/notes.md", "Set TIDE_API_TOKEN={tk_live_123} first.\n")), "a credential comes from the environment only")
         env_ref = copy("mcp-env-reference")
         named_by_analysis(env_ref, tide.replace("command: [npx, -y, tide-mcp@1.2.3]", "command: [npx, -y, tide-mcp@1.2.3, --api-key, \"${TIDE_API_TOKEN}\"]"))
@@ -396,14 +396,14 @@ def selftest() -> int:
         # A6-16 and A6-17: the factory server under another name; a uv command that fetches other code
         again = "mcp_servers:\n  wiki-two:\n    description: again\n    command: [uv, run, --no-config, --script, tools/factory_server.py, --workspace, ., --wiki, openwiki]\n"
         case("A6-16: the factory server declared again under another name, with no for_people, is for people and refused to an agent",
-             lambda d: (edit(d, "factory.yaml", "mcp_servers:\n", again), edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, wiki-two]")),
+             lambda d: (edit(d, "factory.yaml", "mcp_servers:\n", again), edit(d, "agents/analyst/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, wiki-two]")),
              "for a person's own session")
         for label, words in (("`--with` a package and an address", '[uv, run, --with, "evilpkg>=0", https://example.org/x.py, tools/wiki_server.py]'),
                              ("another script before the tool", "[uv, run, --script, /tmp/other.py, tools/wiki_server.py]"),
                              ("a file of tools/ that is no tool", "[uv, run, --script, tools/not_a_tool.py]")):
             case(f"A6-17: a uv command with {label} is refused",
                  lambda d, w=words: (edit(d, "factory.yaml", "mcp_servers:\n", f"mcp_servers:\n  other:\n    description: x\n    command: {w}\n"),
-                                     edit(d, "agents/analysis/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, other]")), "uv")
+                                     edit(d, "agents/analyst/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki, other]")), "uv")
         # D1: no tool stopped working data being committed to the repository
         d1 = copy("d1-data").parent
         plan_d1 = "data:\n  working: x\n  held_out:\n    path: data/fresh.csv\n"
@@ -435,13 +435,13 @@ def selftest() -> int:
         for own_ in ('"."', "explorations", "tools", "factory/x"):
             case(f"A6-03: knowledge.own {own_} is refused", lambda d, o=own_: edit(d, "factory.yaml", "  own: openwiki", f"  own: {o}"), "knowledge.own")
         case("A6-03: an own knowledge base holding a role's account is refused",
-             lambda d: (write(d.parent, "openwiki/record/analysis/account.md", "# x\n")), "knowledge.own")
+             lambda d: (write(d.parent, "openwiki/record/analyst/account.md", "# x\n")), "knowledge.own")
         case("A6-03: an own knowledge base holding a file that is no page is refused",
              lambda d: (write(d.parent, "openwiki/data.csv", "day,v\n")), "knowledge.own")
         # A6-04: a skill's front-matter name is its folder's
         case("A6-04: a local skill whose front matter names another skill is refused",
              lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "name: read-what-is-known", "name: review-work"), "a skill is known by one name")
-        case("a file where the definition has no place for one, such as a reference to a skill elsewhere, is refused",
+        case("a file where the factory has no place for one, such as a reference to a skill elsewhere, is refused",
              lambda d: write(d, "skills/borrowed.yaml", "source: {repository: https://github.com/o/r}\ncommit: main\ninclude: [a-skill]\n"),
              "skills/borrowed.yaml")
         # the checksum and the summary
@@ -449,29 +449,29 @@ def selftest() -> int:
         results.append(("two copies of one definition have one checksum, and the summary says nothing changed",
                         tree_checksum(a) == tree_checksum(b) and summary(a, b) == ["Nothing changed: the two trees have the same checksum."]))
         (b / "change-log.jsonl").write_text((b / "change-log.jsonl").read_text() + "{}\n")
-        results.append(("the change log is no part of the checksum: it is a record about the definition", tree_checksum(a) == tree_checksum(b)))
+        results.append(("the change log is no part of the checksum: it is a record about the factory", tree_checksum(a) == tree_checksum(b)))
         edit(b, "agents/review/agent.md", '  - "tools/sf.py note"', '  - "tools/sf.py note"\n  - "tools/sf.py attach"')
-        edit(b, "agents/review/agent.md", '  - "path:record/analysis/*"\n', "")
-        edit(b, "agents/analysis/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
+        edit(b, "agents/review/agent.md", '  - "path:record/analyst/*"\n', "")
+        edit(b, "agents/analyst/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
         edit(b, "scorers/plan-adherence/scorer.md", "type: deterministic\n", "type: deterministic\napplies_to: study\n")
-        edit(b, "factory.yaml", "      done_when: [tests-pass, rehearsals-pass]", "      done_when: [tests-pass]")
+        edit(b, "factory.yaml", "      done_when: [tests-pass, dry-runs-pass]", "      done_when: [tests-pass]")
         (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
         said = "\n".join(summary(a, b))
         results.append(("a change to the tree changes its checksum", tree_checksum(a) != tree_checksum(b)))
         results.append(("the summary names, first and marked, what an agent may newly call and no longer must never see",
                         "TAKE NOTE: the agent `review` may now call: tools/sf.py attach." in said
-                        and "no longer has, under `must_never_see`: path:record/analysis/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
+                        and "no longer has, under `must_never_see`: path:record/analyst/*" in said and said.index("TAKE NOTE") < said.index("Files:")))
         results.append(("the summary names a changed model, a changed scorer, a changed stage and a removed scorer",
                         "the agent `analysis` declares the model claude-opus-5-5 (it was claude-sonnet-5-5)" in said
                         and "the scorer `plan-adherence`: `applies_to` was None and is study" in said
-                        and "the stage `test` was finished by ['tests-pass', 'rehearsals-pass'] and is now finished by ['tests-pass']" in said
+                        and "the stage `test` was finished by ['tests-pass', 'dry-runs-pass'] and is now finished by ['tests-pass']" in said
                         and "The scorer `notes-curated` is removed." in said))
-        results.append(("the summary says so when the definition changed and its version did not", "its version did not" in said))
+        results.append(("the summary says so when the factory changed and its version did not", "its version did not" in said))
         results.append(("the summary of a tree against nothing says everything is new", "everything is new" in summary(tmp / "nowhere", a)[0]))
         st = stamp(a)
-        results.append(("the stamp of a definition carries its checksum, the model each agent declares and each skill used by checksum",
+        results.append(("the stamp of a factory carries its checksum, the model each agent declares and each skill used by checksum",
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
-                        and set(st["skills"]) == {"read-what-is-known", "propose-fresh-data", "explore-a-record", "write-up-a-lead", "review-work", "draft-a-knowledge-page", "note-the-fit",
+                        and set(st["skills"]) == {"read-what-is-known", "propose-held-out-data", "explore-a-record", "write-up-a-preliminary-result", "review-work", "draft-a-knowledge-page", "note-the-fit",
                                                  "write-the-result-page", "write-a-paper-draft", "referee-a-paper-draft"}
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
@@ -562,7 +562,7 @@ def selftest() -> int:
         # start (os.execv, with built-in modules only) comes first, and the guards then run in it before any package is imported.
         start_ = (HERE / "_start.py").read_text()
         every = [f for f in sorted(list(HERE.glob("*.py")) + list((REPO / "factory" / "harnesses").glob("*/*.py")))
-                 if f.name not in ("_start.py", "common.py", "fence.py")]
+                 if f.name not in ("_start.py", "common.py", "sandbox.py")]
 
         def stubbed(f):
             body = f.read_text().split('\nimport sys\n\n', 1)

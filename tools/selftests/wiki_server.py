@@ -10,7 +10,7 @@ def selftest() -> int:
         wiki.mkdir()
         (wiki / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# toy\n')
         (wiki / "tide-gauge-drift.md").write_text("---\ntype: pitfall\nstatus: draft\n---\n\n# The harbour tide gauge drifts in summer\n\nIt reads high in warm months. See [the sensor](sensor.md).\n\n## What to do\n\nCompare changes.\n\n## Why\n\nNot known.\n")
-        (wiki / "sensor.md").write_text("---\ntype: dataset\nstatus: stable\nverified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\n---\n\n# The harbour pressure sensor\n\nA pressure sensor on the harbour quay, beside the tide gauge.\n")
+        (wiki / "sensor.md").write_text("---\ntype: dataset\nstatus: stable\nverified: { by: human:toy-responsible-scientist, at: 2026-01-02T00:00:00Z }\n---\n\n# The harbour pressure sensor\n\nA pressure sensor on the harbour quay, beside the tide gauge.\n")
         (wiki / ".claims").mkdir()
         (wiki / ".claims" / "x.md").write_text("# managed by another tool\n\nharbour tide gauge\n")
         (tmp / "secret.md").write_text("# outside the wiki\n")
@@ -35,10 +35,10 @@ def selftest() -> int:
         results.append(("it offers exactly two tools, openwiki_search and openwiki_read", [t["name"] for t in got[2]["result"]["tools"]] == ["openwiki_search", "openwiki_read"]))
         results.append(("search returns the page that bears on the query first, marked as working memory",
                         text(3).splitlines()[0].startswith("tide-gauge-drift.md |") and "NOT SIGNED" in text(3).splitlines()[0]))
-        results.append(("search says who signed a signed page", any(ln.startswith("sensor.md") and "signed by human:toy-steward" in ln for ln in text(3).splitlines())))
+        results.append(("search says who signed a signed page", any(ln.startswith("sensor.md") and "signed by human:toy-responsible-scientist" in ln for ln in text(3).splitlines())))
         results.append(("search does not list files another tool manages", ".claims" not in text(3)))
         results.append(("read returns one section when asked for it", text(4).startswith("## What to do") and "Compare changes." in text(4) and "Not known" not in text(4)))
-        results.append(("read returns a whole page, front matter included, so its own signature lines can be seen", "verified:" in text(7) and "pressure sensor" in text(7)))
+        results.append(("read returns a whole page, front matter included, so its own sign-off lines can be seen", "verified:" in text(7) and "pressure sensor" in text(7)))
         results.append(("read refuses a path outside the wiki", "no such page" in text(5)))
         results.append(("read refuses a file another tool manages", "no such page" in text(8)))
         results.append(("a tool that writes does not exist", "error" in got[6] and "nothing that writes" in got[6]["error"]["message"]))
@@ -56,7 +56,7 @@ def selftest() -> int:
         mine = [ln for ln in lines if ln.startswith("sensor.md") and "base openwiki at commit" in ln]
         theirs = [ln for ln in lines if ln.startswith("sensor.md") and "base another-base at commit" in ln]
         results.append(("served together, the same page in two bases is listed twice, each with its base, and signed only where its own lines sign it",
-                        len(mine) == 1 and len(theirs) == 1 and "signed by human:toy-steward in the base openwiki" in mine[0]
+                        len(mine) == 1 and len(theirs) == 1 and "signed by human:toy-responsible-scientist in the base openwiki" in mine[0]
                         and "NOT SIGNED in the base another-base" in theirs[0]))
         got2 = answer(both, {"id": 2, "method": "tools/call", "params": {"name": "openwiki_read", "arguments": {"path": "sensor.md", "base": "another-base"}}})
         results.append(("read takes the base by name and says which base the page came from and that it is not signed there",
@@ -77,7 +77,7 @@ def selftest() -> int:
             served = "served"
         except k.Refused as r:
             served = str(r)
-        results.append(("A6-03: a definition whose own base is the repository's top is served nothing, and says why",
+        results.append(("A6-03: a factory whose own base is the repository's top is served nothing, and says why",
                         "is not a knowledge base" in served and "repository's top" in served))
         for own_ in ("record", "openwiki"):
             fy.write_text(fy.read_text().replace('  own: "."', f"  own: {own_}", 1).replace("  own: record", f"  own: {own_}", 1))

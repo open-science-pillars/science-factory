@@ -3,12 +3,12 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "duckdb"]
 # ///
-"""fresh_data: the fresh data for a confirming study, proposed from metadata only.
+"""held_out_data: the held-out data for a confirmatory study, proposed from metadata only.
 
-Fresh data is data that is fresh to the people asking: nobody has looked at
+Held-out data is data that is fresh to the people asking: nobody has looked at
 it, so it can check an idea that was found by looking at other data. The
 tools call it held-out data. Most people do not arrive with any, so an agent
-proposes it, and people approve the choice when they lock the plan.
+proposes it, and people approve the choice when they register the plan.
 
 The agent proposes from metadata only: a STAC description of the data (a
 Collection and its Items: an identifier, a time, a place, a site, a release,
@@ -17,7 +17,7 @@ measured value. This tool reads that description and nothing else, and
 refuses one that carries any other field, because a field it does not know
 may be a value. It runs no language model.
 
-There are seven kinds of fresh data, the keys of KINDS below:
+There are seven kinds of held-out data, the keys of KINDS below:
 
   next-release            wait for the next release of the data, and check on it
   later-period            a period after the one that is explored
@@ -25,33 +25,33 @@ There are seven kinds of fresh data, the keys of KINDS below:
   another-site            a site or region that is not explored
   another-record          a different instrument or record of the same thing
   forecasts-scored-later  forecasts made now and scored on data that does not exist yet
-  random                  a random set aside of the items (sites, as a rule)
+  random                  a random hold-out of the items (sites, as a rule)
 
 For each proposal the agent writes, in words: exactly what data, why it
 suits the question, and what would make it unfair. The tool counts what the
 metadata says about the size of the test (items and observations, fresh and
 working), says plainly what it does not compute (the power of the plan's
-rules at that size, which the method's known-answer tests measure), adds a
+rules at that size, which the method's simulation study measure), adds a
 caution for the kind, and gives the arguments that set the data aside in
 `explore.py start` and the block for the plan.
 
-A random set aside is drawn from something nobody working on the question
+A random hold-out is drawn from something nobody working on the question
 can choose or try again: the merge commit GitHub creates when a person
-merges the lock request, read through the platform's own answer at the
-opening. The seed is the sha256 of that commit and the proposal's checksum;
+merges the registration request, read through the platform's own answer at the
+unblinding. The seed is the sha256 of that commit and the proposal's checksum;
 every item is ranked by the sha256 of the seed and its identifier, and the
 first part is taken. So the proposal draws nothing: it names the items the
 draw is made from and how many, and says the members are to be drawn at the
-lock. No seed is made or kept, and a seed handed to the tool is refused. A
+registration. No seed is made or kept, and a seed handed to the tool is refused. A
 seed a proposing tool could make (as this one once did) can be drawn again
 and again until the members suit somebody, record or no record. A study
-whose lock is typed (practice) draws from the practice lock's own log
+whose registration is typed (practice) draws from the practice registration's own log
 entry, which whoever typed it could have made again: such a draw could be
-chosen, and the study says so. In local mode the lock is a command the
+chosen, and the study says so. In local mode the registration is a command the
 person runs outside the agent's sandbox: it makes a random value from the
 operating system and keeps it in the acts ledger, which the agent's sandbox
-cannot write, and the opening draws from the study's first such value, so
-locking again does not draw again.
+cannot write, and the unblinding draws from the study's first such value, so
+registering again does not draw again.
 
 Commands.
 
@@ -64,16 +64,16 @@ Commands.
   propose   write a proposal from a STAC description; add it to the record
             beside the studies
   show      a proposal in plain words
-  reveal    draw a random set aside from a merge commit (`--merge-commit`),
-            or in local mode from the first local lock's random value
-            (`--local-value`), as the opening drew it, so anybody can check
+  reveal    draw a random hold-out from a merge commit (`--merge-commit`),
+            or in local mode from the first local registration's random value
+            (`--local-value`), as the unblinding drew it, so anybody can check
             the members; a seed handed in is refused
   check     what a reviewer asks of a proposal: it is on the record, its
-            words are written, a random set aside is still to be drawn, and it
-            was written before the exploration or study it serves started
+            words are written, a random hold-out is still to be drawn, and it
+            was written before the exploratory study or study it serves started
   selftest  the tool tests itself
 
-Usage: fresh_data.py <command> [...]; fresh_data.py selftest
+Usage: held_out.py <command> [...]; held_out.py selftest
 """
 import sys
 
@@ -110,9 +110,9 @@ class Refused(Exception):
     pass
 
 
-def _fence():
-    """tools/fence.py, by its path: what says whether this process was started from inside a look."""
-    return neighbour("fence")
+def _sandbox():
+    """tools/sandbox.py, by its path: what says whether this process was started from inside an analysis."""
+    return neighbour("sandbox")
 
 
 def _stac():
@@ -134,9 +134,9 @@ def is_stac(path) -> bool:
     return isinstance(obj, dict) and obj.get("type") in ("Collection", "Catalog", "FeatureCollection") and "stac_version" in json.dumps(obj)[:100000]
 
 
-# The one list of the kinds of fresh data: every tool, page and skill that names a kind reads it here. For each, the name on
-# the command line: (the words people read, a caution the tool adds, how an exploration sets it aside, and what that set
-# aside names: a window of dates, sites, or release and record names; a random set aside is drawn only at a lock).
+# The one list of the kinds of held-out data: every tool, page and skill that names a kind reads it here. For each, the name on
+# the command line: (the words people read, a caution the tool adds, how an exploratory study holds it out, and what that set
+# aside names: a window of dates, sites, or release and record names; a random hold-out is drawn only at a registration).
 KINDS = {
     "next-release": ("the next data release",
                      "A new release can reprocess the old data too: if the working data changes with it, compare like with like, "
@@ -159,9 +159,9 @@ KINDS = {
     "forecasts-scored-later": ("forecasts scored later",
                                "A forecast is scored on data that does not exist yet: the check waits for the period to pass, and what "
                                "is scored must be fixed before then.", "forecasts scored later", "window"),
-    "random": ("a random set aside",
+    "random": ("a random hold-out",
                "Neighbouring sites and times are not independent: a random part of one record checks less than it seems, and "
-               "least of all when the items are close in time or space to the working data.", "a random set aside", None),
+               "least of all when the items are close in time or space to the working data.", "a random hold-out", None),
 }
 TOP_KEYS = ("what", "subject", "items", "releases", "files", "source", "note")  # the shape a STAC description is read into
 ITEM_KEYS = ("id", "site", "region", "series", "start", "end", "time", "date", "release", "version", "count", "lat", "lon", "name", "note")
@@ -174,17 +174,17 @@ NUMERIC_ITEM_KEYS = ("lat", "lon")                                            # 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ACTOR = re.compile(r"(human|agent):[A-Za-z0-9_.@/-]+")
 PLACEHOLDERS = ("human:you", "human:name", "human:id", "agent:name", "agent:id")
-RECORD = "fresh-data.jsonl"
+RECORD = "held-out-proposals.jsonl"
 NOT_COMPUTED = ("the power of the plan's rules at this size. This tool counts; it does not know the method. The simulation "
-                "check (the method's known-answer tests) is where power is measured: run it on synthetic cases of this size before the plan is registered "
-                "(for the built-in gain method, `methods/gain/known_answer_tests.py --passes N`) and compare")
+                "check (the method's simulation study) is where power is measured: run it on synthetic cases of this size before the plan is registered "
+                "(for the built-in gain method, `methods/gain/simulation_study.py --passes N`) and compare")
 DRAW = "every item ranked by the sha256 of the seed, a line break and the item's identifier; the first k taken"
-DRAWN_AT = ("the opening, after the lock: the seed is the sha256 of `science-factory random set aside`, the merge commit GitHub created "
-            "for the lock request (as the platform says when asked then) and this proposal's sha256, each on its own line; in local "
-            "mode, of `science-factory random set aside, local lock`, the random value the study's first local lock made outside the "
+DRAWN_AT = ("the unblinding, after the registration: the seed is the sha256 of `science-factory random hold-out`, the merge commit GitHub created "
+            "for the registration request (as the platform says when asked then) and this proposal's sha256, each on its own line; in local "
+            "mode, of `science-factory random hold-out, local registration`, the random value the study's first local registration made outside the "
             "agent's sandbox (kept in the acts ledger) and this proposal's sha256")
 VARIABILITY = (". Nor does it use the record's own variability: that is a measured value, which a description never holds and a "
-               "proposal never reads. Take it from the working data in the method's known-answer tests, at the size counted here")
+               "proposal never reads. Take it from the working data in the method's simulation study, at the size counted here")
 
 
 now, sha_bytes, sha_file = common.now, common.sha_bytes, common.sha_file
@@ -210,7 +210,7 @@ def read_metadata(path, drop=()) -> dict:
         raise Refused(f"`--metadata {path}` is not a STAC description (a Collection's or Catalog's JSON, a FeatureCollection or NDJSON "
                       "of Items): this looks like data, not a description of data. A proposal is made from metadata "
                       "only: identifiers, sites, regions, dates, releases and counts, never a measured value. Describe the data first "
-                      "(`fresh_data.py describe --stac DIR`)")
+                      "(`held_out.py describe --stac DIR`)")
     st = _stac()
     try:
         desc = st.read_description(f)
@@ -242,7 +242,7 @@ def _check_meta(meta) -> None:
             raise Refused(f"item {n} has the key `{bad[0]}`, which is not metadata this tool knows ({', '.join(ITEM_KEYS)}). A field "
                           "it does not know may be a measured value, and a proposal never reads one")
         if not isinstance(it.get("id"), str) or not it["id"].strip():
-            raise Refused(f"item {n} has no `id`: each item is named, so that a set aside can say which items it holds")
+            raise Refused(f"item {n} has no `id`: each item is named, so that held-out data can say which items it holds")
         if it["id"] in ids:
             raise Refused(f"the identifier `{it['id']}` is given twice")
         ids.add(it["id"])
@@ -304,39 +304,39 @@ def series_of(it: dict) -> str:
 
 
 def draw(seed: str, population: list, k: int) -> list:
-    """The random set aside: deterministic in the seed and the population, and in nothing else (not the order of the file)."""
+    """The random hold-out: deterministic in the seed and the population, and in nothing else (not the order of the file)."""
     ranked = sorted(set(population), key=lambda u: hashlib.sha256(f"{seed}\n{u}".encode()).hexdigest())
     return sorted(ranked[:k])
 
 
-def seed_at_the_lock(merge_commit: str, proposal_sha256: str) -> str:
-    """The seed of a random set aside: from the merge commit of the lock request and the proposal, nothing else."""
+def seed_at_the_registration(merge_commit: str, proposal_sha256: str) -> str:
+    """The seed of a random hold-out: from the merge commit of the registration request and the proposal, nothing else."""
     if not re.fullmatch(r"[0-9a-f]{40,64}", str(merge_commit)) or not re.fullmatch(r"[0-9a-f]{64}", str(proposal_sha256)):
-        raise Refused("a random set aside is drawn from the lock's merge commit (its full checksum) and the proposal's sha256")
-    return sha_bytes(f"science-factory random set aside\n{merge_commit}\n{proposal_sha256}".encode())
+        raise Refused("a random hold-out is drawn from the registration's merge commit (its full checksum) and the proposal's sha256")
+    return sha_bytes(f"science-factory random hold-out\n{merge_commit}\n{proposal_sha256}".encode())
 
 
-def draw_at_the_lock(p: dict, merge_commit: str, proposal_sha256: str) -> dict:
-    """The members of a random set aside, drawn from the lock's merge commit: {seed, members, k, of}."""
+def draw_at_the_registration(p: dict, merge_commit: str, proposal_sha256: str) -> dict:
+    """The members of a random hold-out, drawn from the registration's merge commit: {seed, members, k, of}."""
     d, rule = p.get("draw") or {}, p.get("rule") or {}
-    seed = seed_at_the_lock(merge_commit, proposal_sha256)
+    seed = seed_at_the_registration(merge_commit, proposal_sha256)
     return {"seed": seed, "merge_commit": merge_commit, "proposal_sha256": proposal_sha256, "k": int(rule.get("k") or 0),
             "of": len(d.get("drawn_from") or []), "members": draw(seed, list(d.get("drawn_from") or []), int(rule.get("k") or 0))}
 
 
-def seed_at_the_local_lock(value: str, proposal_sha256: str) -> str:
-    """The seed of a random set aside in local mode: from the random value the first local lock of the study made outside the
+def seed_at_the_local_registration(value: str, proposal_sha256: str) -> str:
+    """The seed of a random hold-out in local mode: from the random value the first local registration of the study made outside the
     agent's sandbox, kept in the acts ledger, and the proposal, nothing else; apart from a merge commit's seed by its first line."""
     if not re.fullmatch(r"[0-9a-f]{64}", str(value)) or not re.fullmatch(r"[0-9a-f]{64}", str(proposal_sha256)):
-        raise Refused("a random set aside in local mode is drawn from the local lock's random value (64 hexadecimal digits, kept in "
+        raise Refused("a random hold-out in local mode is drawn from the local registration's random value (64 hexadecimal digits, kept in "
                       "the acts ledger) and the proposal's sha256")
-    return sha_bytes(f"science-factory random set aside, local lock\n{value}\n{proposal_sha256}".encode())
+    return sha_bytes(f"science-factory random hold-out, local registration\n{value}\n{proposal_sha256}".encode())
 
 
-def draw_at_the_local_lock(p: dict, value: str, proposal_sha256: str) -> dict:
-    """The members of a random set aside in local mode, drawn from the first local lock's random value: {seed, members, k, of}."""
+def draw_at_the_local_registration(p: dict, value: str, proposal_sha256: str) -> dict:
+    """The members of a random hold-out in local mode, drawn from the first local registration's random value: {seed, members, k, of}."""
     d, rule = p.get("draw") or {}, p.get("rule") or {}
-    seed = seed_at_the_local_lock(value, proposal_sha256)
+    seed = seed_at_the_local_registration(value, proposal_sha256)
     return {"seed": seed, "local_value": value, "proposal_sha256": proposal_sha256, "k": int(rule.get("k") or 0),
             "of": len(d.get("drawn_from") or []), "members": draw(seed, list(d.get("drawn_from") or []), int(rule.get("k") or 0))}
 
@@ -371,7 +371,7 @@ def propose(a) -> dict:
         except st.Refused as r:
             raise Refused(str(r))
         if a.kind not in ("later-period", "next-release"):
-            raise Refused("`--bbox` goes with a later period or the next release: the fresh data is then the Items after a date that meet the box")
+            raise Refused("`--bbox` goes with a later period or the next release: the held-out data is then the Items after a date that meet the box")
     rule, fresh, working, neither, members, seed, population = {}, [], [], [], [], None, []
     if a.kind in ("later-period", "contrasting-conditions", "forecasts-scored-later"):
         words = KINDS[a.kind][0]
@@ -395,7 +395,7 @@ def propose(a) -> dict:
         if a.kind == "forecasts-scored-later" and (fresh or neither):
             raise Refused(f"forecasts are scored on data that does not exist yet, and the metadata already lists data from {a.from_} on "
                           f"({(fresh or neither)[0]['id']}): that is a later period (`--kind later-period`)")
-        if box is not None:  # Items in the period that do not meet the box are neither fresh nor to be explored: the window still fences them
+        if box is not None:  # Items in the period that do not meet the box are neither fresh nor to be explored: the window still sandboxes them
             away = [it for it in fresh if not _stac().bbox_meets(got["stac"]["items"][it["id"]]["bbox"], box)]
             fresh = [it for it in fresh if it not in away]
             neither += away
@@ -423,7 +423,7 @@ def propose(a) -> dict:
         name = a.release.strip()
         declared = [r for r in meta.get("releases") or [] if r.get("name") == name]
         if not declared:
-            raise Refused(f"the release `{name}` is not declared in the metadata's `releases`: a release set aside is one the "
+            raise Refused(f"the release `{name}` is not declared in the metadata's `releases`: a release held out is one the "
                           "metadata says is coming (its name, and its cadence or its date)")
         fresh = [it for it in items if it.get("release") == name]
         working = [it for it in items if it.get("release") != name]
@@ -431,14 +431,14 @@ def propose(a) -> dict:
         # same file carries no mark of its own, so the cut-off and the files' checksums are what the start binds.
         cut = str(declared[0].get("after") or last_date(working) or "")
         if not cut:
-            raise Refused("a release set aside is fixed by the last date of the data as it stands, and the description lists no Item "
+            raise Refused("a release held out is fixed by the last date of the data as it stands, and the description lists no Item "
                           "outside the release and the release declares no `after`: the metadata cannot fix it")
         later = [it["id"] for it in working if span(it) and span(it)[1] > cut]
         if later:
             raise Refused(f"the release `{name}` comes after {cut}, and the metadata lists working data after that ({later[0]})")
         rule = {"release": name, "cut_off": cut, "files": {fl["name"]: fl["sha256"] for fl in meta.get("files") or []}}
         for k, v in (("cadence", declared[0].get("cadence")), ("expected_on", declared[0].get("date"))):
-            if v:  # the confirming study reads these at its opening, to say it is waiting for the release
+            if v:  # the confirmatory study reads these at its unblinding, to say it is waiting for the release
                 rule[k] = str(v)
         if a.periods is not None:
             cadence = declared[0].get("cadence")
@@ -460,7 +460,7 @@ def propose(a) -> dict:
     else:  # random
         f = 0.2 if a.fraction is None else a.fraction
         if not 0 < f < 1:
-            raise Refused("`--fraction` is between 0 and 1: the share of the items set aside")
+            raise Refused("`--fraction` is between 0 and 1: the share of the items held out")
         unit = a.draw_over or ("site" if all(it.get("site") for it in items) else "id")
         if unit not in ("site", "id"):
             raise Refused("`--draw-over` is site or id")
@@ -469,28 +469,28 @@ def propose(a) -> dict:
         population = sorted({it[unit] for it in items})
         k = max(1, round(f * len(population)))
         if k >= len(population):
-            raise Refused(f"a set aside of {k} of {len(population)} leaves nothing to explore")
-        members = []  # to be drawn at the lock, from what nobody here can choose; no seed is made
+            raise Refused(f"held-out data of {k} of {len(population)} leaves nothing to explore")
+        members = []  # to be drawn at the registration, from what nobody here can choose; no seed is made
         rule = {"fraction": f, "draw_over": unit, "k": k, "of": len(population), "method": DRAW, "drawn_at": DRAWN_AT}
-        working = list(items)  # until the draw, every item may still be drawn: an exploration cannot set any aside, nor explore one
+        working = list(items)  # until the draw, every item may still be drawn: an exploratory study cannot hold any out, nor explore one
     if not working and a.kind != "random":
         raise Refused("this proposal leaves no working data: everything the metadata lists would be kept unopened")
     if not fresh and a.kind not in ("next-release", "random", "forecasts-scored-later"):
         raise Refused("this proposal keeps nothing: no item in the metadata falls in it")
     releases = [r for r in meta.get("releases") or [] if r.get("name") == rule.get("release")]
-    size = {"fresh_items": len(fresh), "working_items": len(working), "fresh_observations": observations(fresh),
+    size = {"held_out_Items": len(fresh), "working_items": len(working), "held_out_observations": observations(fresh),
             "working_observations": observations(working)}
     if neither:
         size["items_in_neither"] = [it["id"] for it in neither]
     if a.kind == "next-release" and not fresh:
-        size["fresh_items"] = releases[0].get("expected_items") if releases else None
-        size["fresh_observations"] = releases[0].get("expected_count") if releases else None
+        size["held_out_Items"] = releases[0].get("expected_items") if releases else None
+        size["held_out_observations"] = releases[0].get("expected_count") if releases else None
         size["expected_on"] = releases[0].get("date") if releases else None
         if rule.get("periods"):
             pr = rule["periods"]
-            size["fresh_periods"] = pr["n"]
-            size["fresh_observations"] = pr["n"] * pr["per_period"]
-            size["fresh_window"] = {"start": pr["from"], "end": pr["until"]}
+            size["held_out_periods"] = pr["n"]
+            size["held_out_observations"] = pr["n"] * pr["per_period"]
+            size["held_out_window_of"] = {"start": pr["from"], "end": pr["until"]}
     size["computed_here"] = "counts of items and of observations (the `count` of each item), from the metadata" + (
         "; for a stated number of periods of the release's cadence, the periods and the observations they bring"
         if rule.get("periods") else "")
@@ -499,30 +499,30 @@ def propose(a) -> dict:
     if KINDS[a.kind][3] == "window":
         held["window"] = {"start": a.from_, "end": a.until or "CHOOSE: the last date of the period"}
     proposal = {
-        "says": "a proposal of the fresh data for a confirming study, made from metadata only; written by tools/fresh_data.py",
+        "says": "a proposal of the held-out data for a confirmatory study, made from metadata only; written by tools/held_out.py",
         "kind": a.kind, "kind_in_words": KINDS[a.kind][0],
         "what": " ".join(str(a.what).split()), "why_it_suits": " ".join(str(a.why).split()),
         "what_would_make_it_unfair": " ".join(str(a.unfair).split()), "caution": KINDS[a.kind][1],
         "subject": meta["subject"], "rule": rule, "members": members, "test_size": size,
         "metadata": {"file": os.path.basename(got["path"]), "sha256": got["sha256"], "items": len(items),
                      "fields": sorted({k for it in items for k in it}), "what": meta.get("what")},
-        "set_aside_as": KINDS[a.kind][2], "held_out_for_the_plan": held,
+        "held_out_as": KINDS[a.kind][2], "held_out_for_the_plan": held,
         "proposed": {"by": a.by, "model": a.model, "at": now(), "tool_sha256": sha_file(TOOL)},
     }
     proposal["stac"] = stac_block(a, got, rule, fresh, working, box)
     if a.kind == "random":
-        size.update(fresh_items=rule["k"], working_items=None, fresh_observations=None, working_observations=None,
-                    to_be_drawn=f"{rule['k']} of {rule['of']} ({unit}s), drawn at the lock")
-        proposal["draw"] = {"at": "the lock", "drawn_from": population, "seed_from": DRAWN_AT,
-                            "not_before_the_lock": "no seed exists before the lock request is merged, so nobody can draw again until the members suit them"}
+        size.update(held_out_Items=rule["k"], working_items=None, held_out_observations=None, working_observations=None,
+                    to_be_drawn=f"{rule['k']} of {rule['of']} ({unit}s), drawn at the registration")
+        proposal["draw"] = {"at": "the registration", "drawn_from": population, "seed_from": DRAWN_AT,
+                            "not_before_the_registration": "no seed exists before the registration request is merged, so nobody can draw again until the members suit them"}
     return {"proposal": proposal, "seed": None}
 
 
 def stac_block(a, got: dict, rule: dict, fresh: list, working: list, box) -> dict:
-    """What a proposal made from a STAC description binds: the query that is the fresh data (the collection, the time after
-    the cut-off or inside the later period, a box or none), the fresh Items published now with each asset's checksum (bound
-    at the lock; none when the release is not out, and then the query is what is bound), and the working Items by checksum
-    (what the fence lets a look read)."""
+    """What a proposal made from a STAC description binds: the query that is the held-out data (the collection, the time after
+    the cut-off or inside the later period, a box or none), the held-out Items published now with each asset's checksum (bound
+    at the registration; none when the release is not out, and then the query is what is bound), and the working Items by checksum
+    (what the sandbox lets an analysis read)."""
     st, sx = _stac(), got["stac"]
     cid = sx["collection"]
     if KINDS[a.kind][3] == "window":  # a later period, a period of contrasting conditions, forecasts scored later: the period is the query
@@ -707,7 +707,7 @@ def cmd_describe(a) -> None:
                "its Items carry the whole globe as their place, as stated" if a.place == "global" else
                "its Items carry no geometry, and the Collection's spatial extent is the whole globe, which STAC requires"))),
            "license": a.license or "other", "extent": {"spatial": {"bbox": [spatial]}, "temporal": {"interval": [[st.iso(first), st.iso(last, True)]]}},
-           "sf:subject": subject, "sf:written_by": "tools/fresh_data.py describe, from the date column"
+           "sf:subject": subject, "sf:written_by": "tools/held_out.py describe, from the date column"
            + (", the series column" if a.series_column else "") + (", the position columns" if a.lat_column else "") + " only; no measured value is here"}
     if a.release:
         col["sf:releases"] = [{"name": a.release, "cadence": a.cadence, "after": last.isoformat(),
@@ -742,26 +742,26 @@ def cmd_propose(a) -> None:
     p, seed = got["proposal"], got["seed"]
     p["stac"]["catalog"] = os.path.relpath(os.path.abspath(p["stac"]["catalog"]), out.parent)  # from where the proposal is
     out.parent.mkdir(parents=True, exist_ok=True)
-    body = ("# A proposal of the fresh data for a confirming study, written by tools/fresh_data.py from metadata only.\n"
+    body = ("# A proposal of the held-out data for a confirmatory study, written by tools/held_out.py from metadata only.\n"
             "# Do not edit it: the record beside the studies holds its checksum, and the study tool and the exploring tool\n"
             "# refuse a proposal that is not on it. A new choice is a new proposal.\n"
             + yaml.safe_dump(p, sort_keys=False, allow_unicode=True, width=110))
     out.write_text(body)
     studies.mkdir(parents=True, exist_ok=True)
-    line = {"kind": "fresh-data.proposed", "fresh_kind": p["kind"], "subject": subject_key(p["subject"]), "proposal_sha256": sha_bytes(body.encode()),
+    line = {"kind": "held-out-data.proposed", "held_out_kind": p["kind"], "subject": subject_key(p["subject"]), "proposal_sha256": sha_bytes(body.encode()),
             "seed_sha256": (p.get("draw") or {}).get("seed_sha256"), "members": len(p["members"]), "by": p["proposed"]["by"],
             "model": p["proposed"]["model"], "at": p["proposed"]["at"], "file": os.path.relpath(out, studies)}
     with (studies / RECORD).open("a") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
     same = [ln for ln in record_lines(studies) if ln.get("subject") == line["subject"]]
     print("\n".join(in_words(p)))
-    print(f"\nproposal written: {out}" + (" (a random set aside: to be drawn at the lock, from the merge commit; no seed exists)" if p["kind"] == "random" else "")
+    print(f"\nproposal written: {out}" + (" (a random hold-out: to be drawn at the registration, from the merge commit; no seed exists)" if p["kind"] == "random" else "")
           + f". On the record beside the studies ({studies / RECORD}): proposal {len(same)} for this subject.")
     if p["kind"] == "random":
-        print("A random set aside is for a confirming study's plan (`data.held_out.fresh_data`): an exploration cannot set aside members "
-              "that are drawn only at the lock, so it cannot start on this proposal")
+        print("A random hold-out is for a confirmatory study's plan (`data.held_out.held_out_data`): an exploratory study cannot held out members "
+              "that are drawn only at the registration, so it cannot start on this proposal")
         return
-    print(f"To set it aside when the exploration starts: uv run tools/explore.py start ... --fresh-data {out}")
+    print(f"To hold it out when the exploratory study starts: uv run tools/explore.py start ... --held-out-data {out}")
 
 
 def load(path) -> dict:
@@ -771,7 +771,7 @@ def load(path) -> dict:
     except (OSError, yaml.YAMLError):
         raise Refused(f"{path} is not a proposal that can be read")
     if not isinstance(p, dict) or p.get("kind") not in KINDS or not isinstance(p.get("members"), list):
-        raise Refused(f"{path} is not a proposal written by tools/fresh_data.py")
+        raise Refused(f"{path} is not a proposal written by tools/held_out.py")
     return p
 
 
@@ -789,7 +789,7 @@ def on_record(path, studies) -> dict:
 
 def problems(path, studies=None, seed=None) -> list:
     """What is wrong with a proposal, in words; empty when nothing is. With `studies`, that it is on the record there.
-    A random set aside draws nothing before the lock: one that lists members, names a seed or has a seed file beside it
+    A random hold-out draws nothing before the registration: one that lists members, names a seed or has a seed file beside it
     was drawn where its proposer could draw again, and is refused; so is a seed handed in."""
     p, out = load(path), []
     for k in ("what", "why_it_suits", "what_would_make_it_unfair"):
@@ -804,23 +804,23 @@ def problems(path, studies=None, seed=None) -> list:
     if p["kind"] == "random":
         d = p.get("draw") or {}
         if p.get("members") or d.get("seed_sha256") or seed_path(Path(path)).exists() or seed is not None:
-            out.append("this random set aside was drawn when its proposal was written, from a seed its proposer could make again and again "
+            out.append("this random hold-out was drawn when its proposal was written, from a seed its proposer could make again and again "
                        "until the members suited them (or a seed is handed in): propose again with this tool, which draws nothing until "
-                       "the lock, from the merge commit GitHub creates for the lock request")
-        if d.get("at") != "the lock" or not isinstance(d.get("drawn_from"), list) or not d.get("drawn_from"):
-            out.append("this random set aside does not name the items it will be drawn from, to be drawn at the lock")
+                       "the registration, from the merge commit GitHub creates for the registration request")
+        if d.get("at") != "the registration" or not isinstance(d.get("drawn_from"), list) or not d.get("drawn_from"):
+            out.append("this random hold-out does not name the items it will be drawn from, to be drawn at the registration")
     return out
 
 
 def released_by(rule: dict, today: dt.date | None = None) -> str | None:
     """The day the metadata says a release comes (its `date`, kept as `expected_on`) when that day has come, or None. Read from the
-    metadata only: whether it is really out is for the opening's fetch to find."""
+    metadata only: whether it is really out is for the unblinding's fetch to find."""
     on = str((rule or {}).get("expected_on") or "")
     return on if DATE.fullmatch(on) and on <= (today or dt.date.today()).isoformat() else None
 
 
 def exists_yet(p: dict, today: dt.date | None = None) -> tuple:
-    """(whether the fresh data exists already, a sentence for the person). Data that does not exist yet (a release not out, a later
+    """(whether the held-out data exists already, a sentence for the person). Data that does not exist yet (a release not out, a later
     period that has not begun, forecasts scored later) cannot be in any model's training; data that exists already may be, however
     carefully this work kept it unopened. Read from the proposal and the date, never from data."""
     today = today or dt.date.today()
@@ -845,7 +845,7 @@ def a_sentence(text) -> str:
 
 
 def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -> list:
-    """A proposal as a person reads it before approving the lock."""
+    """A proposal as a person reads it before approving the registration."""
     size = p.get("test_size") or {}
     def n(v):  # noqa: E306
         return "not given in the metadata" if v is None else str(v)
@@ -853,7 +853,7 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
     kind = str(p.get('kind_in_words', p.get('kind'))).removesuffix(" (wait for it)")  # 0.48.1: said once, by the release's date, below
     if p.get("kind") == "next-release":  # whether to wait, from the metadata's date only, so the heading and the size agree (0.48.1)
         kind += " (it may be out already)" if released_by(rule) else " (wait for it)"
-    lines = [f"**What kind of hold-out data.** {kind.capitalize()}.", "",
+    lines = [f"**What kind of held-out data.** {kind.capitalize()}.", "",
              f"**Exactly what.** {p.get('what')}", "",
              f"**Why it suits the question.** {p.get('why_it_suits')}", "",
              f"**What would make it unfair.** {a_sentence(p.get('what_would_make_it_unfair'))} The tool adds, for this kind: {p.get('caution')}", ""]
@@ -861,16 +861,16 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
         pr = rule.get("periods")
         due = released_by(rule)
         lines += [f"**How large a test it allows.** The release `{rule.get('release')}` "
-                  + (f"may be out already (the metadata dates it {due}; this tool reads metadata only, and the opening's fetch finds it): "
+                  + (f"may be out already (the metadata dates it {due}; this tool reads metadata only, and the unblinding's fetch finds it): "
                      if due else "is not out: ")
-                  + (f"for the {pr['n']} {pr['cadence']} period(s) stated, {pr['from']} to {pr['until']}, {n(size.get('fresh_observations'))} "
+                  + (f"for the {pr['n']} {pr['cadence']} period(s) stated, {pr['from']} to {pr['until']}, {n(size.get('held_out_observations'))} "
                      f"observations ({pr['per_period']} a period, from {pr['per_period_from']})" if pr else
-                     f"expected items {n(size.get('fresh_items'))}, expected observations {n(size.get('fresh_observations'))}"
+                     f"expected items {n(size.get('held_out_Items'))}, expected observations {n(size.get('held_out_observations'))}"
                      + (f", on {size['expected_on']}" if size.get("expected_on") else "")
                      + ". Give `--periods N` to have the size of N periods of its cadence counted")
                   + f". Working data: {n(size.get('working_items'))} items, {n(size.get('working_observations'))} observations."]
     else:
-        lines += [f"**How large a test it allows.** Hold-out: {n(size.get('fresh_items'))} items, {n(size.get('fresh_observations'))} observations. "
+        lines += [f"**How large a test it allows.** Hold-out: {n(size.get('held_out_Items'))} items, {n(size.get('held_out_observations'))} observations. "
                   f"Working: {n(size.get('working_items'))} items, {n(size.get('working_observations'))} observations."
                   + (f" In neither (they cross the boundary, and nothing protects them): {', '.join(size['items_in_neither'])}." if size.get("items_in_neither") else "")]
     lines += [f"Counted here: {size.get('computed_here')}. Not computed here: {size.get('not_computed_here')}.", ""]
@@ -885,22 +885,22 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
             + ", ".join(f"{k} (sha256 {str(v)[:12]})" for k, v in (rule.get("files") or {}).items()) if rule.get("files") else
             "; the working data is bound at the start as it stands, by checksum")
     else:
-        what = f"{rule.get('k')} of {rule.get('of')} ({'sites' if rule.get('draw_over') == 'site' else 'items'}), to be drawn at the lock"
-    lines += [f"**The members.** {what}: " + (", ".join(map(str, p.get("members") or [])) or ("to be drawn at the lock" if p.get("kind") == "random"
+        what = f"{rule.get('k')} of {rule.get('of')} ({'sites' if rule.get('draw_over') == 'site' else 'items'}), to be drawn at the registration"
+    lines += [f"**The members.** {what}: " + (", ".join(map(str, p.get("members") or [])) or ("to be drawn at the registration" if p.get("kind") == "random"
                                                                                               else "none listed yet")) + ".", ""]
     stx = p.get("stac")
     if stx:
         q = stx.get("query") or {}
         bound = stx.get("items") or []
-        lines += [f"**As a STAC query.** The fresh data is the collection `{stx.get('collection')}`"
+        lines += [f"**As a STAC query.** The held-out data is the collection `{stx.get('collection')}`"
                   + (f", {q['datetime']}" if q.get("datetime") else "") + (f", within the box {q['bbox']} (west, south, east, north)" if q.get("bbox") else "")
                   + f", described in {stx.get('catalog')}. "
-                  + (f"{len(bound)} Item(s) are published and the lock binds each by ID and the checksum of its files: "
+                  + (f"{len(bound)} Item(s) are published and the registration binds each by ID and the checksum of its files: "
                      + ", ".join(f"{i['id']} ({', '.join(str(v.get('sha256') or 'NO CHECKSUM')[:12] for v in i['assets'].values()) or 'NO FILE'})" for i in bound[:6])
                      + (f", and {len(bound) - 6} more" if len(bound) > 6 else "") + "."
-                     if bound else ("No Item of it is in the description: the lock binds the query itself, and the release is fetched at the opening"
+                     if bound else ("No Item of it is in the description: the registration binds the query itself, and the release is fetched at the unblinding"
                                     + ("." if released_by(p.get("rule") or {}) else " once the dates allow.")))
-                  + f" The working data is {len(stx.get('working_items') or [])} Item(s), each bound by checksum: a look is given their files and no others."
+                  + f" The working data is {len(stx.get('working_items') or [])} Item(s), each bound by checksum: an analysis is given their files and no others."
                   + (f" ITEMS WITH NO CHECKSUM, which nothing can bind: {', '.join(stx['without_checksums'][:6])}." if stx.get("without_checksums") else "")
                   + (f" Fields of the description left unread: {', '.join(stx['dropped_unread'])}." if stx.get("dropped_unread") else ""), ""]
     prop = p.get("proposed") or {}
@@ -911,11 +911,11 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
               "with any other field."]
     if p.get("kind") == "random":
         d = p.get("draw") or {}
-        lines += ["", f"**Nobody can choose the members.** They are to be drawn at the lock: {rule.get('k')} of the {len(d.get('drawn_from') or [])} "
-                  f"items this proposal names, at {rule.get('drawn_at') or DRAWN_AT}. {rule.get('method')}. No seed exists before the lock "
-                  "request is merged, so nobody can draw again until the members suit them; the opening records the commit, the seed and the "
-                  "members, and anybody can draw again from them (`uv run tools/fresh_data.py reveal --proposal <this proposal> "
-                  "--merge-commit <the commit>`, or in local mode `--local-value <the value>`). A practice lock is typed, not merged: its draw comes from its own log entry, which whoever "
+        lines += ["", f"**Nobody can choose the members.** They are to be drawn at the registration: {rule.get('k')} of the {len(d.get('drawn_from') or [])} "
+                  f"items this proposal names, at {rule.get('drawn_at') or DRAWN_AT}. {rule.get('method')}. No seed exists before the registration "
+                  "request is merged, so nobody can draw again until the members suit them; the unblinding records the commit, the seed and the "
+                  "members, and anybody can draw again from them (`uv run tools/held_out.py reveal --proposal <this proposal> "
+                  "--merge-commit <the commit>`, or in local mode `--local-value <the value>`). A practice registration is typed, not merged: its draw comes from its own log entry, which whoever "
                   "typed it could have made again, so a practice study's draw could be chosen, and it says so."]
     if record is not None:
         lines += ["", f"**On the record.** " + ("This proposal is on the record beside the studies, byte for byte" if record.get("on_record")
@@ -934,27 +934,27 @@ def cmd_show(a) -> None:
 def cmd_reveal(a) -> None:
     p = load(a.proposal)
     if p["kind"] != "random":
-        raise Refused("only a random set aside is drawn: this proposal is " + p["kind_in_words"])
+        raise Refused("only a random hold-out is drawn: this proposal is " + p["kind_in_words"])
     found = problems(a.proposal)
     if found:
         raise Refused("; ".join(found))
     commit, value = getattr(a, "merge_commit", None), getattr(a, "local_value", None)
     if commit and value:
-        raise Refused("give one of `--merge-commit` (GitHub) and `--local-value` (local mode): a set aside is drawn from one of them")
+        raise Refused("give one of `--merge-commit` (GitHub) and `--local-value` (local mode): held-out data is drawn from one of them")
     if not commit and not value:
-        raise Refused("the members are drawn at the lock: give `--merge-commit` (the commit GitHub created when the lock request was "
-                      "merged, which the opening records), or in local mode `--local-value` (the random value the first local lock "
-                      "made, which the opening records), to draw them as the opening did")
-    got = (draw_at_the_lock(p, commit.strip().lower(), sha_file(Path(a.proposal))) if commit else
-           draw_at_the_local_lock(p, value.strip().lower(), sha_file(Path(a.proposal))))
+        raise Refused("the members are drawn at the registration: give `--merge-commit` (the commit GitHub created when the registration request was "
+                      "merged, which the unblinding records), or in local mode `--local-value` (the random value the first local registration "
+                      "made, which the unblinding records), to draw them as the unblinding did")
+    got = (draw_at_the_registration(p, commit.strip().lower(), sha_file(Path(a.proposal))) if commit else
+           draw_at_the_local_registration(p, value.strip().lower(), sha_file(Path(a.proposal))))
     print(json.dumps(got, indent=1))
 
 
 def first_event(log: Path) -> tuple:
-    """(the event that started the work the proposal serves, the first look or test after it), from a log file."""
+    """(the event that started the work the proposal serves, the first analysis or test after it), from a log file."""
     events = [json.loads(ln) for ln in Path(log).read_text().splitlines() if ln.strip()]
     start = next((e for e in events if e.get("kind") in ("exploration.started", "study.started")), None)
-    first = next((e for e in events if e.get("kind") in ("look.run", "look.refused", "test.run", "rehearsal.run")), None)
+    first = next((e for e in events if e.get("kind") in ("analysis.run", "analysis.refused", "test.run", "dry-run.run")), None)
     return start, first
 
 
@@ -971,20 +971,20 @@ def cmd_check(a) -> None:
             if at > str(start.get("at")):
                 found.append(f"the proposal was written at {at}, after the work it serves started ({start.get('at')}): it may have been "
                              "chosen after looking")
-            fd = ((start.get("data") or {}).get("set_aside") or {}).get("fresh_data")
+            fd = ((start.get("data") or {}).get("held_out") or {}).get("held_out_data")
             if start.get("kind") == "exploration.started" and (not fd or fd.get("sha256") != sha_file(Path(a.proposal))):
-                found.append("the exploration did not set this proposal aside (`explore.py start --fresh-data`)")
-            said.append(f"written at {at}; the work started at {start.get('at')}" + (f"; the first look or test at {first.get('at')}" if first else "; nothing looked at yet"))
+                found.append("the exploratory study did not set this proposal aside (`explore.py start --held-out-data`)")
+            said.append(f"written at {at}; the work started at {start.get('at')}" + (f"; the first analysis or test at {first.get('at')}" if first else "; nothing looked at yet"))
     for q in found:
-        print("fresh-data check:", q)
-    print(f"fresh-data check: {'PASS' if not found else 'FAIL'} ({p['kind_in_words']}; " + ("; ".join(said) or "no log given") + ")")
+        print("held-out-data check:", q)
+    print(f"held-out-data check: {'PASS' if not found else 'FAIL'} ({p['kind_in_words']}; " + ("; ".join(said) or "no log given") + ")")
     if found:
         raise Refused(f"{len(found)} problem(s) with the proposal: " + "; ".join(found))
 
 
 # ---- self-test ---------------------------------------------------------------------
 def selftest(*args, **kwargs) -> int:
-    """The tool tests itself: tools/selftests/fresh_data.py, run from its source text in this tool's own globals."""
+    """The tool tests itself: tools/selftests/held_out.py, run from its source text in this tool's own globals."""
     return _selftests()["selftest"](*args, **kwargs)
 
 
@@ -996,7 +996,7 @@ def build_parser() -> argparse.ArgumentParser:
                    "Items; no values")
     p.add_argument("--drop-properties", dest="drop_properties", default=None,
                    help="properties or asset fields to leave unread, by name, separated by commas (listed in the proposal); any other unknown one is refused")
-    p.add_argument("--bbox", default=None, help="a later period or the next release: west,south,east,north; the fresh Items are those that meet it")
+    p.add_argument("--bbox", default=None, help="a later period or the next release: west,south,east,north; the held-out Items are those that meet it")
     p.add_argument("--kind", required=True, help=", ".join(KINDS))
     p.add_argument("--from", dest="from_", default=None, help="later-period, contrasting-conditions, forecasts-scored-later: the first date, YYYY-MM-DD")
     p.add_argument("--until", default=None, help="the last date of that period, if it ends (contrasting-conditions: it does)")
@@ -1005,7 +1005,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--regions", default=None, help="another-site: the regions, separated by commas")
     p.add_argument("--release", default=None, help="next-release: the release's name, as the metadata's `releases` declares it")
     p.add_argument("--periods", type=int, default=None, help="next-release: count the size of this many periods of the release's cadence")
-    p.add_argument("--fraction", type=float, default=None, help="random: the share set aside (default 0.2)")
+    p.add_argument("--fraction", type=float, default=None, help="random: the share held out (default 0.2)")
     p.add_argument("--draw-over", dest="draw_over", default=None, help="random: site (the default when every item has one) or id")
     p.add_argument("--what", required=True, help="exactly what data is kept for the check, in words")
     p.add_argument("--why", required=True, help="why that data suits the question, in words")
@@ -1037,16 +1037,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--proposal", required=True)
     p.add_argument("--studies", default=None, help="say where the proposal stands on the record kept there")
     p.set_defaults(fn=cmd_show)
-    p = sub.add_parser("reveal", allow_abbrev=False, help="draw a random set aside from the lock's merge commit, as the opening drew it")
+    p = sub.add_parser("reveal", allow_abbrev=False, help="draw a random hold-out from the registration's merge commit, as the unblinding drew it")
     p.add_argument("--proposal", required=True)
-    p.add_argument("--merge-commit", dest="merge_commit", default=None, help="the commit GitHub created when the lock request was merged")
-    p.add_argument("--local-value", dest="local_value", default=None, help="in local mode: the random value the first local lock made, "
-                                                                           "which the opening records")
+    p.add_argument("--merge-commit", dest="merge_commit", default=None, help="the commit GitHub created when the registration request was merged")
+    p.add_argument("--local-value", dest="local_value", default=None, help="in local mode: the random value the first local registration made, "
+                                                                           "which the unblinding records")
     p.set_defaults(fn=cmd_reveal)
     p = sub.add_parser("check", allow_abbrev=False, help="what a reviewer asks of a proposal")
     p.add_argument("--proposal", required=True)
     p.add_argument("--studies", default="studies", help="the folder of studies where the record is (default: studies)")
-    p.add_argument("--log", default=None, help="the exploration log or study log of the work it serves")
+    p.add_argument("--log", default=None, help="the exploratory study log or study log of the work it serves")
     p.set_defaults(fn=cmd_check)
     sub.add_parser("selftest", allow_abbrev=False, help="the tool tests itself")
     return ap
@@ -1055,7 +1055,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     a = build_parser().parse_args()
     try:
-        why = common.inside_a_look(_fence(), "; a script the tools run does not call them")
+        why = common.inside_an_analysis(_sandbox(), "; a script the tools run does not call them")
         if why:
             raise Refused(why)
         if a.cmd == "selftest":

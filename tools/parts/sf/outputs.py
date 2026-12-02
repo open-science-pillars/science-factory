@@ -1,5 +1,5 @@
-# Part of tools/sf.py: the final outputs of a study (definition 0.49.0): the result page (RESULT.md, one phone screen) and the notebook
-# built on demand after the unblinding; the paper draft is the part paper.py (definition 0.50.0). Not a tool and not a module of its own: sf.py runs this file from its
+# Part of tools/sf.py: the final outputs of a study (factory version 0.49.0): the result page (RESULT.md, one phone screen) and the notebook
+# built on demand after the unblinding; the paper draft is the part paper.py (factory version 0.50.0). Not a tool and not a module of its own: sf.py runs this file from its
 # source text in its own globals at the place it stood (`_part("outputs")`), so every name here is the tool's and the tool's are its.
 
 RESULT_FILE = "RESULT.md"
@@ -7,11 +7,11 @@ RESULT_KEYS = ("means", "caveats", "sections")  # the plain-words slots the agen
 STANDS, ESTIMATE_LINE, CAVEATS_HEAD = "**How it stands.**", "**The estimate.**", "**What could change the conclusion.**"
 FOOTER = "*Every number on this page is filled from the output record"
 PAGE_NUMBER = re.compile(r"(?<![A-Za-z0-9_./-])[-\u2212]?\d+(?:[.,]\d+)?(?![A-Za-z0-9_])")
-NOT_INTO_A_COPY = ("study-log.jsonl", "notes", "verdicts", "__pycache__", "lock-request", "signature-request", "void-request")
+NOT_INTO_A_COPY = ("study-log.jsonl", "notes", "verdicts", "__pycache__", "registration-request", "sign-off-request", "retry-request")
 
 
 def output_settings_of(factory=None) -> dict:
-    """The scientist's settings of the final outputs (common.output_settings), from the definition's factory.yaml."""
+    """The scientist's settings of the final outputs (common.output_settings), from the factory's factory.yaml."""
     try:
         return common.output_settings(definition_of(Path(factory or FACTORY)))
     except ValueError as e:
@@ -20,7 +20,7 @@ def output_settings_of(factory=None) -> dict:
 
 def page_needed(plan: dict) -> bool:
     """Whether a study has a result page: a plan with a headline (the estimate and its interval in its units). A system trial has
-    none (it checks the factory, and is never signed as a finding), nor has a plan registered before definition 0.46.0."""
+    none (it checks the factory, and is never signed as a finding), nor has a plan registered before factory version 0.46.0."""
     return headline_of(plan) is not None
 
 
@@ -45,11 +45,11 @@ def numbers_of(obj) -> list:
 
 
 def output_record_numbers(study: Study, ev: list, plan: dict) -> set:
-    """The numbers the study's output records hold: every receipt in receipts/ whose checksum the log records for a run (a test, a dry
+    """The numbers the study's output records hold: every output record in output-records/ whose checksum the log records for a run (a test, a dry
     run, an unblinding), and each interval's level as a percentage (95 for 0.95), as the tool writes it."""
-    logged = {e["data"].get("receipt_sha") for e in ev if e["kind"] in ("test.run", "rehearsal.run", "opening.finished")}
+    logged = {e["data"].get("output_record_sha") for e in ev if e["kind"] in ("test.run", "dry-run.run", "unblinding.finished")}
     out = set()
-    for f in sorted((study.d / "receipts").glob("*.json")) if (study.d / "receipts").is_dir() else []:
+    for f in sorted((study.d / "output-records").glob("*.json")) if (study.d / "output-records").is_dir() else []:
         if sha_file(f) in logged:
             with contextlib.suppress(OSError, ValueError):
                 out |= set(numbers_of(json.loads(f.read_text())))
@@ -75,7 +75,7 @@ AFTER_VERSION = re.compile(r"\b(?:versions?|releases?|v)\s+(?:\d+(?:\.\d+)*\s*(?
 
 
 def not_a_result(body: str, m) -> bool:
-    """A number in the words that does not look like a result (definition 0.49.1): a year (1000 to 2999, whole and unsigned, with no
+    """A number in the words that does not look like a result (factory version 0.49.1): a year (1000 to 2999, whole and unsigned, with no
     percent sign after it), or a version number (after "version", "versions" or "release", alone or in a list such as 3 and 4)."""
     t = m.group(0)
     if YEAR.fullmatch(t) and not body[m.end():m.end() + 2].lstrip().startswith("%"):
@@ -123,20 +123,20 @@ def words_file_problems(given, settings: dict) -> list:
 def page_standing(study: Study, ev: list, factory=None) -> str:
     """How the study stands, in the scientist's words: the sign-off once it is made, else the registration of the plan."""
     one = one_scientist(study, factory)
-    sig = study.last("signature.recorded")
+    sig = study.last("sign-off.recorded")
     if sig:
-        s = standing_of(ev, sig, ask_now(study, ev, sig, "signature", factory))
+        s = standing_of(ev, sig, ask_now(study, ev, sig, "sign-off", factory))
         said = "Signed off" if sig["data"].get("decision") == "signed" else "The scientist who signs off declined to sign it off"
         return f"{said}. {common.plain_standing('The sign-off', s, one)}."
-    lock = study.last("lock.recorded")
-    s = standing_of(ev, lock, ask_now(study, ev, lock, "lock", factory)) if lock else None
+    registration = study.last("registration.recorded")
+    s = standing_of(ev, registration, ask_now(study, ev, registration, "registration", factory)) if registration else None
     return f"Not signed off yet. {common.plain_standing('The registration of the plan', s, one)}."
 
 
 def estimate_sentence(study: Study, plan: dict, ev: list) -> str:
     """The number with its interval, from the output record, then the verdict (none for an estimate registered in advance)."""
-    finished = [e for e in ev if e["kind"] == "opening.finished"]
-    hv = opening_headline(study, plan, finished)
+    finished = [e for e in ev if e["kind"] == "unblinding.finished"]
+    hv = unblinding_headline(study, plan, finished)
     if not hv:
         raise Refused("the output record of the unblinding does not carry the plan's headline (the estimate and its interval), so the page "
                       "has no number to show; the finding says what the method gave")
@@ -153,9 +153,9 @@ NO_FIGURE = "*No figure: the unblinding drew none, and the finding shows none.*"
 
 
 def page_figures(study: Study, ev: list) -> list:
-    """The figures the page may show (definition 0.49.1): those the unblinding drew; else those the attached finding shows (an image it
+    """The figures the page may show (factory version 0.49.1): those the unblinding drew; else those the attached finding shows (an image it
     links that is a file in the study); else none, and the page says so."""
-    figs = opening_figures(study, ev)
+    figs = unblinding_figures(study, ev)
     if figs:
         return figs
     att = attached_finding(ev)
@@ -178,7 +178,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     """RESULT.md: the tool's lines (the number with its interval, the standing, the figures, the footer) around the agent's words."""
     page = settings["result_page"]
     att = attached_finding(ev)
-    finished = [e for e in ev if e["kind"] == "opening.finished"]
+    finished = [e for e in ev if e["kind"] == "unblinding.finished"]
     lines = [f"# The result of {plan['study']}", "", estimate_sentence(study, plan, ev), "", f"{STANDS} {page_standing(study, ev, factory)}", "",
              " ".join(str(words["means"]).split()), ""]
     figs = page_figures(study, ev)[:page["figures"]]
@@ -189,7 +189,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
-    lines += [f"{FOOTER} (`{finished[-1]['data'].get('receipt')}`); the words are the analysis agent's, checked by the review of the "
+    lines += [f"{FOOTER} (`{finished[-1]['data'].get('output-record')}`); the words are the analyst's, checked by the review of the "
               f"finding. The finding in full: `{att['data']['file'] if att else 'none attached'}`.*", ""]
     return "\n".join(lines)
 
@@ -202,7 +202,7 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     if n > page["words"]:
         p.append(f"it takes {n} words, and the settings allow {page['words']}: say the meaning and the caveats in fewer")
     est = next((ln for ln in text.splitlines() if ln.startswith(ESTIMATE_LINE)), "")
-    hv = opening_headline(study, plan, [e for e in ev if e["kind"] == "opening.finished"])
+    hv = unblinding_headline(study, plan, [e for e in ev if e["kind"] == "unblinding.finished"])
     if not est or (hv and leads_with_estimate(est[len(ESTIMATE_LINE):], hv)):
         p.append("it does not carry the number with its interval, from the output record")
     if not any(ln.startswith(STANDS) and len(ln.split()) > 3 for ln in text.splitlines()):
@@ -244,7 +244,7 @@ def result_in_force_problem(study: Study, plan: dict, ev: list, factory=None) ->
     """Why the result page on disk is not the page written for the finding in force and still allowed by the settings; None when it is."""
     w = result_written(ev)
     if not w:
-        return ("no result page is written for the finding in force: the analysis agent writes it at the finding step "
+        return ("no result page is written for the finding in force: the analyst writes it at the finding step "
                 f"(`sf.py result --file <words.yaml>`), after the finding is attached")
     if sha_file(study.d / RESULT_FILE) != w["data"]["sha"]:
         return f"{RESULT_FILE} is not the page that was written (its checksum differs): write it again with `sf.py result`"
@@ -263,7 +263,7 @@ def result_page_status(study: Study) -> dict:
         return {}
     if result_written(ev):
         return {"result_page": f"written: {RESULT_FILE}, which the review reads with the finding and the request to sign off shows first"}
-    return {"result_page": "not written yet: the analysis agent writes it now (`sf.py result`, the skill write-the-result-page), before the review"}
+    return {"result_page": "not written yet: the analyst writes it now (`sf.py result`, the skill write-the-result-page), before the review"}
 
 
 def cmd_result(study: Study, a) -> None:
@@ -274,11 +274,11 @@ def cmd_result(study: Study, a) -> None:
     ev = study.events()
     plan = study.plan()
     if not page_needed(plan):
-        raise Refused("this study's plan has no headline (a system trial, or a plan registered before definition 0.46.0), so it has no "
+        raise Refused("this study's plan has no headline (a system trial, or a plan registered before factory version 0.46.0), so it has no "
                       "result page: its finding is its result")
     if not attached_finding(ev):
         raise Refused("the result page is written at the finding step, after the finding is attached (`sf.py attach`); there is none in force")
-    if study.last("signature.recorded"):
+    if study.last("sign-off.recorded"):
         raise Refused("the sign-off is made; the page was refreshed with its standing then, and nothing is written after it")
     settings = output_settings_of(factory)
     src = Path(a.file).resolve()
@@ -330,7 +330,7 @@ def after_the_sign_off(study: Study, factory=None) -> None:
     Neither can undo the sign-off, so a fault in either is said and nothing more."""
     try:
         refresh_result(study, factory)
-        sig = study.last("signature.recorded")
+        sig = study.last("sign-off.recorded")
         if sig and sig["data"].get("decision") == "signed" and output_settings_of(factory)["paper_draft"]["after_sign_off"]:
             where = write_paper_draft(study, factory)
             print(f"paper draft written, as your setting asks (outputs.paper_draft.after_sign_off): {where}")
@@ -340,15 +340,15 @@ def after_the_sign_off(study: Study, factory=None) -> None:
 
 # ---- the notebook, built on demand after the unblinding -------------------------------------------------------------------------
 NOTEBOOK_MARIMO = "marimo==0.26.0"
-REGISTERED_FILE = "registered.py"  # the notebook's helper beside it: the rerun, out of the scientist's way (definition 0.49.1)
+REGISTERED_FILE = "registered.py"  # the notebook's helper beside it: the rerun, out of the scientist's way (factory version 0.49.1)
 
 
 def registered_command(study: Study, plan: dict, ev: list) -> tuple:
     """(the command of the last unblinding as the notebook runs it, with @STUDY@ and @PYTHON@ for the copy and the interpreter; that
     unblinding's event)."""
-    fin = [e for e in ev if e["kind"] == "opening.finished" and e["data"].get("exit") == 0]
+    fin = [e for e in ev if e["kind"] == "unblinding.finished" and e["data"].get("exit") == 0]
     if not fin:
-        raise Refused("the notebook exists only after the hold-out data is unblinded and the registered analysis has run on it; it has not")
+        raise Refused("the notebook exists only after the held-out data is unblinded and the registered analysis has run on it; it has not")
     spec = plan["tests"][fin[-1]["data"]["test"]]
     seed = study_seed(ev)
     argv = []
@@ -367,7 +367,7 @@ NOTEBOOK = '''# /// script
 \"\"\"The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
 record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
-The rerun itself is in registered.py beside it (definition 0.49.1), which logs every run in runs.jsonl and makes its copy of the
+The rerun itself is in registered.py beside it (factory version 0.49.1), which logs every run in runs.jsonl and makes its copy of the
 study afresh in rerun/ on each run, so one copy is kept. A variation is logged there too, with registered.log_variation(label,
 values), and the paper draft lists it as a sensitivity analysis, not preregistered. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
@@ -396,16 +396,16 @@ def _(mo):
     ## Not registered
 
     Everything below is exploring on data that is now used up. It is not the registered analysis, it changes nothing in the finding,
-    and a number found here is a preliminary result at most: a new question for a new study with hold-out data of its own.
+    and a number found here is a preliminary result at most: a new question for a new study with held-out data of its own.
     \"\"\")
     return
 
 
 @app.cell
 def _(mo, registered, run):
-    receipt = run["receipt"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
-    mo.md(registered.table(receipt))
-    return (receipt,)
+    output record = run["output record"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
+    mo.md(registered.table(output record))
+    return (output record,)
 
 
 if __name__ == "__main__":
@@ -413,7 +413,7 @@ if __name__ == "__main__":
 '''
 
 
-REGISTERED_HELPER = '''\"\"\"The rerun of @ID@'s registered analysis, for the notebook beside this file (written by `sf.py notebook`, definition 0.49.1).
+REGISTERED_HELPER = '''\"\"\"The rerun of @ID@'s registered analysis, for the notebook beside this file (written by `sf.py notebook`, factory version 0.49.1).
 It copies the study into rerun/ beside this file (afresh on each run, in place of the last run's copy), checks that the inputs are
 the output record's by checksum, runs the registered command there, and compares the number with the registered one. Every run is
 logged in runs.jsonl beside it, with where its copy is. It reads the study and never writes into it.\"\"\"
@@ -429,7 +429,7 @@ STUDY = Path(@STUDY_DIR@)  # read, never written
 HERE = Path(__file__).resolve().parent
 COMMAND = @COMMAND@
 DATA, DATA_SHA = @DATA@, @DATA_SHA@
-RECEIPT = @RECEIPT@
+OUTPUT RECORD = @OUTPUT RECORD@
 FIELDS = @FIELDS@
 REGISTERED = @REGISTERED@
 NOT_COPIED = @NOT_COPIED@
@@ -451,24 +451,24 @@ def words(v: dict) -> str:
 
 
 def rerun(in_notebook: bool = True) -> dict:
-    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, receipt}. Outside a notebook a difference stops.\"\"\"
+    \"\"\"Run the registered analysis again in a fresh copy: {same, said, got, copy, output record}. Outside a notebook a difference stops.\"\"\"
     work = HERE / "rerun"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     copy = work / "study"
     shutil.copytree(STUDY, copy, ignore=lambda folder, names: [n for n in names if n in NOT_COPIED])
     seen = hashlib.sha256((copy / DATA).read_bytes()).hexdigest() if (copy / DATA).is_file() else None
-    (copy / RECEIPT).unlink(missing_ok=True)
+    (copy / OUTPUT RECORD).unlink(missing_ok=True)
     argv = [w.replace("@STUDY@", str(copy)) for w in COMMAND]
     if argv[0] == "@PYTHON@":
         argv = ["uv", "run", "--no-config", "--script"] + argv[1:]
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip())}
     done = subprocess.run(argv, cwd=copy, capture_output=True, text=True, env=env) if seen == DATA_SHA else None
     try:
-        receipt = json.loads((copy / RECEIPT).read_text())
-        got = {k: float(dig(receipt, f)) for k, f in FIELDS.items()}
+        output record = json.loads((copy / OUTPUT RECORD).read_text())
+        got = {k: float(dig(output record, f)) for k, f in FIELDS.items()}
     except (OSError, ValueError, KeyError, IndexError, TypeError):
-        receipt, got = None, None
+        output record, got = None, None
     same = got is not None and all(round(got[k], 10) == round(REGISTERED[k], 10) for k in REGISTERED)
     said = ("The inputs are not the output record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
             f"The rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
@@ -481,11 +481,11 @@ def rerun(in_notebook: bool = True) -> dict:
         print(said if same else f"STOPPED: {said}")
         if not same:
             raise SystemExit(f"STOPPED: {said}")
-    return {"same": same, "said": said, "got": got, "copy": copy, "receipt": receipt}
+    return {"same": same, "said": said, "got": got, "copy": copy, "output record": output record}
 
 
 def log_variation(label: str, values: dict, note: str = "", figure: str | None = None) -> dict:
-    \"\"\"Log a variation the notebook computed (definition 0.50.0): what it is, in words, its numbers by name, and a figure it drew
+    \"\"\"Log a variation the notebook computed (factory version 0.50.0): what it is, in words, its numbers by name, and a figure it drew
     (a file beside this one, by its path from here). It is not registered, and the paper draft lists it under its sensitivity
     analyses as not preregistered, its figure among the draft's. Returns the logged line.\"\"\"
     flat = {str(k): v if isinstance(v, int) else float(v) for k, v in dict(values).items()
@@ -502,7 +502,7 @@ def log_variation(label: str, values: dict, note: str = "", figure: str | None =
     return line
 
 
-def table(receipt) -> str:
+def table(output record) -> str:
     \"\"\"The output record as a small table of its named fields (Markdown): the plan's estimate and interval first, then each other
     number or short word it holds; long checksums are left out.\"\"\"
     flat = {}
@@ -516,7 +516,7 @@ def table(receipt) -> str:
                 walk(v, f"{at}.{i}")
         elif isinstance(obj, (int, float, str)) and not isinstance(obj, bool) and not (isinstance(obj, str) and (len(obj) > 60 or len(obj) == 64)):
             flat[at] = obj
-    walk(receipt or {})
+    walk(output record or {})
     named = {f: k for k, f in FIELDS.items()}
     order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
     rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
@@ -525,7 +525,7 @@ def table(receipt) -> str:
 
 
 def folder_to_write(out: Path, what: str) -> None:
-    """Make the folder an output goes to, or refuse in words that say why (definition 0.49.1: inside the agent's sandbox a folder at
+    """Make the folder an output goes to, or refuse in words that say why (factory version 0.49.1: inside the agent's sandbox a folder at
     the repository's top cannot be made, which was said as a malformed file)."""
     try:
         out.mkdir(parents=True, exist_ok=True)
@@ -541,14 +541,14 @@ def folder_to_write(out: Path, what: str) -> None:
 
 def notebook_dependencies(study: Study, plan: dict, fin: dict) -> list:
     """The notebook's packages: marimo and pyyaml, and every package a script of the registered command lists in its own PEP 723
-    header (definition 0.49.1: a variation that uses the method's own code needs them)."""
+    header (factory version 0.49.1: a variation that uses the method's own code needs them)."""
     deps = [NOTEBOOK_MARIMO, "pyyaml"]
     for w in plan["tests"][fin["data"]["test"]]["command"]:
         word = study.expand(w, plan, study_dir=study.d, seed=study_seed(study.events()))
         f = Path(word)
         if word.endswith(".py") and f.is_file():
             with contextlib.suppress(OSError, ValueError):
-                meta = fence.inline_metadata(f.read_text(errors="replace")) or {}
+                meta = sandbox.inline_metadata(f.read_text(errors="replace")) or {}
                 deps += [str(d) for d in meta.get("dependencies") or [] if isinstance(d, str)]
     return list(dict.fromkeys(deps))
 
@@ -563,7 +563,7 @@ def cmd_notebook(study: Study, a) -> None:
         raise Refused("this study's plan has no headline, so the notebook has no registered number to rerun and check")
     argv, fin = registered_command(study, plan, ev)
     h = headline_of(plan)
-    hv = opening_headline(study, plan, [fin])
+    hv = unblinding_headline(study, plan, [fin])
     if not hv:
         raise Refused("the output record of the unblinding does not carry the plan's headline, so there is no registered number to check")
     out = Path(a.out).resolve() if getattr(a, "out", None) else beside_the_studies(study, "notebooks")
@@ -574,7 +574,7 @@ def cmd_notebook(study: Study, a) -> None:
     name = f"{study.d.name.lower()}-notebook.py"
     fill = {"@DEPENDENCIES@": json.dumps(notebook_dependencies(study, plan, fin)), "@ID@": plan["study"], "@NAME@": name, "@STEM@": name[:-3],
             "@STUDY_DIR@": repr(str(study.d)), "@COMMAND@": repr(argv), "@DATA@": repr(fin["data"]["data"]),
-            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@RECEIPT@": repr(fin["data"]["receipt"]),
+            "@DATA_SHA@": repr(fin["data"]["data_sha"]), "@OUTPUT-RECORD@": repr(fin["data"]["output-record"]),
             "@FIELDS@": repr({"estimate": h["estimate"], "low": h["low"], "high": h["high"]}),
             "@REGISTERED@": repr({"estimate": hv["value"], "low": hv["low"], "high": hv["high"]}),
             "@NOT_COPIED@": repr(list(NOT_INTO_A_COPY)), "@UNITS@": repr(hv["units"]), "@LEVEL@": repr(hv["level"] * 100),

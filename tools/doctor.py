@@ -10,9 +10,9 @@ the environment (GH_TOKEN, GITHUB_TOKEN or SF_PLATFORM_TOKEN, read for this run 
 about the settings a clone cannot show:
 
   the branch       the protected branch's rules, from its branch protection or its rulesets: a pull request before
-                   merging, as many approvals as the definition asks, review from code owners, stale approvals
+                   merging, as many approvals as the factory asks, review from code owners, stale approvals
                    dismissed, the required check `request-check`, no force pushes, administrators not exempt
-  merge methods    merge commits allowed; squash only where the definition lists it; rebase merging off
+  merge methods    merge commits allowed; squash only where the factory lists it; rebase merging off
   auto-merge       "Allow auto-merge" on, so that approving is the one gesture (agent-requests.workflow.yml turns it on
                    for each request it opens, and GitHub merges once the approval and the required checks are in)
   Pages            on, with the source GitHub Actions (for the report)
@@ -59,8 +59,8 @@ API = "https://api.github.com"
 TOKENS = ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 CHECK = "request-check"
 WORKFLOWS = {"acts.yml": "acts.workflow.yml", "agent-requests.yml": "agent-requests.workflow.yml", "waiting.yml": "waiting.workflow.yml"}
-REQUEST_PATHS = {"the lock": "studies/*/lock-request/", "the signature": "studies/*/signature-request/",
-                 "the void": "studies/*/void-request/"}
+REQUEST_PATHS = {"the registration": "studies/*/registration-request/", "the sign-off": "studies/*/sign-off-request/",
+                 "the retry": "studies/*/retry-request/"}
 SECRETS = ("SF_AGENT_APP_ID", "SF_AGENT_APP_KEY")
 LOGIN = re.compile(r"@([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))(?:/[A-Za-z0-9_.-]+)?")
 PLACEHOLDER_REPOSITORIES = ("example-org/example-studies",)
@@ -104,10 +104,10 @@ def covers(lines: list, path: str) -> list:
     return found
 
 
-LOOK_FENCES = {"landlock": "Landlock (Linux), which keeps them to their scratch folder and what they are given to read",
+ANALYSIS_SANDBOXES = {"landlock": "Landlock (Linux), which keeps them to their scratch folder and what they are given to read",
                "seatbelt": "Seatbelt (macOS, through sandbox-exec), which keeps them to their scratch folder and what they are given to "
                            "read, and from the network"}
-NO_LOOK_FENCE = "a look and a plan's command run `scratch-only` here: no kernel fence keeps them from what they should not open"
+NO_ANALYSIS_SANDBOX = "an analysis and a plan's command run `scratch-only` here: no kernel sandbox keeps them from what they should not open"
 
 
 def holds(have, want) -> bool:
@@ -123,7 +123,7 @@ def holds(have, want) -> bool:
 def local_mode(repo: Path, spec: dict, say, out: list) -> list:
     """Local mode (factory/harnesses/local/): no platform is asked. The ledger's folder is the person's alone, the kernel backend that
     keeps the agent's sandbox from writing it is here or not, and the Claude Code settings that deny it are rendered."""
-    fence = neighbour("fence")
+    sandbox = neighbour("sandbox")
     try:
         harness = yaml.safe_load((repo / "factory" / "harnesses" / "local" / "harness.yaml").read_text()) or {}
         rel = harness["ledger"]["path"]
@@ -131,17 +131,17 @@ def local_mode(repo: Path, spec: dict, say, out: list) -> list:
         say("missing", "factory.yaml says `harness: local`, and factory/harnesses/local/harness.yaml names no ledger", "copy the local harness from the science factory")
         return out
     say("ok", "local mode: the acts are made on this machine and kept in " + rel + "; no platform is asked")
-    guard = fence.ledger_guard()
+    guard = sandbox.ledger_guard()
     if guard["kernel"]:
         say("ok", guard["words"])
     else:
         say("missing", guard["words"], "start the agent's session on a machine with a kernel backend (Landlock on Linux, Seatbelt on macOS); "
             "until then every local standing says so")
-    chosen = fence.backend()
+    chosen = sandbox.backend()
     if chosen:
-        say("ok", f"a look and a plan's command run inside the kernel fence here: {LOOK_FENCES[chosen]}")
+        say("ok", f"an analysis and a plan's command run inside the kernel sandbox here: {ANALYSIS_SANDBOXES[chosen]}")
     else:
-        say("missing", NO_LOOK_FENCE, "run looks and studies on Linux with Landlock or on macOS; here every receipt says `scratch-only`")
+        say("missing", NO_ANALYSIS_SANDBOX, "run analyses and studies on Linux with Landlock or on macOS; here every output record says `scratch-only`")
     folder = (repo / rel).parent
     if not folder.exists():
         say("ok", f"the ledger's folder {folder.name}/ is not there yet: the first act makes it")
@@ -204,9 +204,9 @@ def doctor(repo: Path, call=None) -> list:
         app_runs = runs[0] if runs else ([] if runs == [] else None)
     app_ok = isinstance(app_runs, dict) and app_runs.get("conclusion") == "success"
     logins = set()
-    told = common.so_what_declared(spec).get("route") != "pull-request"  # a so what told to the agent has no request folder to own
+    told = common.decision_declared(spec).get("route") != "pull-request"  # a decision told to the agent has no request folder to own
     for what, path in REQUEST_PATHS.items():
-        if what == "the so what" and told:
+        if what == "the decision" and told:
             continue
         owners = covers(lines, path.replace("*", "X"))
         if co and not owners:
@@ -241,11 +241,11 @@ def doctor(repo: Path, call=None) -> list:
         if not seen["allow_merge_commit"] and "merge" in methods:
             say("missing", "merge commits are not allowed", "Settings > General > Pull Requests: tick Allow merge commits")
         if seen["allow_squash_merge"] and "squash" not in methods:
-            say("missing", "squash merging is allowed, and the definition does not list it", "Settings > General > Pull Requests: untick Allow squash merging")
+            say("missing", "squash merging is allowed, and the factory does not list it", "Settings > General > Pull Requests: untick Allow squash merging")
         if seen["allow_rebase_merge"]:
             say("missing", "rebase merging is allowed", "Settings > General > Pull Requests: untick Allow rebase merging")
         if seen["allow_merge_commit"] and not seen["allow_rebase_merge"] and (not seen["allow_squash_merge"] or "squash" in methods):
-            say("ok", "the merge methods are the ones the definition allows")
+            say("ok", "the merge methods are the ones the factory allows")
     # auto-merge: the person's approval is the one gesture only where GitHub may merge after it
     if r.get("allow_auto_merge") is None:
         say("not checked", "auto-merge: this token is not shown whether the repository allows it (that needs write access to the repository)")

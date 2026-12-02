@@ -22,7 +22,7 @@
 # uv's settings that choose a tool's packages, its index, its Python or a project (A7-08). uv reads them from the environment
 # before any line here runs, with `--no-config` too (which stops only the discovery of files), so a tool started with one of
 # them set refuses, naming it, before it imports a package; and no environment the tools hand to uv carries one
-# (tools/fence.py). Read from uv's own list of variables (uv 0.11): a name here, or a name that begins with a prefix here.
+# (tools/sandbox.py). Read from uv's own list of variables (uv 0.11): a name here, or a name that begins with a prefix here.
 _UV_CHOOSES = ("UV_CONFIG_FILE", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS", "UV_INSECURE_HOST", "UV_KEYRING_PROVIDER",
                "UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_SYSTEM_PYTHON", "UV_PYPY_INSTALL_MIRROR", "UV_OVERRIDE", "UV_CONSTRAINT",
                "UV_BUILD_CONSTRAINT", "UV_PRERELEASE", "UV_RESOLUTION", "UV_FORK_STRATEGY", "UV_TORCH_BACKEND", "UV_ENV_FILE",
@@ -43,7 +43,7 @@ _SF_OS = __import__("posix" if _SF_POSIX else "nt")  # built into the interprete
 
 def _sf_no_bytecode_paths() -> tuple:
     """The bytecode folders a clean start of this package names, none of which can exist: on POSIX one path under /dev/null;
-    elsewhere a folder named for the start in the temporary folder (the one tools/fence.py names, or one with the pid of the
+    elsewhere a folder named for the start in the temporary folder (the one tools/sandbox.py names, or one with the pid of the
     process that restarted this one), which is checked not to exist."""
     if _SF_POSIX:
         return ("/dev/null/sf-no-bytecode",)
@@ -227,11 +227,11 @@ def __getattr__(name: str):
 
 
 
-def _grouped_help(tool: str, lead: str, groups: list, said: dict) -> str:
+def _grouped_help(tool: str, intro: str, groups: list, said: dict) -> str:
     """A tool's `--help`, short: what it is, the usage, and one line for each command, grouped by who uses it (agents, people,
     workflows, maintainers). The full account of every command is the docstring at the top of the tool's file."""
     import textwrap
-    out = [lead, "", f"Usage: {tool} <command> [options]   ({tool} <command> --help gives a command's options)", ""]
+    out = [intro, "", f"Usage: {tool} <command> [options]   ({tool} <command> --help gives a command's options)", ""]
     for head, names in groups:
         out.append(head)
         for n in names:

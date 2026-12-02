@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""fence: how the tools of this package run a script they do not trust.
+"""sandbox: how the tools of this package run a script they do not trust.
 
-A look of the exploring tool, and every command of an analysis plan that the
-study tool runs (a test, a rehearsal step, a fetch, the opening's analysis),
+An analysis of the exploring tool, and every command of an analysis plan that the
+study tool runs (a test, a dry run step, a fetch, the unblinding's analysis),
 is somebody's script. This file is the one way such a script is started
 (`Prepared`, then its `run`). It uses the standard library and nothing else,
-and the study tool binds it into every lock together with itself.
+and the study tool binds it into every registration together with itself.
 
 What a script started here is given.
 
@@ -17,25 +17,25 @@ What a script started here is given.
   cache, the home folder, or anything the caller did not list.
 
   An interpreter prepared beforehand, chosen by the tool. `uv run SCRIPT` does
-  not run uv inside the fence. Before the script starts, and outside the
-  fence, uv finds the Python the definition pins (factory.yaml, `scripts`)
+  not run uv inside the sandbox. Before the script starts, and outside the
+  sandbox, uv finds the Python the factory pins (factory.yaml, `scripts`)
   among its own installs or the system's; the tool checks it by path (a
   system's folder or uv's own, never one the script's side supplies or
-  anybody may write) and by checksum, and the receipt records both. Nothing
+  anybody may write) and by checksum, and the output record records both. Nothing
   the script or its folder says chooses it: a `requires-python` that is not a
   version specifier, or that the pinned Python does not meet, `--python` for
   another version, and a `[tool.uv]` table are refused before uv runs. uv
   then makes a throwaway environment from that interpreter and installs the
   script's own dependencies (PEP 723), each a plain name with versions,
   written by the tool into a requirements file, from wheels only, so that no
-  package's build code runs, and from the definition's index only. uv runs
+  package's build code runs, and from the factory's index only. uv runs
   in an empty folder of the tool's, with its discovery of configuration off
   (`--no-config`) and a configuration file the tool writes, so no uv.toml or
-  pyproject.toml of the study, the look or any folder above them (or the
+  pyproject.toml of the study, the analysis or any folder above them (or the
   user's) is read, and a setting in the environment that would choose an
   index is refused. The script is then started with that environment's
   interpreter, which it can read and cannot write; no code of the script or
-  of its packages runs before the fence is up. `{python}` is the interpreter
+  of its packages runs before the sandbox is up. `{python}` is the interpreter
   the tool itself runs under, read-only.
 
   An environment built by the tool. A short fixed list of variables, with
@@ -45,27 +45,27 @@ What a script started here is given.
   proxy setting, no XDG folder, no PYTHON variable.
 
   A parent that outlives it. The script is the child of a small keeper
-  process (this file, started as `fence.py --inside`). On Linux the keeper
+  process (this file, started as `sandbox.py --inside`). On Linux the keeper
   adopts whatever the script leaves behind and ends it before it reports;
   the calling tool then looks again, and a run that still has a living
   descendant is a failed run. Every tool of this package refuses to run
-  when a keeper, a look or a plan's step is anywhere above it.
+  when a keeper, an analysis or a plan's step is anywhere above it.
 
-The kernel fence, chosen in one place (`backend`): Landlock on Linux 5.13 or
+The kernel sandbox, chosen in one place (`backend`): Landlock on Linux 5.13 or
 later, Seatbelt on macOS, none elsewhere. With Landlock the process the
 keeper makes for the script confines itself, before any of the script runs,
 to exactly the lists above and its own entry in /proc. With Seatbelt that
 process starts, through /usr/bin/sandbox-exec, a second stage of this file
 under a profile the tool wrote from the same lists (`seatbelt_profile`),
 which denies everything it does not allow, the network included. Either way
-nothing the script does afterwards can widen the fence, and the processes it
+nothing the script does afterwards can widen the sandbox, and the processes it
 starts inherit it. Then it tries: it must fail to read a file the tool put
 outside for the purpose and every path the caller names as never to be
 read, and must fail to write beside the scratch folder, into the tool's own
 environment and into the tools' folder (with Seatbelt, also to reach the
 network, unless the caller allowed it). Only then is the script started, and
-the report of that trial is what the receipt records: `kernel` (landlock or
-seatbelt), with what was tried. On a machine that has a kernel fence, one that
+the report of that trial is what the output record records: `kernel` (landlock or
+seatbelt), with what was tried. On a machine that has a kernel sandbox, one that
 cannot be applied or does not hold is a refusal, never a quiet fall-back.
 
 Where there is none (`scratch-only`: Windows, an old Linux kernel) nothing
@@ -76,12 +76,12 @@ environment and the tools' folder before and after such a run and says so
 when they changed; that is a tripwire a script can step over, not a wall.
 docs/WHAT-IS-ENFORCED.md lists which is which.
 
-What the kernel fence does not do, anywhere: stop a script reading what is
+What the kernel sandbox does not do, anywhere: stop a script reading what is
 kept in the system's folders (/etc, /usr, /System); stop it learning whether
 a path exists and its size and times. Landlock does not stop the network, nor
 a script asking a service that listens on a socket file to act for it; where
 the kernel offers it (Landlock 6), abstract sockets and signals to processes
-outside the fence are closed. Seatbelt denies the network and every socket
+outside the sandbox are closed. Seatbelt denies the network and every socket
 file, and every system service but one (the directory service that names
 users and groups); `seatbelt_profile` says what it allows and why.
 """
@@ -105,48 +105,48 @@ THIS = Path(__file__).resolve()
 NO_BYTECODE = "/dev/null/sf-no-bytecode" if os.name == "posix" else os.path.join(tempfile.gettempdir(), "sf-no-bytecode")  # a cache prefix that cannot exist: no bytecode is read
 TOOLS = THIS.parent
 
-KERNEL = "kernel"             # a kernel fence was applied and tried: the script could open what the receipt lists, nothing else
-SCRATCH_ONLY = "scratch-only"  # no kernel fence on this machine: a scratch folder and a built environment, and no more
-LANDLOCK, SEATBELT = "landlock", "seatbelt"  # the kernel fences this file can put up; `backend()` chooses
+KERNEL = "kernel"             # a kernel sandbox was applied and tried: the script could open what the output record lists, nothing else
+SCRATCH_ONLY = "scratch-only"  # no kernel sandbox on this machine: a scratch folder and a built environment, and no more
+LANDLOCK, SEATBELT = "landlock", "seatbelt"  # the kernel sandboxes this file can put up; `backend()` chooses
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"       # macOS's own launcher of a Seatbelt profile
-MARKS = ("SF_INSIDE_A_LOOK", "SF_INSIDE_A_STEP")  # what the tools put in the environment of a script they run
+MARKS = ("SF_INSIDE_AN_ANALYSIS", "SF_INSIDE_A_STEP")  # what the tools put in the environment of a script they run
 # a process above this one that is one of these is a script's keeper or the tool that runs one
-STARTERS = {"explore.py": ("look", "recheck"), "sf.py": ("test", "rehearse", "open-held-out"), "fence.py": ("--inside",)}
+STARTERS = {"explore.py": ("run", "recheck"), "sf.py": ("test", "dry-run", "unblind"), "sandbox.py": ("--inside",)}
 SYSTEM_FOLDERS = ("/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc", "/nix", "/sys/devices/system/cpu", "/sys/fs/cgroup",
                   "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/filesystems", "/proc/sys/kernel", "/proc/sys/vm",
                   "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/run/systemd/resolve")
 WRITABLE_DEVICES = ("/dev/null", "/dev/zero", "/dev/tty")
 # Shared memory. Python's multiprocessing makes its locks there, so a script that uses several processes needs it.
-# It is the one place a fenced script can write that outlives it and that another script can read: the receipt
+# It is the one place a sandboxed script can write that outlives it and that another script can read: the output record
 # lists whatever the user's own processes left there while the script ran. Nothing the tools run or import is there.
 SHARED_MEMORY = "/dev/shm"
-# What the kernel fence does not keep from a script, said in every receipt (A5-06). Landlock decides who may open a file, list a
+# What the kernel sandbox does not keep from a script, said in every output record (A5-06). Landlock decides who may open a file, list a
 # folder or write; it does not decide who may ask whether a path exists, what size it has, when it changed, or where a link
 # points (stat, access, readlink), and an unprivileged process cannot hide a path from itself without a mount namespace, which
-# this fence does not make. So a script can learn the size and times of a file it knows the path of, a set-aside file included.
-# DuckDB's lock (A6-07). The settings a start-up hook puts on DuckDB in the script's own process (no extension, no file outside the
-# scratch folder, the configuration locked) are a guard against a careless script only: a script can take the hook off before it
-# imports DuckDB (by removing it from sys.meta_path, or by importing the compiled module afresh), and no lock put on from inside
+# this sandbox does not make. So a script can learn the size and times of a file it knows the path of, a held-out file included.
+# DuckDB's registration (A6-07). The settings a start-up hook puts on DuckDB in the script's own process (no extension, no file outside the
+# scratch folder, the configuration registered) are a guard against a careless script only: a script can take the hook off before it
+# imports DuckDB (by removing it from sys.meta_path, or by importing the compiled module afresh), and no registration put on from inside
 # the same process can be one the script cannot take off. What confines DuckDB whatever its settings is what confines the
-# script: the kernel fence, which no code in the process can widen, keeps every file outside the lists from it; nothing keeps the
-# network from it, as nothing keeps the network from Python itself. Said in every receipt.
-DUCKDB_LOCK = ("DuckDB's settings are locked by a start-up hook in the script's own process, which the script can take off (from "
-               "sys.meta_path, or by importing the compiled module afresh); what keeps files from DuckDB is the kernel fence, as for any "
+# script: the kernel sandbox, which no code in the process can widen, keeps every file outside the lists from it; nothing keeps the
+# network from it, as nothing keeps the network from Python itself. Said in every output record.
+DUCKDB_LOCK = ("DuckDB's settings are registered by a start-up hook in the script's own process, which the script can take off (from "
+               "sys.meta_path, or by importing the compiled module afresh); what keeps files from DuckDB is the kernel sandbox, as for any "
                "code in the script, and nothing keeps the network from it")
-NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
+NOT_KEPT_FROM = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a held-out "
                  "file included (Landlock does not mediate stat, access or readlink); the network; the system's folders; shared memory")
-NOT_KEPT_FROM_SEATBELT = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a set-aside "
+NOT_KEPT_FROM_SEATBELT = ("whether a path exists, its size, its times and where a link points, for any path the script can name, a held-out "
                           "file included (the profile allows file-read-metadata everywhere, as Python needs to start); the system's folders "
                           "(/System, /usr, /private/etc and the time zones); the values of sysctl; the names of users and groups (the one "
                           "system service the profile lets it ask); POSIX semaphores")
 LOCALE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
 ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,3}$")
 BLOCK = re.compile(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$")  # PEP 723, as the PEP gives it
-# what uv is given when it prepares an interpreter, outside the fence: where its cache and its Pythons are, how it
+# what uv is given when it prepares an interpreter, outside the sandbox: where its cache and its Pythons are, how it
 # reaches an index, and nothing that names a file of settings or code to load (UV_ENV_FILE, UV_PYTHON, a project).
 # UV_NO_CONFIG and UV_PYTHON_DOWNLOADS are set by the tool itself, whatever the caller's are.
 # UV_PYTHON_INSTALL_DIR is not passed (A6-15): it would make any folder uv's "own" folder of Pythons, which the path check trusts,
-# and the checksum the receipt records is the executable's alone, not its standard library's. uv's own folder is its default.
+# and the checksum the output record records is the executable's alone, not its standard library's. uv's own folder is its default.
 # A7-08: no setting that chooses the Python (UV_PYTHON_PREFERENCE, UV_MANAGED_PYTHON, UV_NO_MANAGED_PYTHON) is passed either: no
 # name here is one tools/_start.py counts as choosing packages, an index, the Python or a project (the study tool's self-test
 # holds the two lists to each other), and uv is given nothing of the caller's but these names and FOR_UV.
@@ -192,7 +192,7 @@ def snapshot() -> dict:
     """What the tools run from, as it stands: every file of this tool's own environment and of the tools' folder by
     size and time, and, when that environment sits among others in a launcher's cache, the start-up files of each of
     its neighbours (the other tools' environments are there). Compared before and after a script that ran without
-    the kernel fence."""
+    the kernel sandbox."""
     out = {}
 
     def walk(root: Path, label: str, only=None):
@@ -238,10 +238,10 @@ def _process(pid: int) -> tuple:
 
 
 def started_under(environ=None) -> str | None:
-    """What says this process was started by a script the tools ran (a look, or a command of a plan), or None.
+    """What says this process was started by a script the tools ran (an analysis, or a command of a plan), or None.
     Two signs are read. The tools mark the environment of every script they run, which a script can take off. It
     cannot take off its ancestry: every process above this one is read, and one that is a script's keeper
-    (`fence.py --inside`), `explore.py look` or `recheck`, or `sf.py test`, `rehearse` or `open-held-out`, says so.
+    (`sandbox.py --inside`), `explore.py run` or `recheck`, or `sf.py test`, `dry-run` or `unblind`, says so.
     The interpreter's own options may stand anywhere before the tool's name, with or without a value."""
     environ = os.environ if environ is None else environ
     for mark in MARKS:
@@ -270,15 +270,15 @@ def started_under(environ=None) -> str | None:
     return None
 
 
-# ---- DuckDB inside a look or a plan's step ----------------------------------------------
+# ---- DuckDB inside an analysis or a plan's step ----------------------------------------------
 # A script the tools run may use DuckDB. Started by the interpreter the tools prepare (or `{python}`), it finds this file
 # first on its path, as `sitecustomize`, before any of its own code runs: every DuckDB connection it makes, and the
 # default one, gets extension autoloading and autoinstalling off, community and unsigned extensions off, no file outside
-# its scratch folder (so no remote file: `enable_external_access` off, the scratch folder allowed by name), and a locked
+# its scratch folder (so no remote file: `enable_external_access` off, the scratch folder allowed by name), and a registered
 # configuration that nothing it runs afterwards can change. What this cannot stop: a script that starts another Python with
 # `-I` or `-S`, or brings its own build of DuckDB, or reaches the network some other way (docs/WHAT-IS-ENFORCED.md).
 GUARD_FOLDER = "sf-guard"
-DUCKDB_GUARD = '''"""Put here by the science factory's fence (tools/fence.py): DuckDB in a look or a plan's step runs locked down."""
+DUCKDB_GUARD = '''"""Put here by the science factory's sandbox (tools/sandbox.py): DuckDB in an analysis or a plan's step runs locked down."""
 import importlib.abc
 import importlib.machinery
 import os
@@ -292,7 +292,7 @@ def _text(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-def _lock(con):
+def _registration(con):
     for k in _OFF:
         con.execute(f"SET {k} = false")
     if _ALLOWED:
@@ -302,7 +302,7 @@ def _lock(con):
     return con
 
 
-def _locked(con):
+def _registered(con):
     try:
         return bool(con.execute("SELECT current_setting('lock_configuration')").fetchall()[0][0])
     except Exception:  # noqa: BLE001
@@ -320,13 +320,13 @@ def _guard(*mods):
                 config.pop(k, None)
             config.update({k: False for k in _OFF})
             con = real(*args, config=config, **kwargs)
-            return con if _locked(con) else _lock(con)
+            return con if _registered(con) else _registration(con)
         connect._sf_guarded = True
     for m in mods:
         m.connect = connect
     default = mods[0].default_connection()
-    if not _locked(default):
-        _lock(default)
+    if not _registered(default):
+        _registration(default)
 
 
 _NAMES = ("duckdb", "_duckdb")  # the package and its compiled module: either may be imported first (A5-03)
@@ -389,13 +389,13 @@ def minimal_environment(scratch: Path, python: str, passes: dict | None = None, 
 
 
 # ---- an interpreter prepared before the script starts ----------------------------------
-# Everything that runs before the fence is chosen here, never by the script or the folder it sits in: which interpreter
-# (the version the definition pins, found by uv among its own installs or the system's, and checked by path and checksum),
-# where packages come from (the definition's index, named in a configuration file this tool writes; uv reads no other),
+# Everything that runs before the sandbox is chosen here, never by the script or the folder it sits in: which interpreter
+# (the version the factory pins, found by uv among its own installs or the system's, and checked by path and checksum),
+# where packages come from (the factory's index, named in a configuration file this tool writes; uv reads no other),
 # and which packages (the script's own `dependencies`, each a plain name with versions, written into a requirements file
 # this tool writes). A header field that would choose an executable, an index or a source is refused (A5-01, A5-05).
 PIN = {"python": "3.13", "package_index": "https://pypi.org/simple",
-       "from": "the tool's own default: the definition pins none (factory.yaml, `scripts`)"}
+       "from": "the tool's own default: the factory pins none (factory.yaml, `scripts`)"}
 HEADER_KEYS = ("requires-python", "dependencies", "tool")
 SPECIFIER = re.compile(r"^\s*(~=|===|==|!=|<=|>=|<|>)\s*(\d+(?:\.\d+)*)(\.\*)?\s*$")
 REQUIREMENT = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,\s-]*\])?"
@@ -477,7 +477,7 @@ def header_problems(meta: dict | None, text: str) -> list:
     tool = meta.get("tool")
     if tool is not None and (not isinstance(tool, dict) or "uv" in tool):
         p.append("the script's header has a `[tool.uv]` table: what uv does before a script starts (its interpreter, its index, where "
-                 "packages come from, its settings) is the tool's to choose, from the definition, never the script's")
+                 "packages come from, its settings) is the tool's to choose, from the factory, never the script's")
     rp = meta.get("requires-python")
     if rp is not None and (not isinstance(rp, str) or specifier_allows(rp, "3.13.0") is None):
         p.append(f"the script's `requires-python = {rp!r}` is not a list of version specifiers (such as \">=3.11\"): a path or the name "
@@ -488,7 +488,7 @@ def header_problems(meta: dict | None, text: str) -> list:
     for d in deps if isinstance(deps, list) else []:
         if isinstance(d, str) and (not REQUIREMENT.match(d.strip()) or "\n" in d or "@" in d or "://" in d):
             p.append(f"the dependency `{d[:120]}` is not a package name with versions (a direct address, a path, a file, an option "
-                     "or a source of its own is refused: packages come from the definition's index only)")
+                     "or a source of its own is refused: packages come from the factory's index only)")
     return p
 
 
@@ -501,7 +501,7 @@ def _uv_env(base: dict, config: Path | None) -> dict:
 
 def uv_environment() -> tuple:
     """(the environment uv is run under when it prepares an interpreter, the settings of the caller's that would decide
-    what gets installed). uv runs outside the fence and runs none of the script; it is given a short list, never a
+    what gets installed). uv runs outside the sandbox and runs none of the script; it is given a short list, never a
     setting that chooses an index, a configuration file, a mirror of Pythons or an interpreter."""
     names = [n for n in (*FOR_UV, *UV_PASSED) if os.environ.get(n) and n not in ("UV_PYTHON_DOWNLOADS", "UV_NO_CONFIG")]
     env = {n: os.environ[n] for n in names}
@@ -516,7 +516,7 @@ def interpreter_record(path: str) -> dict:
 
 
 def interpreter_place_problem(real: str, untrusted: list, uv_pythons: str | None) -> str | None:
-    """Why an interpreter found for a script is not one the tool takes: it lies where the look, the study or their
+    """Why an interpreter found for a script is not one the tool takes: it lies where the analysis, the study or their
     scratch folder can write, where anybody may write, or outside the system's folders and uv's own folder of Pythons."""
     rp = Path(real)
     if not rp.is_file() or not os.access(real, os.X_OK):
@@ -537,13 +537,13 @@ def interpreter_place_problem(real: str, untrusted: list, uv_pythons: str | None
 
 def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: Path | None = None, pin: dict | None = None,
                         untrusted: list = ()) -> dict:
-    """The interpreter a script will be started with, made ready outside the fence: {python, read, how, settings, interpreter}.
+    """The interpreter a script will be started with, made ready outside the sandbox: {python, read, how, settings, interpreter}.
     `{python}` (or the tool's own interpreter by its path) is the interpreter this tool runs under. `uv run` gets a new
-    environment in `private` (a folder the script cannot write), made from the interpreter the definition pins (`pin`:
+    environment in `private` (a folder the script cannot write), made from the interpreter the factory pins (`pin`:
     {python, package_index}), which uv finds among its own installs or the system's, never one the script, its header or its
     folder names; then the script's own dependencies, as a requirements file this tool writes, from wheels only and from
-    the definition's index only. uv is run in an empty folder of its own with its discovery of configuration off
-    (`--no-config`) and a configuration this tool writes, so no uv.toml or pyproject.toml of the study, the look or any
+    the factory's index only. uv is run in an empty folder of its own with its discovery of configuration off
+    (`--no-config`) and a configuration this tool writes, so no uv.toml or pyproject.toml of the study, the analysis or any
     folder above them is read. Nothing of the script and no package code runs here. `cwd` is not used (it was uv's
     working folder; now uv never runs in the study). `untrusted`: folders the script's side supplies, where an
     interpreter is never taken from."""
@@ -575,14 +575,14 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
     env, decides = uv_environment()
     if decides:
         raise Cannot("this machine's environment sets " + ", ".join(sorted(decides)) + ", which would decide where a script's packages "
-                     f"come from; they come from the definition's index ({pin['package_index']}) and from nowhere else, so nothing was "
-                     "prepared. Unset it, or change the definition's `scripts.package_index`, which a lock then binds")
+                     f"come from; they come from the factory's index ({pin['package_index']}) and from nowhere else, so nothing was "
+                     "prepared. Unset it, or change the factory's `scripts.package_index`, which a registration then binds")
     untrusted = [str(q) for q in (*untrusted, script.parent, private.parent) if q]
     if cwd is not None:
         untrusted.append(str(cwd))
     home = private / "uv"
     home.mkdir(parents=True, exist_ok=True)
-    config = home / "uv.toml"  # the only configuration uv reads here: written by this tool from the definition
+    config = home / "uv.toml"  # the only configuration uv reads here: written by this tool from the factory
     index = str(pin["package_index"])
     config.write_text(f'index-url = "{index}"\nno-build = true\npython-downloads = "never"\n')
     venv = private / "env"
@@ -637,11 +637,11 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
         raise Cannot(f"uv found Python {have} for the pinned {pin['python']}; nothing was run")
     rp = meta.get("requires-python")
     if rp and not specifier_allows(rp, have):
-        raise Cannot(f"the script asks for Python {rp}, and the definition pins Python {pin['python']} (here {have}): the interpreter "
-                     "is the definition's, so the script is not run")
+        raise Cannot(f"the script asks for Python {rp}, and the factory pins Python {pin['python']} (here {have}): the interpreter "
+                     "is the factory's, so the script is not run")
     if version is not None and not (re.fullmatch(r"\d+(\.\d+){0,2}", version) and have.split(".")[:len(version.split("."))] == version.split(".")):
-        raise Cannot(f"`--python {version}` asks for another interpreter than the one the definition pins (Python {pin['python']}, here "
-                     f"{have}): the interpreter is the definition's to choose, so nothing was run")
+        raise Cannot(f"`--python {version}` asks for another interpreter than the one the factory pins (Python {pin['python']}, here "
+                     f"{have}): the interpreter is the factory's to choose, so nothing was run")
     wants = [d.strip() for d in meta.get("dependencies") or []]
     installed = []
     if wants:
@@ -656,13 +656,13 @@ def prepare_interpreter(launcher_words: list, script: Path, private: Path, cwd: 
             "settings": {"package_index": index, "pin_from": pin.get("from"), "uv_configuration": "only the file the tool wrote (--no-config)",
                          "installed": installed, "only_wheels": True},
             "interpreter": {**rec, "version": have, "pinned": str(pin["python"]), "found_by": "uv python find, among uv's own installs and the system's",
-                            "chosen_by": "the tool, from the definition's pin; never the script's header or its folder"},
-            "how": f"a throwaway environment made before the script started from Python {have} as the definition pins it ({rec['real']}, "
+                            "chosen_by": "the tool, from the factory's pin; never the script's header or its folder"},
+            "how": f"a throwaway environment made before the script started from Python {have} as the factory pins it ({rec['real']}, "
                    f"sha256 {rec['sha256'][:16]}), then its inline dependencies from wheels only, from {index}; the script can read it and "
                    "cannot write it"}
 
 
-# ---- the kernel fence -----------------------------------------------------------------
+# ---- the kernel sandbox -----------------------------------------------------------------
 def landlock() -> int:
     """The version of the kernel's Landlock this machine has, or 0: Linux 5.13 and later, where it is switched on."""
     if not sys.platform.startswith("linux"):
@@ -681,7 +681,7 @@ def seatbelt() -> bool:
 
 
 def backend() -> str | None:
-    """The kernel fence of this machine, chosen here and nowhere else: `landlock` on Linux with Landlock, `seatbelt` on
+    """The kernel sandbox of this machine, chosen here and nowhere else: `landlock` on Linux with Landlock, `seatbelt` on
     macOS, None elsewhere (then a script runs `scratch-only`, and every tool says so)."""
     if landlock():
         return LANDLOCK
@@ -715,9 +715,9 @@ def _sbpl(path: str) -> str:
 
 
 def seatbelt_profile(read: list, write: list, listed: list = (), network: bool = False) -> str:
-    """The Seatbelt profile of a fenced script: everything denied but what is listed here. `read`: read, run and map as code (a
+    """The Seatbelt profile of a sandboxed script: everything denied but what is listed here. `read`: read, run and map as code (a
     folder with all below it); `write`: that and write; `listed`: folders it may list and not read a file of; `network`: whether
-    it may reach the network (the opening's fetch only). The paths are taken as given (the caller gives real paths)."""
+    it may reach the network (the unblinding's fetch only). The paths are taken as given (the caller gives real paths)."""
     def block(ops: str, filt: str, paths) -> list:
         paths = list(dict.fromkeys(str(q) for q in paths))
         return [f"(allow {ops}", *[f"  ({filt} {_sbpl(q)})" for q in paths], ")"] if paths else []
@@ -726,7 +726,7 @@ def seatbelt_profile(read: list, write: list, listed: list = (), network: bool =
              "; Apple's base profile for a process to start at all (dyld, the system libraries, a few system services);",
              "; without it the interpreter is killed before its first line (seen on macOS 26, 2026-11-30). It opens no user file.",
              '(import "system.sb")',
-             "; the science factory's fence around one script (tools/fence.py): what is not allowed here is denied",
+             "; the science factory's sandbox around one script (tools/sandbox.py): what is not allowed here is denied",
              "(allow process-fork)",
              "(allow signal (target same-sandbox))",
              "(allow process-info* (target same-sandbox))",
@@ -756,7 +756,7 @@ def ledger_profile(ledger_dir: Path) -> str:
     ancestors = [q for q in real.parents if str(q) != q.anchor]
     return "\n".join(["(version 1)",
                       "(allow default)",
-                      "; the science factory's local harness (tools/fence.py): the acts ledger is read, never written",
+                      "; the science factory's local harness (tools/sandbox.py): the acts ledger is read, never written",
                       "(deny file-write* file-link",
                       f"  (subpath {_sbpl(real)})",
                       *[f"  (literal {_sbpl(q)})" for q in ancestors],
@@ -774,7 +774,7 @@ def _confine(read: list, write: list, listed: list = ()) -> str | None:
     if v <= 0:
         return "the kernel has no Landlock"
     handled = (1 << (13 if v == 1 else 14 if v == 2 else 15 if v in (3, 4) else 16)) - 1  # every kind of file access this kernel knows
-    if v >= 6:  # also: no abstract socket and no signal to anything outside the fence
+    if v >= 6:  # also: no abstract socket and no signal to anything outside the sandbox
         class Attr(ctypes.Structure):
             _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64), ("scoped", ctypes.c_uint64)]
         attr = Attr(handled, 0, 1 | 2)
@@ -868,14 +868,14 @@ def deny_ledger(ledger_dir: Path) -> str | None:
     under it (`ledger_command`)."""
     guard = ledger_guard()
     if guard["backend"] == SEATBELT:
-        return "Seatbelt is put on by starting a command under sandbox-exec (fence.ledger_command), not in a running process"
+        return "Seatbelt is put on by starting a command under sandbox-exec (sandbox.ledger_command), not in a running process"
     if guard["backend"] != LANDLOCK:
         return guard["words"]
     return _confine(read=["/"], write=writable_all_but(Path(ledger_dir)))
 
 
 def _try(must_not_read: list, must_not_write: list, no_network: bool = False) -> tuple:
-    """After the fence is on: try each thing that must fail (with `no_network`, reaching the network too). (what was tried and
+    """After the sandbox is on: try each thing that must fail (with `no_network`, reaching the network too). (what was tried and
     kept out, what was NOT kept out)."""
     kept_out, leaks = [], []
     for q in must_not_read:
@@ -892,7 +892,7 @@ def _try(must_not_read: list, must_not_write: list, no_network: bool = False) ->
         except OSError:
             continue
     for q in must_not_write:
-        probe = os.path.join(q, f".sf-fence-probe-{os.getpid()}") if os.path.isdir(q) else q
+        probe = os.path.join(q, f".sf-sandbox-probe-{os.getpid()}") if os.path.isdir(q) else q
         try:
             if os.path.isdir(q):
                 os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
@@ -944,15 +944,15 @@ def _own_children() -> list:
 
 
 def inside(spec_path: str, fd: int) -> int:
-    """The keeper: run as `fence.py --inside SPEC FD` by `run_fenced`, and by nothing else. Makes the script's process,
-    which confines itself, tries the fence, reports on FD and becomes the script; then adopts and ends what the script
+    """The keeper: run as `sandbox.py --inside SPEC FD` by `run_sandboxed`, and by nothing else. Makes the script's process,
+    which confines itself, tries the sandbox, reports on FD and becomes the script; then adopts and ends what the script
     leaves, and exits with the script's exit code."""
     spec = json.loads(Path(spec_path).read_text())
     report = {"applied": False, "tried": [], "why_not": None}
 
     fd_again = os.dup(fd)  # the keeper's own, for what it says after the script has ended
     os.set_inheritable(fd_again, False)
-    pipe = os.fdopen(fd, "w")  # the report of the fence, written by the process that becomes the script and closed before it does
+    pipe = os.fdopen(fd, "w")  # the report of the sandbox, written by the process that becomes the script and closed before it does
 
     def say(last: bool = True) -> None:
         pipe.write(json.dumps(report) + "\n")
@@ -963,8 +963,8 @@ def inside(spec_path: str, fd: int) -> int:
         with contextlib.suppress(OSError, AttributeError):
             ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: the script's orphans come here
     # The process that becomes the script confines itself, after it is forked and before it runs anything of the script's: so
-    # the kernel fence can give it its own entry in /proc (DuckDB, among others, reads /proc/self/cgroup to start), and no
-    # other process's. It tries the fence, writes the report, closes the report, and only then becomes the script.
+    # the kernel sandbox can give it its own entry in /proc (DuckDB, among others, reads /proc/self/cgroup to start), and no
+    # other process's. It tries the sandbox, writes the report, closes the report, and only then becomes the script.
     try:
         pid = os.fork()
     except OSError as e:
@@ -974,7 +974,7 @@ def inside(spec_path: str, fd: int) -> int:
     if pid == 0:  # the process that will be the script
         try:
             os.setsid()
-            if spec["kernel"] == SEATBELT:  # the second stage, under the profile, tries the fence, reports, and becomes the script
+            if spec["kernel"] == SEATBELT:  # the second stage, under the profile, tries the sandbox, reports, and becomes the script
                 second = {"must_not_read": spec["must_not_read"], "must_not_write": spec["must_not_write"],
                           "no_network": not spec.get("network"), "argv": spec["argv"], "cwd": spec["cwd"]}
                 os.set_inheritable(fd, True)
@@ -994,11 +994,11 @@ def inside(spec_path: str, fd: int) -> int:
                 report["applied"] = True
                 report["tried"], leaks = _try(spec["must_not_read"], spec["must_not_write"])
                 if leaks or not report["tried"]:
-                    report["why_not"] = "the fence was applied and did not hold: " + ("; ".join(leaks) or "nothing could be tried")
+                    report["why_not"] = "the sandbox was applied and did not hold: " + ("; ".join(leaks) or "nothing could be tried")
                     say()
                     os._exit(123)
             else:
-                report["why_not"] = spec.get("why_no_kernel") or "this machine has no kernel fence"
+                report["why_not"] = spec.get("why_no_kernel") or "this machine has no kernel sandbox"
             say()
             null = os.open(os.devnull, os.O_RDONLY)
             os.dup2(null, 0)
@@ -1040,15 +1040,15 @@ def inside(spec_path: str, fd: int) -> int:
 
 
 def confined(fd: int, second: str) -> int:
-    """The second stage with Seatbelt: run as `fence.py --confined FD SPEC` by the keeper, through sandbox-exec, so under the
-    profile already. Tries the fence, reports on FD, and becomes the script (its environment is this process's own)."""
+    """The second stage with Seatbelt: run as `sandbox.py --confined FD SPEC` by the keeper, through sandbox-exec, so under the
+    profile already. Tries the sandbox, reports on FD, and becomes the script (its environment is this process's own)."""
     spec = json.loads(second)
     report = {"applied": True, "tried": [], "why_not": None}
     pipe = os.fdopen(fd, "w")
     try:
         report["tried"], leaks = _try(spec["must_not_read"], spec["must_not_write"], no_network=spec["no_network"])
         if leaks or not report["tried"]:
-            report["why_not"] = "the fence was applied and did not hold: " + ("; ".join(leaks) or "nothing could be tried")
+            report["why_not"] = "the sandbox was applied and did not hold: " + ("; ".join(leaks) or "nothing could be tried")
         pipe.write(json.dumps(report) + "\n")
         pipe.close()
         if report["why_not"]:
@@ -1080,18 +1080,18 @@ def children() -> list:
     return out
 
 
-def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, write: list, never_read: list = (),
+def run_sandboxed(argv: list, cwd: Path, env: dict, scratch: Path, read: list, write: list, never_read: list = (),
                never_write: list = (), kernel: bool | None = None, merged: bool = False, inherit: bool = False,
                on_start=None, listed: list = (), network: bool = False) -> dict:
     """Run one command and wait until nothing it started is left. `argv[0]` is an interpreter by its path.
-    Returns {code, out, err, ended, left_alive, confined, fence, not_run}: `confined` is `kernel` only when the
-    keeper reported that the fence was applied and that every trial against it failed; `fence` is that report, with
-    what the script could read and write. `kernel=None` uses the kernel fence when the machine has one; then a fence
+    Returns {code, out, err, ended, left_alive, confined, sandbox, not_run}: `confined` is `kernel` only when the
+    keeper reported that the sandbox was applied and that every trial against it failed; `sandbox` is that report, with
+    what the script could read and write. `kernel=None` uses the kernel sandbox when the machine has one; then a sandbox
     that cannot be applied or does not hold is an exit code of 120 to 123, `not_run` is true and the script did not
     run. With `inherit` the script prints straight to the caller's own output and nothing is captured. `on_start`, when
     given, is called with the keeper's process id as soon as it is started. `network`: whether the script may reach the
-    network where the kernel fence can deny it (Seatbelt; Landlock does not mediate it); the opening's fetch alone asks for it.
-    The kernel fence is the machine's own (`backend`); `kernel=False` runs without one, `kernel=True` insists on one."""
+    network where the kernel sandbox can deny it (Seatbelt; Landlock does not mediate it); the unblinding's fetch alone asks for it.
+    The kernel sandbox is the machine's own (`backend`); `kernel=False` runs without one, `kernel=True` insists on one."""
     chosen = backend() if kernel is None else ((backend() or LANDLOCK) if kernel else None)
     use_kernel = bool(chosen)
     for q in write:  # a script never gets to write where the tools run from
@@ -1101,7 +1101,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     if sys.platform.startswith("linux"):
         with contextlib.suppress(OSError, AttributeError):
             ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # orphans the keeper could not end come to us
-    (scratch / "kept-out.txt").write_text("a script inside the fence cannot read this\n")
+    (scratch / "kept-out.txt").write_text("a script inside the sandbox cannot read this\n")
     real = os.path.realpath if chosen == SEATBELT else str  # Seatbelt matches a path as the kernel resolves it
     system = MAC_SYSTEM_FOLDERS if chosen == SEATBELT else SYSTEM_FOLDERS
     readable = [q for q in dict.fromkeys(real(q) for q in [*system, *map(str, read), str(THIS)]) if os.path.exists(q)]
@@ -1117,10 +1117,10 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
     spec = {"kernel": chosen or False, "argv": [str(w) for w in argv], "cwd": str(cwd), "env": env, "read": readable,
             "write": writable, "list": listable, "must_not_read": must_not_read, "must_not_write": must_not_write,
             "profile": profile, "network": bool(network),
-            "why_no_kernel": None if use_kernel else ("this machine has no kernel fence (neither Landlock, on Linux 5.13 or later with "
+            "why_no_kernel": None if use_kernel else ("this machine has no kernel sandbox (neither Landlock, on Linux 5.13 or later with "
                                                       "Landlock switched on, nor Seatbelt, on macOS)"
-                                                      if not backend() else "the caller asked for no kernel fence")}
-    spec_file = scratch / "fence-spec.json"
+                                                      if not backend() else "the caller asked for no kernel sandbox")}
+    spec_file = scratch / "sandbox-spec.json"
     spec_file.write_text(json.dumps(spec))
     out_file, err_file = scratch / "stdout.txt", scratch / "stderr.txt"
     before = None if use_kernel else snapshot()
@@ -1147,7 +1147,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
                 with contextlib.suppress(OSError):
                     os.close(fd)
         return {"code": 127, "out": "", "err": f"could not run: {failure}", "ended": 0, "left_alive": 0, "confined": SCRATCH_ONLY,
-                "not_run": True, "fence": {"applied": False, "why_not": f"the keeper could not be started: {failure}"}}
+                "not_run": True, "sandbox": {"applied": False, "why_not": f"the keeper could not be started: {failure}"}}
     lines = [ln for ln in said.splitlines() if ln.strip()]
     try:
         report = json.loads(lines[0])
@@ -1172,7 +1172,7 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
                 os.waitpid(pid, 0)
     left_alive = len([1 for _pid, running in children() if running])
     held = bool(use_kernel and report.get("applied") and report.get("tried") and not report.get("why_not"))
-    fence = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
+    sandbox = {"applied": held, "tried_and_kept_out": report.get("tried") or [], "why_not": report.get("why_not"),
              "could_read": readable if held else "anything its user can", "could_write": writable if held else "anything its user can",
              **({"could_list_only": listable} if listable and held else {}),
              "kernel": chosen, "landlock": landlock(),
@@ -1187,25 +1187,25 @@ def run_fenced(argv: list, cwd: Path, env: dict, scratch: Path, read: list, writ
                 with contextlib.suppress(OSError):
                     if os.lstat(os.path.join(SHARED_MEMORY, name)).st_uid == os.getuid():
                         left.append(name)
-        fence["left_in_shared_memory"] = left
+        sandbox["left_in_shared_memory"] = left
     if before is not None:
         moved = changed_since(before)
-        fence["what_the_tools_run_from"] = ("changed while the script ran: " + ", ".join(moved[:6])) if moved else "unchanged, by size and time"
-        fence["tools_changed"] = moved
+        sandbox["what_the_tools_run_from"] = ("changed while the script ran: " + ", ".join(moved[:6])) if moved else "unchanged, by size and time"
+        sandbox["tools_changed"] = moved
     return {"code": code, "out": out_file.read_text(errors="replace"), "err": "" if merged else err_file.read_text(errors="replace"),
-            "ended": ended, "left_alive": left_alive, "confined": KERNEL if held else SCRATCH_ONLY, "fence": fence,
+            "ended": ended, "left_alive": left_alive, "confined": KERNEL if held else SCRATCH_ONLY, "sandbox": sandbox,
             "not_run": bool(use_kernel and not held)}
 
 
-# ---- the one fenced run -------------------------------------------------------------------
+# ---- the one sandboxed run -------------------------------------------------------------------
 SCRATCH_WRITES = ("work", "tmp", "cache", "home")  # what a script may write: these folders of its scratch folder, and nothing else
 
 
 class Prepared:
-    """A script made ready to run in the fence, the one way the tools run one (a look and its recheck, a notebook's
+    """A script made ready to run in the sandbox, the one way the tools run one (an analysis and its recheck, a notebook's
     export, a plan's step): its interpreter prepared (`prepare_interpreter`, which raises Cannot),
     its environment built (`minimal_environment`), what it may read and write listed; `run` starts it, as often as asked, in
-    the same folder, fence and interpreter. Each place keeps its own checks before, its own inputs, and its own words after."""
+    the same folder, sandbox and interpreter. Each place keeps its own checks before, its own inputs, and its own words after."""
 
     def __init__(self, launcher_words: list, script: Path, scratch: Path, *, pin: dict, untrusted: list, mark: tuple,
                  passes: dict | None = None):
@@ -1216,19 +1216,19 @@ class Prepared:
         self.read = [*ready["read"], str(scratch / "private")]
 
     def run(self, words: list, cwd: Path, also_read: list = (), also_list: list = (), **how) -> dict:
-        """`python WORDS` in the fence; `how` is `run_fenced`'s never_read, never_write, kernel, merged, inherit, on_start and network.
+        """`python WORDS` in the sandbox; `how` is `run_sandboxed`'s never_read, never_write, kernel, merged, inherit, on_start and network.
         `also_read` are files and folders it may read besides its own; `also_list`, folders it may list and not read (A7-02)."""
-        return run_fenced([self.python, *words], cwd, self.env, self.scratch, [*self.read, *also_read],
+        return run_sandboxed([self.python, *words], cwd, self.env, self.scratch, [*self.read, *also_read],
                           [str(self.scratch / sub) for sub in SCRATCH_WRITES], listed=list(also_list), **how)
 
 
 def judged(ran: dict, who: str, shown: int = 5) -> dict:
-    """What went wrong in a fenced run, in words that name who ran: `not_run` (why the fence was not up), `left_alive`,
+    """What went wrong in a sandboxed run, in words that name who ran: `not_run` (why the sandbox was not up), `left_alive`,
     `tools_changed` (the first `shown` files named); each None when it did not happen."""
-    report = ran["fence"]
+    report = ran["sandbox"]
     return {"not_run": str(report.get("why_not")) if ran.get("not_run") else None,
             "left_alive": f"{who} left {ran['left_alive']} process(es) running that could not be ended" if ran["left_alive"] else None,
-            "tools_changed": (f"{who} ran without a kernel fence, and what the tools run from changed while it ran ("
+            "tools_changed": (f"{who} ran without a kernel sandbox, and what the tools run from changed while it ran ("
                               + ", ".join(report["tools_changed"][:shown]) + ")") if report.get("tools_changed") else None}
 
 
@@ -1250,8 +1250,8 @@ def sha256(p: Path) -> str | None:
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "--inside":
         sys.exit(inside(sys.argv[2], int(sys.argv[3])))
-    if sys.argv[1:] == ["--selftest"]:  # tools/selftests/fence.py, run from its source text in this file's own globals
-        _path = TOOLS / "selftests" / "fence.py"
+    if sys.argv[1:] == ["--selftest"]:  # tools/selftests/sandbox.py, run from its source text in this file's own globals
+        _path = TOOLS / "selftests" / "sandbox.py"
         exec(compile(_path.read_text(encoding="utf-8"), str(_path), "exec", dont_inherit=True), globals())
         sys.exit(selftest())  # noqa: F821  defined by the file just run
     if len(sys.argv) == 4 and sys.argv[1] == "--confined":
@@ -1262,6 +1262,6 @@ if __name__ == "__main__":
             print(f"the ledger's guard could not be put on: {why}", file=sys.stderr)
             sys.exit(120)
         os.execvp(sys.argv[4], sys.argv[4:])
-    print("fence.py is used by the tools of this package (tools/sf.py, tools/explore.py, the local harness); its one command for "
-          "people is `fence.py --selftest`", file=sys.stderr)
+    print("sandbox.py is used by the tools of this package (tools/sf.py, tools/explore.py, the local harness); its one command for "
+          "people is `sandbox.py --selftest`", file=sys.stderr)
     sys.exit(2)

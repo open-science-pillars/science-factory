@@ -25,7 +25,7 @@ def selftest(checker: Path | None) -> int:
                          f"generated: {{ by: claude-code/test, at: 2026-01-01T00:00:00Z }}\n{extra}status: stable\n---\n\n# {title}\n\n{body}\n")
             return p
 
-        signed = "verified: { by: human:toy-steward, at: 2026-01-02T00:00:00Z }\n"
+        signed = "verified: { by: human:toy-responsible-scientist, at: 2026-01-02T00:00:00Z }\n"
         concept("recipes/river-gauge-confrontation.md", "Confronting a satellite river elevation with a gauge", "swot, confrontation, gauge, stage, hydrology",
                 signed, "See `knowledge/datasets/reach-product.md` and the datum gotcha.")
         concept("datasets/reach-product.md", "The reach product", "riversp, product, hydrology", signed)
@@ -40,9 +40,9 @@ def selftest(checker: Path | None) -> int:
         ok("about leaves out what does not bear on it", "hydro/knowledge/gotchas/soil.md" not in paths)
         ok("about follows a link to a concept the words did not find", any(c["path"].endswith("datasets/reach-product.md") and "linked from" in c["why"] for c in found))
         by = {c["path"].rsplit("/", 1)[1]: c for c in found}
-        ok("about says who signed a signed concept", by["river-gauge-confrontation.md"]["signed"] and by["river-gauge-confrontation.md"]["signed_by"] == ["human:toy-steward"])
+        ok("about says who signed a signed concept", by["river-gauge-confrontation.md"]["signed"] and by["river-gauge-confrontation.md"]["signed_by"] == ["human:toy-responsible-scientist"])
         ok("about says a concept nobody signed is not signed", not by["datum.md"]["signed"] and "NOT SIGNED" in trust(by["datum.md"]))
-        ok("a machine's `verified` event is not a signature", not by["machine.md"]["signed"])
+        ok("a machine's `verified` event is not a sign-off", not by["machine.md"]["signed"])
         ok("about puts the best match first", found[0]["path"].endswith("river-gauge-confrontation.md"))
         ok("about says so when nothing bears on the question", "nothing in the knowledge bears" in render(about("Does the ocean close its heat budget?", [bundle])))
         ok("about refuses a question with no words", _refuses(about, "is it?", [bundle]))
@@ -53,11 +53,11 @@ def selftest(checker: Path | None) -> int:
                 "description": "what was seen while exploring one year at one reach", "tags": ["reach_q", "low-stage", "quality"],
                 "generated": {"by": "claude-code/test", "at": "2026-11-25T00:00:00Z"}, "status": "draft", "seen_while": "exploring",
                 "drafted_from": {"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"]},
-                "sources": [{"id": "look", "resource": "https://example.invalid/exploration/receipts/LOOK-003.json", "title": "the look"}]}
+                "sources": [{"id": "analysis", "resource": "https://example.invalid/exploration/output-records/A-003.json", "title": "the analysis"}]}
 
-        who = "**Who did what.** Explored by agent:analysis-0101 (an AI agent, model test as declared); reviewed by agent:review-0101. The log cannot show thinking that left no event."
+        who = "**Who did what.** Explored by agent:analyst-0101 (an AI agent, model test as declared); reviewed by agent:review-0101. The log cannot show thinking that left no event."
 
-        def draft(name: str = "gotchas/degraded-at-low-stage.md", body: str = "Seen while exploring.[^look]\n\n" + who + "\n\n[^look]: the look", **change) -> Path:
+        def draft(name: str = "gotchas/degraded-at-low-stage.md", body: str = "Seen while exploring.[^analysis]\n\n" + who + "\n\n[^analysis]: the analysis", **change) -> Path:
             fm = {k: v for k, v in {**base, **change}.items() if v is not None}
             p = queue / name
             p.write_text("---\n" + yaml.safe_dump(fm, sort_keys=False) + "---\n\n# " + str(fm.get("title")) + "\n\n" + body + "\n")
@@ -78,15 +78,15 @@ def selftest(checker: Path | None) -> int:
         ok("a draft with any `verified` event is refused", any("`verified` event" in p for p in problems()))
         draft(sources=None)
         ok("a draft without sources is refused", any("no sources" in p for p in problems()))
-        draft(sources=[{"id": "look", "title": "no resource"}])
+        draft(sources=[{"id": "analysis", "title": "no resource"}])
         ok("a draft whose source names no resource is refused, by this tool and by the format's checker",
            any("no sources" in p for p in problems()) and (checker is None or any("format's checker: E7" in p for p in problems())))
         draft(drafted_from=None)
         ok("a draft that does not say what it was drafted from is refused", any("drafted_from" in p for p in problems()))
-        draft(body="Seen while exploring.[^look]\n\n[^look]: the look")
-        ok("a draft from an exploration that does not say who did the work it rests on is refused", any("**Who did what.**" in p for p in problems()))
-        draft(seen_while=None, body="A claim.[^look]\n\n[^look]: the look")
-        ok("a draft from an exploration that does not say it was exploring is refused", any("does not say so" in p for p in problems()))
+        draft(body="Seen while exploring.[^analysis]\n\n[^analysis]: the analysis")
+        ok("a draft from an exploratory study that does not say who did the work it rests on is refused", any("**Who did what.**" in p for p in problems()))
+        draft(seen_while=None, body="A claim.[^analysis]\n\n[^analysis]: the analysis")
+        ok("a draft from an exploratory study that does not say it was exploring is refused", any("does not say so" in p for p in problems()))
         draft(type="finding")
         ok("a draft that is a finding is refused", any("it is a finding" in p for p in problems()))
         draft(generated={"by": "human:someone", "at": "2026-11-25T00:00:00Z"})
@@ -101,7 +101,7 @@ def selftest(checker: Path | None) -> int:
         ok("a draft that names a person as the drafter is refused", any("A person does not draft" in p for p in problems()))
         draft(generated={"by": "claude-code/test", "at": "2999-01-01T00:00:00Z"})
         ok("a draft stamped later than the clock is refused: the stamp is read as a clock reading", any("later than now" in p for p in problems()))
-        draft(body="Seen while exploring.[^look] A second thing.[^other]\n\n[^look]: the look\n[^other]: nowhere")
+        draft(body="Seen while exploring.[^analysis] A second thing.[^other]\n\n[^analysis]: the analysis\n[^other]: nowhere")
         ok("a draft that cites a footnote which is no source in its header is refused", any("cites [^other]" in p for p in problems()))
         draft(body="Seen while exploring, with no citation.")
         ok("a draft with a source that no statement cites is refused", any("cited nowhere in the body" in p for p in problems()))
@@ -119,7 +119,7 @@ def selftest(checker: Path | None) -> int:
         ok("the same draft passes once it says how it relates", problems() == [])
         draft(tags=["swot", "datum", "gauge", "elevation"], relates_to=[{"concept": "gotchas/datum.md", "relation": "contradicts", "why": "the offset is not constant here"}])
         probs, q = check_drafts(queue, [bundle], checker)
-        ok("a draft that says it contradicts a concept is queued and flagged for the steward", probs == [] and q["drafts"][0]["contradicts_a_concept"])
+        ok("a draft that says it contradicts a concept is queued and flagged for the responsible scientist", probs == [] and q["drafts"][0]["contradicts_a_concept"])
         draft(tags=["swot", "datum", "gauge", "elevation"], relates_to=[{"concept": "gotchas/datum.md", "relation": "duplicates", "why": "the same"}])
         ok("a draft that says it duplicates a concept is refused", any("A duplicate is not queued" in p for p in problems()))
         draft(relates_to=[{"concept": "gotchas/nowhere.md", "relation": "extends", "why": "x"}])
@@ -147,22 +147,22 @@ def selftest(checker: Path | None) -> int:
         import io
         with contextlib.redirect_stdout(io.StringIO()):
             cmd_check_drafts(argparse.Namespace(queue=str(queue), bundle=[str(bundle)], checker=str(checker) if checker else None))
-        ok("check-drafts writes the queue's index for the steward, and the queue still passes with it there",
+        ok("check-drafts writes the queue's index for the responsible scientist, and the queue still passes with it there",
            "not signed" in (queue / "index.md").read_text() and problems() == [])
         both = about("Where do passes flagged degraded sit, by stage?", [bundle], [queue])
         ok("about lists a queued draft as a draft that is not signed",
            any(c["in_queue"] and "DRAFT IN THE QUEUE, NOT SIGNED" in trust(c) for c in both))
         ok("check-drafts refuses when a checker is named and is not there", _refuses(check_drafts, queue, [bundle], tmp / "no-checker.py"))
-        draft(body="Seen while exploring.[^look]\n\nSigned-by: human:someone, 2026-11-25\n\n[^look]: the look")
-        ok("a draft with a `Signed-by` line is refused", any("carries a signature" in p for p in problems()))
+        draft(body="Seen while exploring.[^analysis]\n\nSigned-by: human:someone, 2026-11-25\n\n[^analysis]: the analysis")
+        ok("a draft with a `Signed-by` line is refused", any("carries a sign-off" in p for p in problems()))
         draft(Verified_by="human:someone")
-        ok("a draft with a signature under another spelling of the key is refused", any("carries a signature" in p for p in problems()))
+        ok("a draft with a sign-off under another spelling of the key is refused", any("carries a sign-off" in p for p in problems()))
         draft()
         # a wiki of plain Markdown pages: no front matter, no layout
         wiki = tmp / "plainwiki"
         wiki.mkdir()
         (wiki / "tide-gauge-drift.md").write_text("# The harbour tide gauge drifts in summer\n\nThe harbour gauge reads high in warm months. Compare changes, not levels.\n\nSee [the sensor page](sensor.md).\n")
-        (wiki / "sensor.md").write_text("# The pressure sensor\n\nStatus: reviewed\nSigned-by: human:toy-steward, 2026-01-02\n\nA pressure sensor on the quay.\n")
+        (wiki / "sensor.md").write_text("# The pressure sensor\n\nStatus: reviewed\nSigned-by: human:toy-responsible-scientist, 2026-01-02\n\nA pressure sensor on the quay.\n")
         (wiki / "cooking.md").write_text("# Soup\n\nOnions, then stock.\n")
         plain = about("Does the harbour tide gauge drift in warm months?", [wiki])
         names = {c["path"].rsplit("/", 1)[1]: c for c in plain}
@@ -179,7 +179,7 @@ def selftest(checker: Path | None) -> int:
            names["tide-gauge-drift.md"]["title"] == "The harbour tide gauge drifts in summer" and not names["tide-gauge-drift.md"]["signed"]
            and "working memory" in trust(names["tide-gauge-drift.md"]))
         ok("a plain page reached by a link is listed, and its own `Signed-by` line by a person makes it signed",
-           "sensor.md" in names and names["sensor.md"]["signed_by"] == ["human:toy-steward"] and names["sensor.md"]["status"] == "reviewed")
+           "sensor.md" in names and names["sensor.md"]["signed_by"] == ["human:toy-responsible-scientist"] and names["sensor.md"]["status"] == "reviewed")
         draft(title="The harbour tide gauge drifts in summer", tags=["tide", "harbour"])
         ok("a draft with the title of a plain wiki page is refused until it says how it relates",
            any("same subject as" in p and "tide-gauge-drift.md" in p for p in check_drafts(queue, [wiki], None)[0]))
@@ -210,48 +210,48 @@ def selftest(checker: Path | None) -> int:
         shipped = pinned_checkers()
         ok("the factory's own list of pinned checkers parses and names the format's checker",
            "check_okf_v02.py" in shipped.values() and (checker is None or sha_file(Path(checker)) in shipped))
-        draft(sources=[{"id": "look", "resource": "explorations/NOPE/does-not-exist.json", "title": "nowhere"}])
+        draft(sources=[{"id": "analysis", "resource": "explorations/NOPE/does-not-exist.json", "title": "nowhere"}])
         ok("a draft whose source is a path with no file there is refused", any("no file is there" in p for p in check_drafts(queue, [bundle], None)[0]))
-        (tmp / "explorations" / "E1" / "receipts").mkdir(parents=True)
-        (tmp / "explorations" / "E1" / "receipts" / "LOOK-001.json").write_text("{}")
-        draft(sources=[{"id": "look", "resource": "explorations/E1/receipts/LOOK-001.json", "title": "the look"}])
+        (tmp / "explorations" / "E1" / "output-records").mkdir(parents=True)
+        (tmp / "explorations" / "E1" / "output-records" / "A-001.json").write_text("{}")
+        draft(sources=[{"id": "analysis", "resource": "explorations/E1/output-records/A-001.json", "title": "the analysis"}])
         ok("a draft whose source is a path from a folder above the queue passes when the file is there", check_drafts(queue, [bundle], None)[0] == [])
-        draft(sources=[{"id": "look", "resource": "../datasets/reach-product.md", "title": "a page of the wiki"}])
+        draft(sources=[{"id": "analysis", "resource": "../datasets/reach-product.md", "title": "a page of the wiki"}])
         ok("a source may be a page of the wiki, by its path from the place the draft would have there", check_drafts(queue, [bundle], None)[0] == [])
-        draft(sources=[{"id": "look", "resource": str(tmp / "explorations/E1/receipts/LOOK-001.json"), "title": "an absolute path"}])
+        draft(sources=[{"id": "analysis", "resource": str(tmp / "explorations/E1/output-records/A-001.json"), "title": "an absolute path"}])
         ok("a source given as a path from the top of the disk is refused: it is true on one machine only",
            any("no file is there" in p for p in check_drafts(queue, [bundle], None)[0]))
         not_sources = ("explorations", "explorations#L3", "../../etc/hostname", "explorations/E1/../../../../etc/hostname", "file:///etc/hostname",
                        "urn:x", "C:nothing", "doi:not-a-doi", "https://", "https:///x", "http://example.org/x")
         taken = []
         for resource in not_sources:
-            draft(sources=[{"id": "look", "resource": resource, "title": "not a source"}])
+            draft(sources=[{"id": "analysis", "resource": resource, "title": "not a source"}])
             if check_drafts(queue, [bundle], None)[0] == []:
                 taken.append(resource)
         ok("N12: a folder, a folder with a line number, a path that climbs out of the places it is read from, and a word with a colon "
            "that is neither an https address with a host name nor a doi, are not sources" + (f" (taken: {taken})" if taken else ""), not taken)
         still = []
-        for resource in ("https://example.org/a/receipt.json", "doi:10.5194/essd-1-2-2026", "explorations/E1/receipts/LOOK-001.json#L3"):
-            draft(sources=[{"id": "look", "resource": resource, "title": "a source"}])
+        for resource in ("https://example.org/a/output-record.json", "doi:10.5194/essd-1-2-2026", "explorations/E1/output-records/A-001.json#L3"):
+            draft(sources=[{"id": "analysis", "resource": resource, "title": "a source"}])
             if check_drafts(queue, [bundle], None)[0] != []:
                 still.append(resource)
         ok("N12: an https address with a host name, a doi and a file with a line number are still sources" + (f" (refused: {still})" if still else ""), not still)
         draft()
-        # several bases: each page says which base it came from, and its signature is its own lines in that base
+        # several bases: each page says which base it came from, and its sign-off is its own lines in that base
         one, two = tmp / "base-one", tmp / "base-two"
-        for b, verified in ((one, "verified: { by: human:steward-of-one, at: 2026-02-01T00:00:00Z }\n"), (two, "")):
+        for b, verified in ((one, "verified: { by: human:responsible-scientist-of-one, at: 2026-02-01T00:00:00Z }\n"), (two, "")):
             (b / "gotchas").mkdir(parents=True)
             (b / "gotchas" / "gauge-drift.md").write_text(f"---\ntype: dataset-gotcha\ntitle: The tide gauge drifts in summer\n{verified}status: stable\n---\n\n# The tide gauge drifts in summer\n")
         both = about("does the tide gauge drift in summer", [one, two])
         by_base = {c["base"]: c for c in both}
-        ok("two bases with the same page: each is listed with its own base, and only the base whose page carries a signature shows it signed",
+        ok("two bases with the same page: each is listed with its own base, and only the base whose page carries a sign-off shows it signed",
            set(by_base) == {"base-one", "base-two"} and by_base["base-one"]["signed"] and not by_base["base-two"]["signed"]
            and by_base["base-two"]["signed_by"] == [] and "in the base base-two" in trust(by_base["base-two"])
-           and "SIGNED by human:steward-of-one" in trust(by_base["base-one"]) and "in the base base-one" in trust(by_base["base-one"]))
+           and "SIGNED by human:responsible-scientist-of-one" in trust(by_base["base-one"]) and "in the base base-one" in trust(by_base["base-one"]))
         ok("a base read in place outside git says it has no commit, and its files' checksum", by_base["base-two"]["base_commit"] is None
            and by_base["base-two"]["base_kind"] == "in place" and "from the base base-two" in render(both))
 
-        # A6-11: a draft that quotes the signature format inside a code block was shown as SIGNED
+        # A6-11: a draft that quotes the sign-off format inside a code block was shown as SIGNED
         three = tmp / "base-three"
         three.mkdir()
         fmt = "Signed-by: human:throwaway-placeholder 2026-01-01"
@@ -261,19 +261,19 @@ def selftest(checker: Path | None) -> int:
                  "quoted-indented.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, indented\n\n    {fmt}\n",
                  "a-draft-signed-outside.md": f"---\ntype: recipe\nstatus: draft\n---\n\n# The second sensor gauge, a draft\n\n{fmt}\n",
                  "unclosed.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge, unclosed\n\n```\n{fmt}\n",
-                 "signed-for-real.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge steward\n\n```\nan example\n```\n\n{fmt}\n"}
+                 "signed-for-real.md": f"---\ntype: recipe\nstatus: stable\n---\n\n# The second sensor gauge responsible scientist\n\n```\nan example\n```\n\n{fmt}\n"}
         for n_, t_ in pages.items():
             (three / n_).write_text(t_)
         sig3 = {n_: signed_by(*front_matter(three / n_)) for n_ in pages}
         drafted = {Path(c["file"]).name: c for c in about("how to sign a page about the second sensor gauge", [three], limit=25)}
-        ok("A6-11: a Signed-by line quoted in a fenced code block (backticks or tildes, closed or not), an HTML comment or an indented block "
-           "is no signature, and a page at status draft is never shown as signed, whatever it carries",
+        ok("A6-11: a Signed-by line quoted in a sandboxed code block (backticks or tildes, closed or not), an HTML comment or an indented block "
+           "is no sign-off, and a page at status draft is never shown as signed, whatever it carries",
            not any(sig3[n_][0] for n_ in pages if n_ != "signed-for-real.md")
            and "how-to-sign-a-page.md" in drafted and "NOT SIGNED" in trust(drafted["how-to-sign-a-page.md"]))
-        real3 = {Path(c["file"]).name: c for c in about("second sensor gauge steward", [three], limit=25)}
+        real3 = {Path(c["file"]).name: c for c in about("second sensor gauge responsible scientist", [three], limit=25)}
         ok("A6-11: a Signed-by line at the start of a line outside any block still signs a stable page, and the signer is shown as not "
-           "checked against any steward list", sig3["signed-for-real.md"] == (True, ["human:throwaway-placeholder"])
-           and "signed-for-real.md" in real3 and NO_STEWARD_LIST in trust(real3["signed-for-real.md"]))
+           "checked against any responsible scientist list", sig3["signed-for-real.md"] == (True, ["human:throwaway-placeholder"])
+           and "signed-for-real.md" in real3 and NO_RESPONSIBLE_SCIENTIST_LIST in trust(real3["signed-for-real.md"]))
 
         # A7-03: a Signed-by line inside an HTML <pre> block signed a page (and inside <code>, <script>, <style>, a code span)
         four = tmp / "base-four"
@@ -291,23 +291,23 @@ def selftest(checker: Path | None) -> int:
         sig4 = {n_: signed_by(*front_matter(four / n_)) for n_ in [*html, "signed-after-pre.md"]}
         found4 = {Path(c["file"]).name: c for c in about("What is the third sensor drift?", [four], limit=25)}
         ok("A7-03: a Signed-by line inside an HTML <pre> block (any case, with attributes, closed or not, inside a <div>), a <code>, "
-           "<script>, <style> or <textarea> element, a code span over several lines, a tab-indented line or a comment after a block is no signature",
+           "<script>, <style> or <textarea> element, a code span over several lines, a tab-indented line or a comment after a block is no sign-off",
            not any(sig4[n_][0] for n_ in html) and "in-pre.md" in found4 and "NOT SIGNED" in trust(found4["in-pre.md"]))
         ok("A7-03: a Signed-by line in plain text after a closed <pre> block and code spans still signs a stable page",
            sig4["signed-after-pre.md"] == (True, ["human:throwaway-placeholder"]))
 
-        # the steward's acceptance told to the agent: the pages enter the wiki accepted, and are not signed
+        # the responsible scientist's acceptance told to the agent: the pages enter the wiki accepted, and are not signed
         tq, tw = tmp / "queue-told", tmp / "wiki-told"
         (tq / "gotchas").mkdir(parents=True), tw.mkdir()
         (tw / "index.md").write_text('---\nokf_version: "0.2"\n---\n\n# the wiki\n')
         (tq / "gotchas" / "degraded.md").write_text("---\n" + yaml.safe_dump(base, sort_keys=False) + "---\n\n# " + base["title"] + "\n\nSeen while "
-                                                    "exploring.[^look]\n\n" + who + "\n\n[^look]: the look\n")
+                                                    "exploring.[^analysis]\n\n" + who + "\n\n[^analysis]: the analysis\n")
         ta = lambda **kw: argparse.Namespace(**{"queue": str(tq), "wiki": str(tw), "by": "agent:coordinating", "model": "test", "page": ["gotchas/degraded.md"],  # noqa: E731
-                                                "told_by": "Sam Steward", "in_words": "Yes, put that one in the wiki.", "factory": None,
+                                                "told_by": "Sam Responsible scientist", "in_words": "Yes, put that one in the wiki.", "factory": None,
                                                 "recommend": "merge", "why": "It passes the queue's rules.", "asked": None, **kw})
-        ok("an acceptance told to the agent is recorded only by an agent, with the name it was given in words and the steward's words; "
+        ok("an acceptance told to the agent is recorded only by an agent, with the name it was given in words and the responsible scientist's words; "
            "otherwise nothing enters the wiki", _refuses(cmd_told_the_agent, ta(by="human:throwaway-placeholder"))
-           and _refuses(cmd_told_the_agent, ta(told_by="human:steward")) and _refuses(cmd_told_the_agent, ta(in_words="yes"))
+           and _refuses(cmd_told_the_agent, ta(told_by="human:responsible-scientist")) and _refuses(cmd_told_the_agent, ta(in_words="yes"))
            and _refuses(cmd_told_the_agent, ta(model=None)) and not (tw / "gotchas").exists())
         with contextlib.redirect_stdout(io.StringIO()):
             cmd_told_the_agent(ta())
@@ -316,12 +316,12 @@ def selftest(checker: Path | None) -> int:
         ok("told to the agent, the page moves into the wiki at status accepted, with an event standing `told the agent` naming who the agent "
            "was told by and their words; it is not signed, and the queue's log records the acceptance by that route",
            tp.is_file() and not (tq / "gotchas" / "degraded.md").exists() and tfm.get("status") == "accepted"
-           and tfm["verified"][-1]["standing"] == "told the agent" and tfm["verified"][-1]["told_by"] == "Sam Steward"
+           and tfm["verified"][-1]["standing"] == "told the agent" and tfm["verified"][-1]["told_by"] == "Sam Responsible scientist"
            and signed_by(*front_matter(tp)) == (False, [])
            and Queue(tq).events()[-1]["data"]["route"] == "told-the-agent")
         tf = next(c for c in about("Where do passes flagged degraded sit, by stage?", [tw]) if c["path"].endswith("degraded.md"))
         ok("about shows such a page as accepted and not signed, told the agent by the name given: never as established",
-           not tf["signed"] and "ACCEPTED, NOT SIGNED" in trust(tf) and "Sam Steward" in trust(tf) and "told the agent" in trust(tf))
+           not tf["signed"] and "ACCEPTED, NOT SIGNED" in trust(tf) and "Sam Responsible scientist" in trust(tf) and "told the agent" in trust(tf))
 
         def parses(words: list) -> bool:
             try:

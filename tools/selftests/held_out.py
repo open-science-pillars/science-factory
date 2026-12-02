@@ -1,6 +1,6 @@
-# The self-test of tools/fresh_data.py, moved out of it unchanged. Not a tool and not a module of its own: `fresh_data.py
+# The self-test of tools/held_out.py, moved out of it unchanged. Not a tool and not a module of its own: `held_out.py
 # selftest` (or the first use of one of the names below by another tool's self-test or an example) runs this file from
-# its source text in fresh_data.py's own globals, so every name here is the tool's, as it was when this stood in the file.
+# its source text in held_out.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 class A:
     def __init__(self, **k):  # the arguments of a command, as the parser gives them
@@ -8,7 +8,7 @@ class A:
                               "stac": None, "files": None, "lat_column": None, "lon_column": None, "place": None, "collection": None,
                               "license": None, "ndjson": False, "drop_properties": None, "bbox": None, "registry": None, "csv": None, "out": None,
                               "series_column": None, "release": None, "cadence": None,
-                              "draw_over": None, "model": "selftest-model", "by": "agent:analysis", "studies": None, **k})
+                              "draw_over": None, "model": "selftest-model", "by": "agent:analyst", "studies": None, **k})
 
 
 def describe_here(**k) -> Path:
@@ -40,7 +40,7 @@ def selftest() -> int:
             return str(r)
         return ""
 
-    tmp = Path(tempfile.mkdtemp(prefix="fresh-data-selftest-")).resolve()
+    tmp = Path(tempfile.mkdtemp(prefix="held-out-data-selftest-")).resolve()
     quiet = contextlib.redirect_stdout(io.StringIO())  # what the commands print is not the self-test's report
     try:
         quiet.__enter__()
@@ -70,7 +70,7 @@ def selftest() -> int:
                     opened.append(os.path.realpath(os.fsdecode(args[0])))
         watching = {"on": False}
         sys.addaudithook(lambda e, a_: hook(e, a_) if watching["on"] else None)
-        (tmp / "set-aside-values.json").write_text("{}")
+        (tmp / "held-out-values.json").write_text("{}")
         watching["on"] = True
         try:
             propose(A(kind="random", **base))
@@ -90,45 +90,45 @@ def selftest() -> int:
         # the four kinds
         later = propose(A(kind="later-period", from_="2024-01-01", **base))["proposal"]
         check("a later period counts what it keeps and what is left to explore, from the metadata",
-              later["test_size"]["fresh_items"] == 10 and later["test_size"]["working_items"] == 10
-              and later["test_size"]["fresh_observations"] == sum(40 + i for i in range(1, 11))
-              and later["set_aside_as"] == "a later period" and later["held_out_for_the_plan"]["window"]["start"] == "2024-01-01"
+              later["test_size"]["held_out_Items"] == 10 and later["test_size"]["working_items"] == 10
+              and later["test_size"]["held_out_observations"] == sum(40 + i for i in range(1, 11))
+              and later["held_out_as"] == "a later period" and later["held_out_for_the_plan"]["window"]["start"] == "2024-01-01"
               and "Not computed here" in "\n".join(in_words(later)))
         site = propose(A(kind="another-site", regions="south", **base))["proposal"]
         check("another region keeps every item of that region, by site", site["members"] == ["S06", "S07", "S08", "S09", "S10"]
-              and site["set_aside_as"] == "sites never opened")
-        # the three kinds an exploration could once only type, now proposed from the metadata like the others (one list: KINDS)
+              and site["held_out_as"] == "sites never opened")
+        # the three kinds an exploratory study could once only type, now proposed from the metadata like the others (one list: KINDS)
         cond = propose(A(kind="contrasting-conditions", from_="2023-01-01", until="2023-12-31", **base))["proposal"]
         check("a period of contrasting conditions keeps the items inside it and leaves those before and after it to explore; it needs its end",
-              cond["test_size"]["fresh_items"] == 10 and cond["test_size"]["working_items"] == 10 and cond["set_aside_as"] == "a period of contrasting conditions"
+              cond["test_size"]["held_out_Items"] == 10 and cond["test_size"]["working_items"] == 10 and cond["held_out_as"] == "a period of contrasting conditions"
               and cond["rule"] == {"from": "2023-01-01", "until": "2023-12-31"}
               and "ends on a date too" in refused(propose, A(kind="contrasting-conditions", from_="2023-01-01", **base)))
         rmeta = _stac().as_stac(tmp / "records", {"what": "two instruments", "subject": {"record": "synthetic"}, "items": [
             {"id": f"{s}-{y}", "series": s, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for s in ("gauge", "radar") for y in (2023, 2024)]})
         rec = propose(A(kind="another-record", records="radar", **{**base, "metadata": str(rmeta)}))["proposal"]
         check("a different instrument or record keeps the items of the records it names and leaves the rest to explore; it names one",
-              rec["members"] == ["radar-2023", "radar-2024"] and rec["test_size"]["working_items"] == 2 and rec["set_aside_as"] == "a different instrument or record"
+              rec["members"] == ["radar-2023", "radar-2024"] and rec["test_size"]["working_items"] == 2 and rec["held_out_as"] == "a different instrument or record"
               and "`--records NAME`" in refused(propose, A(kind="another-record", **{**base, "metadata": str(rmeta)})))
         fc = propose(A(kind="forecasts-scored-later", from_="2025-01-01", until="2025-12-31", **base))["proposal"]
         check("forecasts scored later keep a period the metadata has no data for yet, and are refused where it already has some",
-              fc["test_size"]["fresh_items"] == 0 and fc["test_size"]["working_items"] == 20 and fc["set_aside_as"] == "forecasts scored later"
+              fc["test_size"]["held_out_Items"] == 0 and fc["test_size"]["working_items"] == 20 and fc["held_out_as"] == "forecasts scored later"
               and "does not exist yet" in refused(propose, A(kind="forecasts-scored-later", from_="2024-06-01", **base)))
         nxt = propose(A(kind="next-release", release="v2", **base))["proposal"]
         check("the next release keeps nothing that exists yet and gives the size the metadata expects, saying so",
-              nxt["members"] == [] and nxt["test_size"]["fresh_items"] == 20 and "is not out" in "\n".join(in_words(nxt)))
+              nxt["members"] == [] and nxt["test_size"]["held_out_Items"] == 20 and "is not out" in "\n".join(in_words(nxt)))
         check("a proposal that would keep everything, or nothing, is refused",
               "no working data" in refused(propose, A(kind="later-period", from_="2020-01-01", **base))
               and "keeps nothing" in refused(propose, A(kind="later-period", from_="2030-01-01", **base)))
-        # the random draw: at the lock, from the merge commit, and nobody's choice (A4-06)
+        # the random draw: at the registration, from the merge commit, and nobody's choice (A4-06)
         a1 = A(kind="random", fraction=0.3, out=str(tmp / "p" / "random.yaml"), **base)
         cmd_propose(a1)
         pfile = Path(a1.out)
         p = load(pfile)
         line = [ln for ln in record_lines(studies) if ln.get("proposal_sha256") == sha_file(pfile)][0]
-        check("A4-06: a random set aside draws nothing when it is proposed: no members, no seed and no seed file; it names the items it "
-              "will be drawn from and how many, to be drawn at the lock",
+        check("A4-06: a random hold-out draws nothing when it is proposed: no members, no seed and no seed file; it names the items it "
+              "will be drawn from and how many, to be drawn at the registration",
               p["members"] == [] and not seed_path(pfile).exists() and line["seed_sha256"] is None and line["members"] == 0
-              and p["draw"]["at"] == "the lock" and p["rule"]["k"] == 3 and len(p["draw"]["drawn_from"]) == 10 and "seed_sha256" not in p["draw"])
+              and p["draw"]["at"] == "the registration" and p["rule"]["k"] == 3 and len(p["draw"]["drawn_from"]) == 10 and "seed_sha256" not in p["draw"])
         tries = []
         for i in range(6):
             ai = A(kind="random", fraction=0.2, out=str(tmp / f"try-{i}" / "p.yaml"), studies=str(tmp / f"try-{i}" / "studies"),
@@ -147,26 +147,26 @@ def selftest() -> int:
               "tool once drew its seed from, replaced, changes nothing", all(x["members"] == [] for x in tries + [chosen])
               and all(x["draw"]["drawn_from"] == tries[0]["draw"]["drawn_from"] for x in tries + [chosen]))
         commit, other = "a" * 40, "b" * 40
-        got = draw_at_the_lock(p, commit, sha_file(pfile))
-        check("the members come from the lock's merge commit and the proposal alone: the same commit draws the same, another commit "
+        got = draw_at_the_registration(p, commit, sha_file(pfile))
+        check("the members come from the registration's merge commit and the proposal alone: the same commit draws the same, another commit "
               "another, and the order of the metadata changes nothing",
-              got == draw_at_the_lock(p, commit, sha_file(pfile)) and len(got["members"]) == 3
-              and any(draw_at_the_lock(p, c * 40, sha_file(pfile))["members"] != got["members"] for c in "bcdef")
+              got == draw_at_the_registration(p, commit, sha_file(pfile)) and len(got["members"]) == 3
+              and any(draw_at_the_registration(p, c * 40, sha_file(pfile))["members"] != got["members"] for c in "bcdef")
               and draw(got["seed"], list(reversed(p["draw"]["drawn_from"])), 3) == got["members"]
-              and got["seed"] == seed_at_the_lock(commit, sha_file(pfile)) and got["seed"] != seed_at_the_lock(other, sha_file(pfile)))
+              and got["seed"] == seed_at_the_registration(commit, sha_file(pfile)) and got["seed"] != seed_at_the_registration(other, sha_file(pfile)))
         local_value = "c" * 64
-        here = draw_at_the_local_lock(p, local_value, sha_file(pfile)) if "draw_at_the_local_lock" in globals() else {}
-        check("local mode: the members come from the first local lock's random value and the proposal alone, drawn apart from any merge "
+        here = draw_at_the_local_registration(p, local_value, sha_file(pfile)) if "draw_at_the_local_registration" in globals() else {}
+        check("local mode: the members come from the first local registration's random value and the proposal alone, drawn apart from any merge "
               "commit of the same digits, and the reveal draws them again from that value (`--local-value`); a reveal with both is refused",
-              here.get("members") == draw_at_the_local_lock(p, local_value, sha_file(pfile))["members"] and len(here["members"]) == 3
-              and here["seed"] != seed_at_the_lock(local_value, sha_file(pfile)) and here.get("local_value") == local_value
+              here.get("members") == draw_at_the_local_registration(p, local_value, sha_file(pfile))["members"] and len(here["members"]) == 3
+              and here["seed"] != seed_at_the_registration(local_value, sha_file(pfile)) and here.get("local_value") == local_value
               and refused(cmd_reveal, A(proposal=str(pfile), merge_commit=None, local_value=local_value)) == ""
               and "one of" in refused(cmd_reveal, A(proposal=str(pfile), merge_commit=commit, local_value=local_value)))
         check("a random proposal on the record, still to be drawn, has no problems", problems(pfile, studies) == [])
         drawn_early = tmp / "p" / "drawn-early.yaml"
         drawn_early.write_text(yaml.safe_dump({**p, "members": ["S01", "S02", "S03"], "draw": {**p["draw"], "seed_sha256": "0" * 64}}))
         seed_path(drawn_early).write_text("0" * 64 + "\n")
-        check("A4-06: a random set aside drawn when it was proposed (members listed, a seed recorded or beside it), as the tool once drew "
+        check("A4-06: a random hold-out drawn when it was proposed (members listed, a seed recorded or beside it), as the tool once drew "
               "one, is refused: its proposer could draw again until the members suited them",
               any("drawn when its proposal was written" in q for q in problems(drawn_early)))
         handed = io.StringIO()
@@ -177,7 +177,7 @@ def selftest() -> int:
             except SystemExit as gone:
                 handed_in = gone.code
         check("A4-06: a seed handed in is refused (the command has no option for one, and refuses it by its exit code and in words), and so "
-              "is a reveal with no merge commit; with it, the reveal draws as the opening does",
+              "is a reveal with no merge commit; with it, the reveal draws as the unblinding does",
               handed_in == 2 and "unrecognized arguments: --seed-file" in handed.getvalue()
               and "give `--merge-commit`" in refused(cmd_reveal, A(proposal=str(pfile), merge_commit=None))
               and refused(cmd_reveal, A(proposal=str(pfile), merge_commit=commit)) == ""
@@ -188,15 +188,15 @@ def selftest() -> int:
               on_record(a2.out, studies) == {"on_record": True, "sha256": sha_file(Path(a2.out)), "for_this_subject": 2, "position": 2})
         check("a proposal is written once: the same path is refused", "already exists" in refused(cmd_propose, a2))
         words = "\n".join(in_words(p, record=on_record(pfile, studies)))
-        check("in words, a random set aside says nobody can choose the members, that they are drawn at the lock from the merge commit, "
+        check("in words, a random hold-out says nobody can choose the members, that they are drawn at the registration from the merge commit, "
               "that a practice draw could be chosen, and where it stands on the record",
-              "Nobody can choose the members" in words and "to be drawn at the lock" in words and "merge commit" in words
+              "Nobody can choose the members" in words and "to be drawn at the registration" in words and "merge commit" in words
               and "could be chosen" in words and "number 1" in words and "{" not in words and "Nobody chose the members" not in words)
         # a release binds the data as it stands (found by the first real run of the factory)
-        check("a release the metadata does not declare is refused: a set aside is a release the metadata says is coming",
+        check("a release the metadata does not declare is refused: held-out data is a release the metadata says is coming",
               "not declared in the metadata" in refused(propose, A(kind="next-release", release="v9", **base)))
         check("the next release fixes the cut-off, the last date the metadata lists, and the start is told it",
-              nxt["rule"]["cut_off"] == "2024-12-31" and nxt["set_aside_as"] == "a new release"
+              nxt["rule"]["cut_off"] == "2024-12-31" and nxt["held_out_as"] == "a new release"
               and "after the cut-off 2024-12-31" in "\n".join(in_words(nxt)))
         old_kind = tmp / "p" / "old-release.yaml"
         old_kind.parent.mkdir(parents=True, exist_ok=True)
@@ -236,14 +236,14 @@ def selftest() -> int:
         cbase = {**base, "metadata": str(cmeta)}
         lp = propose(A(kind="later-period", from_="2025-01-01", **cbase))["proposal"]
         check("a later period on a long series described by year works, without a derived copy of the metadata",
-              lp["members"] == ["NOAA-2025"] and lp["test_size"]["fresh_observations"] == 7 and lp["test_size"]["working_items"] == 4)
+              lp["members"] == ["NOAA-2025"] and lp["test_size"]["held_out_observations"] == 7 and lp["test_size"]["working_items"] == 4)
         nr = propose(A(kind="next-release", release="next-update", periods=24, **cbase))["proposal"]
         check("the next release of a long series gives the size of a stated number of periods from its cadence, from the series still published",
-              nr["test_size"]["fresh_periods"] == 24 and nr["test_size"]["fresh_observations"] == 24
-              and nr["test_size"]["fresh_window"] == {"start": "2025-08-01", "end": "2027-07-31"} and "NOAA" in nr["rule"]["periods"]["per_period_from"]
+              nr["test_size"]["held_out_periods"] == 24 and nr["test_size"]["held_out_observations"] == 24
+              and nr["test_size"]["held_out_window_of"] == {"start": "2025-08-01", "end": "2027-07-31"} and "NOAA" in nr["rule"]["periods"]["per_period_from"]
               and nr["rule"]["files"] == {"monthly.csv": sha_file(csvf)})
         check("and says why it cannot use the record's own variability", "the record's own variability" in nr["test_size"]["not_computed_here"])
-        check("the next release keeps the cadence the metadata declares in its rule, for the confirming study to count the periods it waits for",
+        check("the next release keeps the cadence the metadata declares in its rule, for the confirmatory study to count the periods it waits for",
               nr["rule"].get("cadence") == "monthly" and propose(A(kind="next-release", release="next-update", **cbase))["proposal"]["rule"].get("cadence") == "monthly")
         check("a number of periods for a release with no cadence is refused, and says why",
               "declares none" in refused(propose, A(kind="next-release", release="v2", periods=12, **base)))
@@ -276,20 +276,20 @@ def selftest() -> int:
               and "bbox" not in json.loads((tmp / "np2" / "items" / "2024.json").read_text()))
         sbase = {**base, "metadata": str(cat / "collection.json")}
         sp = propose(A(kind="later-period", from_="2025-01-01", **sbase))["proposal"]
-        check("a later period proposed from a STAC description binds the query and the fresh Items by ID and checksum, and the working "
+        check("a later period proposed from a STAC description binds the query and the held-out Items by ID and checksum, and the working "
               "Items by checksum", sp["members"] == ["A-2025", "B-2025"] and sp["stac"]["query"]["datetime"] == "2025-01-01T00:00:00Z/.."
               and sp["stac"]["query"]["collections"] == ["gauges"] and [i["id"] for i in sp["stac"]["items"]] == ["A-2025", "B-2025"]
               and sp["stac"]["items"][0]["assets"]["data"]["sha256"] == sha_file(gauges) and len(sp["stac"]["working_items"]) == 2
-              and sp["subject"] == {"record": "gauges"} and sp["test_size"]["fresh_observations"] == 24)
+              and sp["subject"] == {"record": "gauges"} and sp["test_size"]["held_out_observations"] == 24)
         sbox = propose(A(kind="later-period", from_="2025-01-01", bbox="-91.5,30,-91,31", **sbase))["proposal"]
-        check("a box narrows the fresh Items to those that meet it; the others in the period are in neither, and said so",
+        check("a box narrows the held-out Items to those that meet it; the others in the period are in neither, and said so",
               sbox["members"] == ["A-2025"] and sbox["stac"]["query"]["bbox"] == [-91.5, 30.0, -91.0, 31.0]
               and sbox["test_size"]["items_in_neither"] == ["B-2025"])
         snr = propose(A(kind="next-release", release="next-year", **sbase))["proposal"]
         words_nr = "\n".join(in_words(snr))
         check("the next release proposed from STAC binds the query (the collection, after the cut-off) when no Item of it is published, and "
               "says so in words", snr["stac"]["items"] == [] and snr["stac"]["published"] is False and snr["rule"]["cut_off"] == "2025-12-15"
-              and snr["stac"]["query"]["datetime"] == "2025-12-16T00:00:00Z/.." and "the lock binds the query itself" in words_nr
+              and snr["stac"]["query"]["datetime"] == "2025-12-16T00:00:00Z/.." and "the registration binds the query itself" in words_nr
               and "As a STAC query" in words_nr)
         cloud = json.loads((cat / "items" / "A-2024.json").read_text())
         cloud["properties"]["eo:cloud_cover"] = 3.5
@@ -322,16 +322,16 @@ def selftest() -> int:
               and propose(A(kind="later-period", from_="2025-01-01", **{**base, "metadata": str(tmp / "stac-pq" / "collection.json")}))["proposal"]["members"] == ["2025"])
         # the reviewer's check: written before the work started
         log = tmp / "log.jsonl"
-        log.write_text(json.dumps({"kind": "exploration.started", "at": "2000-01-01T00:00:00Z", "data": {"set_aside": {}}}) + "\n")
+        log.write_text(json.dumps({"kind": "exploration.started", "at": "2000-01-01T00:00:00Z", "data": {"held_out": {}}}) + "\n")
         check("the reviewer's check finds a proposal written after the work it serves started",
               "after the work it serves started" in refused(cmd_check, A(proposal=str(pfile), studies=str(studies), log=str(log))))
         # D2: the tool's own account of the kinds is the list it holds, word for word
         doc = globals().get("__doc__")
-        said = re.search(r"There are (\w+) kinds of fresh data", doc or "")
-        check("D2: the tool's docstring says as many kinds of fresh data as KINDS holds, and names each",
+        said = re.search(r"There are (\w+) kinds of held-out data", doc or "")
+        check("D2: the tool's docstring says as many kinds of held-out data as KINDS holds, and names each",
               bool(said) and said.group(1) == {5: "five", 6: "six", 7: "seven", 8: "eight"}.get(len(KINDS))
               and all(re.search(r"(?m)^  " + re.escape(k) + r" ", doc) for k in KINDS))
-        # definition 0.47.0: a release the metadata dates in the past is not said to be "not out"
+        # factory version 0.47.0: a release the metadata dates in the past is not said to be "not out"
         base = {"kind": "next-release", "what": "w", "why_it_suits": "y", "what_would_make_it_unfair": "u", "test_size": {}}
         due = {**base, "rule": {"release": "next-monthly-update", "cut_off": "2016-12-31", "expected_on": "2020-01-01"}}
         coming = {**base, "rule": {"release": "next-monthly-update", "cut_off": "2016-12-31", "expected_on": "2999-01-01"}}
@@ -341,11 +341,11 @@ def selftest() -> int:
               and "is not out" in coming_words and not exists_yet(coming)[0])
         check("0.48.1 words: a release the metadata dates in the past is not headed \"wait for it\", and one still to come is",
               "wait for it" not in due_words and "(it may be out already)" in due_words and "(wait for it)" in coming_words)
-        check("0.48.1 words: what would make the hold-out data unfair, in the agent's words, ends before the tool's caution begins",
+        check("0.48.1 words: what would make the held-out data unfair, in the agent's words, ends before the tool's caution begins",
               "**What would make it unfair.** u. The tool adds" in due_words
               and "**What would make it unfair.** Already a sentence! The tool adds" in " ".join(in_words({**due, "what_would_make_it_unfair": "Already a sentence!"})))
-        check("0.48.1 words: the proposal is headed in the scientist's words, the kind of hold-out data",
-              "**What kind of hold-out data.**" in due_words and "fresh data" not in due_words.split("**Exactly what.**")[0])
+        check("0.48.1 words: the proposal is headed in the scientist's words, the kind of held-out data",
+              "**What kind of held-out data.**" in due_words and "held-out data" not in due_words.split("**Exactly what.**")[0])
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

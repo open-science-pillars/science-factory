@@ -1,18 +1,18 @@
-# Part of tools/explore.py: the person's so what on a reviewed lead: the question, the answer, its standing. Not a tool and not a module of its own: explore.py runs this file from its source
-# text in its own globals at the place it stood (`_part("so_what")`), so every name here is the tool's and the tool's are its.
+# Part of tools/explore.py: the person's decision on a reviewed preliminary result: the question, the answer, its standing. Not a tool and not a module of its own: explore.py runs this file from its source
+# text in its own globals at the place it stood (`_part("decision")`), so every name here is the tool's and the tool's are its.
 
-# ---- the person's so what on a reviewed lead -------------------------------
-def so_what_declared(factory=None) -> dict:
-    """The definition's `procedure.so_what` block: who answers and by which route (told to the agent, or practice)."""
+# ---- the person's decision on a reviewed preliminary result -------------------------------
+def decision_declared(factory=None) -> dict:
+    """The factory's `procedure.decision` block: who answers and by which route (told to the agent, or practice)."""
     try:
-        return common.so_what_declared(sf.definition_of(Path(factory or sf.FACTORY)))
+        return common.decision_declared(sf.definition_of(Path(factory or sf.FACTORY)))
     except (Refused, KeyError, TypeError, AttributeError):
         return {}
 
 
-def so_what_standing(ev: list, e: dict | None) -> str | None:
-    """The standing of a so what: told to the agent (`told the agent`, which says that and nothing more), or typed (practice). A
-    so what an older log holds as a merged pull request stands `merge found, people not verified`, and one recorded from a comment
+def decision_standing(ev: list, e: dict | None) -> str | None:
+    """The standing of a decision: told to the agent (`told the agent`, which says that and nothing more), or typed (practice). A
+    decision an older log holds as a merged pull request stands `approved on GitHub, not checked`, and one recorded from a comment
     as such; nothing asks the platform about either, and each is taken as a steer, as one told to the agent is."""
     if not e:
         return None
@@ -24,23 +24,23 @@ def so_what_standing(ev: list, e: dict | None) -> str | None:
     return COMMENT_FOUND if route == COMMENT else sf.PRACTICE
 
 
-def so_what_now(ev: list):
-    """The so what that stands for the lead as it stands: given on the lead on file, after its latest review. A new version,
-    a correction of wording or a later review leaves the lead without one, because the person answered other words."""
-    on = lead_on_file(ev)
+def decision_now(ev: list):
+    """The decision that stands for the preliminary result as it stands: given on the preliminary result on file, after its latest review. A new version,
+    a correction of wording or a later review leaves the preliminary result without one, because the person answered other words."""
+    on = preliminary_result_on_file(ev)
     if not on or not review_stands(ev):
         return None
     after = max([on["seq"]] + [e["seq"] for e in ev if e["kind"] == "review.verdict"])
-    given = [e for e in ev if e["kind"] == "so-what.recorded" and e["seq"] > after and e["data"].get("of_lead_json_sha") == on["data"]["json_sha"]]
+    given = [e for e in ev if e["kind"] == "decision.recorded" and e["seq"] > after and e["data"].get("of_preliminary_result_json_sha") == on["data"]["json_sha"]]
     return given[-1] if given else None
 
 
-OLD_HOLES = ("the review found holes (it was recorded before definition 0.46.0, which sorts a review's points by consequence; read "
+OLD_HOLES = ("the review found holes (it was recorded before factory version 0.46.0, which sorts a review's points by consequence; read "
              "the review for them)")
 
 
 def points_of(e: dict | None) -> list:
-    """The points a review raised, each {n, weight, point}. A review recorded before definition 0.46.0 carries none: its holes-found
+    """The points a review raised, each {n, weight, point}. A review recorded before factory version 0.46.0 carries none: its holes-found
     is read as one point that changes the conclusion, and its no-holes-found as none."""
     if not e:
         return []
@@ -50,7 +50,7 @@ def points_of(e: dict | None) -> list:
 
 
 def standing_review(ev: list):
-    """The review that covers the lead as it stands, or None."""
+    """The review that covers the preliminary result as it stands, or None."""
     return last(ev, "review.verdict") if review_stands(ev) else None
 
 
@@ -63,15 +63,15 @@ def rounds_ended(ev: list):
 
 def open_changes(ev: list) -> list:
     """The points of the review that stands that change the conclusion, while the scientist has not ended the rounds: while
-    there are any, the next step is to revise the lead or end the exploration, not the so what."""
+    there are any, the next step is to revise the preliminary result or end the exploratory study, not the decision."""
     return [] if rounds_ended(ev) else [p for p in points_of(standing_review(ev)) if p["weight"] == common.CHANGES]
 
 
 def open_points(ev: list) -> list:
     """Every point of the review that stands that is still open: those that change the conclusion (left open when the scientist
-    ended the rounds) and the tidies no correction has taken."""
+    ended the rounds) and the minor points no correction has taken."""
     r = standing_review(ev)
-    taken = {(e["data"]["tidy"]["review"], e["data"]["tidy"]["point"]) for e in ev if e["kind"] == "lead.corrected" and e["data"].get("tidy")}
+    taken = {(e["data"]["minor-point"]["review"], e["data"]["minor-point"]["point"]) for e in ev if e["kind"] == "preliminary-result.corrected" and e["data"].get("minor-point")}
     return [p for p in points_of(r) if (r["data"]["n"], p["n"]) not in taken] if r else []
 
 
@@ -80,49 +80,49 @@ def refuse_open_changes(ev: list) -> None:
     if changes:
         r = standing_review(ev)
         raise Refused(f"the last review (REVIEW-{r['data']['n']:03d}) raised point(s) that change the conclusion: "
-                      + " ".join(common.points_in_words(changes)) + " The analysis agent revises the lead (a new version, reviewed again) "
-                      "or ends the exploration as a note or a stop; or the scientist ends the review rounds, told to the agent "
-                      "(`told-the-agent --about end-reviews`), and the so what is then asked with these points shown plainly")
+                      + " ".join(common.points_in_words(changes)) + " The analyst revises the preliminary result (a new version, reviewed again) "
+                      "or ends the exploratory study as a note or a stop; or the scientist ends the review rounds, told to the agent "
+                      "(`told-the-agent --about end-reviews`), and the decision is then asked with these points shown plainly")
 
 
-def so_what_in_words(ev: list, e: dict | None) -> str:
+def decision_in_words(ev: list, e: dict | None) -> str:
     if not e:
         return "no person has said whether the preliminary result as it stands is worth testing"
     d = e["data"]
-    words = d.get(SO_WHAT_NEEDS.get(d["answer"], ""), "")
-    st = so_what_standing(ev, e)
+    words = d.get(DECISION_NEEDS.get(d["answer"], ""), "")
+    st = decision_standing(ev, e)
     m = d.get("merge") or {}
-    return (f"{common.so_what_label(d['answer'])}" + (f" ({SO_WHAT_NEEDS[d['answer']]}: {words})" if words else "")
+    return (f"{common.decision_label(d['answer'])}" + (f" ({DECISION_NEEDS[d['answer']]}: {words})" if words else "")
             + (f", told to {e['actor']} by {d.get('told_by')}" if st == TOLD else f", by {e['actor']}")
-            + (f" (a comment by {d['comment'].get('author')}, recorded before definition 0.41.0, which took comments; nothing asks about it now)"
+            + (f" (a comment by {d['comment'].get('author')}, recorded before factory version 0.41.0, which took comments; nothing asks about it now)"
                if d.get("comment") else "")
-            + (f" (pull request {m.get('pull_request')}, merged as {str(m.get('commit'))[:12]}, recorded before definition 0.42.0; "
+            + (f" (pull request {m.get('pull_request')}, merged as {str(m.get('commit'))[:12]}, recorded before factory version 0.42.0; "
                "nothing asks the platform about it now)" if m else "")
             + (f" (in their words: \"{d['in_words']}\")" if d.get("in_words") else "")
-            + f", on version {d['of_lead_version']} of the preliminary result; standing: {st}")
+            + f", on version {d['of_preliminary_result_version']} of the preliminary result; standing: {st}")
 
 
-def so_what_problems(ev: list) -> list:
-    """Why the lead as it stands may not go to a confirming study: no person said it is worth confirming."""
-    now = so_what_now(ev)
+def decision_problems(ev: list) -> list:
+    """Why the preliminary result as it stands may not go to a confirmatory study: no person said it is worth confirming."""
+    now = decision_now(ev)
     if now is None:
-        return ["no person has said that the lead as it stands is worth confirming (the person tells the agent, which records it with "
-                "`explore.py told-the-agent`; an agent may draft the question with `ask-so-what` and never chooses the answer)"]
-    if now["data"]["answer"] != "worth-confirming":
-        return [f"the person's so what on the lead as it stands is {so_what_in_words(ev, now)}, not worth-confirming"]
+        return ["no person has said that the preliminary result as it stands is worth confirming (the person tells the agent, which records it with "
+                "`explore.py told-the-agent`; an agent may draft the question with `ask-decision` and never chooses the answer)"]
+    if now["data"]["answer"] != "worth-testing":
+        return [f"the person's decision on the preliminary result as it stands is {decision_in_words(ev, now)}, not worth-testing"]
     return []
 
 
-def practice_so_what(a) -> bool:
-    return bool(getattr(a, "local_practice", False) or sf.Study.default_route == sf.PRACTICE or so_what_declared().get("route") == sf.PRACTICE)
+def practice_decision(a) -> bool:
+    return bool(getattr(a, "local_practice", False) or sf.Study.default_route == sf.PRACTICE or decision_declared().get("route") == sf.PRACTICE)
 
 
-def figures_for_the_question(lead: dict, x: Exploration) -> list:
-    """The lead's figures, and the page of each notebook look it rests on, as links from so-what/: an exported notebook page is an
+def figures_for_the_question(preliminary_result: dict, x: Exploration) -> list:
+    """The preliminary result's figures, and the page of each notebook analysis it rests on, as links from decision/: an exported notebook page is an
     interactive figure the person opens in a browser."""
-    figs = [(f["file"], f["shows"]) for f in lead.get("figures") or []]
+    figs = [(f["file"], f["shows"]) for f in preliminary_result.get("figures") or []]
     for e in x.events():
-        if e["kind"] == "look.run" and e["data"]["id"] in (lead.get("evidence") or []):
+        if e["kind"] == "analysis.run" and e["data"]["id"] in (preliminary_result.get("evidence") or []):
             figs += [(f["file"], f"the notebook page of {e['data']['id']}: {' '.join(str(e['data'].get('why') or '').split())[:200]}")
                      for f in e["data"].get("figures") or [] if str(f["file"]).endswith(PAGE) and f["file"] not in [g for g, _ in figs]]
     if not figs:
@@ -135,8 +135,8 @@ def figures_for_the_question(lead: dict, x: Exploration) -> list:
 
 
 def open_points_for_the_question(ev: list, verdict: dict) -> list:
-    """The last review's open points, shown plainly to the person asked the so what: those that change the conclusion, left open
-    because the scientist ended the review rounds, and the tidies no correction has taken."""
+    """The last review's open points, shown plainly to the person asked the decision: those that change the conclusion, left open
+    because the scientist ended the review rounds, and the minor points no correction has taken."""
     pts = open_points(ev)
     ended = rounds_ended(ev)
     if not pts:
@@ -156,11 +156,11 @@ def repo_path(x: Exploration) -> str:
     return f"explorations/{x.d.name}" if x.d.parent.name == "explorations" else x.d.name
 
 
-def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
-    sha = sf.sha_file(x.d / "lead.json")
+def render_question(preliminary_result: dict, q: dict, x: Exploration, verdict: dict) -> str:
+    sha = sf.sha_file(x.d / "preliminary-result.json")
     rel = repo_path(x)
-    route = so_what_declared().get("route")
-    practice = (f"`uv run tools/explore.py so-what --exploration {rel} --by human:<you> --answer worth-confirming --read-lead {sha} "
+    route = decision_declared().get("route")
+    practice = (f"`uv run tools/explore.py decision --exploration {rel} --by human:<you> --answer worth-testing --read-preliminary-result {sha} "
                 "--local-practice`.")
     if route == TOLD_ROUTE:
         how = ["**Tell the agent your answer, in your own words.** It records your answer and your words as you said them, with your "
@@ -168,121 +168,121 @@ def render_question(lead: dict, q: dict, x: Exploration, verdict: dict) -> str:
                "## For the agent", "",
                "Take the person's answer and their words as they said them, and record them; never choose the answer for them:", "",
                "```", f"uv run tools/explore.py told-the-agent --exploration {rel} --by agent:<you> --model <model> --told-by \"<their name>\" "
-               f"--answer <answer> --in-words \"<what the person said>\" --read-lead {sha}", "```", "",
+               f"--answer <answer> --in-words \"<what the person said>\" --read-preliminary-result {sha}", "```", "",
                "with `--direction`, `--reason` or `--expertise` in their words for the other three answers."]
     else:
         how = ["On this factory the answer is typed (practice):", "", practice]
     return "\n".join([
-        f"# Is it worth testing? Version {lead['version']} of the preliminary result from {lead['exploration']}", "",
+        f"# Is it worth testing? Version {preliminary_result['version']} of the preliminary result from {preliminary_result['exploration']}", "",
         "An agent drafted this question; the answer is a person's. " + ("They tell the agent, which records it in their words and "
                                                                        "never chooses it. " if route == TOLD_ROUTE else
                                                                        "They type it themselves; no agent records it. ") + "The preliminary result was reviewed "
-        f"(verdict: {str(verdict['data']['verdict']).replace('-', ' ')}). Read it (`lead.md`) and look at its figures yourself before you answer.", "",
-        *figures_for_the_question(lead, x),
+        f"(verdict: {str(verdict['data']['verdict']).replace('-', ' ')}). Read it (`preliminary-result.md`) and look at its figures yourself before you answer.", "",
+        *figures_for_the_question(preliminary_result, x),
         *open_points_for_the_question(x.events(), verdict),
-        *([estimate_line(lead), ""] if lead.get("estimate") else []),
-        f"**What the preliminary result shows.** {' '.join(str(q['what_the_lead_shows']).split())}", "",
+        *([estimate_line(preliminary_result), ""] if preliminary_result.get("estimate") else []),
+        f"**What the preliminary result shows.** {' '.join(str(q['what_the_preliminary_result_shows']).split())}", "",
         f"**Why it might matter.** {' '.join(str(q['why_it_might_matter']).split())}", "",
         f"**What would make it unremarkable.** {' '.join(str(q['what_would_make_it_unremarkable']).split())}", ""]
         + ((["**The options it sets out, none chosen.**", ""] + [f"{chr(97 + i)}. {' '.join(str(o).split())}" for i, o in enumerate(q["options"])] + [""])
            if q.get("options") else []) + [
         "## How to answer", "",
-        "One of four: worth testing (it goes to a confirming study, on hold-out data); try something else first, with the direction in "
-        "words (the exploration goes on, with that as its next question); not worth testing, with a reason (the exploration ends, noted, "
+        "One of four: worth testing (it goes to a confirmatory study, on held-out data); try something else first, with the direction in "
+        "words (the exploratory study goes on, with that as its next question); not worth testing, with a reason (the exploratory study ends, noted, "
         "which is not a failure); needs an expert, with the kind of expertise wanted.", "", *how, "",
         f"For trying the tools out, typed (practice): {practice}" if route != sf.PRACTICE else "", ""])
 
 
-def cmd_ask_so_what(x: Exploration, a) -> None:
-    """An agent drafts the question a person is asked about a reviewed lead: what it shows, why it might matter, what would
-    make it unremarkable. The answer is not this command's: `so-what` is a person's."""
+def cmd_ask_decision(x: Exploration, a) -> None:
+    """An agent drafts the question a person is asked about a reviewed preliminary result: what it shows, why it might matter, what would
+    make it unremarkable. The answer is not this command's: `decision` is a person's."""
     ev = x.events()
     x.started()
-    on = lead_on_file(ev)
+    on = preliminary_result_on_file(ev)
     if not on:
-        raise Refused("no lead is recorded; a so what is asked about a lead")
+        raise Refused("no preliminary result is recorded; a decision is asked about a preliminary result")
     if not review_stands(ev):
-        raise Refused("the lead as it stands has not been reviewed: a person is asked about a lead after a reviewer has picked holes in it")
+        raise Refused("the preliminary result as it stands has not been reviewed: a person is asked about a preliminary result after a reviewer has picked holes in it")
     refuse_open_changes(ev)
-    if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
-        raise Refused(f"`--read-lead` gives the sha256 of the lead.json the question is about, and the lead on file is {on['data']['json_sha']}")
+    if str(getattr(a, "read_preliminary_result", None) or "").strip().lower() != on["data"]["json_sha"]:
+        raise Refused(f"`--read-preliminary-result` gives the sha256 of the preliminary-result.json the question is about, and the preliminary result on file is {on['data']['json_sha']}")
     try:
         q = yaml.safe_load(Path(a.file).read_text())
     except (OSError, yaml.YAMLError) as err:
         raise Refused(f"the question file cannot be read as YAML ({err})")
     if not isinstance(q, dict) or not set(QUESTION_KEYS) <= set(q) or set(q) - set(QUESTION_KEYS) - set(QUESTION_OPTIONAL):
         raise Refused("the question file has these keys: " + ", ".join(QUESTION_KEYS) + ", and may have `options`: the ways on "
-                      "the lead sets out for the person, none chosen")
+                      "the preliminary result sets out for the person, none chosen")
     short = [k for k in QUESTION_KEYS if not isinstance(q[k], str) or len(q[k].split()) < 5]
     if short:
         raise Refused("each part of the question is a sentence or more, in words: " + ", ".join(short))
     if "options" in q and (not isinstance(q["options"], list) or len(q["options"]) < 2
                            or any(not isinstance(o, str) or len(o.split()) < 3 for o in q["options"])):
-        raise Refused("`options` is a list of two or more ways on, each in words; leave the key out when the lead sets out none")
-    lead = json.loads((x.d / "lead.json").read_text())
-    n = count(ev, "so-what.asked") + 1
-    out = x.d / "so-what"
+        raise Refused("`options` is a list of two or more ways on, each in words; leave the key out when the preliminary result sets out none")
+    preliminary_result = json.loads((x.d / "preliminary-result.json").read_text())
+    n = count(ev, "decision.asked") + 1
+    out = x.d / "decision"
     out.mkdir(exist_ok=True)
     dest = out / f"QUESTION-{n:03d}.md"
-    dest.write_text(render_question(lead, q, x, last(ev, "review.verdict")))
-    x.add(a.by, "so-what.asked", {"n": n, "file": f"so-what/{dest.name}", "sha": sf.sha_file(dest), "of_lead_version": on["data"]["version"],
-                                  "of_lead_json_sha": on["data"]["json_sha"]})
-    told = so_what_declared().get("route") == TOLD_ROUTE
-    print(f"so-what question {n} written ({WAY}): so-what/{dest.name}. It is for a person; the answer is theirs. "
+    dest.write_text(render_question(preliminary_result, q, x, last(ev, "review.verdict")))
+    x.add(a.by, "decision.asked", {"n": n, "file": f"decision/{dest.name}", "sha": sf.sha_file(dest), "of_preliminary_result_version": on["data"]["version"],
+                                  "of_preliminary_result_json_sha": on["data"]["json_sha"]})
+    told = decision_declared().get("route") == TOLD_ROUTE
+    print(f"decision question {n} written ({WAY}): decision/{dest.name}. It is for a person; the answer is theirs. "
           + ("They tell you, and you record it in their words (`explore.py told-the-agent`), never choosing it" if told else
-             "They type it themselves (`explore.py so-what`), and no agent records it"))
+             "They type it themselves (`explore.py decision`), and no agent records it"))
 
 
-def cmd_so_what(x: Exploration, a) -> None:
-    """A person's answer to a reviewed lead, typed for practice. The person's word told to the agent is `told-the-agent`."""
+def cmd_decision(x: Exploration, a) -> None:
+    """A person's answer to a reviewed preliminary result, typed for practice. The person's word told to the agent is `told-the-agent`."""
     ev = x.events()
     x.started()
     if breached(ev):
-        raise Refused("this exploration is spoiled (set-aside data reached it); there is no lead to answer")
+        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no lead to answer")
     if last(ev, "exploration.ended"):
-        raise Refused("this exploration has ended; a so what is given on a reviewed lead before the end")
-    on = lead_on_file(ev)
+        raise Refused("this exploratory study has ended; a decision is given on a reviewed preliminary result before the end")
+    on = preliminary_result_on_file(ev)
     if not on:
-        raise Refused("no lead is recorded; a so what answers a lead")
+        raise Refused("no preliminary result is recorded; a decision answers a preliminary result")
     if not review_stands(ev):
-        raise Refused("the lead as it stands has not been reviewed: a person answers a lead after a reviewer has picked holes in it")
+        raise Refused("the preliminary result as it stands has not been reviewed: a person answers a preliminary result after a reviewer has picked holes in it")
     refuse_open_changes(ev)
-    declared = so_what_declared(getattr(a, "factory", None))
+    declared = decision_declared(getattr(a, "factory", None))
     if not str(a.by).startswith("human:") or str(a.by).lower() in sf.PLACEHOLDER_ACTORS:
-        raise Refused("the so what is a person's answer, typed under human:<their id> for practice. An agent records it only as the "
+        raise Refused("the decision is a person's answer, typed under human:<their id> for practice. An agent records it only as the "
                       "person told it (`told-the-agent`), never as its own")
-    if not practice_so_what(a):
-        raise Refused("on this factory a so what is the person's word to the agent, which the agent records in their words "
+    if not practice_decision(a):
+        raise Refused("on this factory a decision is the person's word to the agent, which the agent records in their words "
                       "(`told-the-agent`). Typed at a command line it is practice, and says so: add `--local-practice` to try the tools out")
-    if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
-        raise Refused(f"`--read-lead` gives the sha256 of the lead.json you read (`status` prints it); the lead on file is {on['data']['json_sha']}")
+    if str(getattr(a, "read_preliminary_result", None) or "").strip().lower() != on["data"]["json_sha"]:
+        raise Refused(f"`--read-preliminary-result` gives the sha256 of the preliminary-result.json you read (`status` prints it); the preliminary result on file is {on['data']['json_sha']}")
     answer, said = answer_and_words(a)
     words, route, extra = next(iter(said.values()), ""), sf.PRACTICE, {}
-    record_so_what(x, a.by, ev, on, answer, words, route, extra)
+    record_decision(x, a.by, ev, on, answer, words, route, extra)
 
 
-def record_so_what(x: Exploration, by: str, ev: list, on: dict, answer: str, words, route: str, extra: dict) -> dict:
-    """The so what written into the log, however it came: its answer, its words, the lead and the question it answers, then what
-    follows from it (a lead not interesting ends the exploration as a lead noted)."""
-    if answer not in SO_WHAT:
-        raise Refused(f"the answer is one of {', '.join(SO_WHAT)}")
+def record_decision(x: Exploration, by: str, ev: list, on: dict, answer: str, words, route: str, extra: dict) -> dict:
+    """The decision written into the log, however it came: its answer, its words, the preliminary result and the question it answers, then what
+    follows from it (a preliminary result not interesting ends the exploratory study as a preliminary result noted)."""
+    if answer not in DECISION_ANSWERS:
+        raise Refused(f"the answer is one of {', '.join(DECISION_ANSWERS)}")
     words = " ".join(str(words or "").split())
-    if answer in SO_WHAT_NEEDS and len(words.split()) < 3:
-        raise Refused(f"{answer} says its {SO_WHAT_NEEDS[answer]} in words (`--{SO_WHAT_NEEDS[answer]}`)")
-    asked = [e for e in ev if e["kind"] == "so-what.asked" and e["data"]["of_lead_json_sha"] == on["data"]["json_sha"]]
-    data = {"answer": answer, "of_lead_version": on["data"]["version"], "of_lead_json_sha": on["data"]["json_sha"], "route": route,
+    if answer in DECISION_NEEDS and len(words.split()) < 3:
+        raise Refused(f"{answer} says its {DECISION_NEEDS[answer]} in words (`--{DECISION_NEEDS[answer]}`)")
+    asked = [e for e in ev if e["kind"] == "decision.asked" and e["data"]["of_preliminary_result_json_sha"] == on["data"]["json_sha"]]
+    data = {"answer": answer, "of_preliminary_result_version": on["data"]["version"], "of_preliminary_result_json_sha": on["data"]["json_sha"], "route": route,
             "question": {k: asked[-1]["data"][k] for k in ("n", "file", "sha")} if asked else None}
-    if answer in SO_WHAT_NEEDS:
-        data[SO_WHAT_NEEDS[answer]] = words
+    if answer in DECISION_NEEDS:
+        data[DECISION_NEEDS[answer]] = words
     data.update(extra)
-    e = x.add(by, "so-what.recorded", data)
-    if answer == "not-interesting":
-        x.add(by, "exploration.ended", {"outcome": "lead-noted", "summary": words, "so_what": {"seq": e["seq"], "hash": e["hash"]}})
-    then = {"worth-confirming": "the analysis agent may end the exploration as a lead, and the coordinating agent may hand it over",
-            "try-instead": f"the exploration goes on, with this as its next question: {words}. A new lead is reviewed and answered again",
-            "not-interesting": "the exploration has ended as a lead noted: not a failure, and nothing is handed over",
-            "needs-an-expert": f"the lead waits for someone with this expertise: {words}. Their so what, on the same lead, decides"}[answer]
-    print(f"answer to \"is it worth testing?\" recorded ({WAY}): {common.so_what_label(answer)} (the so what `{answer}`)"
+    e = x.add(by, "decision.recorded", data)
+    if answer == "not-worth-testing":
+        x.add(by, "exploration.ended", {"outcome": "preliminary-result-noted", "summary": words, "decision": {"seq": e["seq"], "hash": e["hash"]}})
+    then = {"worth-testing": "the analyst may end the exploratory study as a preliminary result, and the coordinating agent may hand it over",
+            "try-something-else": f"the exploratory study goes on, with this as its next question: {words}. A new preliminary result is reviewed and answered again",
+            "not-worth-testing": "the exploratory study has ended as a preliminary result noted: not a failure, and nothing is handed over",
+            "needs-an-expert": f"the preliminary result waits for someone with this expertise: {words}. Their decision, on the same preliminary result, decides"}[answer]
+    print(f"answer to \"is it worth testing?\" recorded ({WAY}): {common.decision_label(answer)} (the decision `{answer}`)"
           + (" (practice: typed at a command line)" if route == sf.PRACTICE else
                                                    f" (told the agent by {extra.get('told_by')}; standing `{TOLD}`)") + f". Next: {then}")
     return e
@@ -291,12 +291,12 @@ def record_so_what(x: Exploration, by: str, ev: list, on: dict, answer: str, wor
 def answer_and_words(a) -> tuple:
     """(the answer, its words as a mapping) from a command's options: one of the four answers, and the direction, reason or expertise
     that goes with it, in the person's words."""
-    if a.answer not in SO_WHAT:
-        raise Refused(f"the answer is one of {', '.join(SO_WHAT)}")
-    need = SO_WHAT_NEEDS.get(a.answer)
-    for k in set(SO_WHAT_NEEDS.values()) - {need}:
+    if a.answer not in DECISION_ANSWERS:
+        raise Refused(f"the answer is one of {', '.join(DECISION_ANSWERS)}")
+    need = DECISION_NEEDS.get(a.answer)
+    for k in set(DECISION_NEEDS.values()) - {need}:
         if getattr(a, k, None):
-            raise Refused(f"`--{k}` goes with {next(w for w, n in SO_WHAT_NEEDS.items() if n == k)}, not with {a.answer}")
+            raise Refused(f"`--{k}` goes with {next(w for w, n in DECISION_NEEDS.items() if n == k)}, not with {a.answer}")
     words = {}
     if need:
         said = " ".join(str(getattr(a, need, None) or "").split())
@@ -315,58 +315,58 @@ def person_words(a) -> str:
 
 
 def cmd_told_the_agent(x: Exploration, a) -> None:
-    """The person's so what told to the agent in plain words, recorded by that agent in their words, with the name it was given:
-    standing `told the agent`, which says exactly that and claims nothing about who spoke. It starts a confirming study's plan; the
-    study's lock is still the person's own act."""
+    """The person's decision told to the agent in plain words, recorded by that agent in their words, with the name it was given:
+    standing `told the agent`, which says exactly that and claims nothing about who spoke. It starts a confirmatory study's plan; the
+    study's registration is still the person's own act."""
     ev = x.events()
     x.started()
-    about = getattr(a, "about", None) or "so-what"
+    about = getattr(a, "about", None) or "decision"
     if about not in TOLD_ABOUT:
         raise Refused(f"`--about` is one of {', '.join(TOLD_ABOUT)}")
-    if about != "so-what":
+    if about != "decision":
         return TOLD_ABOUT[about](x, a, ev)
     if not getattr(a, "answer", None):
-        raise Refused("the so what told to the agent gives the person's answer (`--answer`): " + ", ".join(SO_WHAT))
-    declared = so_what_declared(getattr(a, "factory", None))
+        raise Refused("the decision told to the agent gives the person's answer (`--answer`): " + ", ".join(DECISION_ANSWERS))
+    declared = decision_declared(getattr(a, "factory", None))
     if declared.get("route") != TOLD_ROUTE:
-        raise Refused(f"this factory takes the so what as {declared.get('route') or 'nothing it names'}, not as the person's word to the agent: "
-                      "typed, with `so-what --local-practice`")
+        raise Refused(f"this factory takes the decision as {declared.get('route') or 'nothing it names'}, not as the person's word to the agent: "
+                      "typed, with `decision --local-practice`")
     if not str(a.by).startswith("agent:") or str(a.by).lower() in sf.PLACEHOLDER_ACTORS:
-        raise Refused("a so what told to the agent is recorded by that agent, under agent:<its name>; a person types none (typed, it is "
-                      "`so-what --local-practice`)")
-    on, _verdict = so_what_wanting(x, ev)
-    if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
-        raise Refused(f"`--read-lead` gives the sha256 of the lead.json the person answered (`status` prints it); the lead on file is {on['data']['json_sha']}")
+        raise Refused("a decision told to the agent is recorded by that agent, under agent:<its name>; a person types none (typed, it is "
+                      "`decision --local-practice`)")
+    on, _verdict = decision_wanting(x, ev)
+    if str(getattr(a, "read_preliminary_result", None) or "").strip().lower() != on["data"]["json_sha"]:
+        raise Refused(f"`--read-preliminary-result` gives the sha256 of the preliminary-result.json the person answered (`status` prints it); the preliminary result on file is {on['data']['json_sha']}")
     told_by = " ".join(str(getattr(a, "told_by", None) or "").split())
     if not told_by or re.match(r"(?i)(human|agent|platform):", told_by):
         raise Refused("`--told-by` is the person's name or login in words, as they gave it (such as Dana Lee or dlee): it is shown as given "
                       "and checked by nothing, so it is no actor's id")
     answer, words = answer_and_words(a)
-    record_so_what(x, a.by, ev, on, answer, next(iter(words.values()), ""), TOLD_ROUTE,
+    record_decision(x, a.by, ev, on, answer, next(iter(words.values()), ""), TOLD_ROUTE,
                    {"told_by": told_by, "in_words": person_words(a), "told_at": sf.now()})
 
 
-def so_what_wanting(x: Exploration, ev: list) -> tuple:
-    """(the lead on file, its review) when a person's so what may be written up for it now, or a refusal: the checks `so-what`
-    makes, and that no so what stands on the lead as it stands (but one that asks for an expert, whose answer is still wanted)."""
+def decision_wanting(x: Exploration, ev: list) -> tuple:
+    """(the preliminary result on file, its review) when a person's decision may be written up for it now, or a refusal: the checks `decision`
+    makes, and that no decision stands on the preliminary result as it stands (but one that asks for an expert, whose answer is still wanted)."""
     if breached(ev):
-        raise Refused("this exploration is spoiled (set-aside data reached it); there is no lead to answer")
+        raise Refused("this exploratory study is spoiled (held-out data reached it); there is no lead to answer")
     if last(ev, "exploration.ended"):
-        raise Refused("this exploration has ended; a so what is given on a reviewed lead before the end")
-    on = lead_on_file(ev)
+        raise Refused("this exploratory study has ended; a decision is given on a reviewed preliminary result before the end")
+    on = preliminary_result_on_file(ev)
     if not on:
-        raise Refused("no lead is recorded; a so what answers a lead")
+        raise Refused("no preliminary result is recorded; a decision answers a preliminary result")
     if not review_stands(ev):
-        raise Refused("the lead as it stands has not been reviewed: a person answers a lead after a reviewer has picked holes in it")
+        raise Refused("the preliminary result as it stands has not been reviewed: a person answers a preliminary result after a reviewer has picked holes in it")
     refuse_open_changes(ev)
-    now = so_what_now(ev)
+    now = decision_now(ev)
     if now is not None and now["data"]["answer"] != "needs-an-expert":
-        raise Refused(f"a so what already stands on the lead as it stands ({now['data']['answer']}, by {now['actor']}): a new one is "
-                      "asked on a new version of the lead, after its review")
+        raise Refused(f"a decision already stands on the preliminary result as it stands ({now['data']['answer']}, by {now['actor']}): a new one is "
+                      "asked on a new version of the preliminary result, after its review")
     return on, last(ev, "review.verdict")
 
 
-# ---- what the scientist tells the agent besides the so what: the end of the review rounds, a judgement call ----------
+# ---- what the scientist tells the agent besides the decision: the end of the review rounds, a judgement call ----------
 def told_by_and_words(a) -> tuple:
     """(the person's name as they gave it, their words) for anything told to the agent, or a refusal."""
     if not str(a.by).startswith("agent:") or str(a.by).lower() in sf.PLACEHOLDER_ACTORS:
@@ -379,28 +379,28 @@ def told_by_and_words(a) -> tuple:
 
 
 def told_end_reviews(x: Exploration, a, ev: list) -> None:
-    """The scientist ends the review rounds on the lead as it stands, told to the agent in their words: the lead goes to the so
+    """The scientist ends the review rounds on the preliminary result as it stands, told to the agent in their words: the preliminary result goes to the so
     what with the last review's open points shown plainly."""
     told_by, words = told_by_and_words(a)
     if breached(ev) or last(ev, "exploration.ended"):
-        raise Refused("this exploration has ended or is spoiled; there are no review rounds to end")
-    on = lead_on_file(ev)
+        raise Refused("this exploratory study has ended or is spoiled; there are no review rounds to end")
+    on = preliminary_result_on_file(ev)
     if not on or not review_stands(ev):
-        raise Refused("the lead as it stands has not been reviewed: the rounds are ended after a review, on the points it raised")
-    if str(getattr(a, "read_lead", None) or "").strip().lower() != on["data"]["json_sha"]:
-        raise Refused(f"`--read-lead` gives the sha256 of the lead.json the person read; the lead on file is {on['data']['json_sha']}")
+        raise Refused("the preliminary result as it stands has not been reviewed: the rounds are ended after a review, on the points it raised")
+    if str(getattr(a, "read_preliminary_result", None) or "").strip().lower() != on["data"]["json_sha"]:
+        raise Refused(f"`--read-preliminary-result` gives the sha256 of the preliminary-result.json the person read; the preliminary result on file is {on['data']['json_sha']}")
     changes = open_changes(ev)
     if not changes:
         raise Refused("the review that stands raised nothing open that changes the conclusion, so there are no rounds to end: the so "
                       "what can be asked now")
     r = standing_review(ev)
-    x.add(a.by, "reviews.ended", {"of_review": r["data"]["n"], "of_lead_version": on["data"]["version"], "of_lead_json_sha": on["data"]["json_sha"],
+    x.add(a.by, "reviews.ended", {"of_review": r["data"]["n"], "of_preliminary_result_version": on["data"]["version"], "of_preliminary_result_json_sha": on["data"]["json_sha"],
                                   "told_by": told_by, "in_words": words, "route": TOLD_ROUTE, "told_at": sf.now(), "open_points": changes})
-    print(f"review rounds ended ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The lead goes to the so what with these points "
+    print(f"review rounds ended ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The preliminary result goes to the decision with these points "
           "of REVIEW-" + f"{r['data']['n']:03d} left open, shown plainly: " + " ".join(common.points_in_words(changes)))
 
 
-TOLD_ABOUT = {"so-what": None, "end-reviews": told_end_reviews}
+TOLD_ABOUT = {"decision": None, "end-reviews": told_end_reviews}
 
 
 # ---- judgement calls: a method choice that decides the answer, put to the scientist early ----------
@@ -419,10 +419,10 @@ def choices_judged(ev: list) -> set:
 
 
 def told_in_words(ev: list) -> list:
-    """What the scientist told the agent besides the so what, as (question, answer) in plain words: each judgement call with its
-    answer, and the end of the review rounds. For the lead, the hand-over and the lock request, under "What you told the agent"."""
+    """What the scientist told the agent besides the decision, as (question, answer) in plain words: each judgement call with its
+    answer, and the end of the review rounds. For the preliminary result, the hand-over and the registration request, under "What you told the agent"."""
     out = []
-    for e in early_answers(ev):  # definition 0.49.1: the scientist's early answers, first, as they were given
+    for e in early_answers(ev):  # factory version 0.49.1: the scientist's early answers, first, as they were given
         d = e["data"]
         out.append((f"{d['question']} ({d['id']}, an early answer)", f"\"{d['in_words']}\", told the agent by {d['told_by']}"))
     for j in judgement_calls(ev):
@@ -435,7 +435,7 @@ def told_in_words(ev: list) -> list:
             out.append((f"{d['question']} ({d['id']}, on {', '.join(d['choices'])})", "not answered yet"))
     for e in ev:
         if e["kind"] == "reviews.ended":
-            out.append((f"Enough review rounds, after REVIEW-{e['data']['of_review']:03d} on lead version {e['data']['of_lead_version']}?",
+            out.append((f"Enough review rounds, after REVIEW-{e['data']['of_review']:03d} on preliminary result version {e['data']['of_preliminary_result_version']}?",
                         f"\"{e['data']['in_words']}\", told the agent by {e['data']['told_by']}; points left open: "
                         + " ".join(common.points_in_words(e["data"]["open_points"]))))
     return out
@@ -448,9 +448,9 @@ def cmd_ask_the_scientist(x: Exploration, a) -> None:
     x.started()
     x.check_actor(a.by)
     if a.by.casefold() in did_the_work(ev):
-        raise Refused(f"{a.by} did part of this exploration; the coordinating agent, which did none of it, puts the call to the scientist")
+        raise Refused(f"{a.by} did part of this exploratory study; the coordinating agent, which did none of it, puts the call to the scientist")
     if breached(ev) or last(ev, "exploration.ended"):
-        raise Refused("this exploration has ended or is spoiled; a judgement call is put while the work can still follow it")
+        raise Refused("this exploratory study has ended or is spoiled; a judgement call is put while the work can still follow it")
     try:
         call = yaml.safe_load(Path(a.file).read_text())
     except (OSError, yaml.YAMLError) as err:
@@ -513,31 +513,31 @@ def told_judgement_call(x: Exploration, a, ev: list) -> None:
         raise Refused(f"{cid} is answered already ({j['answered']['data']['in_words']!r}); a new question is a new call")
     chose = " ".join(str(getattr(a, "chose", None) or "").split()) or None
     x.add(a.by, "judgement.answered", {"call": cid, "told_by": told_by, "in_words": words, "chose": chose, "route": TOLD_ROUTE, "told_at": sf.now()})
-    print(f"judgement call {cid} answered ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The work follows it, and the lead shows it")
+    print(f"judgement call {cid} answered ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The work follows it, and the preliminary result shows it")
 
 
 TOLD_ABOUT["judgement-call"] = told_judgement_call
 
 
 def early_answers(ev: list) -> list:
-    """The scientist's early answers (definition 0.49.1), told the agent: each question asked before a choice was written down."""
+    """The scientist's early answers (factory version 0.49.1), told the agent: each question asked before a choice was written down."""
     return [e for e in ev if e["kind"] == "early.answered"]
 
 
 def told_early_answer(x: Exploration, a, ev: list) -> None:
     """The scientist's answer to a question the agent asked early, before any choice is written down (such as what difference would
     matter), told to the agent and recorded in their words, with the question as it was put: standing `told the agent`. It decides
-    nothing by itself; the lead, the trail, the hand-over and the request to register show it under what you told the agent."""
+    nothing by itself; the preliminary result, the trail, the hand-over and the request to register show it under what you told the agent."""
     told_by, words = told_by_and_words(a)
     if breached(ev) or last(ev, "exploration.ended"):
-        raise Refused("this exploration has ended or is spoiled; an early answer is recorded while the work can still follow it")
+        raise Refused("this exploratory study has ended or is spoiled; an early answer is recorded while the work can still follow it")
     q = " ".join(str(getattr(a, "question", None) or "").split())
     if len(q.split()) < 5 or "?" not in q:
         raise Refused("an early answer gives the question the agent asked (`--question`), in plain words, five or more, with its question mark")
     n = len(early_answers(ev)) + 1
     x.add(a.by, "early.answered", {"id": f"EARLY-{n:03d}", "question": q, "told_by": told_by, "in_words": words, "route": TOLD_ROUTE,
-                                   "told_at": sf.now(), "after_looks": count(ev, "look.run")})
-    print(f"early answer EARLY-{n:03d} recorded ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The lead and the trail show it")
+                                   "told_at": sf.now(), "after_analyses": count(ev, "analysis.run")})
+    print(f"early answer EARLY-{n:03d} recorded ({WAY}), told the agent by {told_by}; standing `{TOLD}`. The preliminary result and the trail show it")
 
 
 TOLD_ABOUT["early-answer"] = told_early_answer

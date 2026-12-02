@@ -24,7 +24,7 @@ person signs.
                  description; a plain page on its name, title and text.
   check-drafts   after work: apply the rules of a queue to drafted pages. A
                  draft is refused when it is not at status draft, carries
-                 any signature, has no sources, does not say what it was
+                 any sign-off, has no sources, does not say what it was
                  drafted from, is a finding, or bears on the same subject as
                  a page already in the wiki without saying how it relates to
                  it, or names as a source a path where no file is. With
@@ -35,15 +35,15 @@ person signs.
                  run only when the checksum of the file named is pinned in
                  factory/checkers.yaml; any other file is refused and not
                  run, and the bytes that were checked are the bytes that
-                 run. Writes the queue's index for the steward.
-  told-the-agent the steward's acceptance, told to the agent in plain words:
+                 run. Writes the queue's index for the responsible scientist.
+  told-the-agent the responsible scientist's acceptance, told to the agent in plain words:
                  the agent moves each page into the wiki, accepted, not signed
   accept         the same, typed by a person for practice (--local-practice)
   selftest       the tool tests itself (with --checker, the parts that need
                  the format's checker too)
 
 A wiki page is working memory, and may be a draft. What counts as signed
-is decided by the page's own signature lines, which only a person adds:
+is decided by the page's own sign-off lines, which only a person adds:
 either a `verified` event by a person in the page's front matter (the
 Open Knowledge Format), or a line in the page of the form
 `Signed-by: human:<id>, <date>`. Nothing in this package writes either,
@@ -71,7 +71,7 @@ a title, or several specific tags with a page in the wiki. It cannot read
 meaning, so it cannot find a contradiction: it makes the draft say how it
 relates to each page it overlaps (extends, narrows, corrects or contradicts
 it, or stands beside it: the same subject, another point, no conflict), and
-a draft that says `contradicts` is listed first for the steward. A draft
+a draft that says `contradicts` is listed first for the responsible scientist. A draft
 that would only repeat a page (`duplicates`) is refused: the note is linked
 to the page instead.
 
@@ -104,7 +104,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
-common = neighbour("common")  # what the tools share: checksums, the words of a refusal inside a look
+common = neighbour("common")  # what the tools share: checksums, the words of a refusal inside an analysis
 CHECKERS = HERE.parent / "factory" / "checkers.yaml"  # the checkers check-drafts will run, each pinned by checksum
 ADDRESS = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")  # a source that is written as an address and not as a path
 HTTPS = re.compile(r"https://(?=[^/]{4,253}(?:/|$))(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}(?::\d+)?(?:[/?#]\S*)?", re.I)
@@ -158,33 +158,33 @@ def events_of(fm: dict) -> list:
     return [e for e in (v if isinstance(v, list) else [v] if v else []) if isinstance(e, dict)]
 
 
-FENCE = re.compile(r"^(`{3,}|~{3,})")
-NO_STEWARD_LIST = "not checked against any steward list"  # said beside a signer wherever no list of stewards is read (A6-11)
+SANDBOX = re.compile(r"^(`{3,}|~{3,})")
+NO_RESPONSIBLE_SCIENTIST_LIST = "not checked against any responsible scientist list"  # said beside a signer wherever no list of responsible scientists is read (A6-11)
 
 
 # HTML elements whose text Markdown shows as code, or never shows as text at all: a line inside one is an example or a program,
-# never a signature (A7-03). Each is taken out from its opening tag to its closing tag, or to the page's end when it is not closed.
+# never a sign-off (A7-03). Each is taken out from its unblinding tag to its closing tag, or to the page's end when it is not closed.
 CODE_ELEMENTS = re.compile(r"(?is)<(pre|code|samp|kbd|tt|var|xmp|listing|plaintext|script|style|textarea|template|noscript|math|svg)"
                            r"(?=[\s/>])[^>]*>.*?(</\1\s*>|$)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.S)  # a code span, within one paragraph
 
 
-def signature_text(body: str) -> str:
-    """The part of a page's body where a signature line may stand: plain text outside every fenced code block (``` or ~~~,
+def sign_off_text(body: str) -> str:
+    """The part of a page's body where a sign-off line may stand: plain text outside every sandboxed code block (``` or ~~~,
     closed by the same run or a longer one, or by the page's end), every HTML comment, every HTML element Markdown shows as
     code or does not show as text (<pre>, <code>, <script>, <style> and the like, closed or not, A7-03) and every code span. A
-    line quoted in any of them is an example of the format, never a signature (A6-11). A `Signed-by:` line stands at the start
+    line quoted in any of them is an example of the format, never a sign-off (A6-11). A `Signed-by:` line stands at the start
     of its line, unindented, so no line of an indented code block (four spaces or a tab) can be one."""
     body = re.sub(r"(?s)<!--.*?(-->|$)", "", body or "")
-    out, fence = [], None
+    out, sandbox = [], None
     for ln in body.split("\n"):
-        m = FENCE.match(ln.lstrip(" ")) if len(ln) - len(ln.lstrip(" ")) <= 3 else None
-        if fence is None and m:
-            fence = m.group(1)
+        m = SANDBOX.match(ln.lstrip(" ")) if len(ln) - len(ln.lstrip(" ")) <= 3 else None
+        if sandbox is None and m:
+            sandbox = m.group(1)
             continue
-        if fence is not None:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not ln.strip()[len(m.group(1)):].strip():
-                fence = None
+        if sandbox is not None:
+            if m and m.group(1)[0] == sandbox[0] and len(m.group(1)) >= len(sandbox) and not ln.strip()[len(m.group(1)):].strip():
+                sandbox = None
             continue
         out.append(ln)
     text = "\n".join(out)
@@ -196,20 +196,20 @@ def signature_text(body: str) -> str:
 
 
 def signed_by(fm: dict, body: str = "") -> tuple:
-    """(signed?, the people who signed). Signed means the page's own signature lines name a person: a `verified` event by a
+    """(signed?, the people who signed). Signed means the page's own sign-off lines name a person: a `verified` event by a
     person in its front matter, or a `Signed-by: human:<id>` line at the start of a line of the page's plain text (see
-    `signature_text`: outside code blocks, code spans, comments and HTML elements shown as code, A7-03). A page whose status is `draft` is never signed, whatever it carries (a draft carries no signature, A6-11)."""
-    if str(status_of(fm or {}, signature_text(body)) or "").strip().casefold() == "draft":
+    `sign_off_text`: outside code blocks, code spans, comments and HTML elements shown as code, A7-03). A page whose status is `draft` is never signed, whatever it carries (a draft carries no sign-off, A6-11)."""
+    if str(status_of(fm or {}, sign_off_text(body)) or "").strip().casefold() == "draft":
         return False, []
     people = [str(e["by"]) for e in events_of(fm or {}) if str(e.get("by", "")).startswith("human:")]
-    people += [m.group(1) for m in SIGNED_LINE.finditer(signature_text(body))]
+    people += [m.group(1) for m in SIGNED_LINE.finditer(sign_off_text(body))]
     return bool(people), people
 
 
 def status_of(fm: dict, body: str = ""):
     if (fm or {}).get("status"):
         return fm["status"]
-    m = STATUS_LINE.search(signature_text(body))
+    m = STATUS_LINE.search(sign_off_text(body))
     return m.group(1) if m else None
 
 
@@ -271,7 +271,7 @@ def base_info(root: Path) -> dict:
 
 
 def bases_of(factory: Path) -> list:
-    """The folder of the knowledge base a definition declares: this repository's own (`knowledge.own`)."""
+    """The folder of the knowledge base a factory declares: this repository's own (`knowledge.own`)."""
     try:
         spec = common.load_yaml((Path(factory) / "factory.yaml").read_text(encoding="utf-8")) or {}
     except Exception:  # noqa: BLE001  the validator says what is wrong with an unreadable definition
@@ -283,13 +283,13 @@ def bases_of(factory: Path) -> list:
     found = common.knowledge_bases(Path(factory))
     missing = [b["name"] for b in found if b.get("absent") or not Path(b["path"]).is_dir()]
     if missing:
-        raise Refused(f"the definition declares the knowledge base {', '.join(missing)}, and there is no folder for it here")
+        raise Refused(f"the factory declares the knowledge base {', '.join(missing)}, and there is no folder for it here")
     return [Path(b["path"]) for b in found]
 
 
 def about(question: str, bundles: list, drafts: list | None = None, tags: list | None = None, limit: int = 12) -> list:
     """The concepts that bear on a question, best match first, then the concepts those link to. Each says which base it
-    came from, at which commit, and who signed it there: a page's signature is its own lines in that base, so a page signed
+    came from, at which commit, and who signed it there: a page's sign-off is its own lines in that base, so a page signed
     in one base is never shown as signed in another."""
     asked = words(question) | {str(t).casefold() for t in tags or []}
     if not asked:
@@ -338,7 +338,7 @@ def about(question: str, bundles: list, drafts: list | None = None, tags: list |
                           "severity": fm.get("severity"), "stale_after": str(fm.get("stale_after")) if fm.get("stale_after") else None,
                           "in_queue": queued, "score": score, "base": base["name"], "base_kind": base["kind"],
                           "base_source": base["source"], "base_commit": base.get("commit"),
-                          "why": why + ("; a DRAFT in the steward's queue, not signed" if queued else "")})
+                          "why": why + ("; a DRAFT in the responsible scientist's queue, not signed" if queued else "")})
     found.sort(key=lambda c: (-c["score"], c["path"]))
     return found
 
@@ -348,10 +348,10 @@ def trust(c: dict) -> str:
         return f"DRAFT IN THE QUEUE, NOT SIGNED (status {c['status']}; drafted by {c['generated_by']}): use it as a draft and say so"
     where = f" in the base {c.get('base')}" if c.get("base") else ""
     if c["signed"]:
-        return (f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where} ({NO_STEWARD_LIST}); "
+        return (f"SIGNED by {', '.join(c['signed_by'])}" + (f" at {c['signed_at']}" if c["signed_at"] else "") + f"{where} ({NO_RESPONSIBLE_SCIENTIST_LIST}); "
                 f"status {c['status']}")
     if c.get("accepted_told_by"):
-        return (f"ACCEPTED, NOT SIGNED{where}: the steward told the agent to accept it ({c['accepted_told_by']}, as the agent was told; standing "
+        return (f"ACCEPTED, NOT SIGNED{where}: the responsible scientist told the agent to accept it ({c['accepted_told_by']}, as the agent was told; standing "
                 f"told the agent): read it as accepted working memory, not as established (status {c['status']})")
     return f"NOT SIGNED{where}: working memory (status {c['status'] or 'not stated'}; written by {c['generated_by'] or 'not stated'})"
 
@@ -359,7 +359,7 @@ def trust(c: dict) -> str:
 def render(found: list) -> str:
     if not found:
         return ("nothing in the knowledge bears on this question by tags, name, title, description or text. That is a result: say so, "
-                "raise a note if something should be there, and go on without a page for the boundary of the fresh data: it comes "
+                "raise a note if something should be there, and go on without a page for the boundary of the held-out data: it comes "
                 "from the metadata, and the start says why")
     out = [f"{len(found)} page(s) bear on the question. Read each before looking at data.", ""]
     for i, c in enumerate(found, 1):
@@ -372,7 +372,7 @@ def render(found: list) -> str:
 def cmd_about(a) -> int:
     bundles = list(a.bundle or []) + (bases_of(a.factory) if a.factory else [])
     if not bundles:
-        raise Refused("name a wiki (--wiki DIR) or a definition whose knowledge bases are read (--factory DIR)")
+        raise Refused("name a wiki (--wiki DIR) or a factory whose knowledge bases are read (--factory DIR)")
     found = about(a.question, list(dict.fromkeys(Path(b).resolve() for b in bundles)), a.drafts or [], a.tag or [], a.limit)
     print(json.dumps(found, indent=1) if a.json else render(found))
     return 0
@@ -404,9 +404,9 @@ def draft_problems(draft: tuple, queue: Path, bundles: list, bundle_entries: dic
     p, fm, body = draft
     name, problems = p.relative_to(queue).as_posix(), []
     if fm.get("status") != "draft":
-        problems.append(f"{name}: status is `{fm.get('status')}`; a page in the queue is at status draft until a steward signs it")
+        problems.append(f"{name}: status is `{fm.get('status')}`; a page in the queue is at status draft until a responsible scientist signs it")
     if any(re.search(r"verif|sign", str(k), re.I) for k in fm) or re.search(r"^Signed-by:", body, re.I | re.M):
-        problems.append(f"{name}: it carries a signature (a `verified` event or a `Signed-by` line). No agent signs: only a person adds one")
+        problems.append(f"{name}: it carries a sign-off (a `verified` event or a `Signed-by` line). No agent signs: only a person adds one")
     gen = fm.get("generated")
     if not isinstance(gen, dict) or not str(gen.get("by") or "").strip() or not gen.get("at"):
         problems.append(f"{name}: `generated` says who drafted it and when ({{by: ..., at: ...}})")
@@ -431,15 +431,15 @@ def draft_problems(draft: tuple, queue: Path, bundles: list, bundle_entries: dic
     if not isinstance(sources, list) or not sources or not all(isinstance(s, dict) and str(s.get("resource") or "").strip() for s in sources):
         problems.append(f"{name}: it has no sources; every drafted page cites where each thing it says comes from")
     if str(fm.get("type") or "").strip().casefold() == "finding":
-        problems.append(f"{name}: it is a finding. A finding comes from a confirming study and a steward's signature, never from a draft")
+        problems.append(f"{name}: it is a finding. A finding comes from a confirmatory study and a responsible scientist's sign-off, never from a draft")
     src = fm.get("drafted_from")
-    if not isinstance(src, dict) or not (src.get("exploration") or src.get("study")) or not (src.get("notes") or src.get("lead")):
-        problems.append(f"{name}: `drafted_from` names the exploration or study and the notes or the lead it was drafted from")
+    if not isinstance(src, dict) or not (src.get("exploration") or src.get("study")) or not (src.get("notes") or src.get("preliminary-result")):
+        problems.append(f"{name}: `drafted_from` names the exploratory study or study and the notes or the preliminary result it was drafted from")
     elif src.get("exploration") and "exploring" not in str(fm.get("seen_while") or "") + body.casefold():
-        problems.append(f"{name}: it was drafted from an exploration and does not say so; say what was seen while exploring and is not tested")
+        problems.append(f"{name}: it was drafted from an exploratory study and does not say so; say what was seen while exploring and is not tested")
     if isinstance(src, dict) and (src.get("exploration") or src.get("study")) and not re.search(r"^\*\*Who did what\.\*\*\s+\S", body, re.M):
         problems.append(f"{name}: it does not say who did the work it rests on. Add a paragraph that begins **Who did what.**, from the "
-                        "contribution statement of the exploration or study it was drafted from (`explore.py contribution`, `sf.py contribution`), "
+                        "contribution statement of the exploratory study or study it was drafted from (`explore.py contribution`, `sf.py contribution`), "
                         "with what the log cannot show")
     if isinstance(src, dict) and "by" in src and not re.fullmatch(r"agent:\S+", str(src["by"])):
         problems.append(f"{name}: `drafted_from.by` is `{src['by']}`; it is the drafting agent's own name, agent:<role>-<suffix>, "
@@ -541,7 +541,7 @@ def source_problems(name: str, p: Path, queue: Path, bundles: list, sources) -> 
         if not found:
             out.append(f"{name}: the source `{res}` is a path and no file is there (read from the folders above the queue, the "
                        "draft's own folder and its place in the wiki; a folder is not a file, and a path that climbs out of those "
-                       "places is not read). A source exists: give the path of the receipt, or an address")
+                       "places is not read). A source exists: give the path of the output record, or an address")
     return out
 
 
@@ -586,20 +586,20 @@ def check_drafts(queue: Path, bundles: list, checker: Path | None = None, pins: 
                         "relates_to": [{"concept": r["concept"], "relation": r["relation"], "why": r["why"]} for r in relations.values()],
                         "contradicts_a_concept": any(r["relation"] == "contradicts" for r in relations.values())})
     listing.sort(key=lambda d: (not d["contradicts_a_concept"], d["path"]))
-    return problems, {"for": "the steward", "drafts": listing, "signed": 0, "checker": ({"file": Path(checker).name, "sha256": checker_sha, "last_line": report[-1] if report else ""}
+    return problems, {"for": "the responsible scientist", "drafts": listing, "signed": 0, "checker": ({"file": Path(checker).name, "sha256": checker_sha, "last_line": report[-1] if report else ""}
                                                                             if checker is not None else None),
-                      "says": "every page here is a draft. None is signed, and no agent signs: a steward reads each, merges it "
+                      "says": "every page here is a draft. None is signed, and no agent signs: a responsible scientist reads each, merges it "
                               "into the wiki by pull request, and signs it"}
 
 
 def write_queue(queue: Path, q: dict) -> None:
     (queue / "queue.json").write_text(json.dumps(q, indent=1) + "\n")
-    lines = ['---', 'okf_version: "0.2"', '---', '', '# Drafts waiting for the steward', '',
+    lines = ['---', 'okf_version: "0.2"', '---', '', '# Drafts waiting for the responsible scientist', '',
              q["says"][0].upper() + q["says"][1:] + ".", ""]
     for d in q["drafts"]:
         rel = "; ".join(f"{r['relation']} {r['concept']}" for r in d["relates_to"])
         lines.append(f"- [{d['title']}]({d['path']}), status: draft, not signed" + (f" ({rel})" if rel else "")
-                     + (" **contradicts a page in the wiki: steward review first**" if d["contradicts_a_concept"] else ""))
+                     + (" **contradicts a page in the wiki: responsible scientist review first**" if d["contradicts_a_concept"] else ""))
     (queue / "index.md").write_text("\n".join(lines) + "\n")
 
 
@@ -608,25 +608,25 @@ def cmd_check_drafts(a) -> int:
     for p in problems:
         print("check-drafts:", p)
     if problems:
-        raise Refused(f"{len(problems)} problem(s): the queue is not ready for the steward, and its index is not written")
+        raise Refused(f"{len(problems)} problem(s): the queue is not ready for the responsible scientist, and its index is not written")
     write_queue(Path(a.queue).resolve(), q)
-    print(f"check-drafts: PASS. {len(q['drafts'])} draft(s) in the queue for the steward, none signed"
+    print(f"check-drafts: PASS. {len(q['drafts'])} draft(s) in the queue for the responsible scientist, none signed"
           + (f", {sum(d['contradicts_a_concept'] for d in q['drafts'])} of them say they contradict a page in the wiki"
              if any(d["contradicts_a_concept"] for d in q["drafts"]) else "")
           + (f". The format's checker: {q['checker']['last_line']}" if q["checker"] else ". The format's checker was not run (no --checker)"))
     return 0
 
 
-# ---- a steward's acceptance of drafts into the wiki: the steward's word to the agent, or typed for practice ----
+# ---- a responsible scientist's acceptance of drafts into the wiki: the responsible scientist's word to the agent, or typed for practice ----
 ACCEPT = "acceptance"
 ACCEPT_LOG = "acceptances.jsonl"  # beside the queue: each acceptance recorded
 PRACTICE = "practice"
 
 
 def study_tool():
-    """tools/sf.py beside this file, as refuse_inside_a_look loaded it: the one reading of a merge, a platform record and a verification."""
+    """tools/sf.py beside this file, as refuse_inside_an_analysis loaded it: the one reading of a merge, a platform record and a verification."""
     if "sf" not in sys.modules:
-        refuse_inside_a_look()
+        refuse_inside_an_analysis()
     return sys.modules["sf"]
 
 
@@ -689,14 +689,14 @@ def add_verified(page: Path, event: dict) -> None:
 
 
 def cmd_accept(a) -> int:
-    """The steward's acceptance typed for practice (`--local-practice`). Each page moves from the queue into the wiki with a
-    `verified` event that says practice. The steward's real word is told to the agent (`told-the-agent`)."""
+    """The responsible scientist's acceptance typed for practice (`--local-practice`). Each page moves from the queue into the wiki with a
+    `verified` event that says practice. The responsible scientist's real word is told to the agent (`told-the-agent`)."""
     sf = study_tool()
     queue, wiki = Path(a.queue).resolve(), Path(a.wiki).resolve()
     q = Queue(queue)
     _sf(sf.need_person, a, "accepting a page into the wiki")
     if not a.local_practice:
-        raise Refused("the steward's acceptance is their word to the agent, which records it (`knowledge.py told-the-agent`). Typed, it is "
+        raise Refused("the responsible scientist's acceptance is their word to the agent, which records it (`knowledge.py told-the-agent`). Typed, it is "
                       "practice: `--local-practice`")
     manifest = acceptance_manifest(queue, wiki, a.page or [])
     merge, route = None, PRACTICE
@@ -724,7 +724,7 @@ def move_into_wiki(queue: Path, wiki: Path, manifest: dict, event: dict) -> None
 
 
 def cmd_told_the_agent(a) -> int:
-    """The steward's acceptance told to the agent in plain words: the agent records it in their words, with the name it was given,
+    """The responsible scientist's acceptance told to the agent in plain words: the agent records it in their words, with the name it was given,
     and moves each page from the queue into the wiki at status accepted, with an event standing `told the agent`. Such a page is
     accepted and not signed: only a person's verified approval signs a page, and nothing that opens data or signs a finding reads
     an accepted page as signed."""
@@ -737,14 +737,14 @@ def cmd_told_the_agent(a) -> int:
         raise Refused(sf.NO_MODEL)
     rules = acceptance_rules(a)
     if rules.get("route") != sf.TOLD_ROUTE:
-        raise Refused(f"this factory takes the acceptance as {rules.get('route') or 'nothing it names'}, not as the steward's word to the agent")
+        raise Refused(f"this factory takes the acceptance as {rules.get('route') or 'nothing it names'}, not as the responsible scientist's word to the agent")
     told_by = " ".join(str(a.told_by or "").split())
     if not told_by or re.match(r"(?i)(human|agent|platform):", told_by):
-        raise Refused("`--told-by` is the steward's name or login in words, as they gave it: it is shown as given and checked by nothing, so "
+        raise Refused("`--told-by` is the responsible scientist's name or login in words, as they gave it: it is shown as given and checked by nothing, so "
                       "it is no actor's id")
     in_words = " ".join(str(a.in_words or "").split())
     if len(in_words.split()) < 3:
-        raise Refused("`--in-words` is what the steward said, in their own words, as they said it")
+        raise Refused("`--in-words` is what the responsible scientist said, in their own words, as they said it")
     problems, _q = check_drafts(queue, [wiki])
     if problems:
         raise Refused("the queue does not pass check-drafts: " + "; ".join(problems[:4]) + ". Nothing entered the wiki")
@@ -792,16 +792,16 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--wiki", required=True, help="the wiki the pages join")
         p.add_argument("--by", required=by_required, default=None, help="who acts: agent:<id> or human:<id> (practice)")
         p.add_argument("--model", default=None, help="the model that acts, when an agent does")
-        p.add_argument("--factory", default=None, help="the definition whose acceptance this follows (default: factory/ beside the tools); "
+        p.add_argument("--factory", default=None, help="the factory whose acceptance this follows (default: factory/ beside the tools); "
                                                        "its code must be this package's own")
     p = sub.add_parser("told-the-agent", allow_abbrev=False,
-                       description="the steward's acceptance told to the agent: the agent moves the pages into the wiki, accepted and not signed")
+                       description="the responsible scientist's acceptance told to the agent: the agent moves the pages into the wiki, accepted and not signed")
     acts(p)
     p.add_argument("--page", action="append", required=True, help="a draft in the queue, by its path there; repeatable")
-    p.add_argument("--told-by", dest="told_by", required=True, help="the steward's name or login in words, as they gave it; checked by nothing")
-    p.add_argument("--in-words", dest="in_words", required=True, help="what the steward said, in their own words")
+    p.add_argument("--told-by", dest="told_by", required=True, help="the responsible scientist's name or login in words, as they gave it; checked by nothing")
+    p.add_argument("--in-words", dest="in_words", required=True, help="what the responsible scientist said, in their own words")
     p.set_defaults(fn=cmd_told_the_agent)
-    p = sub.add_parser("accept", allow_abbrev=False, description="the steward's acceptance typed for practice (--local-practice)")
+    p = sub.add_parser("accept", allow_abbrev=False, description="the responsible scientist's acceptance typed for practice (--local-practice)")
     acts(p)
     p.add_argument("--page", action="append", default=None, help="with --local-practice: a draft to accept; repeatable")
     p.add_argument("--evidence", default=None, help="with --local-practice: an https link")
@@ -812,14 +812,14 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def refuse_inside_a_look() -> None:
-    """A look runs a script on working data and calls no tool of this package; the study tool, beside this file,
-    holds the one reading of whether a process was started from inside a look."""
+def refuse_inside_an_analysis() -> None:
+    """An analysis runs a script on working data and calls no tool of this package; the study tool, beside this file,
+    holds the one reading of whether a process was started from inside an analysis."""
     spec = _source_spec("sf", HERE / "sf.py")
     sf = importlib.util.module_from_spec(spec)
     sys.modules.setdefault("sf", sf)
     spec.loader.exec_module(sf)
-    why = common.inside_a_look(sf.fence, ". A script the tools run works on data; it does not call the tools of this package")
+    why = common.inside_an_analysis(sf.sandbox, ". A script the tools run works on data; it does not call the tools of this package")
     if why:
         raise Refused(why)
     sf.refuse_dirty_environment()  # the same clean start as the study tool: a PYTHON variable that adds code is refused here too
@@ -829,7 +829,7 @@ def main() -> int:
     ap = build_parser()
     a = ap.parse_args()
     try:
-        refuse_inside_a_look()
+        refuse_inside_an_analysis()
         if a.cmd == "selftest":
             return selftest(Path(a.checker) if a.checker else None)
         return a.fn(a)

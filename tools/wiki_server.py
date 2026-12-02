@@ -17,7 +17,7 @@ There is no tool that writes, and the server opens no file outside the
 wiki directories it was started on. The search is knowledge.py's `about`,
 so the server and the command line give the same answer.
 
-With `--factory DIR` it serves the knowledge base the definition declares
+With `--factory DIR` it serves the knowledge base the factory declares
 (`knowledge.own`). Every result names the base it came from and its commit,
 and who signed the page in that base.
 
@@ -30,7 +30,7 @@ one. What is this project's guess: the arguments (`query` and `limit`;
 differ; this was not run against it.
 
 Usage: wiki_server.py --wiki DIR      serve one base (newline-delimited JSON-RPC 2.0 on stdin and stdout)
-       wiki_server.py --factory DIR   serve every base a definition declares
+       wiki_server.py --factory DIR   serve every base a factory declares
        wiki_server.py --selftest
 """
 import sys
@@ -95,7 +95,7 @@ def search(wikis, query: str, limit: int = 8) -> str:
     for c in found:
         root = next(b for b in bases if Path(c["file"]).is_relative_to(b))
         rel = Path(c["file"]).relative_to(root).as_posix()
-        signed = (f"signed by {', '.join(c['signed_by'])} in the base {c['base']} ({k.NO_STEWARD_LIST})" if c["signed"] else f"NOT SIGNED in the base {c['base']}: working memory")
+        signed = (f"signed by {', '.join(c['signed_by'])} in the base {c['base']} ({k.NO_RESPONSIBLE_SCIENTIST_LIST})" if c["signed"] else f"NOT SIGNED in the base {c['base']}: working memory")
         lines.append(f"{rel} | {c['title']} | status {c['status'] or 'not stated'} | {signed} | {c['why']} | base {c['base']} at commit "
                      f"{str(c['base_commit'] or 'none')[:12]} ({c['base_source']})")
     return "\n".join(lines)
@@ -114,7 +114,7 @@ def provenance(wikis, path: str, base: str | None = None) -> str:
         fm, body = k.front_matter(f)
         signed, people = k.signed_by(fm or {}, body)
     return (f"from the base {info['name']} ({info['source']}), commit {str(info.get('commit') or 'none')[:12]}; "
-            + (f"signed in this base by {', '.join(people)} ({k.NO_STEWARD_LIST})" if signed else "NOT SIGNED in this base: working memory"))
+            + (f"signed in this base by {', '.join(people)} ({k.NO_RESPONSIBLE_SCIENTIST_LIST})" if signed else "NOT SIGNED in this base: working memory"))
 
 
 def pick(wikis, base: str | None):
@@ -202,7 +202,7 @@ def selftest(*args, **kwargs) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--wiki", type=Path, default=None)
-    ap.add_argument("--factory", type=Path, default=None, help="serve every knowledge base this definition declares")
+    ap.add_argument("--factory", type=Path, default=None, help="serve every knowledge base this factory declares")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:

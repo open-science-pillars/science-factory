@@ -13,33 +13,33 @@ fix. With it, the copy carries a pin, and an update is a pull request a
 person reviews.
 
 The pin is `factory-pin.yaml` at the top of the study repository: the source
-repository, the version of the definition copied, the commit it came from,
-the checksum of that definition tree (as `check_factory.py --checksum`
+repository, the version of the factory copied, the commit it came from,
+the checksum of that factory tree (as `check_factory.py --checksum`
 gives it, the change log apart) and of `tools/`, and any study a person chose
 to carry on its old definition. This tool writes it; nobody edits it by hand.
 
   pin       write the pin for a repository whose factory/ and tools/ were
             copied from the source at a commit (`--at`, default HEAD)
   status    compare, and write nothing: has the source moved, what would
-            change, what is kept, what conflicts, which studies are locked
+            change, what is kept, what conflicts, which studies are registered
   update    write the newer definition and tools into the study repository on
             a new branch, keeping this repository's own edits, bump the pin,
             add a record to the change log, commit, and write the pull
             request's description (`--body-out`)
   selftest  the tool tests itself, in throwaway git repositories
 
-How an update merges, file by file, against the definition at the pinned
+How an update merges, file by file, against the factory at the pinned
 commit (the base): a file changed only upstream is taken; a file changed only
 here is kept; a file changed on both sides is merged line by line and refused
 if the lines meet. `factory.yaml` is merged field by field: a field changed on
 both sides to different values is refused, by name, with the three values,
 and the merged text must say exactly what the merged fields say. A copy
-made before definition 0.34.0, whose lock, signature and so what each named
+made before factory version 0.34.0, whose registration, sign-off and decision each named
 where the acts are carried (harness, repository, branch, merge methods,
 approvals), is read in the new layout: its own values go into the one
 `procedure.platform` block, and values that differ between them are refused,
 by name. The field
-`version` is the tool's: the update gives the definition upstream's version,
+`version` is the tool's: the update gives the factory upstream's version,
 or, where this repository's edits are kept, `<upstream version>+local.<n>`, a
 version no upstream record can use. The change log is this repository's own,
 with upstream's new records after it and one record of the update (its
@@ -47,12 +47,12 @@ prediction; what it did is recorded after the merge). `tools/` is taken from
 upstream, and a tool edited here and changed upstream is refused. Nothing in
 `methods/` or `examples/` is touched.
 
-A locked study is bound to its definition: the lock binds the tree's
+A registered study is bound to its factory: the registration binds the tree's
 checksum, its version and `tools/`, and a changed definition blocks its
-opening. So an update is refused while any study is locked and not closed,
+unblinding. So an update is refused while any study is registered and not closed,
 unless a person carries that study on its old version
 (`--carry-on-old-version studies/NAME`): the pin then records it with the
-commit before the update, and its opening is made from a checkout of that
+commit before the update, and its unblinding is made from a checkout of that
 commit (`tools/waiting.py` says so).
 
 Usage:
@@ -76,7 +76,7 @@ The JSON (`--json`), schema `science-factory/factory-update/v1`:
                "conflicts": [{"file", "field"?, "base", "here", "upstream", "why"}]},
    "tools": {"from_upstream": [path], "kept_here": [path], "conflicts": [...]},
    "change_log": {"upstream_records": [{"version", "change", "predicted", "observed", "at"}]},
-   "locked_studies": [{"study", "version", "definition_sha256", "carried"}],
+   "registered_studies": [{"study", "version", "definition_sha256", "carried"}],
    "refused": [reason], "version_after", "branch", "commit", "check", "body", "says"}
 `refused` empty means the update can be made (status) or was made (update).
 """
@@ -118,8 +118,8 @@ PIN = "factory-pin.yaml"
 LOG = "change-log.jsonl"
 ABSENT = "(absent)"
 VERSION = re.compile(r"(?m)^version:[ \t]*(\S+)")
-SAYS = ("A locked study is bound to its definition: the lock binds the definition tree's checksum, its version and tools/, and a "
-        "changed definition blocks its opening. An update is a change to the definition, reviewed as a pull request like any other.")
+SAYS = ("A registered study is bound to its factory: the registration binds the factory tree's checksum, its version and tools/, and a "
+        "changed definition blocks its unblinding. An update is a change to the factory, reviewed as a pull request like any other.")
 
 
 # ---------------------------------------------------------------- git and trees
@@ -162,7 +162,7 @@ def files(root: Path) -> dict:
     out = {}
     for p in sorted(root.rglob("*")):
         if p.is_symlink():
-            raise Refused(f"{p} is a symlink: a definition and its tools are files themselves")
+            raise Refused(f"{p} is a symlink: a factory and its tools are files themselves")
         if p.is_file():
             out[p.relative_to(root).as_posix()] = (p.read_bytes(), bool(p.stat().st_mode & stat.S_IXUSR))
     return out
@@ -206,8 +206,8 @@ def pin_text(pin: dict) -> str:
             "# source: the science factory's repository; clone: the local clone of it they were copied from, when there was one;\n"
             "# version and commit: what factory/ and tools/ were copied or last updated\n"
             "# from; definition_sha256 and tools_sha256: the checksums of those trees there (the change log apart), so the base of\n"
-            "# the next update can be checked; carried_on_old_version: studies a person chose to keep on the definition they\n"
-            "# were locked to, each opened from a checkout of the commit before the update.\n")
+            "# the next update can be checked; carried_on_old_version: studies a person chose to keep on the factory they\n"
+            "# were registered to, each opened from a checkout of the commit before the update.\n")
     return head + yaml.safe_dump(pin, sort_keys=False)
 
 
@@ -304,14 +304,14 @@ def upstream_with_these(up: str, here: str, fields: list, read_here_at: dict | N
     return up
 
 
-# Definition 0.34.0 wrote once, in `procedure.platform`, the fields where the acts are carried and asked about, which the lock,
-# the signature and the so what had each named. A definition here or at the pin written before that is read in the new
+# Factory version 0.34.0 wrote once, in `procedure.platform`, the fields where the acts are carried and asked about, which the registration,
+# the sign-off and the decision had each named. A factory here or at the pin written before that is read in the new
 # layout, so that this repository's own values (its repository, above all) are carried into the platform block.
-PLATFORM_WAS_IN = {"acts_by_people": common.PLATFORM_FOR_ACTS, "so_what": common.PLATFORM_FOR_SO_WHAT}
+PLATFORM_WAS_IN = {"acts_by_people": common.PLATFORM_FOR_ACTS, "decision": common.PLATFORM_FOR_DECISION}
 
 
 def in_one_platform(spec: dict) -> tuple:
-    """(the definition with the fields of each act and of the so what moved into `procedure.platform`, {field there: the field
+    """(the factory with the fields of each act and of the decision moved into `procedure.platform`, {field there: the field
     it was read from}, conflicts). Unchanged when it has a platform block already or names none of those fields; refused,
     field by field, where two of them name different values, since the platform block holds one."""
     proc = spec.get("procedure") if isinstance(spec, dict) else None
@@ -319,7 +319,7 @@ def in_one_platform(spec: dict) -> tuple:
         return spec, {}, []
     found = {}
     for block, keys in PLATFORM_WAS_IN.items():
-        holders = proc.get(block) if block == "acts_by_people" else {"so_what": proc.get(block)}
+        holders = proc.get(block) if block == "acts_by_people" else {"decision": proc.get(block)}
         for name, a in (holders or {}).items() if isinstance(holders, dict) else ():
             for k in keys if isinstance(a, dict) else ():
                 if k in a:
@@ -336,7 +336,7 @@ def in_one_platform(spec: dict) -> tuple:
         if len({json.dumps(v, sort_keys=True, default=str) for _, v in said}) > 1:
             conflicts.append({"file": "factory.yaml", "why": f"`procedure.platform.{k}` is written once from this version on, and this "
                               "definition names different values for it (" + "; ".join(f"`{field(x)}` {shown(v)}" for x, v in said)
-                              + "): the platform block the acts and the so what share holds one. Make them the same here and update again"})
+                              + "): the platform block the acts and the decision share holds one. Make them the same here and update again"})
             continue
         oproc.setdefault("platform", {})[k] = said[0][1]
         moved[("procedure", "platform", k)] = said[0][0]
@@ -468,16 +468,16 @@ def study_logs(repo: Path) -> list:
     return sorted(out)
 
 
-def locked_studies(repo: Path) -> list:
+def registered_studies(repo: Path) -> list:
     out = []
     for log in study_logs(Path(repo)):
         try:
             ev = sf.Study(log.parent).events()
         except Refused:
             continue
-        lock = next((e for e in reversed(ev) if e["kind"] == "lock.recorded"), None)
-        if lock and not any(e["kind"] == "study.closed" for e in ev):
-            d = lock["data"].get("definition") or {}
+        registration = next((e for e in reversed(ev) if e["kind"] == "registration.recorded"), None)
+        if registration and not any(e["kind"] == "study.closed" for e in ev):
+            d = registration["data"].get("definition") or {}
             out.append({"study": log.parent.relative_to(repo).as_posix(), "version": d.get("version"), "definition_sha256": d.get("sha256")})
     return out
 
@@ -514,7 +514,7 @@ def plan_update(a, t: Path) -> dict:
     sums = checksums(base_tree)
     refused = []
     if sums["definition_sha256"] != pin["definition_sha256"] or sums["tools_sha256"] != pin["tools_sha256"]:
-        refused.append(f"the definition or the tools at the pinned commit {pin['commit'][:12]} are not the trees the pin names by checksum: "
+        refused.append(f"the factory or the tools at the pinned commit {pin['commit'][:12]} are not the trees the pin names by checksum: "
                        "the source is not the repository the pin came from, or the pin was edited")
     up_tree, up_commit = target(a, clone, t)
     to = {**checksums(up_tree), "commit": up_commit}
@@ -535,18 +535,18 @@ def plan_update(a, t: Path) -> dict:
     for ln in new_up:
         with contextlib.suppress(ValueError):
             records.append(plain(json.loads(ln)))
-    locked = locked_studies(repo)
+    registered = registered_studies(repo)
     carried = {str(c).strip("/") for c in a.carry_on_old_version or []}
-    for s in locked:
+    for s in registered:
         s["carried"] = s["study"] in carried
         if not s["carried"]:
-            refused.append(f"{s['study']} is locked and not closed. A locked study is bound to its definition (version {s['version']}, "
-                           f"sha256 {str(s['definition_sha256'])[:16]}): the lock binds the tree, its version and tools/, and an update would "
-                           "block its opening. Close it first, or carry it on its old version (`--carry-on-old-version "
+            refused.append(f"{s['study']} is registered and not closed. A registered study is bound to its factory (version {s['version']}, "
+                           f"sha256 {str(s['definition_sha256'])[:16]}): the registration binds the tree, its version and tools/, and an update would "
+                           "block its unblinding. Close it first, or carry it on its old version (`--carry-on-old-version "
                            f"{s['study']}`), and open it from a checkout of the commit before the update")
-    unknown = sorted(carried - {s["study"] for s in locked})
+    unknown = sorted(carried - {s["study"] for s in registered})
     if unknown:
-        refused.append(f"--carry-on-old-version names {', '.join(unknown)}, which is not a locked study that is still open here")
+        refused.append(f"--carry-on-old-version names {', '.join(unknown)}, which is not a registered study that is still open here")
     conflicts = fac["conflicts"] + tools["conflicts"]
     if conflicts:
         refused.append(f"{len(conflicts)} conflict(s): both sides changed the same " + ("field or lines" if fac["conflicts"] else "tool")
@@ -560,7 +560,7 @@ def plan_update(a, t: Path) -> dict:
             "update_needed": moved and (sums["definition_sha256"] != to["definition_sha256"] or sums["tools_sha256"] != to["tools_sha256"] or bool(new_up)),
             "factory": {k: fac[k] for k in ("from_upstream", "kept_here", "merged", "fields_kept_here", "conflicts")},
             "tools": {k: tools[k] for k in ("from_upstream", "kept_here", "conflicts")},
-            "change_log": {"upstream_records": records}, "locked_studies": locked, "refused": refused, "version_after": after,
+            "change_log": {"upstream_records": records}, "registered_studies": registered, "refused": refused, "version_after": after,
             "branch": None, "commit": None, "check": None, "body": None, "says": SAYS, "_merged": (fac["files"], tools["files"], lh, new_up, up_tree)}
 
 
@@ -582,9 +582,9 @@ def update_top(p: dict, check: dict, a=None) -> list:
     else:
         valid = check["result"] == "valid"
         recommend, who = ("merge" if valid else "change"), "update tool"
-        why = ("The definition it writes is valid, and no study with a registered plan is changed under it." if valid else
-               f"The definition it writes is {check['result']}: it is not ready to merge.")
-    carried = [s for s in p["locked_studies"] if s["carried"]]
+        why = ("The factory it writes is valid, and no study with a registered plan is changed under it." if valid else
+               f"The factory it writes is {check['result']}: it is not ready to merge.")
+    carried = [s for s in p["registered_studies"] if s["carried"]]
     asked, problem = sf.common.parse_asked(getattr(a, "asked", None))
     return sf.common.layered_summary(
         title=f"Update the factory from {frm['version']} to {to['version']}", recommend=recommend, why=why, who=who,
@@ -594,7 +594,7 @@ def update_top(p: dict, check: dict, a=None) -> list:
                   "close": "Nothing changes; next week the workflow offers the update again."},
         wrong="A bad update changes the rules of every later study until another update. Holding back a fix leaves its fault in place.",
         asked=asked if not problem else [],
-        verdict=f"The validator on the definition this writes: {check['result']}.",
+        verdict=f"The validator on the factory this writes: {check['result']}.",
         tried=f"{len(p['change_log']['upstream_records'])} change-log record(s) between the two versions, each with its prediction.",
         depends_on=f"What this repository kept of its own: {len(p['factory']['kept_here'])} file(s), {len(p['factory']['fields_kept_here'])} field(s).",
         record=[("The pin", "factory-pin.yaml"), ("The change log", "factory/change-log.jsonl")])
@@ -603,11 +603,11 @@ def update_top(p: dict, check: dict, a=None) -> list:
 def body_of(p: dict, summary: str, check: dict, a=None) -> str:
     frm, to = p["from"], p["to"]
     lines = update_top(p, check, a) + [
-             f"This pull request brings the definition and the tools of the science factory from version {frm['version']} (commit "
+             f"This pull request brings the factory and the tools of the science factory from version {frm['version']} (commit "
              f"{frm['commit'][:12]}) to version {to['version']} (commit {to['commit'][:12]}) of {p['pin']['source']}, as version "
-             f"{p['version_after']} here. Merging it changes the definition every new study's plan is registered under; it is reviewed like any change to "
+             f"{p['version_after']} here. Merging it changes the factory every new study's plan is registered under; it is reviewed like any change to "
              "`factory/`. Nothing in it unblinds, registers or signs off anything.", "",
-             "## What this change does to the definition", "", "From `check_factory.py --summary` of the definition here against the one this "
+             "## What this change does to the factory", "", "From `check_factory.py --summary` of the factory here against the one this "
              "pull request writes:", "", summary.strip() or "(no summary was written)", "",
              "## The change-log records between the two versions", ""]
     recs = p["change_log"]["upstream_records"]
@@ -630,13 +630,13 @@ def body_of(p: dict, summary: str, check: dict, a=None) -> str:
     lines += ["", "## Tools", "", (f"{len(p['tools']['from_upstream'])} file(s) of `tools/` come from upstream: "
                                     + ", ".join(p["tools"]["from_upstream"][:12]) + ".") if p["tools"]["from_upstream"] else "No tool changes.",
               "", "## Studies", ""]
-    carried = [s for s in p["locked_studies"] if s["carried"]]
-    lines.append("No study here is locked and still open." if not carried else "")
+    carried = [s for s in p["registered_studies"] if s["carried"]]
+    lines.append("No study here is registered and still open." if not carried else "")
     for s in carried:
-        lines.append(f"- `{s['study']}` is locked to version {s['version']} (sha256 {str(s['definition_sha256'])[:16]}) and a person carried it on that "
-                     f"version: its opening is made from a checkout of {p['pin_after']['carried_on_old_version'][-1]['commit_before_update'][:12]}, the "
-                     "commit before this update. A locked study is bound to its definition.")
-    lines += ["", "## The check", "", f"`check_factory.py` on the definition this pull request writes: **{check['result']}** (its last line: `{check['last_line']}`).", "",
+        lines.append(f"- `{s['study']}` is registered to version {s['version']} (sha256 {str(s['definition_sha256'])[:16]}) and a person carried it on that "
+                     f"version: its unblinding is made from a checkout of {p['pin_after']['carried_on_old_version'][-1]['commit_before_update'][:12]}, the "
+                     "commit before this update. A registered study is bound to its factory.")
+    lines += ["", "## The check", "", f"`check_factory.py` on the factory this pull request writes: **{check['result']}** (its last line: `{check['last_line']}`).", "",
               "After merging, record what the update did: `uv run tools/sf.py log-change --study studies/SETUP --by human:YOUR-ID --log "
               "factory/change-log.jsonl --problem \"the factory here is behind the science factory it was copied from\" --change \"...\" "
               "--rationale \"...\" --predicted \"...\" --observed \"what it did\"`.", ""]
@@ -693,7 +693,7 @@ def cmd_update(a) -> dict:
                          f"as version {p['version_after']}: {len(p['factory']['from_upstream'])} definition file(s) from upstream, "
                          f"{len(p['factory']['kept_here'])} kept from here, {len(p['factory']['merged'])} merged, {len(tools)} tool file(s).",
                "rationale": "a copy of the factory that is never updated never receives a fix; tools/factory_update.py keeps this repository's own edits",
-               "predicted": "check_factory.py says VALID on the merged definition, and no locked study's opening is blocked except one carried on its old version",
+               "predicted": "check_factory.py says VALID on the merged definition, and no registered study's unblinding is blocked except one carried on its old version",
                "observed": None,
                "context": {"model": a.model, "definition_sha": cf.tree_checksum(repo / "factory")["sha256"], "definition_version": p["version_after"],
                            "acts_sha256": cf.acts_sha256(spec), "evidence_study": None, "log_fingerprint": None,
@@ -706,7 +706,7 @@ def cmd_update(a) -> dict:
                    tools_sha256=p["to"]["tools_sha256"], pinned_at=sf.now(),
                    carried_on_old_version=list(p["pin"].get("carried_on_old_version") or [])
                    + [{"study": s["study"], "version": s["version"], "definition_sha256": s["definition_sha256"], "commit_before_update": before}
-                      for s in p["locked_studies"] if s["carried"]])
+                      for s in p["registered_studies"] if s["carried"]])
         (repo / PIN).write_text(pin_text(pin))
         p["pin_after"] = pin
         checked = run_check(repo)
@@ -740,8 +740,8 @@ def in_words(p: dict) -> str:
     for c in f["conflicts"] + t["conflicts"]:
         lines.append(f"  CONFLICT: {c['file']}" + (f" `{c['field']}`: at the pin {c['base']}, here {c['here']}, upstream {c['upstream']}" if c.get("field") else "")
                      + f" ({c['why']})")
-    for s in p["locked_studies"]:
-        lines.append(f"  locked and not closed: {s['study']} (version {s['version']})" + (", carried on its old version" if s["carried"] else ""))
+    for s in p["registered_studies"]:
+        lines.append(f"  registered and not closed: {s['study']} (version {s['version']})" + (", carried on its old version" if s["carried"] else ""))
     lines.append(f"  {len(p['change_log']['upstream_records'])} upstream change-log record(s) between the two; the version here after the update: {p['version_after']}")
     for r in p["refused"]:
         lines.append(f"  REFUSED: {r}")
@@ -776,7 +776,7 @@ def main() -> int:
     add("update", repo, source, to, js, (["--by"], {"required": True, "help": "human:<id>, agent:<id> (with --model), or platform:<host>"}),
         (["--model"], {"default": None}), (["--branch"], {"default": None}),
         (["--carry-on-old-version"], {"action": "append", "default": None, "dest": "carry_on_old_version",
-                                      "help": "studies/NAME: a locked study a person keeps on its old definition; repeatable"}),
+                                      "help": "studies/NAME: a registered study a person keeps on its old definition; repeatable"}),
         (["--body-out"], {"default": None, "help": "where the pull request's description is written"}),
         (["--git-identity"], {"default": None, "help": "NAME <EMAIL> for the commit, when git has none"}),
         (["--recommend"], {"default": None, "help": "an agent's recommendation (merge, change or close); without it the body gives the tool's reading of its check"}),
@@ -786,7 +786,7 @@ def main() -> int:
     a = ap.parse_args()
     try:
         sf.refuse_dirty_environment()
-        sf.refuse_inside_a_look()
+        sf.refuse_inside_an_analysis()
         if a.cmd == "selftest":
             return selftest()
         got = {"pin": cmd_pin, "status": cmd_status, "update": cmd_update}[a.cmd](a)

@@ -1,5 +1,5 @@
-# The self-test of tools/fence.py. Not a tool and not a module of its own: `fence.py --selftest` runs this file from its source
-# text in fence.py's own globals. The profiles' text is checked on every machine; the kernel fence and the ledger's guard are
+# The self-test of tools/sandbox.py. Not a tool and not a module of its own: `sandbox.py --selftest` runs this file from its source
+# text in sandbox.py's own globals. The profiles' text is checked on every machine; the kernel sandbox and the ledger's guard are
 # run for real where this machine has one (Landlock on Linux, Seatbelt on macOS), and skipped with a plain note elsewhere.
 import shutil  # noqa: E402
 
@@ -72,12 +72,12 @@ def selftest() -> int:
 
     # ---- on every machine: the profiles' text, for given inputs --------------------------------------------------
     p = seatbelt_profile(["/usr", "/opt/py"], ["/s/work"], ["/m/code"])
-    check("the look's Seatbelt profile, for given lists, is exactly this text", p == (
+    check("the analysis's Seatbelt profile, for given lists, is exactly this text", p == (
         '(version 1)\n(deny default)\n'
         "; Apple's base profile for a process to start at all (dyld, the system libraries, a few system services);\n"
         "; without it the interpreter is killed before its first line (seen on macOS 26, 2026-11-30). It opens no user file.\n"
         '(import "system.sb")\n'
-        "; the science factory's fence around one script (tools/fence.py): what is not allowed here is denied\n"
+        "; the science factory's sandbox around one script (tools/sandbox.py): what is not allowed here is denied\n"
         '(allow process-fork)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
         '(allow sysctl-read)\n(allow file-read-metadata)\n(allow ipc-posix-sem)\n'
         '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))\n'
@@ -101,7 +101,7 @@ def selftest() -> int:
     lp = ledger_profile(Path("/sf-no-such-root/repo/acts"))
     check("the ledger's Seatbelt profile allows everything but writing, linking, moving or removing the ledger's folder and the "
           "folders on the way to it, and Apple events and `open`", lp == (
-              "(version 1)\n(allow default)\n; the science factory's local harness (tools/fence.py): the acts ledger is read, never written\n"
+              "(version 1)\n(allow default)\n; the science factory's local harness (tools/sandbox.py): the acts ledger is read, never written\n"
               '(deny file-write* file-link\n  (subpath "/sf-no-such-root/repo/acts")\n  (literal "/sf-no-such-root/repo")\n'
               '  (literal "/sf-no-such-root")\n)\n(deny appleevent-send)\n(deny lsopen)\n'))
     chosen = backend()
@@ -114,31 +114,31 @@ def selftest() -> int:
           and (cmd[:3] == [SANDBOX_EXEC, "-p", ledger_profile(Path("/sf-no-such-root/acts"))] if chosen == SEATBELT
                else "--deny-ledger" in cmd if chosen == LANDLOCK else cmd == ["true"] and why == NO_KERNEL_GUARD))
 
-    # ---- where this machine has a kernel fence: run it for real ----------------------------------------------------
+    # ---- where this machine has a kernel sandbox: run it for real ----------------------------------------------------
     if not chosen:
-        skip("the kernel fence and the ledger's guard, run for real", "this machine has neither Landlock nor Seatbelt "
+        skip("the kernel sandbox and the ledger's guard, run for real", "this machine has neither Landlock nor Seatbelt "
              f"({sys.platform}); the tools run `scratch-only` here and say so")
     else:
         with tempfile.TemporaryDirectory() as t:
             outside = Path(t).resolve() / "outside"
             outside.mkdir()
             for network in (False, True):
-                scratch = make_scratch("sf-fence-selftest-")
+                scratch = make_scratch("sf-sandbox-selftest-")
                 try:
                     probe = scratch / "work" / "probe.py"
                     probe.write_text(PROBE)
-                    ready = Prepared(["{python}"], probe, scratch, pin={}, untrusted=[], mark=("SF_INSIDE_A_STEP", "fence-selftest"))
+                    ready = Prepared(["{python}"], probe, scratch, pin={}, untrusted=[], mark=("SF_INSIDE_A_STEP", "sandbox-selftest"))
                     ran = ready.run([str(probe), str(outside / f"written-{network}.txt"), str(TOOLS / "sf.py")], scratch / "work",
                                     never_read=[str(TOOLS)], network=network)
                     try:
                         said = json.loads(ran["out"].strip().splitlines()[-1])
                     except (ValueError, IndexError):
                         said = {}
-                        print(f"      the probe said: {ran['out'][-400:]!r} {ran['err'][-400:]!r} {ran['fence'].get('why_not')}")
+                        print(f"      the probe said: {ran['out'][-400:]!r} {ran['err'][-400:]!r} {ran['sandbox'].get('why_not')}")
                     if not network:
-                        check(f"{chosen}: the fence was applied and tried, and the receipt says `kernel: {chosen}` and what was tried",
-                              ran["confined"] == KERNEL and ran["fence"]["kernel"] == chosen and not ran["not_run"]
-                              and any(x.startswith("write ") for x in ran["fence"]["tried_and_kept_out"]))
+                        check(f"{chosen}: the sandbox was applied and tried, and the output record says `kernel: {chosen}` and what was tried",
+                              ran["confined"] == KERNEL and ran["sandbox"]["kernel"] == chosen and not ran["not_run"]
+                              and any(x.startswith("write ") for x in ran["sandbox"]["tried_and_kept_out"]))
                         check(f"{chosen}: a write outside the scratch folder is refused, by the script and by a process it starts",
                               said.get("write outside") == "denied" and said.get("a process it starts writes outside") == "denied"
                               and not any(outside.iterdir()))
@@ -146,15 +146,15 @@ def selftest() -> int:
                               and said.get("list the tools") == "denied")
                         check(f"{chosen}: the script writes its own scratch folder", said.get("write its scratch") == "allowed")
                         if chosen == SEATBELT:
-                            check("seatbelt: the network is refused, and the receipt says it was tried", said.get("the network") == "denied"
-                                  and any("network" in x for x in ran["fence"]["tried_and_kept_out"]) and ran["fence"]["network"] == "kept out, and tried"
-                                  and ran["fence"].get("profile_sha256"))
+                            check("seatbelt: the network is refused, and the output record says it was tried", said.get("the network") == "denied"
+                                  and any("network" in x for x in ran["sandbox"]["tried_and_kept_out"]) and ran["sandbox"]["network"] == "kept out, and tried"
+                                  and ran["sandbox"].get("profile_sha256"))
                         else:
-                            skip("the network refused", "Landlock does not mediate the network here; the receipt says so: "
-                                 + ran["fence"]["network"])
+                            skip("the network refused", "Landlock does not mediate the network here; the output record says so: "
+                                 + ran["sandbox"]["network"])
                     elif chosen == SEATBELT:
-                        check("seatbelt: a run the network is allowed to (the opening's fetch) is not refused it, and the receipt says so",
-                              ran["confined"] == KERNEL and said.get("the network") == "allowed" and ran["fence"]["network"] == "allowed for this run")
+                        check("seatbelt: a run the network is allowed to (the unblinding's fetch) is not refused it, and the output record says so",
+                              ran["confined"] == KERNEL and said.get("the network") == "allowed" and ran["sandbox"]["network"] == "allowed for this run")
                 finally:
                     shutil.rmtree(scratch, ignore_errors=True)
             # the ledger's guard: the agent's session reads the ledger and cannot write it; outside the session it is written

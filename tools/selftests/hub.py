@@ -122,16 +122,16 @@ def selftest() -> int:
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             shared = str(yaml.safe_load((sf.FACTORY / "factory.yaml").read_text())["version"])
-            hub = init(tmp / "hub", "A made-up group", ["example-steward"],
-                       [parse_member(f"{PUB}=public:example-scientist-a,example-steward"), parse_member(f"{PRIV}=private:example-scientist-b")])
+            hub = init(tmp / "hub", "A made-up group", ["example-responsible-scientist"],
+                       [parse_member(f"{PUB}=public:example-scientist-a,example-responsible-scientist"), parse_member(f"{PRIV}=private:example-scientist-b")])
             ok("init writes a hub's skeleton: hub.yaml, the group's README, the workflows and CODEOWNERS from the templates, the knowledge "
                "base, and the tools and definition its workflows run",
                all((hub / f).is_file() for f in ("hub.yaml", "README.md", ".github/workflows/hub.yml", ".github/workflows/hub-check.yml",
                                                  ".github/CODEOWNERS", "knowledge/index.md", "knowledge/quickstart.md",
                                                  "tools/hub.py", "factory/factory.yaml", ".gitignore"))
-               and "/knowledge/         @example-steward" in (hub / ".github" / "CODEOWNERS").read_text()
-               and not (hub / "openings").exists() and not (hub / "findings").exists() and load(hub)["factory"]["version"] == shared and "A made-up group" in (hub / "README.md").read_text())
-            ok("init refuses a folder that is not empty", "not empty" in refusal(init, hub, "again", ["example-steward"], []))
+               and "/knowledge/         @example-responsible-scientist" in (hub / ".github" / "CODEOWNERS").read_text()
+               and not (hub / "unblindings").exists() and not (hub / "findings").exists() and load(hub)["factory"]["version"] == shared and "A made-up group" in (hub / "README.md").read_text())
+            ok("init refuses a folder that is not empty", "not empty" in refusal(init, hub, "again", ["example-responsible-scientist"], []))
             _g(hub, "init", "-q", "-b", "main")
             _g(hub, "add", "-A")
             _g(hub, "commit", "-q", "-m", "the hub")
@@ -146,17 +146,17 @@ def selftest() -> int:
             (hub / "hub.yaml").write_text(kept_yaml)
 
             # two members: one public, one private and a version behind, naming one person
-            a = _member(tmp, PUB, shared, "studies/*/lock-request/       @example-scientist-a @example-steward\n"
-                                          "studies/*/signature-request/  @example-steward\nknowledge-queue/  @example-steward\n")
-            b = _member(tmp, PRIV, "0.20.0", "studies/*/lock-request/  @example-scientist-b\n")
-            locking = sf._fresh(a / "studies", "LOCKING", start=A(id="LOCKING", question=sf.PLAN["question"], by="agent:coordinating"))
-            sf.cmd_test(locking, A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(locking, A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(locking, A(by="agent:coordinating"))
+            a = _member(tmp, PUB, shared, "studies/*/registration-request/       @example-scientist-a @example-responsible-scientist\n"
+                                          "studies/*/sign-off-request/  @example-responsible-scientist\nknowledge-queue/  @example-responsible-scientist\n")
+            b = _member(tmp, PRIV, "0.20.0", "studies/*/registration-request/  @example-scientist-b\n")
+            registering = sf._fresh(a / "studies", "REGISTERING", start=A(id="REGISTERING", question=sf.PLAN["question"], by="agent:coordinating"))
+            sf.cmd_test(registering, A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(registering, A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(registering, A(by="agent:coordinating"))
             failing = sf._fresh(a / "studies", "FAILING", start=A(id="FAILING", question=sf.PLAN["question"], by="agent:coordinating"))
-            (failing.d / "toy.py").write_text("import sys\nif sys.argv[1] == 'known-answers':\n    sys.exit(3)\n" + (failing.d / "toy.py").read_text())
+            (failing.d / "toy.py").write_text("import sys\nif sys.argv[1] == 'simulation-study':\n    sys.exit(3)\n" + (failing.d / "toy.py").read_text())
             with contextlib.suppress(Refused):
-                sf.cmd_test(failing, A(what="known-answers", by="agent:analysis"))
+                sf.cmd_test(failing, A(what="simulation-study", by="agent:analyst"))
             waiting_tool._exploration_to_review(tmp, a, "X1")
             (a / "tracking-issues.yaml").write_text("explorations/X1: 14\n")
             (a / "knowledge-queue" / "pages").mkdir(parents=True)
@@ -165,9 +165,9 @@ def selftest() -> int:
                                           "generated": {"by": "selftest-model", "at": "2026-11-20T00:00:00Z"},
                                           "drafted_from": {"exploration": "X1", "notes": ["NOTE-001"], "by": "agent:curating"}}) + "---\n\n# A pitfall\n")
             blocking = sf._fresh(b / "studies", "B1", start=A(id="B1", question=sf.PLAN["question"], by="agent:coordinating"))
-            sf.cmd_test(blocking, A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(blocking, A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(blocking, A(by="agent:coordinating"))
+            sf.cmd_test(blocking, A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(blocking, A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(blocking, A(by="agent:coordinating"))
             _status(a, PUB, {"14": ["example-scientist-a"]})
             _status(b, PRIV)
             clones = Reader({PUB: a, PRIV: b})
@@ -175,9 +175,9 @@ def selftest() -> int:
             ok("check reads every member's pin and lists the versions side by side, naming the member behind the shared version",
                c["result"] == "valid" and [(v["member"], v["pinned"], v["relation"]) for v in c["versions"]] == [(PUB, shared, "same"), (PRIV, "0.20.0", "behind")]
                and any(f"{PRIV} is behind the shared factory: it pins 0.20.0" in w for w in c["warnings"]))
-            ok("check warns of a member that names only one person, which can lock nothing for real, and of a CODEOWNERS line with one account",
-               any(f"{PRIV} names only one person" in w and "can lock nothing for real" in w for w in c["warnings"])
-               and any(f"{PRIV}'s CODEOWNERS names 1 account(s) for studies/*/lock-request/" in w for w in c["warnings"])
+            ok("check warns of a member that names only one person, which can register nothing for real, and of a CODEOWNERS line with one account",
+               any(f"{PRIV} names only one person" in w and "can register nothing for real" in w for w in c["warnings"])
+               and any(f"{PRIV}'s CODEOWNERS names 1 account(s) for studies/*/registration-request/" in w for w in c["warnings"])
                and not any(w.startswith(f"{PUB} names only one") for w in c["warnings"]))
 
             # the stand-in for GitHub: public with no token, private with one
@@ -221,18 +221,18 @@ def selftest() -> int:
             ok("gathered with --show-private, the private member is shown too, and the page says so",
                {gr["member"] for gr in gp["waiting"]["groups"]} == {PUB, PRIV} and "--show-private" in gp["report"]["privacy"])
             items = {(gr["member"], gr["path"], i["what"]): i for gr in gp["waiting"]["groups"] for i in gr["items"]}
-            lk = items[(PUB, "studies/LOCKING", "lock-request-not-merged")]
-            sw = items[(PUB, "explorations/X1", "so-what-wanted")]
-            dr = items[(PUB, "explorations/X1", "draft-awaiting-the-steward")]
+            lk = items[(PUB, "studies/REGISTERING", "registration-request-not-merged")]
+            sw = items[(PUB, "explorations/X1", "decision-wanted")]
+            dr = items[(PUB, "explorations/X1", "draft-awaiting-the-responsible-scientist")]
             ft = items[(PUB, "studies/FAILING", "a-test-failed")]
-            ok("each item says who it waits on: the lock request on the member's CODEOWNERS, the so what on the tracking issue's assignees, "
+            ok("each item says who it waits on: the registration request on the member's CODEOWNERS, the decision on the tracking issue's assignees, "
                "the draft on the CODEOWNERS of the queue, a failed test on no person",
-               lk["waits_on"] == ["example-scientist-a", "example-steward"] and "CODEOWNERS" in lk["waits_on_from"]
+               lk["waits_on"] == ["example-scientist-a", "example-responsible-scientist"] and "CODEOWNERS" in lk["waits_on_from"]
                and sw["waits_on"] == ["example-scientist-a"] and "#14" in sw["waits_on_from"]
-               and dr["waits_on"] == ["example-steward"] and ft["waits_on"] == [] and "agent:analysis" in ft["waits_on_from"])
-            mine = for_person(gp["waiting"], "Example-Steward")
+               and dr["waits_on"] == ["example-responsible-scientist"] and ft["waits_on"] == [] and "agent:analyst" in ft["waits_on_from"])
+            mine = for_person(gp["waiting"], "Example-Responsible-scientist")
             ok("the combined list filtered by person holds only what waits on that login, whatever its case",
-               sorted(i["what"] for gr in mine["groups"] for i in gr["items"]) == ["draft-awaiting-the-steward", "lock-request-not-merged"]
+               sorted(i["what"] for gr in mine["groups"] for i in gr["items"]) == ["draft-awaiting-the-responsible-scientist", "registration-request-not-merged"]
                and for_person(gp["waiting"], "nobody-here")["counts"]["items"] == 0 and "a GitHub login" in refusal(for_person, gp["waiting"], "not a login!")
                and gp["waiting"]["people"]["example-scientist-b"] == 1)
             page = html_page(gp["report"], gp["waiting"])
@@ -309,14 +309,14 @@ def selftest() -> int:
             _publish(a, {"report.json": report12, "waiting.json": good_waiting})
             # A6-13: an item a team owns was hidden from every person, and a team silenced the two-accounts warning
             kept_owners = (a / ".github" / "CODEOWNERS").read_text()
-            (a / ".github" / "CODEOWNERS").write_text("studies/ @ex/stewards\n")
+            (a / ".github" / "CODEOWNERS").write_text("studies/ @ex/responsible-scientists\n")
             _g(a, "commit", "-q", "-am", "a team owns the studies")
             g13 = gather(hub, clones)
-            team_items = [i for gr in g13["waiting"]["groups"] for i in gr["items"] if "ex/stewards" in i["waits_on"]]
+            team_items = [i for gr in g13["waiting"]["groups"] for i in gr["items"] if "ex/responsible-scientists" in i["waits_on"]]
             c13 = check(hub, clones)
             ok("A6-13: an item a team owns is kept in every person's list and says the team's members are not known here; the check warns that "
                "a team may be of one", team_items and all(for_person(g13["waiting"], p_)["counts"]["items"] >= len(team_items)
-                                                          for p_ in ("example-scientist-a", "example-steward", "someone-else"))
+                                                          for p_ in ("example-scientist-a", "example-responsible-scientist", "someone-else"))
                and all("is a team" in i["waits_on_from"] for i in team_items)
                and any("a team's members are not known here" in w_ for w_ in c13["warnings"]))
             (a / ".github" / "CODEOWNERS").write_text(kept_owners)
@@ -342,16 +342,16 @@ def selftest() -> int:
             page_ = hub / "knowledge" / "a-page.md"
             page_.write_text("---\ntype: pitfall\nstatus: accepted\nverified:\n  - {by: 'human:example-somebody-else', at: '2026-11-27'}\n---\n\n# A page\n")
             c1 = check(hub, clones)
-            page_.write_text(page_.read_text().replace("example-somebody-else", "example-steward"))
+            page_.write_text(page_.read_text().replace("example-somebody-else", "example-responsible-scientist"))
             c2 = check(hub, clones)
             page_.unlink()
-            ok("a knowledge page signed by somebody who is not a steward makes the hub invalid; signed by a steward it is fine",
-               c1["result"] == "invalid" and any("is not a steward" in p for p in c1["problems"]) and c2["result"] == "valid")
+            ok("a knowledge page signed by somebody who is not a responsible scientist makes the hub invalid; signed by a responsible scientist it is fine",
+               c1["result"] == "invalid" and any("is not a responsible scientist" in p for p in c1["problems"]) and c2["result"] == "valid")
             owners_ = (hub / ".github" / "CODEOWNERS").read_text()
-            (hub / ".github" / "CODEOWNERS").write_text(owners_.replace("/knowledge/         @example-steward\n", ""))
+            (hub / ".github" / "CODEOWNERS").write_text(owners_.replace("/knowledge/         @example-responsible-scientist\n", ""))
             c3 = check(hub, clones)
             (hub / ".github" / "CODEOWNERS").write_text(owners_)
-            ok("the hub's CODEOWNERS must name a steward for the knowledge base, or the hub is invalid",
+            ok("the hub's CODEOWNERS must name a responsible scientist for the knowledge base, or the hub is invalid",
                c3["result"] == "invalid" and any("names nobody for knowledge" in p for p in c3["problems"]))
 
     finally:

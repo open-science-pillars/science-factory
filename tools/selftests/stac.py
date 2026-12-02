@@ -3,7 +3,7 @@
 # its source text in stac.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
-    """The self-tests' way to write a STAC description from the shape the fresh-data tool reads one into (subject, items with
+    """The self-tests' way to write a STAC description from the shape the held-out-data tool reads one into (subject, items with
     id, start and end or time or date, site, region, series, release, count, lat and lon; files by name and sha256; releases):
     a Collection and one Item file each. Each Item's assets are the files `assets` gives for its id (`"*"` for every Item), by
     checksum, and the `files` the shape lists, by the sha256 written there. Not part of the tool;
@@ -117,7 +117,7 @@ def selftest() -> int:
         check("many Items are written as one NDJSON file the Collection links to, and read back the same",
               many["ndjson"] and [i["id"] for i in nd["items"]] == [i["id"] for i in desc["items"]])
         meta = to_metadata(desc)
-        check("the description reads into the fresh-data tool's form: subject, items with their dates and counts, files by checksum",
+        check("the description reads into the held-out-data tool's form: subject, items with their dates and counts, files by checksum",
               meta["meta"]["subject"] == {"record": "toy"} and meta["meta"]["items"][1] == {"id": "toy-2025-02", "start": "2025-02-01",
                                                                                            "end": "2025-02-10", "count": 10}
               and {f["name"] for f in meta["meta"]["files"]} == {"2025-01.csv", "2025-02.csv", "2025-03.csv"})
@@ -163,12 +163,12 @@ def selftest() -> int:
         con.close()
         tab = parquet_table(nest, lambda n: n == "day", lambda v, c=None: None)
         said_text = "\n".join(tab["texts"])
-        check("A5-02: the fence's reading of a Parquet file holds every column at every depth as text (a list, a struct, a map's keys, a "
+        check("A5-02: the sandbox's reading of a Parquet file holds every column at every depth as text (a list, a struct, a map's keys, a "
               "text column), the footer's key-value metadata, and every whole number at any depth",
               all(d in said_text for d in ("2025-03-01", "2025-05-01", "2025-07-04", "2025-08-01", "2025-09-09", "SITEB"))
               and tab["integers"].get("k") == [20200] and "v" not in tab["integers"])
 
-        # A6-01: a column name that rewrites the fence's query. `d" + "z` beside `d` and a `z` of zeros: pasted between quotes, every
+        # A6-01: a column name that rewrites the sandbox's query. `d" + "z` beside `d` and a `z` of zeros: pasted between quotes, every
         # query read `"d" + "z"`, the harmless `d`, in place of the column that holds 2025.
         inj = tmp / "inj.parquet"
         con = duck([tmp])
@@ -184,7 +184,7 @@ def selftest() -> int:
             except Refused:
                 return {"date_columns": [], "dated": [(dt.date.min, dt.date.min, 0)], "row_groups": [], "integers": {}, "text": {}}
         tab = read_or_none(inj)
-        check("A6-01: a column named `d\" + \"z` is read as itself, not as the expression its name spells: the fence sees the 2025 dates "
+        check("A6-01: a column named `d\" + \"z` is read as itself, not as the expression its name spells: the sandbox sees the 2025 dates "
               "it holds, in full (the last 2025-04-19) and in its statistics",
               tab["date_columns"] == ["d", 'd" + "z'] and max(b for _a, b, _n in tab["dated"]) == dt.date(2025, 4, 19)
               and any(g["column"] == 'd" + "z' and str(g["max"]).startswith("2025-04-19") for g in tab["row_groups"]))
@@ -192,12 +192,12 @@ def selftest() -> int:
         check("A6-01, variations: a name that spells another expression, and one that spells a comment, are read as the columns they are "
               "(their whole numbers, their text)", tab2["integers"].get('d" - "d" + "d') == list(range(20150, 20155))
               and tab2["text"].get('t" FROM x --') == ["x"] and tab["text"].get("q'uote") == ["it's"])
-        check("A6-01: a column name holding a control character (a new line) is refused: the fence reads a column it can name exactly, or "
+        check("A6-01: a column name holding a control character (a new line) is refused: the sandbox reads a column it can name exactly, or "
               "nothing", "cannot quote it safely" in refused(parquet_table, tmp / "nl.parquet", lambda n: False, lambda v, c=None: None)
               and sql_ident('a"b') == '"a""b"')
         import inspect
         body = inspect.getsource(parquet_table)
-        check("A6-01: no query of the fence's reading of a Parquet file is built from a column's name: columns by position, the path and "
+        check("A6-01: no query of the sandbox's reading of a Parquet file is built from a column's name: columns by position, the path and "
               "the statistics' column as parameters", "#{pos[" in body and "#{i}" in body and 'f\'"{c}"\'' not in body
               and '"{n}"' not in body and "sql_text(c)" not in body)
         whole = tmp / "whole.parquet"
@@ -225,7 +225,7 @@ def selftest() -> int:
         t7 = parquet_table(hidden7, lambda n: n == "date", lambda v, c=None: None)
         copy7 = parquet_copy(hidden7, tmp / "given" / "hidden7.parquet", sha_file(hidden7))
         given7 = (tmp / "given" / "hidden7.parquet").read_bytes()
-        check("A7-07: a Parquet file with rows spliced in where no column points reads as its columns only, and the copy a look is given, "
+        check("A7-07: a Parquet file with rows spliced in where no column points reads as its columns only, and the copy an analysis is given, "
               "written by the tool from those columns' values, holds none of the spliced bytes and every row",
               t7["rows"] == 300 and b"2025-03-01" in hidden7.read_bytes() and b"2025-03" not in given7 and copy7["rows"] == 300
               and copy7["sha256"] == sha_file(tmp / "given" / "hidden7.parquet") and copy7["from_sha256"] == sha_file(hidden7)
@@ -236,8 +236,8 @@ def selftest() -> int:
               "smaller (so 2025-03-01 as days since 1970 is read), and a TIME as whole numbers too",
               t7i["date_columns"] == ["date"] and days7 in t7i["integers"].get("since_epoch", []) and days7 + 27 in t7i["integers"]["since_epoch"]
               and (5 * 3600 + 37 * 60 + 30) in t7i["integers"].get("clock", []))
-        check("A7-07: a copy is refused when the file is not the one the fence read, by checksum",
-              "is not the file the fence read" in refused(parquet_copy, hidden7, tmp / "given" / "x.parquet", "0" * 64))
+        check("A7-07: a copy is refused when the file is not the one the sandbox read, by checksum",
+              "is not the file the sandbox read" in refused(parquet_copy, hidden7, tmp / "given" / "x.parquet", "0" * 64))
         typed = {"BOOLEAN": "true", "TINYINT": "1::TINYINT", "SMALLINT": "1::SMALLINT", "INTEGER": "1", "BIGINT": "1::BIGINT",
                  "HUGEINT": "1::HUGEINT", "UTINYINT": "1::UTINYINT", "USMALLINT": "1::USMALLINT", "UINTEGER": "1::UINTEGER",
                  "UBIGINT": "1::UBIGINT", "UHUGEINT": "1::UHUGEINT", "FLOAT": "1.5::FLOAT", "DOUBLE": "1.5::DOUBLE",
@@ -268,7 +268,7 @@ def selftest() -> int:
                 wrong7.append(f"{k_}: {seen7[k_]} ({why_[:80]})")
             elif not why_ and refused(parquet_copy, f_, tmp / "types7-given" / f_.name, sha_file(f_)):
                 wrong7.append(f"{k_}: read, and not copied")
-        check("A7-07: every type DuckDB writes into a Parquet column is read in full and copied, or refused as one the fence cannot bound "
+        check("A7-07: every type DuckDB writes into a Parquet column is read in full and copied, or refused as one the sandbox cannot bound "
               "(bytes that are no geometry, VARIANT, a length of time or bytes inside a nested type)"
               + (f": wrong for {wrong7}" if wrong7 else ""), not wrong7 and seen7.get("INTERVAL") == "read" and seen7.get("VARIANT") in ("refused", "not written by this DuckDB"))
         geo7 = tmp / "geo7.parquet"
@@ -279,7 +279,7 @@ def selftest() -> int:
         check("A7-07: bytes are let in only as a geometry the file's GeoParquet metadata names, each value a point or polygon in well-known binary",
               not refused(parquet_table, geo7, lambda n: n == "date", lambda v, c=None: None)
               and "not a geometry" in refused(parquet_table, tmp / "types7" / "blob.parquet", lambda n: n == "date", lambda v, c=None: None))
-        check("A7-07: a type the fence does not know is refused, never let in, and a nested type is opened to its leaves",
+        check("A7-07: a type the sandbox does not know is refused, never let in, and a nested type is opened to its leaves",
               type_problem("c", "SOMENEWTYPE") and type_problem("c", "STRUCT(a INTEGER, \"b c\" STRUCT(d INTERVAL))")
               and type_problem("c", "MAP(VARCHAR, BLOB)") and not type_problem("c", "STRUCT(a INTEGER, \"b, c\" VARCHAR[], m MAP(VARCHAR, DATE))")
               and type_leaves("DECIMAL(10,2)[]") == ["DECIMAL"])

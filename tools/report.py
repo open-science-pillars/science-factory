@@ -3,24 +3,24 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""report: what a workspace's studies and explorations did, counted from their logs.
+"""report: what a workspace's studies and exploratory studies did, counted from their logs.
 
 For one workspace (`studies/`, `explorations/`), read from the logs and
 nothing else, with no language model:
 
-  - studies and explorations by stage, and by outcome: supported, refuted,
-    inconclusive and run failed (a study's primary rule at its opening);
-    lead, lead noted (a person said not interesting), note, method and
-    stopped (an exploration's end, or a study closed before any opening);
+  - studies and exploratory studies by stage, and by outcome: supported, refuted,
+    inconclusive and run failed (a study's primary rule at its unblinding);
+    preliminary result, preliminary result noted (a person said not interesting), note, method and
+    stopped (an exploration's end, or a study closed before any unblinding);
     and no outcome yet;
   - the time spent at each stage, and the time spent waiting on a person
-    (a lock or signature request to its merge, a reviewed lead to its so
+    (a registration or sign-off request to its merge, a reviewed lead to its so
     what), from the event times in the logs;
-  - the models the logs record at each stage, beside what the definition
+  - the models the logs record at each stage, beside what the factory
     declares, and the token and cost figures where an agent's event carries
     them (`--cost` on the study and exploring tools, never required); it
     says plainly where none are recorded;
-  - the overclaiming warnings and the results of the definition's checks.
+  - the overclaiming warnings and the results of the factory's checks.
 
 It ranks nothing and gives the factory no score, and the first line of the
 report says why. Plain Markdown by default; `--html FILE` writes one page
@@ -41,7 +41,7 @@ The JSON (`--json`), schema `science-factory/report/v1`:
    "studies": [{"path", "id", "kind", "stage", "outcome", "periods": [{"stage", "first_event", "from", "to", "seconds",
                 "so_far", "waiting_on_a_person"}], "waiting_on_a_person_seconds", "models": {stage: {model: events}},
                 "cost": {stage: {name: sum}} or null, "overclaiming": n, "checks": {check: result}}],
-   "explorations": [the same, with "checks" holding the lead's overclaiming check],
+   "explorations": [the same, with "checks" holding the preliminary result's overclaiming check],
    "totals": {"by_stage", "by_outcome", "seconds_by_stage", "waiting_on_a_person_seconds",
               "models_by_stage", "models_declared", "cost_by_stage" or null, "cost_note",
               "overclaiming": {"studies", "explorations"}, "checks": {check: {result: n}}}}
@@ -77,9 +77,9 @@ SCHEMA = "science-factory/report/v1"
 WHY_NO_SCORE = ("This report counts and ranks nothing: it gives no factory a score by how many findings were supported, because a "
                 "factory rewarded for supported findings drifts toward agreeing with its claims, and a refuted or inconclusive result "
                 "is as much a result as a supported one.")
-OUTCOMES = ("supported", "refuted", "inconclusive", "estimated", "not estimated", "run failed", "lead", "lead noted (not interesting)", "note", "method", "stopped", "no outcome yet")
-STUDY_STAGES = ("ask and plan", "test", "lock (waiting on people)", "open", "review", "signature (waiting on people)", "learn and close")
-EXPLORATION_STAGES = ("set aside and read what is known", "explore", "lead, review and so what", "ended")
+OUTCOMES = ("supported", "refuted", "inconclusive", "estimated", "not estimated", "run failed", "preliminary-result", "preliminary result noted (not interesting)", "note", "method", "stopped", "no outcome yet")
+STUDY_STAGES = ("ask and plan", "test", "registration (waiting on people)", "open", "review", "sign-off (waiting on people)", "learn and close")
+EXPLORATION_STAGES = ("held out and read what is known", "explore", "preliminary result, review and decision", "ended")
 NO_COST = ("No event in these logs carries a token or cost figure: none was recorded. An agent's command takes `--cost "
            "NAME=NUMBER,...` to record what its harness reported, declared like the model and proven by nothing.")
 
@@ -125,7 +125,7 @@ def models_and_cost(ev: list, ps: list) -> tuple:
     models, cost = {}, {}
     for e in ev:
         if not str(e.get("actor", "")).startswith("agent:") or e["kind"] in ("criteria.fixed", "seed.drawn"):
-            continue  # the study tool's own records at the first known-answer run are no agent's work
+            continue  # the study tool's own records at the first simulation run are no agent's work
         stage = next((p["stage"] for p in reversed(ps) if p["first_event"] <= e["seq"]), ps[0]["stage"] if ps else "before any stage")
         m = models.setdefault(stage, {})
         m[e.get("model") or "none recorded"] = m.get(e.get("model") or "none recorded", 0) + 1
@@ -136,7 +136,7 @@ def models_and_cost(ev: list, ps: list) -> tuple:
 
 
 def study_outcome(ev: list, plan: dict | None) -> str:
-    live = sf.last_live_opening(ev)
+    live = sf.last_live_unblinding(ev)
     if live:
         outs = live["data"].get("outcomes") or {}
         rules = sf.items_of(plan or {})  # its decision rules, or the estimates of an estimate registered in advance
@@ -160,19 +160,19 @@ def study_report(d: Path, ws: Path, factory: Path, made_at: str) -> dict:
     except Refused as r:
         stage = f"cannot be read ({r})"
     closed = first(ev, "study.closed")
-    opened = first(ev, "opening.started")
-    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "criteria.fixed", "seed.drawn", "test.run", "rehearsal.run")),
-             ("lock (waiting on people)", first(ev, "lock.requested")), ("open", first(ev, "lock.recorded")),
-             ("review", first(ev, "opening.finished") if opened else None),
-             ("signature (waiting on people)", first(ev, "signature.requested")), ("learn and close", first(ev, "signature.recorded"))]
-    ps = periods(marks, closed["at"] if closed else None, made_at, ("lock (waiting on people)", "signature (waiting on people)"))
+    opened = first(ev, "unblinding.started")
+    marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "criteria.fixed", "seed.drawn", "test.run", "dry-run.run")),
+             ("registration (waiting on people)", first(ev, "registration.requested")), ("open", first(ev, "registration.recorded")),
+             ("review", first(ev, "unblinding.finished") if opened else None),
+             ("sign-off (waiting on people)", first(ev, "sign-off.requested")), ("learn and close", first(ev, "sign-off.recorded"))]
+    ps = periods(marks, closed["at"] if closed else None, made_at, ("registration (waiting on people)", "sign-off (waiting on people)"))
     models, cost = models_and_cost(ev, ps)
     try:
         checks = sf.run_checks(study, factory)
     except (Refused, OSError, ValueError, KeyError, TypeError) as r:
         checks = {"(the checks)": f"could not be worked out: {r}"}
     over = sf.study_overclaiming(study, factory, ev) or {}
-    local = sf.route_of(first(ev, "lock.recorded")) == sf.LOCAL  # local mode: labelled so, wherever the study is shown
+    local = sf.route_of(first(ev, "registration.recorded")) == sf.LOCAL  # local mode: labelled so, wherever the study is shown
     return {"path": d.relative_to(ws).as_posix(), "id": d.name,
             "kind": ("system trial" if sf.is_system_trial(plan) else "confirming") + (" (local: acts made on this machine)" if local else ""),
             "stage": stage, "outcome": study_outcome(ev, plan), "periods": ps,
@@ -188,24 +188,24 @@ def exploration_report(d: Path, ws: Path, made_at: str) -> dict:
     except Refused as r:
         xs = {"stage": f"cannot be read ({r})"}
     ended = first(ev, "exploration.ended")
-    marks = [("set aside and read what is known", first(ev, "exploration.started")), ("explore", first(ev, "look.run", "look.refused")),
-             ("lead, review and so what", first(ev, "lead.recorded"))]
+    marks = [("held out and read what is known", first(ev, "exploration.started")), ("explore", first(ev, "analysis.run", "analysis.refused")),
+             ("preliminary result, review and decision", first(ev, "preliminary-result.recorded"))]
     ps = periods(marks, ended["at"] if ended else None, made_at, ())
-    # waiting on a person: from each review to the so what that answered it, or to now while none has
+    # waiting on a person: from each review to the decision that answered it, or to now while none has
     waited = 0
     for v in [e for e in ev if e["kind"] == "review.verdict"]:
-        nxt = next((e for e in ev if e["seq"] > v["seq"] and e["kind"] in ("review.verdict", "lead.recorded", "lead.corrected", "so-what.recorded")), None)
-        if nxt is not None and nxt["kind"] == "so-what.recorded":
+        nxt = next((e for e in ev if e["seq"] > v["seq"] and e["kind"] in ("review.verdict", "preliminary-result.recorded", "preliminary-result.corrected", "decision.recorded")), None)
+        if nxt is not None and nxt["kind"] == "decision.recorded":
             waited += seconds(v["at"], nxt["at"])
-        elif nxt is None and xs.get("stage") == "so-what":
+        elif nxt is None and xs.get("stage") == "decision":
             waited += seconds(v["at"], made_at)
     models, cost = models_and_cost(ev, ps)
     outcome = (ended or {}).get("data", {}).get("outcome")
-    outcome = {"lead-noted": "lead noted (not interesting)", "stop": "stopped", None: "no outcome yet"}.get(outcome, outcome)
+    outcome = {"preliminary-result-noted": "preliminary result noted (not interesting)", "stop": "stopped", None: "no outcome yet"}.get(outcome, outcome)
     flags = len(xs.get("overclaiming") or [])
     return {"path": d.relative_to(ws).as_posix(), "id": d.name, "kind": "exploring", "stage": xs.get("stage"), "outcome": outcome, "periods": ps,
             "waiting_on_a_person_seconds": waited, "models": models, "cost": cost, "overclaiming": flags,
-            "checks": {"overclaiming-in-leads": ("pending" if not first(ev, "lead.recorded") else "warn" if flags else "pass")}}
+            "checks": {"overclaiming-in-preliminary-results": ("pending" if not first(ev, "preliminary-result.recorded") else "warn" if flags else "pass")}}
 
 
 def report(ws: Path, factory: Path) -> dict:
@@ -247,11 +247,11 @@ def report(ws: Path, factory: Path) -> dict:
 
 
 # ---------------------------------------------------------------- rendering
-# The page a person reads names the stages and outcomes in the scientist's words (definition 0.48.0); the JSON keeps the factory's.
-PAGE_WORDS = {"lock (waiting on people)": "registering the plan (waiting on people)", "open": "unblinding",
-              "signature (waiting on people)": "sign-off (waiting on people)", "set aside and read what is known":
-              "holding out data and reading what is known", "lead, review and so what": "preliminary result, review, and is it worth testing?",
-              "lead": "preliminary result", "lead noted (not interesting)": "not worth testing, noted", "so-what": "is it worth testing?",
+# The page a person reads names the stages and outcomes in the scientist's words (factory version 0.48.0); the JSON keeps the factory's.
+PAGE_WORDS = {"registration (waiting on people)": "registering the plan (waiting on people)", "open": "unblinding",
+              "sign-off (waiting on people)": "sign-off (waiting on people)", "held out and read what is known":
+              "holding out data and reading what is known", "preliminary result, review and decision": "preliminary result, review, and is it worth testing?",
+              "preliminary-result": "preliminary result", "preliminary result noted (not interesting)": "not worth testing, noted", "decision": "is it worth testing?",
               "refuted": "refuted (a difference that matters is ruled out)", "revise-or-end": "revise or end the reviews"}
 
 
@@ -270,23 +270,23 @@ def tables(r: dict) -> list:
     out = [("What there is, by stage", None, ["kind: stage", "how many"], [[say(k), n] for k, n in sorted(t["by_stage"].items())]),
            ("By outcome", "A study's outcome is its primary rule at its unblinding; an exploration's is how it ended. Counted, and graded by nothing.",
             ["outcome", "how many"], [[say(o), n] for o, n in t["by_outcome"].items()]),
-           ("Time at each stage", "Summed over the studies and explorations at that stage, from the logs' event times.",
+           ("Time at each stage", "Summed over the studies and exploratory studies at that stage, from the logs' event times.",
             ["kind: stage", "time"], [[say(k), span(s)] for k, s in t["seconds_by_stage"].items()]),
            ("Waiting on a person", "From a request to register a plan or to sign off to the approval being recorded, and from a reviewed "
                                    "preliminary result to a person's answer on whether it is worth testing.",
             ["", "time"], [["all of it", span(t["waiting_on_a_person_seconds"])]]
             + [[x["path"], span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"] if x["waiting_on_a_person_seconds"]]),
-           ("Models", "Declared by the definition, and recorded by the logs' agent events at each stage; both are declarations, and nothing proves "
+           ("Models", "Declared by the factory, and recorded by the logs' agent events at each stage; both are declarations, and nothing proves "
                       "which model answered.", ["where", "model", "events"],
             [[f"declared for the {a} agent", m, ""] for a, m in sorted(t["models_declared"].items())]
             + [[say(k), m, n] for k, ms in t["models_by_stage"].items() for m, n in sorted(ms.items())]),
            ("Tokens and cost", t["cost_note"], ["kind: stage", "figure", "sum"],
             [[say(k), name, v] for k, c in (t["cost_by_stage"] or {}).items() for name, v in sorted(c.items())]),
            ("Overclaiming warnings", "The overclaiming checks warn and never block.", ["in", "warnings"],
-            [["findings and reviews of studies", t["overclaiming"]["studies"]], ["preliminary results of explorations", t["overclaiming"]["explorations"]]]),
-           ("The checks", "Each check of the definition, and how many studies or explorations gave each result; `pending` is not a pass.",
+            [["findings and reviews of studies", t["overclaiming"]["studies"]], ["preliminary results of exploratory studies", t["overclaiming"]["explorations"]]]),
+           ("The checks", "Each check of the factory, and how many studies or exploratory studies gave each result; `pending` is not a pass.",
             ["check", "results"], [[name, ", ".join(f"{k} {v}" for k, v in sorted(res.items()))] for name, res in sorted(t["checks"].items())])]
-    out.append(("Each study and exploration", None, ["path", "kind", "stage", "outcome", "time so far or in all", "waiting on a person"],
+    out.append(("Each study and exploratory study", None, ["path", "kind", "stage", "outcome", "time so far or in all", "waiting on a person"],
                 [[x["path"], x["kind"], say(x["stage"]), say(x["outcome"]), span(sum(p["seconds"] for p in x["periods"])) + (" so far" if any(p["so_far"] for p in x["periods"]) else ""),
                   span(x["waiting_on_a_person_seconds"])] for x in r["studies"] + r["explorations"]]))
     return out
@@ -348,7 +348,7 @@ def selftest(*args, **kwargs) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--workspace", type=Path, default=Path("."), help="the workspace (studies/, explorations/); default .")
-    ap.add_argument("--factory", type=Path, default=sf.FACTORY, help="the factory's definition (default: factory/ beside tools/)")
+    ap.add_argument("--factory", type=Path, default=sf.FACTORY, help="the factory (default: factory/ beside tools/)")
     ap.add_argument("--out", type=Path, default=None, help="write the Markdown here instead of printing it")
     ap.add_argument("--html", type=Path, default=None, help="also write one self-contained HTML page here")
     ap.add_argument("--json", action="store_true", help="print the JSON this docstring documents")
@@ -356,7 +356,7 @@ def main() -> int:
     a = ap.parse_args()
     try:
         sf.refuse_dirty_environment()
-        sf.refuse_inside_a_look()
+        sf.refuse_inside_an_analysis()
         if a.selftest:
             return selftest()
         sf.LIVE = {}
