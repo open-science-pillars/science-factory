@@ -1594,9 +1594,17 @@ def reported_estimates(plan: dict, receipt_path: Path, outcomes: dict) -> dict:
 
 
 def estimates_in_words(estimates: dict) -> str:
-    """`id 1.02 (95 percent interval 0.98 to 1.06)`, for each estimate reported."""
-    return ", ".join(f"{k} {v['estimate']:g} ({float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g})"
-                     for k, v in sorted(estimates.items()))
+    """`id 1.02 (95 percent interval 0.98 to 1.06)`, for each estimate reported, at the digits its interval supports (0.49.1)."""
+    out = []
+    for k, v in sorted(estimates.items()):
+        try:
+            shown = [repr(float(v[x])) for x in ("estimate", "low", "high")]
+            d = headline_decimals({"value": v["estimate"], "low": v["low"], "high": v["high"],
+                                   "reported": max(len(t.partition(".")[2]) if "e" not in t else 99 for t in shown)})
+            out.append(f"{k} {rounded(v['estimate'], d)} ({float(v['level']) * 100:g} percent interval {rounded(v['low'], d)} to {rounded(v['high'], d)})")
+        except (KeyError, TypeError, ValueError):
+            out.append(f"{k} {v.get('estimate')} ({v.get('low')} to {v.get('high')})")
+    return ", ".join(out)
 
 
 MEMBERS_FILE = "held-out-members.json"  # the members of a random set aside, written by the opening that drew them, for its fetch to read

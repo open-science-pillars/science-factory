@@ -377,7 +377,9 @@ app = marimo.App()
 
 @app.cell(hide_code=True)
 def _():
+    import sys
     import marimo as mo
+    sys.dont_write_bytecode = True  # no bytecode left beside the notebook
     import registered  # beside this notebook: the registered analysis, rerun in a copy of the study, each run logged
 
     run = registered.rerun(in_notebook=mo.running_in_notebook())

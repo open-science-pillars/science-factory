@@ -615,7 +615,7 @@ def cmd_attach(study: Study, a) -> None:
         if is_estimate(plan) and finished:
             got = finished[-1]["data"].get("estimates") or {}
             out.write("\n\n## The estimate registered in advance, from the output record\n\n" + ESTIMATE_WORDS + "\n\n"
-                      + "\n".join(f"- {k}: {v['estimate']:g}, {float(v['level']) * 100:g} percent interval {v['low']:g} to {v['high']:g}"
+                      + "\n".join("- " + re.sub(r"^(\S+) (\S+) \((.*)\)$", r"\1: \2, \3", estimates_in_words({k: v}))  # 0.49.1: at the page's digits
                                   for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
         out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev)) + "\n")
         out.write("\n\n## Who did what, from the logs\n\n" + c["paragraph"] + "\n\n" + c["cannot_show"] + "\n")

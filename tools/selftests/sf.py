@@ -4607,7 +4607,7 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
     header = text.split("# ///")[1] if "# ///" in text else ""
     check("0.49.1 notebook: its PEP 723 header lists the packages the method's own script lists, beside marimo", "pyyaml>=6" in header and "marimo" in header)
     check("0.49.1 notebook: its first cell is short and hidden in edit view, the rerun in a helper beside it",
-          "@app.cell(hide_code=True)\ndef _():\n    import marimo as mo\n    import registered" in text and (nb.parent / "registered.py").is_file()
+          "@app.cell(hide_code=True)\ndef _():\n    import sys\n    import marimo as mo" in text and "    import registered" in text and (nb.parent / "registered.py").is_file()
           and "shutil.copytree" not in text)
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
     if shutil.which("uv"):
@@ -4617,7 +4617,7 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
         copies = sorted(p.name for p in nb.parent.iterdir() if p.is_dir() and p.name.startswith("rerun"))
         runs = [json.loads(ln) for ln in (nb.parent / "runs.jsonl").read_text().splitlines()]
         check("0.49.1 notebook: two runs leave one copy of the study, not one each" + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
-              ran.returncode == 0 and copies == ["rerun"] and runs[-1]["same"] is True)
+              ran.returncode == 0 and copies == ["rerun"] and runs[-1]["same"] is True and not (nb.parent / "__pycache__").exists())
         check("0.49.1 notebook: run as a script it says in one plain sentence, at the page's digits, that the registered number came back, "
               "and the copy's path is in runs.jsonl only",
               "The registered analysis, rerun, gives 1.02 times the reference (95 percent interval 0.98 to 1.06), the registered number." in ran.stdout
