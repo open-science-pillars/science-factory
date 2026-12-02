@@ -25,9 +25,13 @@ TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#
 
 
 def tex(s) -> str:
-    """Words as LaTeX: its special characters escaped, a minus sign before a number set as one."""
-    out = "".join(TEX_SPECIAL.get(c, c) for c in " ".join(str(s).split()))
-    return re.sub(r"(?<![\w$-])-(?=\d)", "$-$", out)
+    """Words as LaTeX: its special characters escaped, a minus sign before a number set as one, a long checksum free to break."""
+    s = str(s)
+    lead, trail = (" " if s[:1].isspace() else ""), (" " if s[-1:].isspace() else "")
+    out = "".join(TEX_SPECIAL.get(c, c) for c in " ".join(s.split()))
+    out = re.sub(r"(?<![\w$-])-(?=\d)", "$-$", out)
+    out = re.sub(r"[0-9a-f]{24,}", lambda m: "\\allowbreak{}".join(m.group(0)[i:i + 16] for i in range(0, len(m.group(0)), 16)), out)
+    return lead + out + trail if out else lead or trail
 
 
 # ---- citations: from the plan's record of what is published, never from memory ----------------------------------------------
@@ -179,6 +183,21 @@ def receipt_of(study: Study, rel: str | None, sha: str | None):
     return None
 
 
+def result_tables(out: dict, d: int) -> dict:
+    """The tables an output record holds: each mapping of two or more named cases whose values are numbers, as {name: {case:
+    {column: value}}}, at the page's digits (the simulation study's cases, for the supplement)."""
+    tables = {}
+    for name, v in (out or {}).items():
+        if not isinstance(v, dict):
+            continue
+        rows = {str(c): {str(k): (x if isinstance(x, int) else rounded(x, d)) for k, x in r.items()
+                         if isinstance(x, (int, float)) and not isinstance(x, bool)} for c, r in v.items() if isinstance(r, dict)}
+        rows = {c: r for c, r in rows.items() if r}
+        if len(rows) >= 2:
+            tables[str(name)] = rows
+    return tables
+
+
 def bound_words(op, value) -> str:
     return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
 
@@ -206,7 +225,7 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
     facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit,
              "criteria_fixed": dated(fixed["at"]) if fixed else None, "criteria_changed_after": bool(criteria_changes(ev)),
              "rates": {common.rate_name(k): rounded(v, 2) for r_ in (last["data"].get("rates") or {}).values() for k, v in r_.items() if is_num(v)},
-             "output": numbers_at(out or {}, max(d, 2)), "date": dated(last["at"]),
+             "output": numbers_at(out or {}, max(d, 2)), "tables": result_tables(out or {}, max(d, 2)), "date": dated(last["at"]),
              "figure": [f["file"] for f in last["data"].get("figures") or []]}
     earlier = [e for e in runs if bound and e["data"].get("plan_sha") != bound]
     if is_estimate(plan) and earlier and fixed:
@@ -444,7 +463,30 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
             "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "signed_off": bool(sig and sig["data"].get("decision") == "signed"),
             "notebook": f"notebooks/{study.d.name}" if beside_the_studies(study, "notebooks").is_dir() else None},
     }
+    facts["dates_in_words"] = dates_in(facts)
     return facts
+
+
+def dates_in(facts: dict) -> dict:
+    """Every date the fact sheet's words give as 2017-01-21 or 2017-01, with how a paper writes it (21 January 2017), Open Research apart."""
+    found = {}
+
+    def walk(v, key=""):
+        if key == "open_research":
+            return
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, str(k))
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, str):
+            for m in re.finditer(r"(?<![\d-])\d{4}-\d{2}(?:-\d{2})?(?![\d-])", v):
+                w = date_in_words(m.group(0))
+                if w:
+                    found[m.group(0)] = w
+    walk(facts)
+    return dict(sorted(found.items()))
 
 
 def fact_numbers(facts) -> list:
@@ -668,8 +710,10 @@ def evidence_lists(facts: dict) -> tuple:
         disc.append(f"{k} (the_result_in_words.sections): {v}")
     for x in facts["method"].get("limitations") or []:
         disc.append(f"A limitation the plan stated before the analysis (method.limitations): {x}")
-    for s in facts.get("sensitivity_not_preregistered") or []:
-        disc.append(f"A sensitivity analysis, not preregistered (sensitivity_not_preregistered): {s['label']}")
+    sens = facts.get("sensitivity_not_preregistered") or []
+    if sens:
+        disc.append("Sensitivity analyses, not preregistered (sensitivity_not_preregistered): " + "; ".join(
+            s["label"] + (" (" + ", ".join(f"{k} {v}" for k, v in s["values"].items()) + ")" if s["values"] else "") for s in sens))
     if q.get("what_would_overturn_it"):
         disc.append(f"What would overturn it (question.what_would_overturn_it): {q['what_would_overturn_it']}")
     for k, v in (facts.get("next_test") or {}).items():
@@ -709,14 +753,16 @@ def statement_lines(facts: dict, writer: str | None) -> tuple:
     """(the AI-use statement, the author contributions), from the logs, in a paper's words."""
     c = facts["contributions"]
     ai = []
+    if c["ai_agents"]:
+        ai.append("AI agents carried out much of this work, each in a role and under the model its caller declared.")
     for who, did in c["ai_agents"].items():
-        ai.append(f"{who[0].upper() + who[1:]} did {', '.join(did)}.")
+        ai.append(f"{who[0].upper() + who[1:]} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}.")
     if writer:
         ai.append(f"The prose of this draft was written by the {writer} agent from a fact sheet drawn from the record, and every number in it "
                   "was checked against that sheet before it was assembled.")
     ai.append("The logs record who wrote each step and nothing else; the thinking and conversations that left no record are not in "
               "them, and an AI model's name is as its caller declared it.")
-    people = [f"{n}: {', '.join(did)}." for n, did in c["people"].items()] or ["The logs name no person."]
+    people = [f"{n} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}." for n, did in c["people"].items()] or ["The logs name no person."]
     people.append("Authors confirm and complete this list; the logs cannot show work that left no record.")
     return ai, people
 
@@ -737,23 +783,18 @@ def supplement_lines(facts: dict) -> tuple:
     if sim.get("criteria_fixed"):
         s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
                   + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
-    rows, rest = {}, []
-    for k, v in (sim.get("output") or {}).items():
-        if not re.fullmatch(r"-?\d+(?:\.\d+)?", str(v)):
-            continue
-        head, _, col = k.rpartition(".")
-        if head.count(".") == 1:
-            rows.setdefault(head.partition(".")[2], {})[col] = str(v)
-        else:
-            rest.append(f"{k}: {v}")
-    cols = list(dict.fromkeys(c for r in rows.values() for c in r))
+    tables = sim.get("tables") or {}
+    rest = [f"{k}: {v}" for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
+            and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
     b = sim.get("became_an_estimate")
     if b:
         s2.append(f"The first plan, with {b['first_plan']}, missed its criteria on {b['date']['in_words']}: "
                   + "; ".join(f"{m['rate']} {m['measured']} (needed {m['needed']})" for m in b["missed"]) + f"; then {b['then']}.")
     blocks = [("evidence", s2 + rest)] if s2 or rest else []
-    if len(rows) >= 2:
-        blocks.append(("table", [["case"] + [c.replace("_", " ") for c in cols]] + [[r] + [rows[r].get(c, "") for c in cols] for r in rows]))
+    for name, rows in tables.items():
+        cols = list(dict.fromkeys(c for r in rows.values() for c in r))
+        blocks.append(("table", [[name.replace("_", " ")] + [c.replace("_", " ") for c in cols]]
+                       + [[r] + [str(rows[r].get(c, "")) for c in cols] for r in rows]))
     return s1, blocks
 
 
@@ -857,7 +898,7 @@ def render_tex(blocks: list, facts: dict) -> str:
     t += {"agujournal2019": ["\\documentclass[draft]{agujournal2019}", "\\usepackage{url}", "\\journalname{Geophysical Research Letters}"],
           "iopart": ["\\documentclass[12pt]{iopart}", "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}"]}.get(
         cls, ["\\documentclass[11pt]{article}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage[margin=1in]{geometry}",
-              "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}"])
+              "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}", "\\setlength{\\emergencystretch}{3em}"])
     title = next((x for k, x in blocks if k == "title"), facts["study"])
     stamp = next((x for k, x in blocks if k == "stamp"), facts["stamp"])
     if cls == "agujournal2019":
@@ -890,8 +931,8 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "evidence":
             t += ["\\begin{itemize}"] + [f"\\item {tex(i)}" for i in x] + ["\\end{itemize}", ""]
         elif kind == "table":
-            t += ["\\begin{center}\\small", "\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
-            t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}", "\\end{center}", ""]
+            t += ["\\begin{center}", "\\resizebox{\\linewidth}{!}{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
+            t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
         elif kind == "p":
             t += [cite_tex(x, cites), ""]
         elif kind == "note":
