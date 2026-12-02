@@ -32,6 +32,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
 | `change-log.jsonl` | every change, with its prediction and what it did | people; `sf.py log-change` writes it |
+| `settings.yaml`, `settings.local.yaml` | the study's settings, committed, and yours in this study, which git ignores; not bound with the tree | every tool, through `tools/settings.py` |
 
 The work (`studies/`, `explorations/`, `record/`, `knowledge-queue/`, and in local mode `acts/`) lives in your repository, made by the tools; the data does not, and the validator refuses a data file there (row 1.20). The factory is one folder so it can be copied, reviewed and bound by one checksum.
 
@@ -45,7 +46,7 @@ The work (`studies/`, `explorations/`, `record/`, `knowledge-queue/`, and in loc
 | `version` | the factory version: this folder's content; bump it with every change and record it with `sf.py log-change` |
 | `procedure.stages[].id`, `done_by`, `done_when`, `does` | each stage's name; who does it (agents, or `people`); the checks that end it; one sentence shown at it |
 | `scripts.python`, `scripts.package_index` | the Python every script the tools run starts with (a version such as 3.13, found by uv among its own installs or the system's, never a path) and the https index its inline dependencies come from; a script's header asking for another is refused, and the explore tool reads them too |
-| `outputs` | the scientist's settings of the result page (`result_page`: `words`, `figures`, `caveats`, `sections`) and of the paper draft (`paper_draft`: `after_sign_off`, `venue` plain, agu or erl, `writing_sample`); absent, the defaults ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md#what-you-get-at-the-end)) |
+| (settings) | not in `factory.yaml` since 0.52.0: the result page (`outputs.result_page`), the paper draft (`outputs.paper_draft`), `audience`, the usual criteria and the method's settings are in `factory/settings.yaml` and the other layers of [the settings](SETTINGS.md); the validator refuses `outputs` or `home.audience` here |
 
 The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `dry-runs-pass`, `registered`, `unblindings-complete`, `finding-attached`, `reviewed`, `responsible-scientist-decided`, `notes-resolved`, `closed`.
 

@@ -143,6 +143,17 @@ def selftest() -> int:
             c = check(hub, Reader())
             ok("an unknown key in hub.yaml, at the top or in a member, makes the hub invalid, each named",
                c["result"] == "invalid" and "unknown key `colour`" in c["problems"][0] and "members[0].extra" in c["problems"][0])
+            good = yaml.safe_load(kept_yaml)
+            good["settings"] = {"outputs": {"paper_draft": {"venue": "agu"}}, "fixed": ["outputs.paper_draft.venue"]}
+            fine = manifest_problems(good)
+            good["settings"] = {"outputs": {"paper_draft": {"venu": "agu"}}, "criteria": {"power_to_refute_when_false": 0.5}}
+            wrong = manifest_problems(good)
+            ok("0.52 hub.yaml's `settings` is the group's layer of the settings: a group that fixes its venue is valid, and an unknown key "
+               "(with the nearest known one) or a usual criterion looser than the factory's floor is refused",
+               fine == [] and any("`outputs.paper_draft.venu` is not a setting; did you mean `outputs.paper_draft.venue`?" in q for q in wrong)
+               and any("`criteria.power_to_refute_when_false` is at least 0.8" in q for q in wrong))
+            ok("0.52 a hub's .gitignore leaves out the personal layer of the settings (factory/settings.local.yaml)",
+               "factory/settings.local.yaml" in (hub / ".gitignore").read_text().splitlines())
             (hub / "hub.yaml").write_text(kept_yaml)
 
             # two members: one public, one private and a version behind, naming one person

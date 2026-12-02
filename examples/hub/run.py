@@ -54,6 +54,8 @@ PUB, PRIV = "example-org/example-studies", "example-org/example-private-studies"
 TOKENS = ("SF_HUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "SF_PLATFORM_TOKEN")
 # uv refuses a setting of its own that is set and empty before it runs anything: commands get the environment without one
 QUIET_ENV = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and k not in TOKENS}
+# your own layer of the settings (factory version 0.52.0, docs/SETTINGS.md): an empty folder, so a file of whoever runs this changes nothing
+QUIET_ENV["SCIENCE_FACTORY_HOME"] = tempfile.mkdtemp(prefix="hub-example-settings-")
 
 
 class _SourceOnly(importlib.machinery.SourceFileLoader):
