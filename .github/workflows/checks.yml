@@ -25,13 +25,13 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: The Python that factory.yaml pins (the tools use only that one)
         run: uv python install 3.13
-      # The definition first: if the tree under factory/ is not valid, nothing below means what it says. The
+      # The factory first: if the tree under factory/ is not valid, nothing below means what it says. The
       # validator has three results, and `not validated` (exit 2) fails this step like `invalid` does.
       - name: The factory's definition is valid
         run: uv run --no-config tools/check_factory.py
-      - name: The validator tests itself, each rule with a definition that breaks it
+      - name: The validator tests itself, each rule with a factory that breaks it
         run: uv run --no-config tools/check_factory.py --selftest
-      - name: What this change does to the definition, in plain words
+      - name: What this change does to the factory, in plain words
         # Against the commit before this one. A first commit, or an earlier commit with no definition tree, is said
         # in words by the tool and is no failure.
         run: |
@@ -47,30 +47,30 @@ jobs:
       - name: The plan of the system trial that runs from this repository alone is complete
         run: uv run --no-config tools/sf.py check-plan --study examples/stand-alone/system-trial
       - name: A short blind test of the system, on the built-in pairing step
-        # Each study draws its simulation seed from the operating system at its first simulation check, so a run here could draw
+        # Each study draws its simulation seed from the operating system at its first simulation study, so a run here could draw
         # a seed whose 2000 simulated cases miss the plan's criteria by chance and refuse the registration: a flaky check that
-        # says nothing about this change (definition 0.49.1). CI gives that seed instead (SF_GIVEN_SEED, the stand-alone
+        # says nothing about this change (factory version 0.49.1). CI gives that seed instead (SF_GIVEN_SEED, the stand-alone
         # example's), so the readiness verdict is the same on every run. It stays a real blind test: the 20 cases are sealed by
         # the harness and opened blind, and the seed is recorded as given, not drawn.
         env:
           SF_GIVEN_SEED: "4721093386"
         run: uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20
       # The self-tests below keep the checks named after the reviews' findings (A4- to A7-, docs/reviews/README.md) for what
-      # still stands after definition 0.42.0. The GitHub harness's verification asks no platform here: it runs on answers
-      # written by hand. The exploring tool's tests of the kernel fence run with it where the runner's kernel
+      # still stands after factory version 0.42.0. The GitHub harness's verification asks no platform here: it runs on answers
+      # written by hand. The exploring tool's tests of the kernel sandbox run with it where the runner's kernel
       # has Landlock, and all of them also run with it switched off. The knowledge helpers' self-test checks that
       # factory/checkers.yaml parses; the one checker pinned there belongs to another repository and is run only by the
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run.
-      - name: The fence, the exploring tool, the fresh-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
+      - name: The sandbox, the exploring tool, the held-out-data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks
         run: |
-          uv run --no-config tools/fence.py --selftest
+          uv run --no-config tools/sandbox.py --selftest
           uv run --no-config tools/explore.py selftest
           uv run --no-config tools/knowledge.py selftest
           uv run --no-config tools/wiki_server.py --selftest
           uv run --no-config tools/factory_server.py --selftest
-          uv run --no-config tools/fresh_data.py selftest
+          uv run --no-config tools/held_out.py selftest
           uv run --no-config tools/stac.py selftest
           uv run --no-config tools/hub.py selftest
           uv run --no-config tools/waiting.py --selftest
@@ -85,21 +85,21 @@ jobs:
           uv run --no-config factory/harnesses/github/record_act.py --selftest
           uv run --no-config factory/harnesses/github/verify_acts.py --selftest
           uv run --no-config factory/harnesses/local/sandboxed.py --selftest
-          uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/describe_record.py --selftest
-          uv run --no-config factory/agents/analysis/skills/explore-a-record/scripts/plot_xy.py --selftest
-      # The self-tests above include each fault the first real run found (F1 to F19 of definition 0.14.0), the release fence
-      # carried into the confirming study (row 1.31), and the checks named "A4-" to "A7-" that still stand: a standing asked
-      # of GitHub where it is used, no bytecode read or bound, the random draw at the lock, dates read row by row, the
-      # interpreter of every script chosen from the definition's pin, Parquet read by position and as strictly as text, a uv
+          uv run --no-config factory/agents/analyst/skills/explore-a-record/scripts/describe_record.py --selftest
+          uv run --no-config factory/agents/analyst/skills/explore-a-record/scripts/plot_xy.py --selftest
+      # The self-tests above include each fault the first real run found (F1 to F19 of factory version 0.14.0), the release sandbox
+      # carried into the confirmatory study (row 1.31), and the checks named "A4-" to "A7-" that still stand: a standing asked
+      # of GitHub where it is used, no bytecode read or bound, the random draw at the registration, dates read row by row, the
+      # interpreter of every script chosen from the factory's pin, Parquet read by position and as strictly as text, a uv
       # configuration refused (every uv here runs with --no-config), credentials and uv in MCP commands, and a hub's public
-      # page. explore.py's notebook checks (a marimo notebook as a look and its exported page), sf.py's notebook page at the
-      # lock and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
+      # page. explore.py's notebook checks (a marimo notebook as an analysis and its exported page), sf.py's notebook page at the
+      # registration and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
       # installs it.
-      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's so what, figures at the lock, a
-      # look promoted to a method in a scratch copy of the definition, and a contribution statement.
-      - name: The stand-alone example, end to end (both loops, then a study taken to a lock request and a practice lock), in a scratch folder
+      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's decision, figures at the registration, a
+      # analysis promoted to a method in a scratch copy of the factory, and a contribution statement.
+      - name: The stand-alone example, end to end (both loops, then a study taken to a registration request and a practice registration), in a scratch folder
         run: uv run --no-config examples/stand-alone/run.py
-      # The hub (definition 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
+      # The hub (factory version 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
       # the loopback address, and checks what a public page withholds of a private member; the hub example runs the members' own
       # workflow steps with bash against local bare repositories, and asks GitHub nothing.
       - name: The hub example (two members and a hub, in a scratch folder)
@@ -108,7 +108,7 @@ jobs:
         env:
           UV_NATIVE_TLS: "true"
         run: uv run --no-config examples/hub/run.py --remove
-      - name: The example left nothing in the repository, and nothing anywhere wrote bytecode beside the tools or the definition
+      - name: The example left nothing in the repository, and nothing anywhere wrote bytecode beside the tools or the factory
         run: |
           test -z "$(git status --porcelain)"
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
@@ -126,11 +126,11 @@ jobs:
           UV_NATIVE_TLS= "$RUNNER_TEMP/py/bin/python" examples/stand-alone/run.py --remove
 
   macos:
-    # The Seatbelt backend of tools/fence.py runs for real only here (docs/WHAT-IS-ENFORCED.md, rows 2.11 to 2.13): the fence's
+    # The Seatbelt backend of tools/sandbox.py runs for real only here (docs/WHAT-IS-ENFORCED.md, rows 2.11 to 2.13): the sandbox's
     # self-test (the profiles' text; a write outside the scratch folder, by the script and by a process it starts; the tools'
     # folder; the network; the ledger read and not written from the agent's profile, and written outside it), the local
-    # launcher's, the study tool's (`sf.py lock --local` refused inside the agent's sandbox, and every plan's command run
-    # under Seatbelt) and the stand-alone example, whose looks and tests run under it. uv installs Python 3.13 here too.
+    # launcher's, the study tool's (`sf.py record-registration --local` refused inside the agent's sandbox, and every plan's command run
+    # under Seatbelt) and the stand-alone example, whose analyses and tests run under it. uv installs Python 3.13 here too.
     name: on macOS, with Seatbelt
     runs-on: macos-latest
     timeout-minutes: 40
@@ -144,15 +144,15 @@ jobs:
           sw_vers
           test -x /usr/bin/sandbox-exec
           env -u UV_PYTHON_INSTALL_DIR -u NO_SUCH_VARIABLE true
-      - name: The fence tests itself, with Seatbelt
-        run: uv run --no-config tools/fence.py --selftest
+      - name: The sandbox tests itself, with Seatbelt
+        run: uv run --no-config tools/sandbox.py --selftest
       - name: The local harness's launcher tests itself
         run: uv run --no-config factory/harnesses/local/sandboxed.py --selftest
       - name: The study tool tests itself
         run: uv run --no-config tools/sf.py selftest
       - name: The stand-alone example, end to end, in a scratch folder
         run: uv run --no-config examples/stand-alone/run.py
-      - name: Nothing was left in the repository, and nothing wrote bytecode beside the tools or the definition
+      - name: Nothing was left in the repository, and nothing wrote bytecode beside the tools or the factory
         run: |
           test -z "$(git status --porcelain)"
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
