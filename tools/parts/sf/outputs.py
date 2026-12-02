@@ -487,7 +487,8 @@ def rerun(in_notebook: bool = True) -> dict:
 def log_variation(label: str, values: dict, note: str = "") -> dict:
     \"\"\"Log a variation the notebook computed (definition 0.50.0): what it is, in words, and its numbers by name. It is not
     registered, and the paper draft lists it under its sensitivity analyses as not preregistered. Returns the logged line.\"\"\"
-    flat = {str(k): float(v) for k, v in dict(values).items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    flat = {str(k): v if isinstance(v, int) else float(v) for k, v in dict(values).items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)}  # a count stays whole
     line = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "variation",
             "label": " ".join(str(label).split()), "values": flat, "note": " ".join(str(note or "").split()), "registered": False}
     with (HERE / "runs.jsonl").open("a") as log:
