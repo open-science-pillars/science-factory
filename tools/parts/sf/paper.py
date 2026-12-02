@@ -743,7 +743,7 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
         lines.append("Output records, by sha256: " + "; ".join(f"{k} {v}" for k, v in o["output_records"].items()) + ".")
     lines.append(f"The study log's head is {o['log_head']}" + (f"; the factory was version {o['definition']}" if o.get("definition") else "") + ".")
     if o.get("notebook"):
-        lines.append(f"A notebook that reruns the preregistered analysis is in {o['notebook']}; its runs are logged there.")
+        lines.append(f"A notebook that reproduces the preregistered result is in {o['notebook']}; its runs are logged there.")
     return lines
 
 
