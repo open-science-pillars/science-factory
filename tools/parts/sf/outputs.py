@@ -364,11 +364,11 @@ NOTEBOOK = '''# /// script
 # requires-python = ">=3.11"
 # dependencies = @DEPENDENCIES@
 # ///
-\"\"\"The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell reruns the registered analysis on the output
-record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
+\"\"\"The notebook of @ID@, built by `sf.py notebook` after the unblinding. Its first cell, "Reproduce the registered result", runs the
+registered analysis on the output record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
-The rerun itself is in registered.py beside it (factory version 0.49.1), which logs every run in runs.jsonl and makes its copy of the
-study afresh in rerun/ on each run, so one copy is kept. A variation is logged there too, with registered.log_variation(label,
+The reproduction itself is in registered.py beside it (factory version 0.49.1), which logs every run in runs.jsonl and makes its copy of
+the study afresh in rerun/ on each run, so one copy is kept. A variation is logged there too, with registered.log_variation(label,
 values), and the paper draft lists it as a sensitivity analysis, not preregistered. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
 
@@ -381,12 +381,12 @@ def _():
     import sys
     import marimo as mo
     sys.dont_write_bytecode = True  # no bytecode left beside the notebook
-    import registered  # beside this notebook: the registered analysis, rerun in a copy of the study, each run logged
+    import registered  # beside this notebook: the registered result, reproduced in a copy of the study, each run logged
 
     run = registered.rerun(in_notebook=mo.running_in_notebook())
     copy = run["copy"]
-    mo.stop(not run["same"], mo.md(f"**Stopped.** {run['said']} Nothing below runs."))
-    mo.md(f"**{run['said']}**")
+    mo.stop(not run["same"], mo.md(f"## Reproduce the registered result\\n\\n**Stopped.** {run['said']} Nothing below runs."))
+    mo.md(f"## Reproduce the registered result\\n\\n**{run['said']}**")
     return copy, mo, registered, run
 
 
@@ -403,7 +403,7 @@ def _(mo):
 
 @app.cell
 def _(mo, registered, run):
-    output_record = run["output_record"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
+    output_record = run["output_record"]  # the reproduced output record, to vary from here; log a variation with registered.log_variation(label, values)
     mo.md(registered.table(output_record))
     return (output_record,)
 
@@ -470,10 +470,10 @@ def rerun(in_notebook: bool = True) -> dict:
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         output_record, got = None, None
     same = got is not None and all(round(got[k], 10) == round(REGISTERED[k], 10) for k in REGISTERED)
-    said = ("The inputs are not the output_record's (the data's checksum differs), so the registered analysis was not rerun." if seen != DATA_SHA else
-            f"The rerun wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
-            f"The registered analysis, rerun, gives {words(got)}, and the registered number is {words(REGISTERED)}." if not same else
-            f"The registered analysis, rerun, gives {words(got)}, the registered number.")
+    said = ("The inputs are not the output record's (the data's checksum differs), so the registered result was not reproduced." if seen != DATA_SHA else
+            f"The registered analysis wrote no number (exit {done.returncode}): {done.stderr[-300:]}" if got is None else
+            f"Not reproduced: the registered analysis gives {words(got)}, and the registered number is {words(REGISTERED)}." if not same else
+            f"Reproduced: the registered analysis gives {words(got)}, the registered number.")
     with (HERE / "runs.jsonl").open("a") as log:
         log.write(json.dumps({"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "rerun",
                               "same": same, "got": got, "registered": REGISTERED, "copy": str(copy)}, sort_keys=True) + "\\n")
@@ -520,7 +520,7 @@ def table(output_record) -> str:
     named = {f: k for k, f in FIELDS.items()}
     order = [f for f in FIELDS.values() if f in flat] + [f for f in flat if f not in named]
     rows = [f"| {f} | {named.get(f, '')} | {flat[f]} |" for f in order]
-    return "\\n".join(["**The rerun's output_record.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
+    return "\\n".join(["**The output record, reproduced.**", "", "| field | in the plan | value |", "|:---|:---|---:|", *rows])
 '''
 
 
@@ -588,6 +588,6 @@ def cmd_notebook(study: Study, a) -> None:
         log.write(json.dumps({"at": now(), "kind": "built", "by": a.by, "model": study.model, "study": study.d.name,
                               "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "notebook_sha": sha_file(out / name),
                               "helper_sha": sha_file(out / REGISTERED_FILE)}, sort_keys=True) + "\n")
-    print(f"notebook written: {out / name}, outside the study. Its first cell reruns the registered analysis and stops if the number "
+    print(f"notebook written: {out / name}, outside the study. Its first cell reproduces the registered result and stops if the number "
           f"differs; below it, a section headed \"not registered\". Open it with `uv run marimo edit {out / name}`; for Jupyter, "
           f"`uv run marimo export ipynb {out / name} -o {out / name[:-3]}.ipynb`. Its runs are logged in {out / 'runs.jsonl'}.")

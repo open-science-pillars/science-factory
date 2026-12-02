@@ -121,8 +121,8 @@ Commands, by stage. Each has one name.
                           the numbers the tool's, the plain words the
                           agent's
     notebook              after the unblinding: a marimo notebook
-                          outside the study that reruns the registered
-                          number first
+                          outside the study that reproduces the
+                          registered result first
     paper-draft           the fact sheet and the whole outline of a
                           paper, beside the studies; with --words, the
                           agent's prose checked and the draft in full,
@@ -1772,7 +1772,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'sign-off': "the sign-off, in local mode, made by the person in a terminal of their own; it finds the sign-off request that waits, shows its summary and asks `Sign off? [y/N]`",
     'retry-unblinding': "the retry of an unblinding whose fetch failed and read nothing, in local mode, made by the person; it finds the retry request, shows its summary and asks, and the unblinding may then be tried once more",
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
-    'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell reruns the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
+    'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell, "Reproduce the registered result", runs the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
     'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the analyst's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains and the venue's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), the Introduction and Discussion marked for you to write, citations only from the plan's record of what is published, stamped as a draft with its standing in the header; it never edits the finding",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it

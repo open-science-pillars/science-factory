@@ -4348,7 +4348,7 @@ def _selftest_result_page(tmp: Path, check) -> None:
 
 
 def _selftest_notebook(tmp: Path, check) -> None:
-    """Factory version 0.49.0: `sf.py notebook`, after the unblinding only, outside the study; its first cell reruns the registered number."""
+    """Factory version 0.49.0: `sf.py notebook`, after the unblinding only, outside the study; its first cell reproduces the registered result."""
     study = _fresh(tmp / "studies", "STUDY-N")
     _to_registration(study, by="human:throwaway-placeholder")
     check("0.49 notebook: there is none before the unblinding", "only after the held-out data is unblinded" in _refusal(cmd_notebook, study, A(by="agent:analyst")))
@@ -4362,9 +4362,10 @@ def _selftest_notebook(tmp: Path, check) -> None:
           "building is logged beside it",
           text.startswith("# /// script") and "marimo" in text.split("# ///")[1] and "app = marimo.App()" in text and study.listing() == before
           and study.log.read_bytes() == log_before and json.loads((nb.parent / "runs.jsonl").read_text().splitlines()[0])["kind"] == "built")
-    check("0.49 notebook: its first cell reruns the registered analysis and stops if the number differs; a section headed \"not registered\" "
-          "follows, and the header names marimo's export for Jupyter",
-          text.index("registered.rerun(") < text.index("## Not registered") and "mo.stop(not run[\"same\"]" in text and "marimo export ipynb" in text
+    check("0.49 notebook: its first cell, \"Reproduce the registered result\", runs the registered analysis and stops if the number differs; "
+          "a section headed \"not registered\" follows, and the header names marimo's export for Jupyter",
+          text.index("registered.rerun(") < text.index("## Reproduce the registered result") < text.index("## Not registered")
+          and "mo.stop(not run[\"same\"]" in text and "marimo export ipynb" in text
           and "REGISTERED = " in (nb.parent / "registered.py").read_text())
     check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analyst", out=str(study.d / "nb"))))
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
@@ -4628,7 +4629,7 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
     text = nb.read_text() if nb.is_file() else ""
     header = text.split("# ///")[1] if "# ///" in text else ""
     check("0.49.1 notebook: its PEP 723 header lists the packages the method's own script lists, beside marimo", "pyyaml>=6" in header and "marimo" in header)
-    check("0.49.1 notebook: its first cell is short and hidden in edit view, the rerun in a helper beside it",
+    check("0.49.1 notebook: its first cell is short and hidden in edit view, the reproduction in a helper beside it",
           "@app.cell(hide_code=True)\ndef _():\n    import sys\n    import marimo as mo" in text and "    import registered" in text and (nb.parent / "registered.py").is_file()
           and "shutil.copytree" not in text)
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
@@ -4642,7 +4643,8 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
               ran.returncode == 0 and copies == ["rerun"] and runs[-1]["same"] is True and not (nb.parent / "__pycache__").exists())
         check("0.49.1 notebook: run as a script it says in one plain sentence, at the page's digits, that the registered number came back, "
               "and the copy's path is in runs.jsonl only",
-              "The registered analysis, rerun, gives 1.02 times the reference (95 percent interval 0.98 to 1.06), the registered number." in ran.stdout
+              "Reproduced: the registered analysis gives 1.02 times the reference (95 percent interval 0.98 to 1.06), the registered number." in ran.stdout
+              and "rerun" not in ran.stdout
               and str(nb.parent / "rerun") not in ran.stdout and runs[-1]["copy"] == str(nb.parent / "rerun" / "study"))
     helper = nb.parent / "registered.py"
     if helper.is_file():
