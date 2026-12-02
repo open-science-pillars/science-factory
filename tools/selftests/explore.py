@@ -361,7 +361,7 @@ def selftest() -> int:
         ok("an analysis whose script names a date inside the held-out window is refused", "date inside" in analysis(x, ["{python}", s2]))
         s3 = script(x, "sneak.py", "import json\njson.dump({'rows': [{'time': '20' + '25-07-01T00:00:00Z', 'a': 1}]}, open('got.json', 'w'))\n")
         ok("an analysis that leaves held-out data in the exploratory study spoils it", "spoiled" in analysis(x, ["{python}", s3]))
-        ok("the breach is logged", last(x.events(), "sandbox.breached") is not None)
+        ok("the breach is logged", last(x.events(), "held-out.reached") is not None)
         ok("a spoiled exploratory study takes no more analyses", "spoiled" in analysis(x, ["{python}", s1, str(data)]))
         ok("a spoiled exploratory study cannot record a preliminary result", "spoiled" in said(cmd_preliminary_result, x, A(file=str(req))))
         ok("a spoiled exploratory study cannot end as a preliminary result", "spoiled" in said(cmd_end, x, A(outcome="preliminary-result", summary="x")))
@@ -741,7 +741,7 @@ def selftest() -> int:
         ok("nothing is handed over from an exploratory study that hold nothing out",
            "nothing was held out" in said(cmd_hand_over, xn, A(by="agent:tester-coordinating", study_id="STUDY-N")))
 
-        # ---- the confirmatory study keeps the sandbox ----------------------------------------------------
+        # ---- the confirmatory study keeps the hold-out ----------------------------------------------------
         study = sf.Study(work / "studies" / "STUDY-T")
         quiet(sf.cmd_start, study, argparse.Namespace(id="STUDY-T", question=ho["question"], by="agent:tester-coordinating",
                                                       request=str(y.d / "hand-over/request.md"), asked_by=None))
@@ -1122,7 +1122,7 @@ def selftest() -> int:
             ok("with no kernel sandbox, a script that reads held-out data by a path it built spoils the exploratory study when it prints it, "
                "and what it printed is withheld from the record and from whoever ran the analysis",
                "spoiled" in analysis(kb, ["{python}", builtb]) and last(kb.events(), "analysis.run")["data"]["ran_in"]["confined"] == SCRATCH_ONLY
-               and "what the analysis printed names a date inside the held-out window" in last(kb.events(), "sandbox.breached")["data"]["what"][0]
+               and "what the analysis printed names a date inside the held-out window" in last(kb.events(), "held-out.reached")["data"]["what"][0]
                and "2025-06-01" not in (kb.d / "output-records/A-001.out.txt").read_text() and "withheld" in (kb.d / "output-records/A-001.out.txt").read_text())
             kc = fresh("E-9", subject="reach_id=R13,gauge=G13")
             known(kc)
@@ -1137,8 +1137,8 @@ def selftest() -> int:
                "spoils the exploratory study, and the log is put back as it stood",
                "spoiled" in said_forge and kc.log.read_bytes().startswith(log_was) and not any(e_["kind"] == "review.verdict" for e_ in kc.events())
                and not (kc.d / "verdicts" / "REVIEW-001.md").exists()
-               and any("put it back" in q for q in last(kc.events(), "sandbox.breached")["data"]["what"])
-               and any("verdicts/REVIEW-001.md" in q for q in last(kc.events(), "sandbox.breached")["data"]["what"]))
+               and any("put it back" in q for q in last(kc.events(), "held-out.reached")["data"]["what"])
+               and any("verdicts/REVIEW-001.md" in q for q in last(kc.events(), "held-out.reached")["data"]["what"]))
         finally:
             globals()["landlock"] = real_landlock
 
@@ -1605,7 +1605,7 @@ def selftest() -> int:
             ok("N1, where there is no kernel sandbox: an analysis that plants a start-up file in the tools' environment is not stopped, and the "
                "tool says so: the analysis spoils the exploratory study, and the breach names the file",
                "spoiled" in said_plant and e["ran_in"]["confined"] == SCRATCH_ONLY and breached(n1b.events())
-               and any("sf_selftest_probe.pth" in q for q in last(n1b.events(), "sandbox.breached")["data"]["what"]))
+               and any("sf_selftest_probe.pth" in q for q in last(n1b.events(), "held-out.reached")["data"]["what"]))
         finally:
             globals()["landlock"] = real_landlock
 

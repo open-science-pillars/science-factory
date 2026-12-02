@@ -62,52 +62,60 @@ beside `studies/`, and the record is `studies/unblindings.jsonl`.
 Commands.
 
   start          hold data out, bind the request, write the record
-  fit            the coordinating agent's fit note at intake, before the first
-                 analysis: how well the question suits agents, a verdict, and what
-                 it needs from a person; advice that blocks nothing
+  fit            the coordinating agent's fit note at intake, before the
+                 first analysis: how well the question suits agents, a
+                 verdict, and what it needs from a person; advice that
+                 blocks nothing
   known          list the knowledge that bears on the question (calls
-                 knowledge.py) and log what was listed; the first analysis is
-                 refused until this has run
+                 knowledge.py) and log what was listed; the first analysis
+                 is refused until this has run
   read           say which concepts were read and what each changes
-  analysis           run one script on working data; logged with checksums
-  recheck        run a logged analysis again, on the same files by checksum, and
-                 compare the output; adds nothing to the log (for the
+  run            run one script on working data; logged with checksums
+  recheck        run a logged analysis again, on the same files by checksum,
+                 and compare the output; adds nothing to the log (for the
                  review agent), and says what was pinned
   choice         a choice, its alternatives, what it rests on
   note           something missing or wrong in the data or the knowledge
-  preliminary result           record the preliminary result from a preliminary result file (YAML)
-  correct        replace one phrase in the recorded preliminary result without a new
-                 version: no number may change, and the preliminary result shows the
-                 old and the new words; a correction made after a review
-                 undoes that review
-  reviewer       whoever coordinates the work names who will review, before a
-                 preliminary result exists; `preliminary result` is refused until this has run
+  preliminary-result
+                 record the preliminary result from a file (YAML)
+  correct        replace one phrase in the recorded preliminary result
+                 without a new version: no number may change, and the
+                 preliminary result shows the old and the new words; a
+                 correction made after a review undoes that review
+  reviewer       whoever coordinates the work names who will review, before
+                 a preliminary result exists; `preliminary-result` is
+                 refused until this has run
   review         a reviewer named that way, who did none of the exploring,
-                 records whether it found holes, in the preliminary result it read, which
-                 it names by checksum (--read-preliminary-result)
-  ask-decision    an agent drafts the question a person is asked about a
-                 reviewed preliminary result: what it shows, why it might matter, what would
-                 make it unremarkable
+                 records whether it found holes, in the preliminary result
+                 it read, which it names by checksum
+                 (--read-preliminary-result)
+  ask-decision   an agent drafts the question a person is asked about a
+                 reviewed preliminary result: what it shows, why it might
+                 matter, what would make it unremarkable
   told-the-agent the person's decision, told to the agent in plain words:
-                 worth-testing, try-something-else (a direction), not-worth-testing
-                 (a reason; the exploratory study ends as a preliminary result noted) or
-                 needs-an-expert (which kind), recorded by that agent in the
-                 person's words; standing `told the agent`
-  decision        the same answer, typed by a person (practice)
-  end            ended as a preliminary result, a note, a method or a stop; as a preliminary result only
-                 after a person said the reviewed preliminary result is worth testing
+                 worth-testing, try-something-else (a direction),
+                 not-worth-testing (a reason; the exploratory study ends as
+                 a preliminary result noted) or needs-an-expert (which
+                 kind), recorded by that agent in the person's words;
+                 standing `told the agent`
+  decision       the same answer, typed by a person (practice)
+  end            ended as a preliminary result, a note, a method or a stop;
+                 as a preliminary result only after a person said the
+                 reviewed preliminary result is worth testing
   hand-over      what `sf.py start` needs, for a confirmatory study
-  check-study    a study started from the preliminary result keeps the sandbox
+  check-study    a study started from the preliminary result holds out
+                 what the exploratory study held out
   curation-list  open notes, for the curating agent
   resolve        a note is drafted, linked or declined
   status         where the exploratory study stands and who is next
-  trail          what was tried (analyses, figures, choices, dead ends), from the log
+  trail          what was tried (analyses, figures, choices, dead ends),
+                 from the log
   check-log      everything re-checked from the files
   fingerprint    the log's fingerprint, to post outside the workspace
-  promote        an analysis's script that proved useful becomes a method under
-                 methods/<name>/: the script, the exploratory study's runs of it as
-                 simulation cases, the agent's README, a test file, and
-                 where it came from; a change to the factory
+  promote        an analysis's script that proved useful becomes a method
+                 under methods/<name>/: the script, the exploratory study's
+                 runs of it as simulation cases, the agent's README, a test
+                 file, and where it came from; a change to the factory
   contribution   who did each step, from the log: a paragraph for a paper,
                  and what the log cannot show
   selftest       the tool tests itself, attacks included
@@ -848,7 +856,7 @@ def cmd_run(x: Exploration, a) -> None:
     start = x.started()
     sa = start["data"]["held_out"]
     if breached(ev):
-        raise Refused("this exploratory study is spoiled: held-out data reached it (see sandbox.breached in the log). Nothing more is looked at here")
+        raise Refused("this exploratory study is spoiled: held-out data reached it (see held-out.reached in the log). Nothing more is looked at here")
     if not last(ev, "knowledge.listed"):
         raise Refused("nothing has been looked up yet: run `known` first, so the exploring starts from what is already known")
     if not last(ev, "knowledge.read") and any(e["data"]["concepts"] for e in ev if e["kind"] == "knowledge.listed"):
@@ -1009,7 +1017,7 @@ def cmd_run(x: Exploration, a) -> None:
                              "figures": figures, "comparisons_declared": declared,
                              "wrote": wrote, "ran_in": how, "out_head": out[:1500], **({"not_a_date": not_a_date} if not_a_date else {})})
     if crossing:
-        x.add(a.by, "sandbox.breached", {"analysis": lid, "what": crossing})
+        x.add(a.by, "held-out.reached", {"analysis": lid, "what": crossing})
     print(out, end="" if out.endswith("\n") or not out else "\n")
     if err.strip():
         print(err, end="" if err.endswith("\n") else "\n", file=sys.stderr)
@@ -1021,7 +1029,7 @@ def cmd_run(x: Exploration, a) -> None:
           + (f"; {len(not_kept)} file(s) it wrote were not kept" if not_kept else "")
           + (f"; {ran['ended']} process(es) it left running were ended" if ran["ended"] else "") + "]")
     if crossing:
-        raise Refused(f"{lid} crossed the sandbox ({crossing[0]}). The exploratory study is spoiled: no preliminary result and "
+        raise Refused(f"{lid} reached the held-out data ({crossing[0]}), past the hold-out guard. The exploratory study is spoiled: no preliminary result and "
                       "no hand-over can come from it, and the data it held out is no longer held out for this subject")
 
 
@@ -1502,7 +1510,7 @@ def cmd_check_study(x: Exploration, a) -> None:
     for q in problems:
         print("check-study:", q)
     if problems:
-        raise Refused(f"{len(problems)} problem(s): the study does not keep the sandbox this exploratory study set")
+        raise Refused(f"{len(problems)} problem(s): the study does not hold out what this exploratory study held out")
     print("check-study: PASS. The study was started from the hand-over, its held-out data is inside what the exploratory study "
           "held out, and none of it was explored.")
 
@@ -2114,7 +2122,7 @@ def build_parser() -> argparse.ArgumentParser:
             "ask-the-scientist": "a judgement call that decides the answer, put to the scientist with its options",
             "told-the-agent": "what the person told the agent, in their words: the decision, the end of the review rounds, a judgement call", "decision": "the person's decision, typed (practice)",
             "end": "the exploratory study ends: a preliminary result, a stop, or a preliminary result noted", "hand-over": "a preliminary result with its decision handed to a confirmatory study",
-            "promote": "a useful analysis made a method with its simulation study", "check-study": "a confirmatory study's plan keeps this exploratory study's sandbox",
+            "promote": "a useful analysis made a method with its simulation study", "check-study": "a confirmatory study's plan holds out what this exploratory study held out",
             "curation-list": "open notes, for the curating agent", "resolve": "a note drafted, linked or declined", "status": "where the exploratory study stands",
             "trail": "what was tried, from the log only: analyses, figures, choices and dead ends, as a compact table",
             "check-log": "everything re-checked from the files", "fingerprint": "the log's fingerprint, to post outside the workspace",

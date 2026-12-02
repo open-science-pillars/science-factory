@@ -726,7 +726,7 @@ def order_of(ev: list) -> dict:
 
 
 def breached(ev: list) -> list:
-    return [e for e in ev if e["kind"] == "sandbox.breached"]
+    return [e for e in ev if e["kind"] == "held-out.reached"]
 
 def count(ev: list, kind: str) -> int:
     return sum(1 for e in ev if e["kind"] == kind)

@@ -351,7 +351,7 @@ def main() -> int:
                 "tests": {"held-out": {"fetch": ["{python}", "fetch.py"], "command": ["{python}", "confront.py"], "output_record": "output-records/held-out.json"}}}))
 
         plan({"start": "2025-01-01", "end": "2025-12-31"})
-        step("a study started from the hand-over that holds out the held-out year keeps the sandbox",
+        step("a study started from the hand-over that holds out the held-out year keeps to what the exploratory study held out",
              "PASS" in tool("explore.py", "check-study", *E, "--study", study))
         plan({"start": "2024-01-01", "end": "2024-12-31"})
         step("a study that holds out the explored year is refused",

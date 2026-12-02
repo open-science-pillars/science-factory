@@ -262,7 +262,7 @@ def selftest() -> int:
               NOT_RECHECKED in text and not (xw / "waiting.json").exists())
         z = _exploration_to_review(tmp, xw, "X3")
         breach = {"analysis": "A-009", "what": ["a held-out date"]}
-        z.add("agent:analyst-x", "sandbox.breached", breach)
+        z.add("agent:analyst-x", "held-out.reached", breach)
         got = [i for gr in waiting([xw], sf.FACTORY)["groups"] for i in gr["items"] if gr["path"] == "explorations/X3"]
         check("a spoiled exploratory study appears as blocked, for the analyst to end it as a stop", [i["what"] for i in got] == ["exploration-spoiled"]
               and "--outcome stop" in got[0]["next_step"]["command"])

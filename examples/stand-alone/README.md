@@ -32,7 +32,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 4. Analyses, and is refused each analysis that reaches for the held-out year, by any of the routes the sandbox closes; draws a figure; records a choice and a note.
 5. Writes the preliminary result, and is refused a preliminary result before a reviewer is named, a number no analysis printed, and words that mislead; corrects one phrase; is refused a review by the agent that explored, or under a name nobody named; a review that says "clearly" is flagged by the overclaiming check.
 6. Asks a person decision: an agent drafts the question and is refused the answer; a practice decision says try instead, then worth testing. `tools/waiting.py` lists the decision as waiting on a person, then the direction as waiting for an agent.
-7. Hands over (the proposal and the figures go with it), starts a study, and checks that the study keeps the sandbox.
+7. Hands over (the proposal and the figures go with it), starts a study, and checks that the study holds out what the exploratory study held out.
 8. Promotes `analyses/gain.py` to a method in a scratch copy of the factory: its tests reproduce both analyses, and the validator refuses it until the change log records it.
 9. Writes who did what, and drafts a page into a queue for the wiki carrying it.
 10. Takes a system trial through its tests (with a figure) to a registration request that shows the fit note and the figure, lists the request and the draft as waiting on a person, shows the standings an act can have, and records a practice registration.
