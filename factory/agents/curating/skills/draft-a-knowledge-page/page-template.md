@@ -8,13 +8,13 @@ generated: { by: claude-code/MODEL, at: 2026-01-01T00:00:00Z }
 status: draft
 stale_after: 2027-01-01
 seen_while: exploring
-drafted_from: { exploration: EXPLORATION-0000, notes: [NOTE-001], log: "SEQ:HASH", by: "agent:curating-0000" }
+drafted_from: { exploratory study: EXPLORATION-0000, notes: [NOTE-001], log: "SEQ:HASH", by: "agent:curating-0000" }
 relates_to:
   - { concept: an-existing-page.md, relation: extends, why: "what this adds to that page" }
 sources:
-  - id: look
-    resource: https://github.com/ORG/REPO/blob/COMMIT/path/to/receipts/LOOK-001.json
-    title: "The look this was seen in: what was run, on which data, read on which date"
+  - id: analysis
+    resource: https://github.com/ORG/REPO/blob/COMMIT/path/to/output-records/A-001.json
+    title: "The analysis this was seen in: what was run, on which data, read on which date"
   - id: product
     resource: https://example.org/the-providers-own-page
     title: "What the provider's page says about the field, read on which date"
@@ -22,11 +22,11 @@ sources:
 
 # The same thing, as a heading
 
-**Seen while exploring.** Where, when, on which data, how many observations. This page is a draft from one exploration and has not been tested or signed.[^look]
+**Seen while exploring.** Where, when, on which data, how many observations. This page is a draft from one exploratory study and has not been tested or signed.[^analysis]
 
 **What happens.** The mechanism if it is known, with its source.[^product] If it is not known, say that it is not.
 
-**Measured.** The numbers, with units and counts, as that case's numbers.[^look]
+**Measured.** The numbers, with units and counts, as that case's numbers.[^analysis]
 
 **How it makes a wrong answer look right.** What a person would conclude if they did not know this.
 
@@ -34,7 +34,7 @@ sources:
 
 **How to check it.** What someone else would run to see the same thing.
 
-**Who did what.** The paragraph of the contribution statement of the exploration or study this was drafted from (`explore.py contribution`, `sf.py contribution`), with what the log cannot show.
+**Who did what.** The paragraph of the contribution statement of the exploratory study or study this was drafted from (`explore.py contribution`, `sf.py contribution`), with what the log cannot show.
 
-[^look]: the look receipt
+[^analysis]: the analysis output record
 [^product]: the provider's page

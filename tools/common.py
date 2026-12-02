@@ -1,9 +1,9 @@
 """What the tools of this package share, held once: checksums, the time in UTC, YAML read with a key given twice refused,
-the records kept one JSON mapping to a line, the code of a tree by checksum, the words of a refusal inside a look, the acts
+the records kept one JSON mapping to a line, the code of a tree by checksum, the words of a refusal inside an analysis, the acts
 by people read with the platform they share, and git run under an environment policy that every call names.
 
 Not a command. A tool loads it from its source text by its path, as it loads any neighbour (`neighbour("common")`, held in
-tools/_start.py), and the lock binds it with every other file of tools/. It imports only the standard library at its top;
+tools/_start.py), and the registration binds it with every other file of tools/. It imports only the standard library at its top;
 YAML is imported where it is read, so a tool that declares no YAML package can load this file.
 """
 import contextlib
@@ -82,7 +82,7 @@ _ONCE = []
 
 
 def load_yaml(text: str):
-    """YAML with a key given twice refused as a YAML error, as the validator reads every file of the definition."""
+    """YAML with a key given twice refused as a YAML error, as the validator reads every file of the factory."""
     import yaml
     if not _ONCE:
         _ONCE.append(loader_refusing_repeats(lambda key, _line: yaml.YAMLError(f"the key `{key}` is given twice")))
@@ -113,10 +113,10 @@ def json_lines(path, keep_unreadable: bool = True) -> list:
 
 # ---------------------------------------------------------------- the acts by people, with the platform they share
 # The fields of `procedure.platform` in factory.yaml: where the acts are carried and asked about, written once. An act that
-# is a pull request reads all five, the so what and the knowledge acceptance as pull requests included. A copy made before
-# definition 0.41.0 could carry the so what as a comment, which read the harness and the repository (factory_update.py reads it).
+# is a pull request reads all five, the decision and the knowledge acceptance as pull requests included. A copy made before
+# factory version 0.41.0 could carry the decision as a comment, which read the harness and the repository (factory_update.py reads it).
 PLATFORM_FOR_ACTS = ("harness", "repository", "protected_branch", "merge_methods", "approvals")
-PLATFORM_FOR_SO_WHAT = ("harness", "repository")
+PLATFORM_FOR_DECISION = ("harness", "repository")
 
 
 def _procedure(spec) -> dict:
@@ -131,29 +131,36 @@ def _platform(spec, keys) -> dict:
 
 def acts_declared(spec) -> dict:
     """The acts by people (`procedure.acts_by_people`) as every tool reads them: an act that is a pull request with the
-    fields of `procedure.platform` in it, an act that is practice as it is written; {} where the definition has none. The
+    fields of `procedure.platform` in it, an act that is practice as it is written; {} where the factory has none. The
     platform's fields come last, so where the platform names a field no act can name another value (the validator refuses
     an act that names one at all)."""
     acts = _procedure(spec).get("acts_by_people")
     if not isinstance(acts, dict):
         return {}
     shared = _platform(spec, PLATFORM_FOR_ACTS)
-    return {name: ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a) for name, a in acts.items()}
+    return {ACT_OF_STAGE.get(name, name): ({**a, **shared} if isinstance(a, dict) and a.get("route") == "pull-request" else a)
+            for name, a in acts.items()}
+
+
+# The stage people do, by its name in factory.yaml (a verb, as every stage is), and the act it makes, by the record's name:
+# the stage `register` makes the registration (`registration.recorded`, `registration-request/`); `sign-off` is both (0.51.0)
+ACT_OF_STAGE = {"register": "registration", "sign-off": "sign-off"}
+STAGE_OF_ACT = {act: stage for stage, act in ACT_OF_STAGE.items()}
 
 
 def _steer(block) -> dict:
     return block if isinstance(block, dict) else {}
 
 
-def so_what_declared(spec) -> dict:
-    """The so what (`procedure.so_what`) as every tool reads it: told to the agent or typed, as it is written; {} where the
+def decision_declared(spec) -> dict:
+    """The decision (`procedure.decision`) as every tool reads it: told to the agent or typed, as it is written; {} where the
     definition has none."""
-    return _steer(_procedure(spec).get("so_what"))
+    return _steer(_procedure(spec).get("decision"))
 
 
 def acceptance_declared(spec) -> dict:
-    """The steward's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
-    so what is."""
+    """The responsible scientist's acceptance of drafts into the wiki (`procedure.knowledge_acceptance`) as every tool reads it, read as the
+    decision is."""
     return dict(_steer(_procedure(spec).get("knowledge_acceptance")))
 
 
@@ -172,15 +179,15 @@ def agent_route(folder: str, title: str, branch: str, evidence: str, protected_b
             "the pull request by hand, and have somebody other than its author approve it."]
 
 
-# ---------------------------------------------------------------- inside a look
-def inside_a_look(fence, then: str = "", start: str = "this command was", why: bool = True) -> str | None:
-    """The refusal of a tool started by a script the tools ran (a look, or a step of a plan), in words, or None. The reading
-    is the fence's own (`fence.started_under`); the words are the caller's: what comes before and after, and whether the sign
+# ---------------------------------------------------------------- inside an analysis
+def inside_an_analysis(sandbox, then: str = "", start: str = "this command was", why: bool = True) -> str | None:
+    """The refusal of a tool started by a script the tools ran (an analysis, or a step of a plan), in words, or None. The reading
+    is the sandbox's own (`sandbox.started_under`); the words are the caller's: what comes before and after, and whether the sign
     found is shown."""
-    found = fence.started_under()
+    found = sandbox.started_under()
     if not found:
         return None
-    return f"{start} started from inside a look or a step of a plan" + (f" ({found})" if why else "") + then
+    return f"{start} started from inside an analysis or a step of a plan" + (f" ({found})" if why else "") + then
 
 
 # ---------------------------------------------------------------- git, under a named policy
@@ -228,10 +235,10 @@ def blob_id(data: bytes, object_format: str = "sha1") -> str:
 # ---------------------------------------------------------------- this repository's own knowledge base
 # A knowledge base is a folder in the OpenWiki layout and nothing else (A6-03): Markdown pages, the figures they show, and
 # hidden folders another tool keeps (never served). It is not the repository's top, and it holds none of these: the
-# definition, the tools, a study, an exploration, a role's account, a log. The wiki server serves it to every agent, so a base
-# that held the analysis agent's account would hand it to the review agent.
+# definition, the tools, a study, an exploratory study, a role's account, a log. The wiki server serves it to every agent, so a base
+# that held the analyst's account would hand it to the review agent.
 NOT_IN_A_BASE = ("factory", "tools", "studies", "explorations", "record", ".git")
-NOT_A_PAGE_FILES = ("factory.yaml", "study-log.jsonl", "exploration-log.jsonl", "set-aside.json", "plan.yaml", "lead.json")
+NOT_A_PAGE_FILES = ("factory.yaml", "study-log.jsonl", "exploration-log.jsonl", "held-out-data.json", "plan.yaml", "preliminary-result.json")
 FIGURE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 
 
@@ -245,7 +252,7 @@ def own_base_problem(own, repo) -> str | None:
         return "it is a folder below the repository's top, with no `..`, no hidden part and no leading slash"
     hit = next((q for q in p.split("/") if q.casefold() in NOT_IN_A_BASE), None)
     if hit:
-        return f"it lies in `{hit}/`, which is the definition, the tools, studies, explorations or records, never a wiki"
+        return f"it lies in `{hit}/`, which is the factory, the tools, studies, exploratory studies or records, never a wiki"
     repo = Path(repo).resolve()
     d = Path(os.path.normpath(repo / p))
     if d == repo or not d.is_relative_to(repo) or (d.exists() and not Path(os.path.realpath(d)).is_relative_to(repo)):
@@ -259,10 +266,10 @@ def own_base_problem(own, repo) -> str | None:
         if q.is_symlink():
             return f"it holds a link ({rel.as_posix()}): a knowledge base is files"
         if q.is_dir() and name in NOT_IN_A_BASE:
-            return (f"it holds `{rel.as_posix()}/`, a folder of the definition, the tools, a study, an exploration or a record: a "
+            return (f"it holds `{rel.as_posix()}/`, a folder of the factory, the tools, a study, an exploratory study or a record: a "
                     "knowledge base is pages, nothing else")
         if q.is_file() and (q.name in NOT_A_PAGE_FILES or name.endswith(".jsonl")):
-            return f"it holds `{rel.as_posix()}`, which is a definition, a log or a plan, never a page"
+            return f"it holds `{rel.as_posix()}`, which is a factory, a log or a plan, never a page"
         if q.is_file() and not hidden and q.suffix.lower() not in (".md", *FIGURE_SUFFIXES):
             return (f"it holds `{rel.as_posix()}`, which is neither a Markdown page nor a figure: a knowledge base in the OpenWiki layout "
                     "holds pages and the figures they show")
@@ -304,7 +311,7 @@ def base_info(root, name: str | None = None) -> dict:
 
 
 def knowledge_bases(factory) -> list:
-    """The knowledge base a definition declares: this repository's own (`knowledge.own` in factory.yaml), read in place."""
+    """The knowledge base a factory declares: this repository's own (`knowledge.own` in factory.yaml), read in place."""
     factory = Path(factory).resolve()
     own = own_base(factory)
     if not own:
@@ -315,41 +322,41 @@ def knowledge_bases(factory) -> list:
     return [info]
 
 
-# ---------------------------------------------------------------- two vocabularies (definition 0.48.0)
-# What a scientist reads uses standard science words; the factory's own names stay the names of the commands, files, log kinds,
-# fields and the record, so nothing that reads the record changes. docs/WORDS.md is the table between the two. One scientist's word
-# for each factory name, used everywhere a person reads; a tool's --json output keeps the factory's names.
+# ---------------------------------------------------------------- the words a person reads (factory version 0.48.0; one vocabulary at 0.51.0)
+# What a scientist reads uses standard science words, and since 0.51.0 the commands, files, log kinds and fields use the same
+# words (tools/vocabulary.yaml, docs/WORDS.md). Below, the phrase a person reads for each name of the record, used everywhere a
+# person reads; a tool's --json output gives the names themselves.
 SCIENCE_WORDS = {
-    "lock": "registration of the plan",       # the act; "register the plan", "registered"
-    "fresh data": "hold-out data",             # also the tools' "held-out data" and the exploring tool's "set aside"
-    "set aside": "held out",
-    "opening": "unblinding",                   # the one run of the registered analysis on the hold-out data
-    "lead": "preliminary result",
-    "so what": "is it worth testing?",
-    "known-answer tests": "simulation check",
-    "receipt": "output record",
-    "steward": "the scientist who signs off",
-    "signature": "sign-off",
-    "rehearsal": "dry run",
+    "registration": "registration of the plan",       # the act; "register the plan", "registered"
+    "held-out data": "held-out data",             # also the tools' "held-out data" and the exploring tool's "held out"
+    "held out": "held out",
+    "unblinding": "unblinding",                   # the one run of the registered analysis on the held-out data
+    "preliminary-result": "preliminary result",
+    "decision": "is it worth testing?",
+    "simulation study": "simulation study",
+    "output_record": "output record",
+    "responsible-scientist": "the scientist who signs off",
+    "sign-off": "sign-off",
+    "dry-run": "dry run",
     "acts ledger": "this machine's record of approvals",
     "first order interval": "interval allowing for autocorrelation (AR(1))",
     "fits as if independent": "ordinary least squares",
 }
-# the rates the simulation check measures, by the field a plan names, in the words a methods section uses
+# the rates the simulation study measures, by the field a plan names, in the words a methods section uses
 RATE_WORDS = {"power_to_refute_when_false": "power", "false_confirm_at_edge_max": "false-positive rate",
               "false_refute_at_edge_max": "false-negative rate", "coverage_when_true": "interval coverage"}
 # the fit note's verdicts (the field's values), as a plain label
 FIT_LABELS = {"good-fit": "Good fit for agents", "fit-with-a-person-steering": "Fits agents, with you steering",
               "poor-fit": "Poor fit for agents"}
-# the answers to "is it worth testing?" (the so what's values), in words
-SO_WHAT_LABELS = {"worth-confirming": "worth testing", "try-instead": "try something else first", "not-interesting": "not worth testing",
+# the answers to "is it worth testing?" (the decision's values), in words
+DECISION_LABELS = {"worth-testing": "worth testing", "try-something-else": "try something else first", "not-worth-testing": "not worth testing",
                   "needs-an-expert": "needs an expert"}
 # an outcome of a decision rule, in words: "refuted" is said with what it means here
 OUTCOME_LABELS = {"refuted": "refuted (a difference that matters is ruled out)"}
 
 
 def rate_name(field) -> str:
-    """The scientist's name of a rate the simulation check measures: `power_to_refute_when_false` is "power"."""
+    """The scientist's name of a rate the simulation study measures: `power_to_refute_when_false` is "power"."""
     return RATE_WORDS.get(str(field), str(field).replace("_", " "))
 
 
@@ -382,8 +389,8 @@ def fit_label(verdict) -> str:
     return FIT_LABELS.get(str(verdict), str(verdict))
 
 
-def so_what_label(answer) -> str:
-    return SO_WHAT_LABELS.get(str(answer), str(answer))
+def decision_label(answer) -> str:
+    return DECISION_LABELS.get(str(answer), str(answer))
 
 
 def post_this(checksum: str, why: str) -> list:
@@ -392,18 +399,18 @@ def post_this(checksum: str, why: str) -> list:
 
 
 # ---------------------------------------------------------------- the layered summary at the top of every request
-# Every pull request a person approves (a lock, a signature, a so what, a void, a knowledge acceptance, the factory update)
-# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads in thirty seconds, first
+# Every pull request a person approves (a registration, a sign-off, a decision, a retry, a knowledge acceptance, the factory update)
+# begins the same way, written by `layered_summary` and nothing else: four short parts a person reads at a glance, first
 # thing, wherever it is read, then what they told the agent, a five-minute version, then the full record as links. The agent's recommendation is an
 # input it gives (`--recommend`, `--why`); the request is refused without one, and it is labelled as the agent's view.
 RECOMMENDATIONS = {"merge": "approve and merge", "change": "ask for changes", "close": "close without merging"}
 LOCAL_RECOMMENDATIONS = {"merge": "approve", "change": "ask for changes", "close": "not now"}  # local mode (plain labels, 0.48.0)
-# local mode, by act: what the person's one short command does (definition 0.47.0; plain labels 0.48.0)
-LOCAL_ACT_WORDS = {"lock": "approve", "signature": "sign off", "decline": "decline to sign off", "void": "approve the retry",
+# local mode, by act: what the person's one short command does (factory version 0.47.0; plain labels 0.48.0)
+LOCAL_ACT_WORDS = {"registration": "approve", "sign-off": "sign off", "decline": "decline to sign off", "retry": "approve the retry",
                    "report": "go on"}  # "report": what came out of an unblinding, where nothing is approved (0.48.1)
 LAYERS = ("What you are deciding", "What the agent recommends, and why", "What each answer leads to", "What being wrong would cost")
 TOLD, FIVE, RECORD, DETAILS = "What you told the agent", "The five-minute version", "The full record", "The details"
-THIRTY_SECOND_WORDS = 150   # the most the thirty-second part may hold, every word counted
+SUMMARY_PART_WORDS = 150   # the most the summary may hold, every word counted
 WHY_WORDS = 30              # the most words the agent's reason may take there
 PARAGRAPH_WORDS = 60        # the most words one paragraph of it may take: about what is read at a glance
 FEW_LINES_WORDS = 80        # each part of the five-minute version, before it points to the details
@@ -419,7 +426,7 @@ def recommendation_problem(recommend, why, words: int = WHY_WORDS) -> str | None
     if len(said.split()) < 3:
         return "`--why` says why the agent recommends that, in a sentence or two (three words or more)"
     if len(said.split()) > words:
-        return (f"`--why` takes {len(said.split())} words, and the top of a request is read in thirty seconds: say it in {words} "
+        return (f"`--why` takes {len(said.split())} words, and the top of a request is read at a glance: say it in {words} "
                 "or fewer; the full reasoning belongs in the record below it")
     return None
 
@@ -449,16 +456,16 @@ def layered_summary(*, title: str, deciding: str, recommend: str, why: str, lead
     RECOMMENDATIONS to what that answer leads to; `figures` are {file, caption} (paths from the request's folder, `up` before
     them); `record` is [(label, link)]. `who` names whose recommendation it is (the agent, or a tool's reading when no agent
     wrote the request), and it is said to be that one's view and not the decision. `alert`, when given, is a paragraph under the title,
-    the first thing read, above the thirty seconds: a criterion the plan changed after its simulations first ran, with the usual
+    the first thing read, above the summary: a criterion the plan changed after its simulations first ran, with the usual
     value, when and why. `model_knows`, when given, is the plan's one sentence on what the model may already know of the data and
-    the question from its training, shown there too, above the thirty seconds."""
+    the question from its training, shown there too, above the summary."""
     view = "the agent's view, not the decision" if who == "agent" else f"the {who}'s reading, not a person's decision"
     words = RECOMMENDATIONS if not local else {**LOCAL_RECOMMENDATIONS, **({"merge": LOCAL_ACT_WORDS[local]} if local in LOCAL_ACT_WORDS else {})}
     # local mode: the act is one command the person runs outside the agent's sandbox; `local` may name the act
     out = [f"# {title}", ""]
-    out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the thirty seconds: a criterion changed after the tests ran
+    out += [" ".join(str(alert).split()), ""] if str(alert or "").strip() else []  # seen first, above the summary: a criterion changed after the tests ran
     out += [f"**What the model may already know.** {' '.join(str(model_knows).split())}", ""] if str(model_knows or "").strip() else []
-    # definition 0.49.1: the preliminary result a request comes from, above the thirty seconds, so its own units are said whole
+    # factory version 0.49.1: the preliminary result a request comes from, above the summary, so its own units are said whole
     out += [f"**The estimate so far.** {' '.join(str(estimate_so_far).split())}", ""] if str(estimate_so_far or "").strip() else []
     out += [f"## {LAYERS[0]}", "", " ".join(str(deciding).split()), "",
             f"## {LAYERS[1]}" if who == "agent" else f"## What the {who} recommends, and why", "",
@@ -484,33 +491,33 @@ def layered_summary(*, title: str, deciding: str, recommend: str, why: str, lead
     return out
 
 
-def thirty_seconds(text: str) -> str:
-    """The thirty-second part of a request's top: from its first part to the one that records what the person told the agent."""
+def summary_part(text: str) -> str:
+    """The summary of a request's top: from its first part to the one that records what the person told the agent."""
     start, end = text.find(f"## {LAYERS[0]}"), text.find(f"## {TOLD}")
     return text[start:end].strip() if start >= 0 and end > start else ""
 
 
 def five_minutes(text: str) -> str:
-    """Everything above the details: the thirty-second part, what the person told the agent, the five-minute version, the record."""
+    """Everything above the details: the summary, what the person told the agent, the five-minute version, the record."""
     start, end = text.find(f"## {LAYERS[0]}"), text.find(f"\n# {DETAILS}")
     return text[start:end].strip() if start >= 0 and end > start else ""
 
 
 def counted_words(text: str) -> int:
-    """The words of a thirty-second part as the limit counts them: Markdown's marks are not words, and a hyphenated word such as
-    hold-out is one word, as it is read (definition 0.48.0); a hyphen that is not inside a word is a mark."""
+    """The words of a summary as the limit counts them: Markdown's marks are not words, and a hyphenated word such as
+    hold-out is one word, as it is read (factory version 0.48.0); a hyphen that is not inside a word is a mark."""
     return len(re.sub(r"[#*`|]|(?<!\w)-|-(?!\w)", " ", str(text or "")).split())
 
 
 def top_problems(text: str) -> list:
-    """Why the thirty-second part of `text` would not read in thirty seconds, first thing, wherever it is read (a page, a pull
+    """Why the summary of `text` would not read at a glance, first thing, wherever it is read (a page, a pull
     request, a chat); empty when it does."""
-    part = thirty_seconds(text)
+    part = summary_part(text)
     if not part:
-        return ["it has no thirty-second part (" + ", ".join(LAYERS) + ")"]
+        return ["it has no summary (" + ", ".join(LAYERS) + ")"]
     _re = re
     words = counted_words(part)
-    out = [f"it takes {words} words, and may take {THIRTY_SECOND_WORDS}"] if words > THIRTY_SECOND_WORDS else []
+    out = [f"it takes {words} words, and may take {SUMMARY_PART_WORDS}"] if words > SUMMARY_PART_WORDS else []
     if any(ln.lstrip().startswith("|") for ln in part.splitlines()):
         out.append("it holds a table, which belongs in the five-minute version")
     if "```" in part or "`" in part:
@@ -549,22 +556,22 @@ def audience(root, spec) -> str:
         import yaml  # where it is read, as the file's head says
         with contextlib.suppress(OSError, ValueError, yaml.YAMLError, AttributeError, TypeError):
             h = yaml.safe_load(hub.read_text(encoding="utf-8")) or {}
-            people = {str(p).casefold() for p in h.get("stewards") or []}
+            people = {str(p).casefold() for p in h.get("responsible_scientists") or []}
             people |= {str(p).casefold() for m in h.get("members") or [] if isinstance(m, dict) for p in m.get("people") or []}
     return "one-scientist" if len(people) == 1 else "group"
 
 
 def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -> str:
-    """An act's standing in the scientist's words. For one scientist a verified act is "approved by you" and a steer "you told the
+    """An act's standing in the scientist's words. For one scientist an act approved and checked is "approved by you" and a steer "you told the
     agent", with no standing named; what does not check out (a merge GitHub has not confirmed, a practice act) is said in full for
     everyone. For a group, every standing is said in the tool's words."""
     if standing is None:
         return f"{what}: not made yet"
-    if standing == "verified":
-        return f"{what}: approved by you" if one else f"{what}: verified, approved by " + (", ".join(approved_by) or "the accounts GitHub names")
-    if str(standing).startswith("confirmed on this machine"):
-        rest = str(standing)[len("confirmed on this machine"):].lstrip("; ")
-        return (f"{what}: approved by you, on this machine (local)" if one else f"{what}: confirmed on this machine (local)") + (f"; {rest}" if rest else "")
+    if standing == "approved and checked":
+        return f"{what}: approved by you" if one else f"{what}: approved and checked (approved by " + (", ".join(approved_by) or "the accounts GitHub names") + ")"
+    if str(standing).startswith("approved on this machine"):
+        rest = str(standing)[len("approved on this machine"):].lstrip("; ")
+        return (f"{what}: approved by you, on this machine (local)" if one else f"{what}: approved on this machine (local)") + (f"; {rest}" if rest else "")
     if standing == "told the agent":
         return f"{what}: you told the agent" if one else f"{what}: told the agent (the person's word, recorded by the agent; checked by nothing)"
     if standing == "practice":
@@ -573,7 +580,7 @@ def plain_standing(what: str, standing: str | None, one: bool, approved_by=()) -
 
 
 def approved_phrase(one: bool) -> str:
-    """How the thirty seconds say what makes an approval count: nothing about standings for one scientist."""
+    """How the summary says what makes an approval count: nothing about standings for one scientist."""
     return "approved by you" if one else "once GitHub confirms who approved"
 
 
@@ -583,22 +590,22 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------- the points a review raises, sorted by consequence
-CHANGES, TIDIES = "changes-the-conclusion", "tidies"  # a point that would change what the work concludes; one that tidies a number or a word
-COPYING_ERROR = "copying-error"  # on a tidy: the lead says one number where the look printed another, which a correction may put right
-POINTS_FENCE = "```points"
+CHANGES, MINOR = "major", "minor"  # a point that would change what the work concludes; one that puts a number or a word in order
+COPYING_ERROR = "copying-error"  # on a minor point: the preliminary result says one number where the analysis printed another, which a correction may put right
+POINTS_SANDBOX = "```points"
 
 
 def review_points(text: str) -> tuple:
     """(the points, a problem in words or None) from a review's file: the block that opens with a line ```points and closes
-    with ```. Each point is a line `- changes-the-conclusion: <words>` or `- tidies: <words>`, read as plain words (no quoting
-    is needed), which may go on over indented lines; a tidy may add an indented line `copying-error: {lead-says: N, printed: M}`.
+    with ```. Each point is a line `- major: <words>` or `- minor: <words>`, read as plain words (no quoting
+    is needed), which may go on over indented lines; a minor point may add an indented line `copying-error: {preliminary-result-says: N, printed: M}`.
     Each point comes back as {n, weight, point} (and `copying_error`), numbered from 1 in the order written. No block at all is
     a problem: a review says what it raises, and the block holds `none` (or nothing) when it raises nothing."""
     lines = str(text or "").splitlines()
-    starts = [i for i, ln in enumerate(lines) if ln.strip() == POINTS_FENCE]
-    shape = (f"a review lists the points it raises in a block that opens with a line {POINTS_FENCE} and closes with ```, one point to "
-             f"a line: `- {CHANGES}: <the point in words>` or `- {TIDIES}: <the point in words>` (a tidy may add an indented line "
-             f"`{COPYING_ERROR}: {{lead-says: N, printed: M}}`), or `none` when it raises none")
+    starts = [i for i, ln in enumerate(lines) if ln.strip() == POINTS_SANDBOX]
+    shape = (f"a review lists the points it raises in a block that opens with a line {POINTS_SANDBOX} and closes with ```, one point to "
+             f"a line: `- {CHANGES}: <the point in words>` or `- {MINOR}: <the point in words>` (a minor point may add an indented line "
+             f"`{COPYING_ERROR}: {{preliminary-result-says: N, printed: M}}`), or `none` when it raises none")
     if len(starts) != 1:
         return [], (("the review has no points block: " if not starts else "the review has more than one points block: ") + shape)
     end = next((i for i in range(starts[0] + 1, len(lines)) if lines[i].strip() == "```"), None)
@@ -607,8 +614,8 @@ def review_points(text: str) -> tuple:
     body = [ln for ln in lines[starts[0] + 1:end] if ln.strip()]
     if [ln.strip().lower() for ln in body] in ([], ["none"], ["[]"]):
         return [], None
-    head = re.compile(r"^-\s*(" + re.escape(CHANGES) + "|" + re.escape(TIDIES) + r")\s*:\s*(.*)$")
-    copy = re.compile(r"^" + re.escape(COPYING_ERROR) + r"\s*:\s*\{?\s*lead-says\s*:\s*['\"]?([^,'\"}]+?)['\"]?\s*,\s*printed\s*:\s*"
+    head = re.compile(r"^-\s*(" + re.escape(CHANGES) + "|" + re.escape(MINOR) + r")\s*:\s*(.*)$")
+    copy = re.compile(r"^" + re.escape(COPYING_ERROR) + r"\s*:\s*\{?\s*preliminary-result-says\s*:\s*['\"]?([^,'\"}]+?)['\"]?\s*,\s*printed\s*:\s*"
                       r"['\"]?([^,'\"}]+?)['\"]?\s*\}?\s*$")
     out = []
     for ln in body:
@@ -620,12 +627,12 @@ def review_points(text: str) -> tuple:
             return [], f"the line `{ln.strip()[:60]}` is not a point: " + shape
         c = copy.match(ln.strip())
         if c:
-            if out[-1]["weight"] != TIDIES or c.group(1).strip() == c.group(2).strip() or "copying_error" in out[-1]:
-                return [], (f"point {out[-1]['n']}: `{COPYING_ERROR}` goes once on a tidy, as {{lead-says: the number as the lead gives "
-                            "it, printed: the number as the look printed it}}, the two different")
-            out[-1]["copying_error"] = {"lead_says": c.group(1).strip(), "printed": c.group(2).strip()}
+            if out[-1]["weight"] != MINOR or c.group(1).strip() == c.group(2).strip() or "copying_error" in out[-1]:
+                return [], (f"point {out[-1]['n']}: `{COPYING_ERROR}` goes once on a minor point, as {{preliminary-result-says: the number as the preliminary result gives "
+                            "it, printed: the number as the analysis printed it}}, the two different")
+            out[-1]["copying_error"] = {"preliminary_result_says": c.group(1).strip(), "printed": c.group(2).strip()}
         elif ln.strip().startswith(COPYING_ERROR):
-            return [], f"point {out[-1]['n']}: `{COPYING_ERROR}` is written {{lead-says: N, printed: M}}"
+            return [], f"point {out[-1]['n']}: `{COPYING_ERROR}` is written {{preliminary-result-says: N, printed: M}}"
         else:
             out[-1]["point"] += " " + ln.strip()
     for q in out:
@@ -636,17 +643,17 @@ def review_points(text: str) -> tuple:
 
 
 def points_in_words(points: list) -> list:
-    """Each point as a line a person reads: its number, whether it changes the conclusion or tidies, and its words."""
-    return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'tidies'}) {p['point']}" for p in points]
+    """Each point as a line a person reads: its number, whether it is major or minor, and its words."""
+    return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'minor'}) {p['point']}" for p in points]
 
 
-# ---------------------------------------------------------------- the final outputs, as the scientist sets them (definition 0.49.0)
+# ---------------------------------------------------------------- the final outputs, as the scientist sets them (factory version 0.49.0)
 # The settings live in the study repository's own factory.yaml, under `outputs` (beside `home.audience`, its other setting for the
 # scientist); without the block, or a key of it, these defaults hold. A tailoring may change the lengths and add sections, and has no
 # way to drop the number with its interval, the caveat that changes the conclusion, or the standing: the page always carries them.
 OUTPUT_DEFAULTS = {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
                    "paper_draft": {"after_sign_off": False, "venue": "plain", "writing_sample": None}}
-# The venues a paper draft is set for (definition 0.50.0): the LaTeX class, the lengths the tool checks, and whether a plain-language
+# The venues a paper draft is set for (factory version 0.50.0): the LaTeX class, the lengths the tool checks, and whether a plain-language
 # summary and key points are needed. A class that is not installed is replaced by the plain article class, and the tool says so.
 # `words` counts the agent's prose (abstract and body sections, captions); `units` is AGU's publication units (500 words or one
 # figure each, the abstract, body and captions counted); None is no limit the tool checks. Sources: AGU's text requirements (GRL: 12
@@ -661,9 +668,9 @@ VENUES = {
     "erl": {"name": "an Environmental Research Letters letter", "class": "iopart", "bst": "plainnat", "words": 4000, "units": None,
             "abstract": None, "key_points": 0, "key_point_chars": 140, "plain_summary": False, "plain_summary_words": 200, "figures": None},
 }
-# The words of a paper (definition 0.50.0): the third column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
+# The words of a paper (factory version 0.50.0): the second column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
 # its Open Research section and its supplement, where the record's own names, identifiers, seeds and checksums belong) uses none of
-# the words on the left, each a word of the factory or of its scientist's vocabulary that a journal does not use; the right says
+# the words on the left, each a word of the factory's vocabulary that a journal does not use; the right says
 # what a paper says instead. Matched as whole words, any case; `sf.py paper-draft --words` refuses a draft that uses one.
 PAPER_WORDS = (
     (r"pre-?registered in advance|registered in advance", "preregistered"),
@@ -672,25 +679,20 @@ PAPER_WORDS = (
     (r"unblind(?:ed|ing|s)?", "analysed for the first time, the first analysis of the later data"),
     (r"(?:the )?factory(?:'s)?", "nothing: a paper describes the method, not the tool"),
     (r"(?:the )?factory's usual values?|usual values?", "conventional thresholds"),
-    (r"output records?|receipts?", "the archived output (in Open Research)"),
-    (r"simulation checks?", "a simulation study, Monte Carlo simulations"),
-    (r"known[- ]answer(?: tests?)?", "simulations with the true value known"),
-    (r"lock(?:ed|s)?", "preregistered"),
+    (r"output records?", "the archived output (in Open Research)"),
     (r"sign(?:ed)?[- ]off|sign-offs?|signing off", "nothing: approval is not a paper's word"),
-    (r"stewards?", "nothing"),
+    (r"responsible scientists?", "nothing"),
     (r"preliminary results?", "an exploratory analysis"),
-    (r"fresh data", "new data, out-of-sample data"),
     (r"working (?:data|release)", "the earlier release, the data the method was developed on"),
-    (r"dry runs?|rehearsals?", "nothing (Open Research, if anywhere)"),
+    (r"dry runs?", "nothing (Open Research, if anywhere)"),
     (r"(?:the )?difference that matters", "the smallest effect size of interest"),
     (r"headlines?", "the estimate"),
     (r"verdicts?", "a conclusion"),
-    (r"is it worth testing\??|so what", "nothing"),
+    (r"is it worth testing\??", "nothing"),
     (r"judgement calls?|judgment calls?", "an analysis choice"),
     (r"used up", "already analysed"),
-    (r"set[- ]aside", "withheld"),
-    (r"study logs?|log fingerprints?|scorecards?|fit notes?|hand-?overs?|the fence|sandbox(?:ed)?", "nothing (Open Research, if anywhere)"),
-    (r"told the agent|confirmed on this machine|approved by you|the tool(?:'s)?|standings?", "nothing: these are the record's, not a paper's"),
+    (r"study logs?|log fingerprints?|scorecards?|fit notes?|hand-?overs?|the sandbox|sandbox(?:ed)?", "nothing (Open Research, if anywhere)"),
+    (r"told the agent|approved on this machine|approved by you|the tool(?:'s)?|standings?", "nothing: these are the record's, not a paper's"),
     (r"seed(?:ed|s)?", "nothing in the text; the seed goes in Open Research"),
 )
 PAPER_WORD_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), instead) for pat, instead in PAPER_WORDS)
@@ -751,7 +753,7 @@ def output_settings_problems(block) -> list:
 
 
 def output_settings(spec) -> dict:
-    """The settings of the final outputs a definition gives (its factory.yaml, read), each key not given at its default. A block the
+    """The settings of the final outputs a factory gives (its factory.yaml, read), each key not given at its default. A block the
     tools cannot follow is refused where it is read (ValueError, with the problems in words); the validator says the same."""
     block = spec.get("outputs") if isinstance(spec, dict) else None
     problems = output_settings_problems(block)
@@ -761,7 +763,7 @@ def output_settings(spec) -> dict:
     return {k: {**v, **(block.get(k) or {})} for k, v in OUTPUT_DEFAULTS.items()}
 
 
-# ---------------------------------------------------------------- what is published: the literature a lead or a plan cites
+# ---------------------------------------------------------------- what is published: the literature a preliminary result or a plan cites
 PUBLISHED_NONE = ("none_found", "no_search")  # searched and found nothing that bears on it; no search was to hand in this session
 
 
@@ -803,7 +805,7 @@ GUARDS = ("ImportError", "ModuleNotFoundError", "Exception", "BaseException")
 
 
 def missing_under_tool_python(script) -> list:
-    """The top-level packages a script imports that the tools' own Python (`{python}`) does not have, sorted (definition 0.47.0):
+    """The top-level packages a script imports that the tools' own Python (`{python}`) does not have, sorted (factory version 0.47.0):
     an import is counted unless it is of the standard library, of a file or package beside the script, of something this Python
     finds, or guarded by a `try` whose handler catches its absence. Read from the script's text; nothing of it is run."""
     import ast

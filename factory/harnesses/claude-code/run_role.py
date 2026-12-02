@@ -12,7 +12,7 @@ writes what the brief of a working example asks to be kept: the task as it
 was given, what the agent answered, which model ran it, and when.
 
 Usage:
-  uv run factory/harnesses/claude-code/run_role.py --role analysis --task-file TASK.md --record DIR/record/analysis/NN
+  uv run factory/harnesses/claude-code/run_role.py --role analyst --task-file TASK.md --record DIR/record/analyst/NN
   uv run factory/harnesses/claude-code/run_role.py --selftest
 
 `--record` names a path without extension: the task is copied to
@@ -21,12 +21,12 @@ to <record>.run.json. `--claude` names the Claude Code program (default
 `claude`).
 
 Each role's account has its own place. The record of a role goes in a
-folder named for the role (`record/analysis/01`, `record/review/02`), and
+folder named for the role (`record/analyst/01`, `record/review/02`), and
 this script refuses any other place, so that the account of the agent
 that did the work never sits where the agent that checks it writes.
 It also refuses a task that names a path the role file lists under
 `must_never_see` as `path:<pattern>`: a task for the review role that
-points at `record/analysis/` hands the reviewer the author's account, and
+points at `record/analyst/` hands the reviewer the author's account, and
 is not started.
 """
 import sys
@@ -91,8 +91,8 @@ def run(role: str, task: str, record: Path, claude: str, root: Path = ROOT) -> i
               "another role writes", file=sys.stderr)
         return 2
     for word in re.findall(r"""[^\s'"`<>()\[\]{},;]+""", task.replace("\\", "/")):
-        tidy = os.path.normpath(word.rstrip(".:")) if "/" in word else ""  # `a/./b` and `a/x/../b` are `a/b`
-        pat = never_sees(role, tidy, root) if tidy else None
+        minor_point = os.path.normpath(word.rstrip(".:")) if "/" in word else ""  # `a/./b` and `a/x/../b` are `a/b`
+        pat = never_sees(role, minor_point, root) if minor_point else None
         if pat:
             print(f"the task names `{word}`, which the {role} role must never see (factory/agents/{role}/agent.md, must_never_see: {pat}). "
                   "Give this role the work as files and nothing the other agent said about it; the task is not started", file=sys.stderr)
@@ -136,21 +136,21 @@ def selftest() -> int:
                         "echo '{\"result\": \"two holes found\", \"modelUsage\": {\"claude-test-1\": {}}, \"num_turns\": 3, \"is_error\": false}'\n")
         fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
         (tmp / "factory" / "agents" / "review").mkdir(parents=True)
-        (tmp / "factory" / "agents" / "review" / "agent.md").write_text('---\ndescription: review\nmust_never_see:\n  - "held-out data"\n  - "path:record/analysis/*"\n  - "path:record/*analysis*"\n---\n\nbody\n')
+        (tmp / "factory" / "agents" / "review" / "agent.md").write_text('---\ndescription: review\nmust_never_see:\n  - "held-out data"\n  - "path:record/analyst/*"\n  - "path:record/*analyst*"\n---\n\nbody\n')
         code = run("review", "Check EXPLORATION-1.", tmp / "record" / "review" / "03", str(fake), tmp)
         meta = json.loads((tmp / "record" / "review" / "03.run.json").read_text())
         results.append(("a role runs and its answer is kept, in the role's own place", code == 0 and (tmp / "record/review/03.answer.md").read_text().strip() == "two holes found"))
         results.append(("the task is kept as it was given", (tmp / "record/review/03.task.md").read_text() == "Check EXPLORATION-1." and (tmp / "seen-task.txt").read_text() == "Check EXPLORATION-1."))
         results.append(("a record outside the role's own folder is refused, and nothing is started",
-                        run("review", "x", tmp / "record" / "analysis" / "04", str(fake), tmp) == 2 and run("review", "x", tmp / "record" / "04-review", str(fake), tmp) == 2
-                        and not (tmp / "record" / "analysis").exists()))
+                        run("review", "x", tmp / "record" / "analyst" / "04", str(fake), tmp) == 2 and run("review", "x", tmp / "record" / "04-review", str(fake), tmp) == 2
+                        and not (tmp / "record" / "analyst").exists()))
         (tmp / "seen-task.txt").unlink()
         results.append(("a task that hands the review role the author's account is refused, and nothing is started",
-                        run("review", "Check EXPLORATION-1. The author's notes are in examples/w/record/analysis/01.answer.md.", tmp / "record" / "review" / "06", str(fake), tmp) == 2
+                        run("review", "Check EXPLORATION-1. The author's notes are in examples/w/record/analyst/01.answer.md.", tmp / "record" / "review" / "06", str(fake), tmp) == 2
                         and not (tmp / "seen-task.txt").exists() and not (tmp / "record/review/06.task.md").exists()))
         results.append(("a task that names the author's account where a run keeps it as a flat file in record/ is refused too",
-                        run("review", "Check EXPLORATION-1; see examples/demo/record/02-analysis.answer.md.", tmp / "record" / "review" / "07", str(fake), tmp) == 2
-                        and run("review", "Read `examples/w/Record/04-Analysis-second.answer.md`", tmp / "record" / "review" / "07", str(fake), tmp) == 2
+                        run("review", "Check EXPLORATION-1; see examples/demo/record/02-analyst.answer.md.", tmp / "record" / "review" / "07", str(fake), tmp) == 2
+                        and run("review", "Read `examples/w/Record/04-Analyst-second.answer.md`", tmp / "record" / "review" / "07", str(fake), tmp) == 2
                         and not (tmp / "seen-task.txt").exists() and not (tmp / "record/review/07.task.md").exists()))
         results.append(("a review task that names the work, and the reviewer's own earlier account, is started",
                         run("review", "Check examples/w/explorations/E1 again; your earlier review is examples/w/record/review/02.answer.md.",
@@ -165,10 +165,10 @@ def selftest() -> int:
         # record/ but its own folder there, and a task's words are tidied as paths before they are read
         (tmp / "factory" / "agents" / "review" / "agent.md").write_text(
             '---\ndescription: review\nmust_never_see:\n  - "held-out data"\n  - "path:record/*"\n  - "path:!record/review/*"\n---\n\nbody\n')
-        spellings = ("Check E1; see examples/b/record/./02-analysis.answer.md.", "Check E1; see examples/b/record/x/../analysis/01.answer.md.",
-                     "Check E1; see examples/b/record/02-anal*.md.", "In examples/b/record read the file 02-analysis.answer.md.",
-                     "Check E1; see examples/b/record/02-author.answer.md.", "Check E1; see examples/b/record/02-anaIysis.answer.md.",
-                     "Check E1; see examples/b/RECORD/analysis.")
+        spellings = ("Check E1; see examples/b/record/./02-analyst.answer.md.", "Check E1; see examples/b/record/x/../analyst/01.answer.md.",
+                     "Check E1; see examples/b/record/02-anal*.md.", "In examples/b/record read the file 02-analyst.answer.md.",
+                     "Check E1; see examples/b/record/02-author.answer.md.", "Check E1; see examples/b/record/02-anaIyst.answer.md.",
+                     "Check E1; see examples/b/RECORD/analyst.")
         (tmp / "seen-task.txt").unlink(missing_ok=True)
         refused = [run("review", t_, tmp / "record" / "review" / "10", str(fake), tmp) == 2 for t_ in spellings]
         results.append(("a task that names the folder where other roles keep their accounts is refused under every spelling tried: a dot "

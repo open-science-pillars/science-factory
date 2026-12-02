@@ -2,15 +2,15 @@
 description: "Starts an agent as a Claude Code subagent, with the tools its file allows and the deny rules its file implies."
 starts: "claude -p --agent <name>, by run_role.py, in a fresh context; the rendered files in .claude/ are what Claude Code reads"
 # The models an agent's file may declare under this harness. An agent's `model` must be one of these: a concrete
-# name, so that a lock can bind it. The rendered agent file carries it, and Claude Code is asked for it; which
+# name, so that a registration can bind it. The rendered agent file carries it, and Claude Code is asked for it; which
 # model really answered is reported by the platform (run_role.py keeps that beside the answer) and proven by nothing.
 models: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]
 status: "built, not exercised"      # each script tests itself; none has been run against Claude Code and a model
 holds:
   - "what Claude Code denies each agent, rendered from its file into disallowedTools, and the person's acts denied to every session (render.py; Claude Code holds the rules, if it honours them in a subagent's file)"
   - "a fresh context for each agent, and each agent's account in its own place (run_role.py)"
-  - "that the rendered files are what the definition renders to (render.py --check)"
+  - "that the rendered files are what the factory renders to (render.py --check)"
 by_instruction_only:
-  - "which model answers: the definition declares it and the platform reports it"
+  - "which model answers: the factory declares it and the platform reports it"
   - "that an agent runs only the commands its file lists, writes only where its file says, and types no person's name: its file says so, and nothing checks it call by call"
   - "a read through the shell (Bash) of a place an agent must never see: the deny rules cover the file tools; in local mode Claude Code's sandbox covers the shell's writes to the ledger only"

@@ -1,0 +1,539 @@
+# The one vocabulary (the owner's decision 28; factory version 0.51.0).
+#
+# One word for each idea, the scientist's, everywhere: what a person reads, the commands and their options, the
+# files and folders, the log kinds and fields, the identifiers, the agents, the skills, the docs and the tests. This
+# file is the single source of every rename made at 0.51.0, and of the words rule of the validator
+# (tools/check_words.py), which refuses an old word anywhere but here, in the change log's records before 0.51.0, and
+# in git history; a group's own wiki, methods and docs may use the old words as English. docs/WORDS.md sets each word beside what a paper says.
+#
+# Each entry is one idea:
+#   word     the one word, as a person reads it
+#   was      the old word, for the record (what it replaced)
+#   paper    what a paper says instead (docs/WORDS.md, the second column)
+#   renames  every spelling that changed, old -> new, in the order the rename applied them. A spelling with spaces is
+#            also matched with hyphens and underscores in place of the spaces (and in capitals), and is written back
+#            in the same form; a single word is matched whole, never inside a longer word (Landlock is not a lock).
+#            Where the form cannot be told from the spelling, a command, a file, a folder, a log kind, a key and a
+#            value in a file take hyphens; a Python identifier takes underscores.
+#   prose    renames made only where a person reads words (text, a message, a comment), never in a name; `prose`
+#            before the renames above, `prose_after` after them
+#   chosen   what was decided by hand where no spelling could say: the commands people type, the stage ids, keys
+#   names    the old names the words rule refuses in every file it reads: the old spellings of commands, log kinds,
+#            fields, files and identifiers, which are never English (`sf.py lock`, `lead.recorded`, `LOOK-001`)
+#   refuse   the old words the words rule refuses as English, only in the files the factory ships (below); both are
+#            regular expressions matched whole and in any case, on a line or wrapped onto the next
+#   allow    the English uses of a refused word that stand, and other programs' names (Landlock, uv.lock)
+#   kept     names that keep a word on purpose, with the reason
+
+# The places the words rule reads, every text file below each: the old names (`names`) are refused in all of them.
+checked: [AGENTS.md, README.md, .claude, .github, docs, examples, factory, methods, openwiki, tools]
+# The files the factory ships, where the old words (`refuse`) are refused too: `shipped` in every repository that
+# holds a copy of the factory, and `home` in the factory's own repository alone, the one whose factory/factory.yaml is
+# named `home_name` and which holds no factory-pin.yaml (the pin a group's copy carries). A group's own wiki
+# (openwiki/), methods, docs, examples, workflows, AGENTS.md and README.md are never read for the old words.
+shipped: [tools, factory, .claude]
+home: [AGENTS.md, README.md, .github, docs, examples, methods/gain, methods/built-in-pairing]
+home_name: science-factory
+
+words:
+
+  # ---- the agents ------------------------------------------------------------------------------------------------
+  - word: 'analyst'
+    was: 'the analysis agent'
+    paper: 'an AI agent (the Use of AI statement)'
+    renames:
+      agent:analysis: agent:analyst
+      agents/analysis: agents/analyst
+      'agents" / "analysis': 'agents" / "analyst'
+      the analysis agent: the analyst
+      The analysis agent: The analyst
+      an analysis agent: an analyst
+      analysis agent: analyst
+      analysis role: analyst role
+      --role analysis: --role analyst
+      record/analysis: record/analyst
+    names: ['agent:analysis', 'agents/analysis', '--role analysis', 'record/analysis']
+    refuse: ['analysis agent']
+    notes:
+      .claude/agents/analysis.md: rendered again as .claude/agents/analyst.md
+
+  # ---- the study and its acts ------------------------------------------------------------------------------------
+  - word: 'registration'
+    was: 'lock'
+    paper: 'preregistration; preregistered'
+    renames:
+      sf.py request-lock: sf.py request-registration
+      request-lock: request-registration
+      sf.py lock: sf.py record-registration
+      tools/sf.py lock: tools/sf.py record-registration
+      lock-thirty-seconds.md: registration-summary.md
+      lock-request-summary.png: registration-request-summary.png
+      locked: registered
+      unlocked: not registered
+      locking: registering
+      locks: registrations
+      lock: registration
+    prose:
+      to lock: to register
+      will lock: will register
+      can lock: can register
+      cannot lock: cannot register
+      may lock: may register
+      must lock: must register
+      never lock: never register
+      not lock: not register
+      steward locks: steward registers
+      scientist locks: scientist registers
+      lock the: register the
+      locks the: registers the
+      lock it: register it
+      locks it: registers it
+    names: ['sf\.py (request-)?lock', 'sf\.py approve', 'request[-_]lock', 'lock\.(recorded|requested)', 'lock-(request|committed|merged-not-verified|thirty-seconds)', 'lock_(standing|route|committed|request|asked)', 'locked_studies', 'same_as_locked', 'local_locks_of_this_study']
+    refuse: ['locks?', 'locked', 'locking', 'unlocked']
+    chosen:   # by hand, where the spelling could not say
+      commands: "the person's command in local mode is `sf.py register` (it was `approve`); the long form, for workflows and practice, `sf.py record-registration`; the agent's request `sf.py request-registration`"
+      stage: "the stage `register` (its id, as factory.yaml and `sf.py status` give it) makes the act `registration` (common.ACT_OF_STAGE)"
+      keys: "`acts_by_people.register` in factory.yaml; the act `registration` everywhere else: `registration.recorded`, `registration-request/`, `--act registration`"
+    allow: ['--locked', 'locks every connection', 'its locks there', 'lock_configuration', "DuckDB's lock_configuration", 'uv\.lock', 'locked down', 'locked-down', 'lock_ex', 'lock_nb', 'lock_un', 'no-optional-locks', 'duckdb_lock', '_locked\(', '_lock\(', 'lock file']
+    kept:
+      Landlock: the Linux kernel's sandbox, not ours
+      lock_configuration: DuckDB's own setting
+      uv.lock, fcntl LOCK_EX: other programs' locks
+
+  - word: 'held-out data'
+    was: 'fresh data; set aside; hold-out data'
+    paper: 'the later data; out-of-sample data; or what they are (the release of 1 November 2026)'
+    renames:
+      tools/fresh_data.py: tools/held_out.py
+      fresh_data.py: held_out.py
+      neighbour("fresh_data"): neighbour("held_out")
+      propose-fresh-data: propose-held-out-data
+      propose_fresh_data: propose_held_out_data
+      fresh-data.yaml: held-out-data.yaml
+      fresh-data.jsonl: held-out-proposals.jsonl
+      fresh-data.svg: held-out-data.svg
+      --nothing-set-aside: --nothing-held-out
+      nothing_set_aside: nothing_held_out
+      nothing set aside: no held-out data
+      nothing is set aside: no data is held out
+      random set aside: random hold-out
+      random_set_aside: random_hold_out
+      set-aside.json: held-out-data.json
+      set-aside-values.json: held-out-values.json
+      set_aside_window: held_out_window
+      set_aside_release: held_out_release
+      set_aside_sites: held_out_sites
+      set_aside_present: held_out_present
+      set_aside_path: held_out_data_path
+      set_aside_as: held_out_as
+      also_set_aside: also_held_out
+      --set-aside-path: --held-out-data-path
+      --set-aside-sites: --held-out-sites
+      fresh data: held-out data
+      Fresh data: Held-out data
+      fresh Items: held-out Items
+      fresh items: held-out items
+      fresh_items: held_out_items
+      fresh_observations: held_out_observations
+      fresh observations: held-out observations
+      fresh_window: held_out_window_of
+      fresh_periods: held_out_periods
+      fresh_kind: held_out_kind
+      fresh_tool: held_out_tool
+      fresh_data: held_out_data
+      fresh-data: held-out-data
+      hold-out data: held-out data
+      Hold-out data: Held-out data
+      sets aside: holds out
+      setting aside: holding out
+      set aside: held out
+      Set aside: Held out
+      set-aside: held-out
+    prose:
+      Set data aside: Hold data out
+      set data aside: hold data out
+      sets data aside: holds data out
+      Set it aside: Hold it out
+      set it aside: hold it out
+      sets it aside: holds it out
+      set anything aside: hold anything out
+      set any aside: hold any out
+      set nothing aside: hold nothing out
+      sets nothing aside: holds nothing out
+      set one aside: hold one out
+    prose_after:
+      a held out: held-out data
+      the held out: the held-out data
+      to held out: to hold out
+      is held out first: is held out first
+      held out names: held-out names
+      held out data: held-out data
+    names: ['fresh_(data|items|observations|window|periods|kind|tool)', 'fresh-data\.(yaml|jsonl|svg)', 'propose-fresh-data', '--fresh-data', 'set_aside', '--set-aside-[a-z]+', '--nothing-set-aside', 'set-aside(-values)?\.json']
+    refuse: ['fresh[ _-]data', 'set[ _-]aside', 'sets? (\S+ ){1,3}aside', 'sets aside', 'setting aside', 'fresh items', 'hold-out data']
+    kept:
+      held_out: the plan's block, as before (`data.held_out`)
+
+  - word: 'unblinding'
+    was: 'opening; open-held-out'
+    paper: 'analysed for the first time; analysed once'
+    renames:
+      sf.py open-held-out: sf.py unblind
+      open-held-out: unblind
+      cmd_open_held_out: cmd_unblind
+      opening-report: unblinding-report
+      opening_report: unblinding_report
+      retry-opening: retry-unblinding
+      opening.voided: retry.recorded
+      rehearsal-opening-path.json: dry-run-unblinding-path.json
+      opening_held_out_data: unblinding_held_out_data
+      openings: unblindings
+      opening: unblinding
+    chosen:
+      stage: "the stage `unblind` (it was `open`); the command `sf.py unblind`"
+      english: "a fetch or a person opens files and pull requests: that `open` stays; held-out data is unblinded, not opened"
+    names: ['open[-_]held[-_]out', 'opening\.(started|finished|voided)', 'opening[-_](report|needs|path|blocked|refused|fetch-failed|held[-_]out[-_]data)', 'openings[-_](allowed|used|complete|within-allowed)', 'retry-opening', 'after_opening']
+    refuse: ['openings?']
+    allow: ['opening (a|the) pull request', 'opening (a file|anything|or writing|the requests)', '(without|by|or) opening data', 'opening one', 'reopening']
+
+  - word: 'retry'
+    was: 'void'
+    paper: '(not in a paper; Open Research, if it happened)'
+    renames:
+      sf.py void-unread: sf.py record-retry
+      void-unread: record-retry
+      cmd_void_unread: cmd_retry
+      request-void: request-retry
+      cmd_request_void: cmd_request_retry
+      void-request: retry-request
+      void_request: retry_request
+      void.requested: retry.requested
+      voidable: retryable
+      voided: retried
+      voiding: retrying
+      voids: retries
+      void: retry
+    chosen:
+      commands: "the person's command in local mode `sf.py retry-unblinding`; the long form `sf.py record-retry`; the request `sf.py request-retry`; the act `retry`, its kind `retry.recorded`"
+    names: ['void[-_]unread', 'request[-_]void', 'void\.requested', 'void[-_]request']
+    refuse: ['voids?', 'voided', 'voiding', 'voidable']
+
+  - word: 'sign-off'
+    was: 'signature; sign'
+    paper: '(not in a paper)'
+    renames:
+      sf.py request-signature: sf.py request-sign-off
+      request-signature: request-sign-off
+      sf.py signature: sf.py record-sign-off
+      tools/sf.py signature: tools/sf.py record-sign-off
+      sf.py sign: sf.py sign-off
+      '"sign", "retry-opening"': '"sign-off", "retry-unblinding"'
+      'approve`, `sign`': 'register`, `sign-off`'
+      signatures: sign-offs
+      signature: sign-off
+      Sign? [y/N]: Sign off? [y/N]
+    chosen:
+      commands: "the person's command in local mode `sf.py sign-off` (it was `sign`); the long form `sf.py record-sign-off`; the request `sf.py request-sign-off`"
+      identifiers: "`sign-off` as a value, a key, a kind and a folder; `sign_off` in a Python name"
+    names: ['sf\.py (sign|signature|request-signature)(?![-\w])', 'request[-_]signature', 'signature\.(recorded|requested)', 'signature[-_](request|merged-not-verified)']
+    refuse: ['signatures?', '`sign`']
+
+  - word: 'responsible scientist'
+    was: 'steward'
+    paper: '(not in a paper; perhaps the corresponding author)'
+    renames:
+      THE-STEWARDS: THE-RESPONSIBLE-SCIENTISTS
+      stewards: responsible scientists
+      steward: responsible scientist
+    chosen:
+      keys: "`responsible_scientists` in hub.yaml and factory.yaml's `home`; `--responsible-scientist` for hub.py init"
+    names: ['--stewards?', 'the-stewards', 'steward-decided', 'awaiting-the-steward']
+    refuse: ['stewards?', "steward's"]
+
+  - word: 'output record'
+    was: 'receipt'
+    paper: 'the archived output (Open Research, by checksum)'
+    renames:
+      run receipts: output records
+      run receipt: output record
+      receipts: output records
+      receipt: output record
+    chosen:
+      keys: "`output_record` in a plan's tests and dry runs and in the log (`output_record_sha`); the folder `output-records/`"
+    names: ['receipt_sha', 'receipts/']
+    refuse: ['receipts?']
+
+  - word: 'simulation study'
+    was: 'known-answer tests; simulation check'
+    paper: 'a simulation study; Monte Carlo simulations with the true value known'
+    renames:
+      known_answer_tests.py: simulation_study.py
+      test known-answers: test simulation-study
+      known-answers.json: simulation-study.json
+      known-answers.svg: simulation-study.svg
+      known-answers: simulation-study
+      known-answer tests: simulation study
+      known-answer test: simulation study
+      Known-answer tests: Simulation study
+      known-answer cases: simulation cases
+      known-answer case: simulation case
+      known_answer_tests: simulation_study
+      known_answer_cases: simulation_cases
+      known_answer_files: simulation_files
+      KNOWN_ANSWER_SEED: SIMULATION_SEED
+      KNOWN_ANSWER_TESTS: SIMULATION_STUDY
+      KNOWN_ANSWER_TEST_CASE: SIMULATION_CASE
+      known-answer: simulation
+      Known-answer: Simulation
+      known answer: simulation
+      simulation checks: simulation studies
+      simulation check: simulation study
+    names: ['known-answers', 'known_answer\w*']
+    refuse: ['known[ _-]answers?', 'simulation checks?']
+
+  - word: 'dry run'
+    was: 'rehearsal; rehearse'
+    paper: '(not in a paper; Open Research, if anywhere)'
+    renames:
+      sf.py rehearse: sf.py dry-run
+      cmd_rehearse: cmd_dry_run
+      rehearsal.run: dry-run.run
+      rehearsals-pass: dry-runs-pass
+      rehearsals_pass: dry_runs_pass
+      rehearsals: dry runs
+      rehearsal: dry run
+      rehearsed: tried in a dry run
+      rehearse: dry-run
+    chosen:
+      keys: "`dry_runs` in a plan; the command `sf.py dry-run`; the kind `dry-run.run`; the stage check `dry-runs-pass`"
+    names: ['sf\.py rehearse', 'cmd_rehearse', 'rehearsal\.run', 'rehearsals?[-_]pass', 'rehearsal-opening-path']
+    refuse: ['rehears\w*']
+
+  - word: 'decision'
+    was: 'so what'
+    paper: '(not in a paper; the motivation goes in the Introduction)'
+    renames:
+      ask-so-what: ask-decision
+      cmd_ask_so_what: cmd_ask_decision
+      request-so-what: request-decision
+      verify-so-what: verify-decision
+      so-what-question.yaml: decision-question.yaml
+      so_what.py: decision.py
+      so-what.recorded: decision.recorded
+      so-what.asked: decision.asked
+      so-what.requested: decision.requested
+      so-what.verification: decision.verification
+      so-what-wanted: decision-wanted
+      so-what-request: decision-request
+      PLATFORM_FOR_SO_WHAT: PLATFORM_FOR_DECISION
+      =SO_WHAT: DECISION_ANSWERS
+      so_whats: decisions_of
+      so whats: decisions
+      so what: decision
+      So what: Decision
+      so-what: decision
+      worth-confirming: worth-testing
+      try-instead-not-picked-up: try-something-else-not-picked-up
+      try-instead: try-something-else
+      try_instead: try_something_else
+      not-interesting: not-worth-testing
+    prose:
+      says so what: says whether it is worth testing
+      say so what: say whether it is worth testing
+      saying so what: saying whether it is worth testing
+      worth confirming: worth testing
+      Worth confirming: Worth testing
+    names: ['so-what[.-][a-z]+', 'so_whats?', '(ask|request|verify)-so-what', 'worth-confirming', 'try[-_]instead', 'not-interesting']
+    refuse: ['so[ _-]whats?']
+
+  - word: 'major, minor'
+    was: 'changes-the-conclusion, tidies'
+    paper: '(not in a paper; a referee''s major and minor points)'
+    renames:
+      changes-the-conclusion: major
+      changes_the_conclusion: major
+      --tidy: --minor
+      tidies-only: minor-only
+      tidies_only: minor_only
+      tidy_named: minor_named
+      tidies: minor
+      tidy: minor point
+    prose:
+      tidies: minor points
+      Tidies: Minor points
+    chosen:
+      flags: "`explore.py correct --minor REVIEW-NNN:POINT` (it was `--tidy`); a correction's event names the point under `minor`"
+    names: ['changes[-_]the[-_]conclusion', '--tidy', 'tidies[-_]only', 'tidy_named']
+    refuse: ['tidies', 'tid(y|ies)']
+    allow: ['tidy the record']
+
+  - word: 'already analysed'
+    was: 'spent'
+    paper: 'already analysed'
+    renames:
+      unspent: not yet analysed
+      is spent: is already analysed
+    prose_after:
+      spends held-out: uses up held-out
+      spend held-out: use up held-out
+      spending held-out: using up held-out
+      spends nothing: uses up nothing
+      spending the: using up the
+      spends its: uses up its
+    refuse: ['spent', 'unspent', 'spends? held-out', 'spends nothing']
+    allow: ['spent (waiting|discovering|away)', '(?<=time )spent at']
+
+  - word: 'sandbox; the hold-out guard'
+    was: 'fence; the kernel fence'
+    paper: '(not in a paper)'
+    renames:
+      tools/fence.py: tools/sandbox.py
+      fence.py: sandbox.py
+      neighbour("fence"): neighbour("sandbox")
+      kernel fence: kernel sandbox
+      unfenced: unsandboxed
+      fenced: sandboxed
+      fences: sandboxes
+      fence: sandbox
+      FENCE: SANDBOX
+    names: ['fence\.(py|breached|run|started|judged)', 'run_fenced', 'ran-unfenced', 'kernel_fence', 'at_the_fence', 'looks_by_fence', 'fence-selftest']
+    refuse: ['fence[sd]?', 'unfenced']
+    allow: ['defence']
+
+  - word: 'summary'
+    was: 'the thirty seconds'
+    paper: '(not in a paper)'
+    renames:
+      THIRTY_SECOND_WORDS: SUMMARY_PART_WORDS
+      thirty_seconds: summary_part
+      the thirty seconds: the summary
+      its thirty seconds: its summary
+      thirty-second part: summary
+      thirty seconds: summary
+    names: ['thirty_seconds?', 'thirty_second_words', 'lock-thirty-seconds']
+    refuse: ['thirty[ _-]seconds?', 'thirty-second']
+
+  - word: 'preliminary result'
+    was: 'lead'
+    paper: 'an exploratory result'
+    renames:
+      explore.py lead: explore.py preliminary-result
+      tools/explore.py lead: tools/explore.py preliminary-result
+      write-up-a-lead: write-up-a-preliminary-result
+      overclaiming-in-leads: overclaiming-in-preliminary-results
+      lead-template.yaml: preliminary-result-template.yaml
+      parts/explore/lead.py: parts/explore/preliminary_result.py
+      leads: preliminary results
+      lead: preliminary result
+    chosen:
+      names: "`preliminary-result` as a command, a kind, a file and a value (`--outcome preliminary-result`); `preliminary_result` in a Python name, the factory server's tool and the part tools/parts/explore/preliminary_result.py"
+    names: ['explore\.py lead', 'lead\.(recorded|md|json)', 'write-up-a-lead', 'overclaiming-in-leads', 'lead-template', '--read-lead', 'read_lead', 'lead_says', 'lead-noted', 'of_lead_[a-z_]+', 'what_the_lead_shows', 'explore/lead\.py']
+    refuse: ['leads?', "lead's"]
+    allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
+
+  - word: 'analysis'
+    was: 'look'
+    paper: 'an exploratory analysis (Supporting Information)'
+    renames:
+      explore.py look: explore.py run
+      tools/explore.py look: tools/explore.py run
+      cmd_look: cmd_run
+      --look: --analysis
+      LOOK-00N: A-00N
+      LOOK-: A-
+      SF_INSIDE_A_LOOK: SF_INSIDE_AN_ANALYSIS
+      a look: an analysis
+      A look: An analysis
+      a_look: an_analysis
+      looks true: seems true
+      looks_true: seems_true
+      examples/stand-alone/looks: examples/stand-alone/analyses
+      parts/explore/looks.py: parts/explore/analyses.py
+      looks: analyses
+      look: analysis
+    chosen:
+      ids: "an analysis is A-001, A-002 and on (it was LOOK-001)"
+      command: "`explore.py run` runs an analysis; its option elsewhere is `--analysis A-00N`; the kind `analysis.run`"
+      english: "`looks true` became `seems true` (the field `what_seems_true`), and a verb look that stayed a verb was rephrased where it could be read as the noun"
+    names: ['explore\.py look', 'look\.run', 'LOOK-(\d+|\s)', '--look', 'cmd_look', 'what_looks_true', 'looks_true', 'after_looks', 'sf_inside_a_look', 'looks_failed', 'sf-look-', 'explore/looks\.py', 'stand-alone/looks']
+    refuse: ['looks?', "look's"]
+    allow: ["(?<!\\ba )(?<!\\bone )(?<!\\btwo )(?<!\\bthree )(?<!\\blogged )(?<!\\bnotebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
+    kept:
+      looked, looking: English verbs, which name no record
+
+  # ---- prose only: the record's names stay -------------------------------------------------------------------------
+  - word: 'factory version'
+    was: 'definition (where a person reads it)'
+    paper: '(Open Research: the version)'
+    prose:
+      Definition 0.: Factory version 0.
+      definition 0.: factory version 0.
+      definitions 0.: factory versions 0.
+      the factory's definition: the factory
+      this factory's definition: this factory
+      the definition's: the factory's
+      The definition's: The factory's
+      the definition: the factory
+      The definition: The factory
+      a definition: a factory
+      A definition: A factory
+      this definition: this factory
+      that definition: that factory
+      its definition: its factory
+    refuse: ['definitions? 0\.\d+']
+    kept:
+      definition_version, definition_sha256, locked_definition: fields of the record and the change log; the word names the factory's files there
+
+  - word: 'exploratory study, confirmatory study'
+    was: 'exploration; confirming study'
+    paper: 'exploratory analysis; confirmatory analysis'
+    renames:
+      confirming-loop.svg: confirmatory-loop.svg
+    prose:
+      confirming studies: confirmatory studies
+      confirming study: confirmatory study
+      Confirming study: Confirmatory study
+      a confirming: a confirmatory
+      confirming loop: confirmatory loop
+      an exploration: an exploratory study
+      An exploration: An exploratory study
+      the exploration: the exploratory study
+      The exploration: The exploratory study
+      this exploration: this exploratory study
+      that exploration: that exploratory study
+      each exploration: each exploratory study
+      every exploration: every exploratory study
+      no exploration: no exploratory study
+      its exploration: its exploratory study
+      one exploration: one exploratory study
+      another exploration: another exploratory study
+      explorations: exploratory studies
+      Explorations: Exploratory studies
+      exploration: exploratory study
+      Exploration: Exploratory study
+    refuse: ['confirming stud(y|ies)']
+    kept:
+      explore.py, --exploration, explorations/, exploration-log.jsonl, exploration.started, exploration.ended, EXPLORATION-1: the record's names for an exploratory study
+
+  # ---- how an act stands -------------------------------------------------------------------------------------------
+  - word: 'the standings: practice; told the agent; approved on GitHub, not checked; approved and checked; approved on this machine'
+    was: 'practice; told the agent; merge found, people not verified; verified; confirmed on this machine'
+    paper: '(not in a paper)'
+    renames:
+      merge found, people not verified: approved on GitHub, not checked
+      MERGE FOUND, PEOPLE NOT VERIFIED: APPROVED ON GITHUB, NOT CHECKED
+      confirmed-on-this-machine: approved-on-this-machine
+      confirmed on this machine: approved on this machine
+    chosen:
+      verified: "the standing GitHub's confirmation gives is `approved and checked` (APPROVED_CHECKED in tools/parts/sf/acts.py); `verified` stays the result of asking GitHub (VERIFIED), beside `refuted` and `not checked`; `unblinding_needs: approved-and-checked`"
+      waiting: "the waiting list's items `registration-merged-not-checked` and `sign-off-merged-not-checked`"
+    names: ['confirmed-on-this-machine', 'lock-merged-not-verified', 'signature-merged-not-verified']
+    refuse: ['merge found, people not verified', 'confirmed on this machine']
+    kept:
+      verified: the result of asking GitHub (verified, refuted, not checked), and a wiki page's `verified` lines (the Open Knowledge Format's); the standing is `approved and checked`
+
+  - word: 'the stages: ask, plan, test, register, unblind, review, sign off, learn, close'
+    was: 'ask, plan, test, lock, check once on fresh data, review, signature, learn, close'
+    paper: '(not in a paper)'
+    chosen:
+      ids: "the stage ids `register`, `unblind` and `sign-off` match the commands; `acts_by_people` names `register` and `sign-off`, and the tools read them as the acts `registration` and `sign-off` (common.ACT_OF_STAGE)"
+      report: "report.py's stages `register (waiting on people)`, `unblind`, `sign off (waiting on people)`"

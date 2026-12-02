@@ -25,7 +25,7 @@ def answers(**over) -> dict:
             f"/repos/{REPO}/actions/workflows/agent-requests.yml/runs?per_page=1": (200, {"total_count": 1, "workflow_runs": [
                 {"id": 11, "conclusion": "success", "html_url": f"https://github.com/{REPO}/actions/runs/11"}]}),
             f"/repos/{REPO}/codeowners/errors": (200, {"errors": []}),
-            "/users/example-steward": (200, {"login": "example-steward", "type": "User"}),
+            "/users/example-responsible-scientist": (200, {"login": "example-responsible-scientist", "type": "User"}),
             "/users/example-scientist": (200, {"login": "example-scientist", "type": "User"}),
             f"/repos/{REPO}/actions/secrets": (200, {"total_count": 2, "secrets": [{"name": "SF_AGENT_APP_ID", "created_at": "2026-11-01T00:00:00Z"},
                                                                                    {"name": "SF_AGENT_APP_KEY", "created_at": "2026-11-01T00:00:00Z"}]})}
@@ -39,7 +39,7 @@ def answers(**over) -> dict:
     return call
 
 
-def a_repository(tmp: Path, repository: str = REPO, owners: str = "@example-steward @example-scientist") -> Path:
+def a_repository(tmp: Path, repository: str = REPO, owners: str = "@example-responsible-scientist @example-scientist") -> Path:
     repo = tmp / "repo"
     shutil.copytree(HERE.parent / "factory", repo / "factory", ignore=shutil.ignore_patterns("__pycache__"))
     fy = repo / "factory" / "factory.yaml"
@@ -99,26 +99,26 @@ def selftest() -> int:
            "whether the App opens requests", sum(f["state"] == "not checked" for f in hidden) >= 3
            and any("has not run yet" in f["what"] for f in hidden) and any("merge methods" in f["what"] and f["state"] == "not checked" for f in hidden)
            and any(f["what"].startswith("auto-merge") and f["state"] == "not checked" for f in hidden))
-        one = a_repository(tmp / "one", owners="@example-steward")
+        one = a_repository(tmp / "one", owners="@example-responsible-scientist")
         single = doctor(one, answers(**{f"/repos/{REPO}/actions/workflows/agent-requests.yml/runs?per_page=1": (200, {"total_count": 0, "workflow_runs": []})}))
         ok("where the App is not known to open requests, one account on a request's line is missing: its author could not approve it; "
-           "offline it is not checked", any(f["state"] == "missing" and "names one account for the lock" in f["what"] for f in single)
-           and any(f["state"] == "not checked" and "names one account for the lock" in f["what"] for f in doctor(one, None))
+           "offline it is not checked", any(f["state"] == "missing" and "names one account for the registration" in f["what"] for f in single)
+           and any(f["state"] == "not checked" and "names one account for the registration" in f["what"] for f in doctor(one, None))
            and not any("names one account" in f["what"] for f in doctor(one, answers())))
         placeholder = a_repository(tmp / "ph", repository="example-org/example-studies")
         (placeholder / ".github" / "workflows" / "waiting.yml").unlink()
-        (placeholder / ".github" / "CODEOWNERS").write_text("studies/*/lock-request/ @THE-STEWARD @THE-SCIENTIST\n")
+        (placeholder / ".github" / "CODEOWNERS").write_text("studies/*/registration-request/ @THE-RESPONSIBLE-SCIENTIST @THE-SCIENTIST\n")
         ph = in_words(doctor(placeholder, None))
         ok("the shipped placeholder repository, a workflow not copied, a request folder nobody owns and the template's placeholders are each missing",
            "MISSING: factory.yaml names no repository of yours" in ph and "MISSING: the workflow .github/workflows/waiting.yml is not there" in ph
-           and "MISSING: CODEOWNERS names nobody for the signature" in ph and "placeholders (@THE-...)" in ph)
+           and "MISSING: CODEOWNERS names nobody for the sign-off" in ph and "placeholders (@THE-...)" in ph)
         lrepo = a_repository(tmp / "local")
         fy = lrepo / "factory" / "factory.yaml"
         fy.write_text(fy.read_text().replace("    harness: github     ", "    harness: local      ", 1))
         (lrepo / "acts").mkdir()
         os.chmod(lrepo / "acts", 0o777)
         lfound = in_words(doctor(lrepo, None))
-        kernel = neighbour("fence").ledger_guard()["kernel"]
+        kernel = neighbour("sandbox").ledger_guard()["kernel"]
         os.chmod(lrepo / "acts", 0o755)
         (lrepo / ".claude").mkdir()
         (lrepo / ".claude" / "settings.json").write_text(json.dumps(yaml.safe_load((lrepo / "factory" / "harnesses" / "local" / "harness.yaml").read_text())["ledger"]["claude_code_settings"]))
@@ -127,10 +127,10 @@ def selftest() -> int:
            "kernel backend is here (\"not enforced by the kernel\" where not), and with all set has nothing missing but that",
            "local mode: the acts are made on this machine" in lfound and "may be written by others than you" in lfound
            and "Claude Code settings that deny the agent writes to the ledger are not rendered" in lfound and "workflow" not in lfound
-           and [f["what"] for f in lgood if f["state"] != "ok"] == ([] if kernel else [neighbour("fence").NO_KERNEL_GUARD, NO_LOOK_FENCE]))
+           and [f["what"] for f in lgood if f["state"] != "ok"] == ([] if kernel else [neighbour("sandbox").NO_KERNEL_GUARD, NO_ANALYSIS_SANDBOX]))
         cc = yaml.safe_load((lrepo / "factory" / "harnesses" / "local" / "harness.yaml").read_text())["ledger"]["claude_code_settings"]
         as_rendered = json.loads(json.dumps(cc))
-        as_rendered["permissions"]["deny"] = cc["permissions"]["deny"] + ["Bash(uv run tools/sf.py lock:*)", "Bash(uv run --no-config tools/sf.py lock:*)"]
+        as_rendered["permissions"]["deny"] = cc["permissions"]["deny"] + ["Bash(uv run tools/sf.py record-registration:*)", "Bash(uv run --no-config tools/sf.py record-registration:*)"]
         (lrepo / ".claude" / "settings.json").write_text(json.dumps(as_rendered, indent=1) + "\n")
         rendered_found = in_words(doctor(lrepo, None))
         weaker = json.loads(json.dumps(as_rendered))
@@ -146,9 +146,9 @@ def selftest() -> int:
            "ok: the Claude Code settings deny the agent writes to the ledger's folder" in rendered_found
            and "settings that deny the agent writes to the ledger are not rendered" in weaker_found
            and "settings that deny the agent writes to the ledger are not rendered" in no_deny_found)
-        ok("local mode: it names the kernel fence of looks and a plan's commands here (Landlock, Seatbelt) or says there is none",
-           (f"ok: a look and a plan's command run inside the kernel fence here: {LOOK_FENCES[neighbour('fence').backend()]}" in lfound) if kernel
-           else f"MISSING: {NO_LOOK_FENCE}" in lfound)
+        ok("local mode: it names the kernel sandbox of analyses and a plan's commands here (Landlock, Seatbelt) or says there is none",
+           (f"ok: an analysis and a plan's command run inside the kernel sandbox here: {ANALYSIS_SANDBOXES[neighbour('sandbox').backend()]}" in lfound) if kernel
+           else f"MISSING: {NO_ANALYSIS_SANDBOX}" in lfound)
         ok("the token is used for the answers and nothing asks a host other than api.github.com", API == "https://api.github.com"
            and all(p.startswith("/") for p in answers().asked))
     for name, passed in results:

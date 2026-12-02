@@ -41,6 +41,13 @@ The rules, by name (the name is printed with each broken rule):
               (names the study tool can evaluate); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
               skills say the same thing (every rule of check_roles.py, which has no command line of its own)
+  words       one vocabulary (tools/vocabulary.yaml): no old name of a
+              command, log kind, field, file or identifier in any file it
+              reads, a group's wiki and methods too; no old word as English
+              in the files the factory ships (its tools, factory and agent
+              files, and in its own repository its docs, examples and
+              workflows), never in a group's own pages (check_words.py,
+              which has no command line of its own but its self-test)
   acts        the acts by people are exactly the stages people do, and no
               agent may call them
   skills      a skill's name is used once; a skill in an agent's own
@@ -50,7 +57,7 @@ The rules, by name (the name is printed with each broken rule):
               (`mcp_servers`): a command or an https address, not both; a
               package its launcher runs names an exact version (an image, its
               digest); `env` lists the names of the environment variables it
-              needs and no value, and no file of the definition holds a value
+              needs and no value, and no file of the factory holds a value
               for a declared name; no word of a command or part of an address
               looks like a credential written out; a `uv` command is exactly
               `uv run [--no-config] --script tools/<tool>.py` and its options;
@@ -65,7 +72,7 @@ The rules, by name (the name is printed with each broken rule):
               number with its interval, the caveat or the standing
 
 What it cannot check is printed with every result: who really merged a
-lock, which model really answered (a model is declared, by the definition
+registration, which model really answered (a model is declared, by the factory
 and by whoever calls the tools, and nothing proves it), whether a person
 read a finding and then edited a prompt by hand, and whether the files a
 harness rendered are up to date (that harness's own `--check` says).
@@ -74,8 +81,8 @@ Usage:
   check_factory.py [ROOT] [--repository DIR]     validate (ROOT defaults to the `factory/` folder beside tools/)
   check_factory.py --summary OLD NEW             what changed between two definition trees, in plain words;
                                                  a tree is a folder, or git:<ref>:<path> for a folder at a git ref
-  check_factory.py --checksum [ROOT]             the checksum of the definition tree, as the lock binds it
-  check_factory.py --selftest                    every rule, with a definition that breaks it
+  check_factory.py --checksum [ROOT]             the checksum of the factory tree, as the registration binds it
+  check_factory.py --selftest                    every rule, with a factory that breaks it
 """
 import sys
 
@@ -115,16 +122,16 @@ SHA = re.compile(r"^[0-9a-f]{64}$")
 
 # What a stage's `done_when` may name, and the checks a deterministic scorer may name: the study tool evaluates
 # exactly these (sf.py tests that the two lists and its own are the same).
-STAGE_CHECKS = ("started", "plan-complete", "tests-pass", "rehearsals-pass", "locked", "openings-complete", "finding-attached",
-                "reviewed", "steward-decided", "notes-resolved", "closed")
-SCORER_CHECKS = ("log-checks-out", "not-exploratory", "openings-within-allowed", "no-failed-opening", "lock-committed-before-opening",
+STAGE_CHECKS = ("started", "plan-complete", "tests-pass", "dry-runs-pass", "registered", "unblindings-complete", "finding-attached",
+                "reviewed", "responsible-scientist-decided", "notes-resolved", "closed")
+SCORER_CHECKS = ("log-checks-out", "not-exploratory", "unblindings-within-allowed", "no-failed-unblinding", "registration-committed-before-unblinding",
                  "review-recorded", "acts-recorded-by-people", "notes-on-curation-list", "overclaiming")
 
 CANNOT_CHECK = (
-    "who really merged a lock or signed: a clone cannot show it, so an act is `verified` only on the platform's answer to `sf.py verify-acts`",
-    "which model really answered: a model is declared by the definition and by whoever calls the tools, never proven",
+    "who really merged a registration or signed: a clone cannot show it, so an act is `approved and checked` only on the platform's answer to `sf.py verify-acts`",
+    "which model really answered: a model is declared by the factory and by whoever calls the tools, never proven",
     "whether the files a harness rendered are up to date: run that harness's own check (factory/harnesses/claude-code/render.py --check)",
-    "what an MCP server from outside this package does with the calls and credentials it is given: the definition declares it, pins it and names who may call it, and nothing here reads its code",
+    "what an MCP server from outside this package does with the calls and credentials it is given: the factory declares it, pins it and names who may call it, and nothing here reads its code",
     "whether the protected branch an act names is protected, who may approve there, and whether the workflow that records a merge is installed: the repository's settings on the platform say that (factory/harnesses/github/README.md is the checklist), and `sf.py verify-acts` asks the platform about one act at a time",
 )
 
@@ -153,20 +160,21 @@ sha_bytes = common.sha_bytes
 
 def files_of(root: Path) -> list:
     """Every file of the tree, as paths from the root, sorted: every file, a bytecode folder's included, so that the
-    checksum binds whatever is there (and the validator refuses bytecode: a definition is source)."""
+    checksum binds whatever is there (and the validator refuses bytecode: a factory is source)."""
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink())
 
 
-# The tools a definition is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
-# (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the lock and the
-# opening, because a tool loads its neighbours from that folder.
-TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "fence.py",
-              "fresh_data.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py")
+# The tools a factory is run with, by name: the files of tools/ beside factory/. A file there that is not one of these
+# (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the registration and the
+# unblinding, because a tool loads its neighbours from that folder.
+TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "sandbox.py",
+              "held_out.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py", "check_words.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py"))
+TOOL_FILES += ("vocabulary.yaml",)  # the one vocabulary: the renames of 0.51.0 and what the words rule refuses (check_words.py)
 # the parts of the two largest tools, each run in its tool's globals where it stood
 TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper")) + tuple(
-    f"parts/explore/{p}.py" for p in ("dates", "looks", "lead", "so_what"))
+    f"parts/explore/{p}.py" for p in ("dates", "analyses", "preliminary_result", "decision"))
 
 
 def is_bytecode(rel: str) -> bool:
@@ -174,8 +182,8 @@ def is_bytecode(rel: str) -> bool:
 
 
 def tools_checksum(tools: Path) -> dict:
-    """The checksum of the tools the definition is run with: every file of tools/, by path, sha256 and mode, in the way
-    the definition tree is bound. The lock binds it beside the definition's, and a change to either blocks the opening."""
+    """The checksum of the tools the factory is run with: every file of tools/, by path, sha256 and mode, in the way
+    the factory tree is bound. The registration binds it beside the factory's, and a change to either blocks the unblinding."""
     tools = Path(tools).resolve()
     listed = [entry_of(tools, rel) for rel in files_of(tools)] if tools.is_dir() else []
     return {"sha256": sha_bytes(json.dumps(listed, separators=(",", ":")).encode()), "files": len(listed)}
@@ -207,10 +215,10 @@ STUB_WORDS = ("The clean start, the uv configuration guard and the source-only l
 
 
 def acts_change_problems(root: Path, spec: dict | None = None) -> list:
-    """Why the definition's acts by people (`procedure.acts_by_people`, with the `procedure.platform` they share) are not a
+    """Why the factory's acts by people (`procedure.acts_by_people`, with the `procedure.platform` they share) are not a
     recorded change, in words; empty when they are. A record of the change log names them by checksum (`sf.py log-change` writes it) under the version the
     definition gives, and no record names other acts under that same version: who approves an act, how many, and whether
-    held-out data may be opened on a lock nobody verified change only with the version, on the record."""
+    held-out data may be unblinded on a registration nobody verified change only with the version, on the record."""
     root = Path(root)
     if spec is None:
         try:
@@ -227,9 +235,9 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
     want, version, out = acts_sha256(spec), str((spec or {}).get("version")), []
     if not any(c.get("acts_sha256") == want for c in records):
         out.append(f"factory.yaml: `procedure.acts_by_people`, with the `procedure.platform` they share (sha256 {want[:16]}), is not the block any record of the change log names. "
-                   "Who approves an act, how many, and whether held-out data may be opened on a lock nobody verified are changes people "
-                   "approve: give the definition a new version and record the change (`sf.py log-change`, which names this block by "
-                   "checksum), so the summary of the change and the lock request show it")
+                   "Who approves an act, how many, and whether held-out data may be unblinded on a registration nobody verified are changes people "
+                   "approve: give the factory a new version and record the change (`sf.py log-change`, which names this block by "
+                   "checksum), so the summary of the change and the registration request show it")
     clash = sorted({str(c.get("acts_sha256"))[:16] for c in records if c.get("acts_sha256") not in (None, want)
                     and str(c.get("definition_version")) == version})
     if clash:
@@ -239,7 +247,7 @@ def acts_change_problems(root: Path, spec: dict | None = None) -> list:
 
 
 def acts_sha256(spec) -> str:
-    """The checksum of the definition's acts by people as the tools read them (`procedure.acts_by_people`, each pull request
+    """The checksum of the factory's acts by people as the tools read them (`procedure.acts_by_people`, each pull request
     with the fields of `procedure.platform` in it), as a change-log record names it: a change to the platform the acts read
     is a change to the acts."""
     acts = ((spec or {}).get("procedure") or {}).get("acts_by_people") if isinstance(spec, dict) else None
@@ -261,15 +269,15 @@ def entry_of(base: Path, rel: str) -> tuple:
 
 
 def tree_checksum(root: Path) -> dict:
-    """The checksum of a definition tree: every file by path, sha256 and mode (a link by its target), except the
-    change log, which is a record about the definition and grows after each change is tried."""
+    """The checksum of a factory tree: every file by path, sha256 and mode (a link by its target), except the
+    change log, which is a record about the factory and grows after each change is tried."""
     root = Path(root).resolve()
     listed = [entry_of(root, rel) for rel in files_of(root) if rel != "change-log.jsonl"]
     return {"sha256": sha_bytes(json.dumps(listed, separators=(",", ":")).encode()), "files": len(listed)}
 
 
 def links_in(root: Path) -> list:
-    """Every symlink in a definition tree, as paths from the root. A definition holds none: the tools refuse one."""
+    """Every symlink in a factory tree, as paths from the root. A factory holds none: the tools refuse one."""
     root = Path(root).resolve()
     return [rel for rel in files_of(root) if (root / rel).is_symlink()]
 
@@ -344,13 +352,13 @@ def declared_models(root: Path) -> dict:
 
 
 def stamp(root: Path) -> dict:
-    """Which factory this is, for a lock or a status line: the tree's checksum, the version it gives itself, the
+    """Which factory this is, for a registration or a status line: the tree's checksum, the version it gives itself, the
     models its agents declare and the skills they use by checksum."""
     root = Path(root).resolve()
     try:
         spec = load_yaml((root / "factory.yaml").read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as e:
-        raise NotValidated(f"the definition at {root} has no factory.yaml that can be read ({e})")
+        raise NotValidated(f"the factory at {root} has no factory.yaml that can be read ({e})")
     if not isinstance(spec, dict):
         raise NotValidated(f"{root / 'factory.yaml'} is not a mapping")
     tree = tree_checksum(root)
@@ -371,26 +379,26 @@ TEXT, NUMBER, WHOLE, FLAG, ANY = "text", "number", "whole number", "true or fals
 # so who acted is the platform's record. `practice`: typed at a command line, for trying the tools out; a study
 # whose acts were made that way never closes as a signed finding.
 ACT_ROUTES = ("pull-request", "practice", "local")  # local: made on this machine, kept in a ledger the agent's sandbox cannot write (harnesses/local/)
-# The so what and the knowledge acceptance: the person's word to the agent (the default), a pull request carried as the lock is
-# (for a group that wants one), or typed. The lock, the signature and the void stay pull requests: nothing irreversible rests on
+# The decision and the knowledge acceptance: the person's word to the agent (the default), a pull request carried as the registration is
+# (for a group that wants one), or typed. The registration, the sign-off and the retry stay pull requests: nothing irreversible rests on
 # what a person told an agent.
 STEER_ROUTES = ("told-the-agent", "practice")
-SO_WHAT_ANSWERS = ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")  # the answers explore.py takes, and no others
+DECISION_ANSWERS = ("worth-testing", "try-something-else", "not-worth-testing", "needs-an-expert")  # the answers explore.py takes, and no others
 # How the platform may bring an approved pull request onto the protected branch, and what the study tool accepts.
 # `merge`: a merge commit with two parents, the request reachable from the second parent only; git shows that shape.
 # `squash`: one new commit with one parent, which git alone cannot tell from an ordinary commit, so it stands as
-# `merge found, people not verified` until the platform says it is the pull request's merge. A rebase merge is not
+# `approved on GitHub, not checked` until the platform says it is the pull request's merge. A rebase merge is not
 # accepted: it rewrites the approved commits, and nothing in the history says where the pull request began.
 MERGE_METHODS = ("merge", "squash")
-# What the opening of held-out data needs of the lock's standing: `verified` (the default: the platform is asked at
-# the opening), and nothing weaker can be declared.
-OPENING_NEEDS = ("verified", "confirmed-on-this-machine")  # the second for a local lock only
+# What the unblinding of held-out data needs of the registration's standing: `approved-and-checked` (the default: the platform is
+# asked at the unblinding), and nothing weaker can be declared.
+UNBLINDING_NEEDS = ("approved-and-checked", "approved-on-this-machine")  # the second for a local registration only
 REPOSITORY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")  # owner/name on the platform
-ACT_REQUESTS = {"lock": "tools/sf.py request-lock", "signature": "tools/sf.py request-signature"}  # what an agent may call instead
+ACT_REQUESTS = {"register": "tools/sf.py request-registration", "sign-off": "tools/sf.py request-sign-off"}  # what an agent may call instead
 STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
-    "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "stewards": TEXT, "holds": ("map", TEXT),
+    "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "responsible_scientists": TEXT, "holds": ("map", TEXT),
                    "shared_across_factories": STRINGS, "audience": ("one", ("one-scientist", "group"))},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
@@ -401,10 +409,10 @@ FACTORY = {
         "separations": ("map", {"rule!": TEXT, "held_by!": TEXT, "not_held_by_the_tool": TEXT}),
         "stages!": [{"id!": TEXT, "done_by!": ANY, "done_when!": STRINGS, "does!": TEXT, "ends_early_when": STRINGS}],
         "platform": {"harness": TEXT, "repository": TEXT, "protected_branch": TEXT, "merge_methods": [("one", MERGE_METHODS)], "approvals": WHOLE},
-        "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "opening_needs": ("one", OPENING_NEEDS),
+        "acts_by_people!": ("map", {"who!": STRINGS, "command!": TEXT, "route!": ("one", ACT_ROUTES), "unblinding_needs": ("one", UNBLINDING_NEEDS),
                                     "shows": STRINGS, "evidence!": TEXT,
                                     "not_held_by_the_tool": TEXT}),
-        "so_what": {"who!": STRINGS, "command!": TEXT, "route!": ("one", STEER_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
+        "decision": {"who!": STRINGS, "command!": TEXT, "route!": ("one", STEER_ROUTES), "answers!": STRINGS, "evidence!": TEXT,
                     "not_held_by_the_tool": TEXT},
         "knowledge_acceptance": {"who!": STRINGS, "route!": ("one", STEER_ROUTES), "evidence": TEXT, "not_held_by_the_tool": TEXT},
         "rules_for_people": STRINGS},
@@ -413,7 +421,7 @@ FACTORY = {
     "outputs": ANY,  # the scientist's settings of the final outputs; their form is the rule `outputs` below (common.output_settings_problems)
     "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
                             "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
-    "where_it_runs": {"default!": TEXT, "tests": TEXT, "opening_held_out_data": TEXT},
+    "where_it_runs": {"default!": TEXT, "tests": TEXT, "unblinding_held_out_data": TEXT},
     "measure": {"scorecard": TEXT, "blind_test_of_the_system": TEXT, "improving_the_procedure": {"rule": TEXT, "change_log": TEXT}},
 }
 AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "may_call!": STRINGS, "must_never_see!": STRINGS,
@@ -478,13 +486,13 @@ def model_problem(model) -> str | None:
         return "it is not a model's name"
     if m.casefold() in NOT_A_MODEL or m.casefold().startswith(("auto-", "auto:", "router:", "routers/")):
         return ("it is a router or a stand-in, not a concrete model: which model runs a stage has to be knowable before it "
-                "runs, so that a lock can bind it")
+                "runs, so that a registration can bind it")
     return None
 
 
 # ---------------------------------------------------------------- the rules
 def allowed_path(rel: str) -> bool:
-    """Is this a place the definition tree has for a file?"""
+    """Is this a place the factory tree has for a file?"""
     parts = rel.split("/")
     if rel in ("factory.yaml", "checkers.yaml", "change-log.jsonl", "README.md", "harnesses/README.md"):
         return True
@@ -528,6 +536,20 @@ def check_roles_module():
     return mod
 
 
+def check_words_module():
+    """check_words.py, loaded once per process: it keeps what it read of each file's text, so the self-test's many copies of one
+    tree are read once."""
+    if "check_words" not in _LOADED:
+        spec = _source_spec("check_words", HERE / "check_words.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _LOADED["check_words"] = mod
+    return _LOADED["check_words"]
+
+
+_LOADED = {}
+
+
 def validate(root: Path, repository: Path | None = None) -> tuple:
     """(problems, not_validated): two lists of sentences, each beginning with the rule's name. An empty pair is
     `valid`; anything in the second is `not validated`, whatever is in the first."""
@@ -538,12 +560,12 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         p.append(f"{rule}: {text}")
 
     if root.is_symlink() or not root.is_dir():
-        return [], [f"form: {root} is not a folder, so there is no definition to read"]
+        return [], [f"form: {root} is not a folder, so there is no factory to read"]
     root = root.resolve()
     repository = (Path(repository) if repository else root.parent).resolve()
     fy = root / "factory.yaml"
     if not fy.is_file():
-        return [], [f"form: {root} has no factory.yaml: a definition is rooted at that file"]
+        return [], [f"form: {root} has no factory.yaml: a factory is rooted at that file"]
     try:
         spec = load_yaml(fy.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as e:
@@ -557,7 +579,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         return ["form: factory.yaml carries no `schemaVersion`, so nothing says which form these files are in"], []
     if version not in SCHEMAS:
         return [], [f"form: the schema version `{version}` is not one this tool knows ({', '.join(SCHEMAS)}); it cannot say whether "
-                    "the definition is valid, and does not guess"]
+                    "the factory is valid, and does not guess"]
     for q in conforms(spec, FACTORY, ""):
         bad("form", "factory.yaml" + (": " if not q.startswith(":") else "") + q.lstrip(": "))
 
@@ -566,14 +588,14 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     for rel in rels:
         f = root / rel
         if f.is_symlink() or any(q.is_symlink() for q in f.parents if root in q.parents or q == root):
-            bad("form", f"{rel} is a symlink (or sits under one): a definition is the files themselves, so that its checksum covers what is read")
+            bad("form", f"{rel} is a symlink (or sits under one): a factory is the files themselves, so that its checksum covers what is read")
             continue
         if is_bytecode(rel):
-            bad("form", f"{rel} is bytecode: a definition is source, and Python would load bytecode in place of the source beside it, "
+            bad("form", f"{rel} is bytecode: a factory is source, and Python would load bytecode in place of the source beside it, "
                         "which the checksum of the source does not show. Remove it")
             continue
         if not allowed_path(rel):
-            bad("form", f"{rel} is at no place the definition tree has for a file (the tree is listed in this tool's help)")
+            bad("form", f"{rel} is at no place the factory tree has for a file (the tree is listed in this tool's help)")
         for n in names_in(rel):
             if not NAME.match(n):
                 bad("form", f"{rel}: `{n}` is not a name (lower case words joined by hyphens): the path is the name")
@@ -605,7 +627,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     for h in sorted({rel.split("/")[1] for rel in rels if rel.startswith("harnesses/") and rel.count("/") >= 2} - set(harnesses)):
         bad("form", f"harnesses/{h}/ has no harness.yaml: a harness says what it starts and which models it can start")
     if not agents:
-        bad("form", "the definition has no agent (agents/<name>/agent.md)")
+        bad("form", "the factory has no agent (agents/<name>/agent.md)")
 
     # ---- references
     proc = spec.get("procedure") if isinstance(spec.get("procedure"), dict) else {}
@@ -703,6 +725,16 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         nv.append(f"roles: {repository} has no tools/ folder, so the commands the agents may call cannot be looked up; name the "
                   "repository the tools are in with --repository")
 
+    # ---- words: one vocabulary, and no old word back in a name, a message, a doc, an agent or a skill (factory version 0.51.0)
+    if (repository / "tools" / "vocabulary.yaml").is_file():
+        try:
+            for q in check_words_module().problems(repository):
+                bad("words", q)
+        except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError, re.error) as e:
+            nv.append(f"words: the words rule could not run ({type(e).__name__}: {e})")
+    else:
+        nv.append(f"words: {repository} has no tools/vocabulary.yaml, the one map of the vocabulary the words rule reads")
+
     # ---- acts: exactly the stages people do, and no agent may call them
     acts = proc.get("acts_by_people") if isinstance(proc.get("acts_by_people"), dict) else {}
     by_people = {st.get("id") for st in stages if st.get("done_by") == "people"}
@@ -713,25 +745,25 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         cmd = (a or {}).get("command") if isinstance(a, dict) else None
         for name, fm in agents.items():
             if fm and cmd and cmd in [str(c) for c in fm.get("may_call") or []]:
-                bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {act}: an act of people, and no agent may call it")
+                bad("acts", f"agents/{name}/agent.md: may_call holds `{cmd}`, which is the {common.ACT_OF_STAGE.get(act, act)}: an act of people, and no agent may call it")
         if isinstance(a, dict) and a.get("route") == "pull-request" and not a.get("shows"):
-            bad("acts", f"factory.yaml: the {act} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
-        if isinstance(a, dict) and a.get("route") == "practice" and "opening_needs" in a:
-            bad("acts", f"factory.yaml: the {act} is declared as practice (typed at a command line) and still says what the opening needs of "
-                        "a lock on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request and `shows` is empty: it lists the evidence a person is shown before approving")
+        if isinstance(a, dict) and a.get("route") == "practice" and "unblinding_needs" in a:
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is declared as practice (typed at a command line) and still says what the unblinding needs of "
+                        "a registration on the platform: say one or the other, so nobody reads a practice factory as one whose acts are pull requests")
     # ---- the platform: where the acts are carried and asked about, written once (`procedure.platform`); every act that is a
     # pull request reads all of it, so no two acts can name different repositories, branches or numbers of approvals
     platform = proc.get("platform") if isinstance(proc.get("platform"), dict) else None
     routes = {a.get("route") for a in acts.values() if isinstance(a, dict)}
     told = sorted(act for act, a in acts.items() if isinstance(a, dict) and a.get("route") == "told-the-agent")
     if told:  # the schema refuses it too; said here in words, because this is the line the tiers draw
-        bad("acts", f"factory.yaml: the {', '.join(told)} is declared `told-the-agent`: a lock, a signature or a void is a person's approval of a "
-                    "pull request, verified with the platform, and never the person's word to an agent, because fresh data is opened and "
+        bad("acts", f"factory.yaml: the {', '.join(common.ACT_OF_STAGE.get(x, x) for x in told)} is declared `told-the-agent`: a registration, a sign-off or a retry is a person's approval of a "
+                    "pull request, verified with the platform, and never the person's word to an agent, because held-out data is unblinded and "
                     "findings are signed on it")
     if "pull-request" in routes:
         plat = platform or {}
         if platform is None:
-            bad("acts", "factory.yaml: the acts are pull requests and the definition has no `procedure.platform`: it names the harness, "
+            bad("acts", "factory.yaml: the acts are pull requests and the factory has no `procedure.platform`: it names the harness, "
                         "the repository, the protected branch, the merge methods and the approvals the acts are carried and asked about by")
         if plat.get("harness") not in harnesses:
             bad("acts", f"factory.yaml: the acts are pull requests, and the platform's `harness` ({plat.get('harness')}) is not a folder in "
@@ -751,7 +783,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         api = ((harnesses.get(plat.get("harness")) or {}).get("platform") or {}).get("api") if isinstance(harnesses.get(plat.get("harness")), dict) else None
         if plat.get("harness") in harnesses and not str(api or "").startswith("https://"):
             bad("acts", f"factory.yaml: the acts are pull requests, and their harness ({plat.get('harness')}) names no `platform.api` that begins "
-                        "with https://: without it nothing can ask the platform who approved, and an act stays at `merge found, people not verified`")
+                        "with https://: without it nothing can ask the platform who approved, and an act stays at `approved on GitHub, not checked`")
     elif "local" in routes:
         plat = platform or {}
         if plat.get("harness") != "local" or set(plat) - {"harness"}:
@@ -761,9 +793,9 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", "factory.yaml: the acts are local and harnesses/local/harness.yaml names no `ledger.path`: the ledger the agent's "
                         "sandbox may read and never write is what a local act rests on")
         for act, a in acts.items():
-            if isinstance(a, dict) and a.get("opening_needs") not in (None, "confirmed-on-this-machine"):
-                bad("acts", f"factory.yaml: the {act} is local, and a local lock opens fresh data on `confirmed-on-this-machine`, not "
-                            f"`{a.get('opening_needs')}`")
+            if isinstance(a, dict) and a.get("unblinding_needs") not in (None, "approved-on-this-machine"):
+                bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is local, and a local registration unblinds held-out data on `approved-on-this-machine`, not "
+                            f"`{a.get('unblinding_needs')}`")
     elif platform is not None:
         if any(k in platform for k in ("protected_branch", "approvals", "merge_methods")):
             bad("acts", "factory.yaml: the acts are declared as practice (typed at a command line) and the platform still names a branch, "
@@ -771,8 +803,8 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         bad("acts", "factory.yaml: the acts are declared as practice (typed) and `procedure.platform` still names a "
                     "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
-        if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("opening_needs") not in (None, "verified"):
-            bad("acts", f"factory.yaml: the {act} is a pull request, and a lock on the platform opens fresh data only when `verified`")
+        if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("unblinding_needs") not in (None, "approved-and-checked"):
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform unblinds held-out data only when `approved and checked`")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")
@@ -782,21 +814,21 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         for q in acts_change_problems(root, spec):
             bad("acts", q)
 
-    # ---- the so what: a person's answer to a reviewed lead, which no agent may call
-    so = proc.get("so_what")
+    # ---- the decision: a person's answer to a reviewed preliminary result, which no agent may call
+    so = proc.get("decision")
     if so is None:
-        bad("acts", "factory.yaml: `procedure.so_what` is missing: it says who answers whether a reviewed lead is worth confirming, and by "
-                    "which route; the exploring tool hands no lead over without that answer")
+        bad("acts", "factory.yaml: `procedure.decision` is missing: it says who answers whether a reviewed preliminary result is worth testing, and by "
+                    "which route; the exploring tool hands no preliminary result over without that answer")
     elif isinstance(so, dict):
         for name, fm in agents.items():
             if fm and str(so.get("command")) in [str(c) for c in fm.get("may_call") or []]:
-                bad("acts", f"agents/{name}/agent.md: may_call holds `{so.get('command')}`, the so what: a person's answer, and no agent may call it")
-        if so.get("command") != "tools/explore.py so-what":
-            bad("acts", "factory.yaml: `so_what.command` is `tools/explore.py so-what`, the one command that records it")
-        if list(so.get("answers") or []) != list(SO_WHAT_ANSWERS):
-            bad("acts", f"factory.yaml: `so_what.answers` are the four the exploring tool takes, in order: {', '.join(SO_WHAT_ANSWERS)}")
+                bad("acts", f"agents/{name}/agent.md: may_call holds `{so.get('command')}`, the decision: a person's answer, and no agent may call it")
+        if so.get("command") != "tools/explore.py decision":
+            bad("acts", "factory.yaml: `decision.command` is `tools/explore.py decision`, the one command that records it")
+        if list(so.get("answers") or []) != list(DECISION_ANSWERS):
+            bad("acts", f"factory.yaml: `decision.answers` are the four the exploring tool takes, in order: {', '.join(DECISION_ANSWERS)}")
 
-    # ---- the final outputs: the scientist's settings of the result page and the paper draft (definition 0.49.0)
+    # ---- the final outputs: the scientist's settings of the result page and the paper draft (factory version 0.49.0)
     for q in common.output_settings_problems(spec.get("outputs")):
         bad("outputs", f"factory.yaml: {q}")
 
@@ -866,7 +898,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                                     re.compile(str((ph or {}).get(key) or "x"))
                                 except re.error:
                                     bad("form", f"scorers/{s['phrases']}: phrases[{i}].{key} is not a pattern that compiles")
-    # ---- methods: a method promoted from a look is whole, unchanged, and recorded as a change with a prediction
+    # ---- methods: a method promoted from an analysis is whole, unchanged, and recorded as a change with a prediction
     changes = []
     with contextlib.suppress(OSError, UnicodeDecodeError):
         for ln in (root / "change-log.jsonl").read_text(encoding="utf-8").splitlines():
@@ -888,23 +920,23 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         def same(rel, h, what) -> None:
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./-]*", str(rel or "")) or ".." in str(rel) or sha_of(folder / str(rel)) != h:
                 bad("methods", f"{where}: {what} `{rel}` is missing or is not the file the promotion recorded (its checksum differs)")
-        for key, what in (("script", "the script"), ("tests", "the known-answer tests"), ("readme", "the README")):
+        for key, what in (("script", "the script"), ("tests", "the simulation study"), ("readme", "the README")):
             same((m.get(key) or {}).get("file"), (m.get(key) or {}).get("sha256"), what)
-        if (m.get("tests") or {}).get("file") != "known_answer_tests.py":
-            bad("methods", f"{where}: the known-answer tests are `known_answer_tests.py`, which a study runs as a rehearsal")
+        if (m.get("tests") or {}).get("file") != "simulation_study.py":
+            bad("methods", f"{where}: the simulation study are `simulation_study.py`, which a study runs as a dry run")
         cases = m.get("cases") if isinstance(m.get("cases"), dict) else {}
         if not cases:
-            bad("methods", f"{where}: a promoted method has at least one known-answer case, from the looks it came from")
+            bad("methods", f"{where}: a promoted method has at least one simulation case, from the analyses it came from")
         for case, files in cases.items():
             for rel, h in (files.items() if isinstance(files, dict) else []):
-                same(f"known-answers/{case}/{rel}", h, f"the case {case}'s file")
+                same(f"simulation-study/{case}/{rel}", h, f"the case {case}'s file")
         with contextlib.suppress(OSError, UnicodeDecodeError):
             text = (folder / "README.md").read_text(encoding="utf-8")
             for part in ("**What it computes.**", "**On what inputs.**", "**Known limits.**"):
                 if part not in text:
                     bad("methods", f"{where}/README.md does not say {part.strip('*').rstrip('.').lower()}")
-        if not str((m.get("from") or {}).get("exploration") or "").strip() or not str((m.get("from") or {}).get("look") or "").strip():
-            bad("methods", f"{where}/method.json does not say which exploration and look it came from")
+        if not str((m.get("from") or {}).get("exploration") or "").strip() or not str((m.get("from") or {}).get("analysis") or "").strip():
+            bad("methods", f"{where}/method.json does not say which exploratory study and analysis it came from")
         if not any(f"methods/{folder.name}" in str(c.get("change") or "") and str(c.get("predicted") or "").strip() for c in changes):
             bad("methods", f"{where} is a promoted method that no record of the change log names with a prediction: a promotion is a "
                            f"change to the factory, recorded with `sf.py log-change` naming methods/{folder.name}")
@@ -925,8 +957,8 @@ DATA_BYTES = 25 * 1024 * 1024
 ZARR_MARKS = (".zarray", ".zgroup", ".zattrs", "zarr.json")
 DATA_PLACES = ("examples",)  # the shipped examples' own small data
 FIXTURE_FOLDERS = ("fixtures", "test-fixtures", "testdata", "test-data")  # a test's own data, under a folder named so
-WHERE_DATA_BELONGS = ("working data stays outside the repository, in the folder or file an exploration names at its start "
-                      "(`explore.py start --working-data`) or a plan names by path; fresh data is fetched by the opening into the study's "
+WHERE_DATA_BELONGS = ("working data stays outside the repository, in the folder or file an exploratory study names at its start "
+                      "(`explore.py start --working-data`) or a plan names by path; held-out data is fetched by the unblinding into the study's "
                       "held-out data path (`data.held_out.path`); a test's own small data goes under a folder named `fixtures`")
 
 
@@ -960,7 +992,7 @@ def repository_files(repository: Path) -> list:
 
 def held_out_paths(repository: Path, files: list) -> set:
     """Each study's held-out data paths, from its plan, by path from the repository's top: the one place in a study where data the
-    opening fetched belongs."""
+    unblinding fetched belongs."""
     out = set()
     for rel in files:
         if rel.rsplit("/", 1)[-1] != "analysis-plan.yaml":
@@ -1057,7 +1089,7 @@ def credential_problem(w: str) -> str | None:
 
 
 def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
-    """What is wrong with the MCP servers the definition declares and its agents name, in words."""
+    """What is wrong with the MCP servers the factory declares and its agents name, in words."""
     out = []
     servers = spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {}
     secrets = set()
@@ -1122,12 +1154,12 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
             pkg = sv.get("package") if isinstance(sv.get("package"), dict) else None
             if pkg is None:
                 out.append(f"{where}: the command runs a package with `{launcher}`, and the server names no `package` with an exact version: a "
-                           "package fetched at its latest version can change under the definition")
+                           "package fetched at its latest version can change under the factory")
             else:
                 version, pname = str(pkg.get("version") or ""), str(pkg.get("name") or "")
                 if not EXACT.match(version):
                     out.append(f"{where}: package.version `{version}` is not an exact version (such as 1.4.2) or an image's digest (sha256:...): "
-                               "a range, a tag or `latest` can change under the definition")
+                               "a range, a tag or `latest` can change under the factory")
                 if pkg.get("registry") != LAUNCHERS[launcher]:
                     out.append(f"{where}: `{launcher}` runs a package from {LAUNCHERS[launcher]}, and package.registry says {pkg.get('registry')}")
                 pinned = {"npm": f"{pname}@{version}", "pypi": f"{pname}=={version}", "oci": f"{pname}@{version}"}[LAUNCHERS[launcher]]
@@ -1155,7 +1187,7 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
             elif isinstance(servers[n], dict) and (servers[n].get("for_people") is True or runs_tool_file(
                     [str(w) for w in servers[n].get("command") or []] if isinstance(servers[n].get("command"), list) else [], "factory_server.py")):
                 out.append(f"agents/{a}/agent.md: mcp_servers names `{n}`, which is for a person's own session (`for_people`), never an agent's")
-    # a value for a declared secret, anywhere in the definition's own text
+    # a value for a declared secret, anywhere in the factory's own text
     if secrets:
         pattern = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(sorted(map(re.escape, secrets))) + r")[\"']?\s*[:=]\s*[\"']?([^\s\"',}\]]+)")
         for rel in files_of(root):
@@ -1171,7 +1203,7 @@ def mcp_problems(root: Path, spec: dict, agents: dict) -> list:
                 if v in ("...", "\u2026") or ENV_REFERENCE.match(v) or re.fullmatch(r"<[a-z -]*>?", v) or v.casefold() in ("none", "null", "~", "the", "from", "a", "an"):
                     continue
                 out.append(f"{rel}: gives `{m.group(1)}`, a credential a server declares, a value: a credential comes from the environment "
-                           "only, and never sits in the definition (remove it, and rotate it if it was real)")
+                           "only, and never sits in the factory (remove it, and rotate it if it was real)")
                 break
     return out
 
@@ -1183,7 +1215,7 @@ def result(root: Path, repository: Path | None = None) -> tuple:
     except NotValidated as e:
         p, nv = [], [str(e)]
     except (OSError, UnicodeDecodeError) as e:
-        p, nv = [], [f"form: a file of the definition cannot be read ({e})"]
+        p, nv = [], [f"form: a file of the factory cannot be read ({e})"]
     if nv:
         return "not validated", 2, p, nv
     return ("invalid", 1, p, nv) if p else ("valid", 0, p, nv)
@@ -1238,8 +1270,8 @@ def summary(old: Path | None, new: Path) -> list:
     may call or must never see, what a scorer reads and what may feed improvement comes first, marked."""
     b = describe(new)
     if old is None or not (Path(old) / "factory.yaml").is_file():
-        return ["The earlier tree has no definition this tool can read (no factory.yaml), so everything is new.",
-                f"The new definition: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
+        return ["The earlier tree has no factory this tool can read (no factory.yaml), so everything is new.",
+                f"The new factory: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
                 f"{len(b['scorers'])} scorers, {len(b['files'])} files."]
     a = describe(old)
     first, rest = [], []
@@ -1253,9 +1285,9 @@ def summary(old: Path | None, new: Path) -> list:
     if a["checksum"] == b["checksum"]:
         return ["Nothing changed: the two trees have the same checksum."]
     if a["version"] != b["version"]:
-        rest.append(f"The definition's version goes from {a['version']} to {b['version']}.")
+        rest.append(f"The factory's version goes from {a['version']} to {b['version']}.")
     else:
-        first.append(f"TAKE NOTE: the definition changed and its version did not ({b['version']}): a change to the definition is "
+        first.append(f"TAKE NOTE: the factory changed and its version did not ({b['version']}): a change to the factory is "
                      "recorded in the change log under a new version.")
     if a["schemaVersion"] != b["schemaVersion"]:
         first.append(f"TAKE NOTE: the schema version goes from {a['schemaVersion']} to {b['schemaVersion']}.")
@@ -1322,10 +1354,10 @@ def selftest(*args, **kwargs) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    ap.add_argument("root", nargs="?", type=Path, default=REPO / "factory", help="the definition tree (default: factory/ beside tools/)")
+    ap.add_argument("root", nargs="?", type=Path, default=REPO / "factory", help="the factory tree (default: factory/ beside tools/)")
     ap.add_argument("--repository", type=Path, default=None, help="the repository the tools are in (default: the folder the tree is in)")
     ap.add_argument("--summary", nargs=2, metavar=("OLD", "NEW"), default=None, help="what changed between two trees; a tree is a folder or git:<ref>:<path>")
-    ap.add_argument("--checksum", action="store_true", help="print the tree's checksum, as the lock binds it")
+    ap.add_argument("--checksum", action="store_true", help="print the tree's checksum, as the registration binds it")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -1336,7 +1368,7 @@ def main() -> int:
             if new is None or not (new / "factory.yaml").is_file():
                 print(f"check-factory --summary: NOT VALIDATED: the new tree ({a.summary[1]}) has no factory.yaml to read")
                 return 2
-            print(f"What this change does to the definition ({a.summary[0]} -> {a.summary[1]}):")
+            print(f"What this change does to the factory ({a.summary[0]} -> {a.summary[1]}):")
             for line in summary(old, new):
                 print(("" if line.startswith("  ") else "- ") + line)
         return 0

@@ -100,8 +100,8 @@ def main() -> int:
     try:
         # ---- the hub, from the command line
         hub = work / "hub"
-        hub_cli("init", "--hub", hub, "--name", "A made-up river group", "--steward", "example-steward",
-                "--member", f"{PUB}=public:example-scientist-a,example-steward", "--member", f"{PRIV}=private:example-scientist-b")
+        hub_cli("init", "--hub", hub, "--name", "A made-up river group", "--responsible-scientist", "example-responsible-scientist",
+                "--member", f"{PUB}=public:example-scientist-a,example-responsible-scientist", "--member", f"{PRIV}=private:example-scientist-b")
         for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "the hub")):
             H._g(hub, *args)
         shared = H.load(hub)["factory"]["version"]
@@ -130,21 +130,21 @@ def main() -> int:
             (ws / ".github" / "CODEOWNERS").write_text(owners)
             return ws, origin
 
-        a, a_origin = member(PUB, shared, "studies/*/lock-request/       @example-scientist-a @example-steward\n"
-                                          "studies/*/signature-request/  @example-steward @example-other-steward\nknowledge-queue/  @example-steward\n")
-        b, b_origin = member(PRIV, "0.20.0", "studies/*/lock-request/  @example-scientist-b\n")
-        # the work in each, made with the tools in this process: a reviewed lead and a lock request in the public member, a draft
-        # for the steward; a lock request in the private one
+        a, a_origin = member(PUB, shared, "studies/*/registration-request/       @example-scientist-a @example-responsible-scientist\n"
+                                          "studies/*/sign-off-request/  @example-responsible-scientist @example-other-responsible-scientist\nknowledge-queue/  @example-responsible-scientist\n")
+        b, b_origin = member(PRIV, "0.20.0", "studies/*/registration-request/  @example-scientist-b\n")
+        # the work in each, made with the tools in this process: a reviewed preliminary result and a registration request in the public member, a draft
+        # for the responsible scientist; a registration request in the private one
         quiet = contextlib.redirect_stdout(io.StringIO())  # what the tools print as they run in this process is not shown
         quiet.__enter__()
         H.waiting_tool._exploration_to_review(work, a, "X1")
         (a / "tracking-issues.yaml").write_text("explorations/X1: 14\n")
-        lk = sf._fresh(a / "studies", "LOCKING", start=sf.A(id="LOCKING", question=sf.PLAN["question"], by="agent:coordinating"))
+        lk = sf._fresh(a / "studies", "REGISTERING", start=sf.A(id="REGISTERING", question=sf.PLAN["question"], by="agent:coordinating"))
         lb = sf._fresh(b / "studies", "B1", start=sf.A(id="B1", question=sf.PLAN["question"], by="agent:coordinating"))
         for s in (lk, lb):
-            sf.cmd_test(s, sf.A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(s, sf.A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(s, sf.A(by="agent:coordinating"))
+            sf.cmd_test(s, sf.A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(s, sf.A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(s, sf.A(by="agent:coordinating"))
         (a / "knowledge-queue" / "pages").mkdir(parents=True)
         (a / "knowledge-queue" / "pages" / "a-pitfall.md").write_text(
             "---\n" + yaml.safe_dump({"type": "pitfall", "title": "The gauge reads high after a flood", "status": "draft",
@@ -190,7 +190,7 @@ def main() -> int:
         said = hub_cli("check", "--hub", hub, *readers).stdout
         print("\n" + said)
         step("check reads both pins and lists them beside the shared version, naming the private member as behind and as naming only one "
-             "person, which can lock nothing for real",
+             "person, which can register nothing for real",
              said.startswith("hub check: VALID") and f"| {PUB} | {shared} |" in said and f"| {PRIV} | 0.20.0 |" in said
              and f"{PRIV} is behind the shared factory" in said and f"{PRIV} names only one person" in said)
         step("the public member was read from the stand-in's raw files, and no request carried a token", seen and all(s["auth"] is None for s in seen))
@@ -207,13 +207,13 @@ def main() -> int:
              "not show what it holds", [x["member"] for x in rep["read"]] == [PUB, PRIV] and not rep["not_read"]
              and [(x["member"], x["shown"]) for x in rep["members"]] == [(PUB, True), (PRIV, False)]
              and "<script" not in page and "read, not shown" in page)
-        steward = json.loads(hub_cli("waiting", "--hub", hub, "--person", "example-steward", "--json").stdout)
+        responsible_scientist = json.loads(hub_cli("waiting", "--hub", hub, "--person", "example-responsible-scientist", "--json").stdout)
         scientist = json.loads(hub_cli("waiting", "--hub", hub, "--person", "example-scientist-a", "--json").stdout)
-        print("\n" + hub_cli("waiting", "--hub", hub, "--person", "example-steward").stdout)
-        step("waiting, filtered by person: the steward is waited on for the lock request (CODEOWNERS) and the draft; the scientist for the "
-             "lock request and the so what (the tracking issue's assignee)",
-             sorted(i["what"] for g in steward["groups"] for i in g["items"]) == ["draft-awaiting-the-steward", "lock-request-not-merged"]
-             and sorted(i["what"] for g in scientist["groups"] for i in g["items"]) == ["lock-request-not-merged", "so-what-wanted"])
+        print("\n" + hub_cli("waiting", "--hub", hub, "--person", "example-responsible-scientist").stdout)
+        step("waiting, filtered by person: the responsible scientist is waited on for the registration request (CODEOWNERS) and the draft; the scientist for the "
+             "registration request and the decision (the tracking issue's assignee)",
+             sorted(i["what"] for g in responsible_scientist["groups"] for i in g["items"]) == ["draft-awaiting-the-responsible-scientist", "registration-request-not-merged"]
+             and sorted(i["what"] for g in scientist["groups"] for i in g["items"]) == ["decision-wanted", "registration-request-not-merged"])
         stop()
         stop = None
 

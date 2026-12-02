@@ -1,8 +1,8 @@
-# Part of tools/explore.py: the one reader of the dates of a data file's rows, and the fence's reading of text, JSON and Parquet. Not a tool and not a module of its own: explore.py runs this file from its source
+# Part of tools/explore.py: the one reader of the dates of a data file's rows, and the sandbox's reading of text, JSON and Parquet. Not a tool and not a module of its own: explore.py runs this file from its source
 # text in its own globals at the place it stood (`_part("dates")`), so every name here is the tool's and the tool's are its.
 
-# ---- one reader of the dates of the rows of a data file, for a release set aside (A4-07, A4-08) ----------------------
-# Under a release set aside, the fence, the start and the opening read a data file row by row. A row's date comes from a
+# ---- one reader of the dates of the rows of a data file, for a release held out (A4-07, A4-08) ----------------------
+# Under a release held out, the sandbox, the start and the unblinding read a data file row by row. A row's date comes from a
 # column (or a key) named like a time, from the year, month, day or day-of-year columns together, or from any cell that
 # reads as a whole date. The forms read: a day as year, month and day with a hyphen, a slash or a point, or run together
 # as eight digits; a month as year and month, or six digits in a date column; a year in a year column; a day of the year
@@ -279,7 +279,7 @@ def past_cut_off_text(f: Path, cut: str) -> list:
 
 
 def past_cut_off_in_json(obj, cut: str, keys: set) -> list:
-    """The same, read the way the fence reads a JSON data file: a time under a declared time key anywhere, or under any key
+    """The same, read the way the sandbox reads a JSON data file: a time under a declared time key anywhere, or under any key
     inside a list of rows, is a time of the data; a single date at the top of the file (when it was retrieved) is not."""
     out = set()
 
@@ -328,7 +328,7 @@ def bound_files(places: list) -> list:
 
 
 def cut_off_problems(x: "Exploration", sa: dict, files: dict) -> list:
-    """Why a look may not be given these files under a release set aside: the release binds the data as it stood at the
+    """Why an analysis may not be given these files under a release held out: the release binds the data as it stood at the
     start. A working file whose checksum changed, or that was not there at the start, may hold the release; so may any
     file that holds a date or a month past the cut-off. Each is refused before anything runs."""
     out = stac_problems(x, sa, files)
@@ -341,44 +341,44 @@ def cut_off_problems(x: "Exploration", sa: dict, files: dict) -> list:
         real = f.resolve()
         if any(real == q or real.is_relative_to(q) for q in places) and not real.is_relative_to(x.d):
             if str(real) not in bound:
-                out.append(f"`{tok}` was not in the working data when the exploration started, and a release set aside after "
+                out.append(f"`{tok}` was not in the working data when the exploratory study started, and a release held out after "
                            f"{cut} may be in it")
             elif sf.sha_file(real) != bound[str(real)]:
-                out.append(f"`{tok}` has changed since the exploration started (its sha256 is not the one bound at the start): the "
-                           f"release set aside after {cut} may have arrived in it")
+                out.append(f"`{tok}` has changed since the exploratory study started (its sha256 is not the one bound at the start): the "
+                           f"release held out after {cut} may have arrived in it")
         later, undated = release_problems_in_file(real, cut)
         if real.suffix.lower() == ".json":
             with contextlib.suppress(OSError, ValueError):
                 later = sorted(set(later) | set(past_cut_off_in_json(json.loads(real.read_text(errors="replace")), cut,
                                                                       {k.casefold() for k in sa.get("time_keys") or TIME_KEYS})))
         if later:
-            out.append(f"`{tok}` holds a date past the cut-off of the release set aside ({cut}): {', '.join(later[:3])}"
+            out.append(f"`{tok}` holds a date past the cut-off of the release held out ({cut}): {', '.join(later[:3])}"
                        + (f", and {len(later) - 3} more" if len(later) > 3 else ""))
         if undated:
             out.append(f"`{tok}` is dated data with {len(undated)} row(s) whose date the tool cannot read (row "
-                       f"{', '.join(map(str, undated[:3]))}): under a release set aside after {cut}, a row the tool cannot date may be a "
-                       "row of the release, so the file is not given to a look")
+                       f"{', '.join(map(str, undated[:3]))}): under a release held out after {cut}, a row the tool cannot date may be a "
+                       "row of the release, so the file is not given to an analysis")
     return out
 
 
 def stac_problems(x: "Exploration", sa: dict, files: dict) -> list:
-    """Under a set aside proposed from a STAC description, the files a look is given are checked against the Items bound at the
-    start, by checksum: no file may be the file of a set-aside Item, wherever it sits (a copy in the exploration too), and a
+    """Under held-out data proposed from a STAC description, the files an analysis is given are checked against the Items bound at the
+    start, by checksum: no file may be the file of a held-out Item, wherever it sits (a copy in the exploratory study too), and a
     file from the declared working data must be the file of a working Item. A file whose checksum no Item names was not in the
     description, and may be anything."""
     bound = sa.get("stac") or {}
     if not bound:
         return []
-    fresh, working, places, out = bound.get("fresh") or {}, bound.get("working") or {}, working_places(x), []
+    fresh, working, places, out = bound.get("held_out_items") or {}, bound.get("working") or {}, working_places(x), []
     for tok, f in files.items():
         sha = sf.sha_file(f)
         real = f.resolve()
         if sha in fresh:
-            out.append(f"`{tok}` is, by its checksum, the file of the set-aside Item {fresh[sha]} of the collection {bound.get('collection')}")
+            out.append(f"`{tok}` is, by its checksum, the file of the held-out Item {fresh[sha]} of the collection {bound.get('collection')}")
         elif (any(real == q or real.is_relative_to(q) for q in places) and not real.is_relative_to(x.d)
               and not (tok == next(iter(files)) and str(tok).endswith(".py")) and sha not in working):
             out.append(f"`{tok}` is in the declared working data and is not, by its checksum, the file of any working Item of the collection "
-                       f"{bound.get('collection')} bound at the start: the fence lets a look read the Items it was told of, and no other file")
+                       f"{bound.get('collection')} bound at the start: the sandbox lets an analysis read the Items it was told of, and no other file")
     return out
 
 
@@ -399,7 +399,7 @@ def bare_forms(site: str) -> list:
 
 
 def names_token(low: str, tok: str, sa: dict) -> bool:
-    """Does a piece of text (already in lower case) name a set-aside site or release, in any form people write it?"""
+    """Does a piece of text (already in lower case) name a held-out site or release, in any form people write it?"""
     if tok.casefold() in low:
         return True
     if tok in [str(s) for s in sa.get("sites") or []]:
@@ -407,13 +407,13 @@ def names_token(low: str, tok: str, sa: dict) -> bool:
     return False
 
 
-# A line of a look's own file that holds a number or a date which is not data (a seed, a version, the date of a release in a comment)
-# says so with this marker, in a comment on that line (definition 0.47.0). The date check skips that line only; the names of
-# set-aside sites, releases and paths are still checked on it; the look records each marked line; and nothing a look prints or
+# A line of an analysis's own file that holds a number or a date which is not data (a seed, a version, the date of a release in a comment)
+# says so with this marker, in a comment on that line (factory version 0.47.0). The date check skips that line only; the names of
+# held-out sites, releases and paths are still checked on it; the analysis records each marked line; and nothing an analysis prints or
 # writes is ever skipped. It is a declaration, kept in the record, and not a hole: a date computed in a script was never caught.
-NOT_A_DATE = "fence: not a date"
+NOT_A_DATE = "sandbox: not a date"
 NOT_A_DATE_HINT = (f"if that line is not data (a seed, a version, a date in a comment), end it with the comment `# {NOT_A_DATE}`: the "
-                   "date check then skips that line, and the look records it")
+                   "date check then skips that line, and the analysis records it")
 
 
 def not_a_date_lines(text: str) -> list:
@@ -422,27 +422,27 @@ def not_a_date_lines(text: str) -> list:
 
 
 def text_problems(text: str, sa: dict, what: str, marked: bool = False) -> list:
-    """Why a piece of text (a word of a command, a script, a text file) crosses the fence. With `marked` (a look's own file), the
+    """Why a piece of text (a word of a command, a script, a text file) crosses the sandbox. With `marked` (an analysis's own file), the
     lines that carry the marker are skipped by the date check, and a refusal of a date says how to mark a line."""
     p, low = [], text.casefold()
     for tok in tokens_of(sa):
         if names_token(low, tok, sa):
-            p.append(f"{what} names `{tok}`, which was set aside")
+            p.append(f"{what} names `{tok}`, which was held out")
     for path in sa.get("paths") or []:
         if str(path).casefold() in low or Path(path).name.casefold() in low:
-            p.append(f"{what} names the set-aside path `{path}`")
+            p.append(f"{what} names the held-out path `{path}`")
     skip = set(not_a_date_lines(text)) if marked else set()
     dated = "\n".join("" if i in skip else ln for i, ln in enumerate(text.splitlines(), 1)) if skip else text
     inside = sorted({d.isoformat() for d in dates_in(dated) if in_any(d, sa)})
     if inside:
-        p.append(f"{what} names a date inside the set-aside window ({', '.join(inside[:3])}"
+        p.append(f"{what} names a date inside the held-out window ({', '.join(inside[:3])}"
                  + (f", and {len(inside) - 3} more" if len(inside) > 3 else "") + ")" + (f"; {NOT_A_DATE_HINT}" if marked else ""))
     return p
 
 
 def json_problems(obj, sa: dict, what: str) -> list:
-    """Why a JSON data file crosses the fence: its declared window, the values under the time keys, or a
-    set-aside site or release among its values. Other dates in it (when it was retrieved) are not data."""
+    """Why a JSON data file crosses the sandbox: its declared window, the values under the time keys, or a
+    held-out site or release among its values. Other dates in it (when it was retrieved) are not data."""
     keys = {k.casefold() for k in sa.get("time_keys") or TIME_KEYS}
     toks = {t.casefold(): t for t in tokens_of(sa)}
     windows, hits, named = windows_of(sa), [], set()
@@ -486,9 +486,9 @@ def json_problems(obj, sa: dict, what: str) -> list:
                     if in_any(d, sa):
                         hits.append(d.isoformat())
     walk(obj)
-    p = [f"{what} holds `{t}`, which was set aside" for t in sorted(named)]
+    p = [f"{what} holds `{t}`, which was held out" for t in sorted(named)]
     if hits:
-        p.append(f"{what} holds data inside the set-aside window ({len(hits)} value(s), the first {hits[0]})")
+        p.append(f"{what} holds data inside the held-out window ({len(hits)} value(s), the first {hits[0]})")
     return p
 
 
@@ -497,7 +497,7 @@ def stac_tool():
     return sys.modules.get("stac") or _load("stac", HERE / "stac.py")
 
 
-PARQUET_READ = {}  # (the file, its sha256) -> what the fence read of it, so that one look reads each file once
+PARQUET_READ = {}  # (the file, its sha256) -> what the sandbox read of it, so that one analysis reads each file once
 
 
 def parquet_reading(f: Path) -> dict:
@@ -514,7 +514,7 @@ EPOCH_UNITS = (("days", 1), ("seconds", 86400), ("milliseconds", 86400 * 10**3),
 def integer_dates(v: int) -> list:
     """Every day a whole number could stand for when it is a date written as a number: days, seconds, milliseconds,
     microseconds or nanoseconds since 1970, or YYYYMMDD. Only days from 1900 up to a year from today are kept; a number that
-    is a measured value may read as a date too, and the fence then refuses it (A5-02)."""
+    is a measured value may read as a date too, and the sandbox then refuses it (A5-02)."""
     out, top = [], dt.date.today() + dt.timedelta(days=366)
     for _unit, per in EPOCH_UNITS:
         with contextlib.suppress(OverflowError, ValueError):
@@ -528,34 +528,34 @@ def integer_dates(v: int) -> list:
 
 
 def parquet_more_problems(t: dict, sa: dict, shown: str) -> list:
-    """What the fence finds in a Parquet file beyond its date columns and its text columns: a window date or a set-aside name
+    """What the sandbox finds in a Parquet file beyond its date columns and its text columns: a window date or a held-out name
     anywhere in its other columns, at any depth, in its column names or its footer, read as text; and a whole number anywhere,
     not typed as a date, that reads as a date inside the window (see `integer_dates`)."""
     out = [q.replace(f"`{shown}` (read as text)", f"`{shown}`") for q in text_problems("\n".join(t.get("texts") or []), sa, f"`{shown}` (read as text)")]
     for col, vals in sorted((t.get("integers") or {}).items()):
         hits = sorted({d for v in vals for d in integer_dates(int(v)) if in_any(d, sa)})
         if hits:
-            out.append(f"`{shown}` holds whole numbers in its column `{col}` that read as dates inside the set-aside window (the first "
+            out.append(f"`{shown}` holds whole numbers in its column `{col}` that read as dates inside the held-out window (the first "
                        f"{hits[0].isoformat()}): a date written as a number (days or seconds since 1970, or YYYYMMDD) is a date")
     return out
 
 
 def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> list:
-    """Why a Parquet file crosses the fence, read with DuckDB in this process: the row-group statistics of its date columns
-    first (a quick check), then every row's date in full (the confirmation), against the set-aside window; the text of its
-    text columns against set-aside sites and releases. A file a look is given must have every row dated: a row the fence
+    """Why a Parquet file crosses the sandbox, read with DuckDB in this process: the row-group statistics of its date columns
+    first (a quick check), then every row's date in full (the confirmation), against the held-out window; the text of its
+    text columns against held-out sites and releases. A file an analysis is given must have every row dated: a row the sandbox
     cannot date may be a row it must not see. (The cut-off of a release is read the same way, in `cut_off_problems`.)"""
     try:
         t = parquet_reading(f)
     except Refused as r:
-        return [f"`{shown}` is a Parquet file the fence could not read ({r}), so it is not given to a look"]
+        return [f"`{shown}` is a Parquet file the sandbox could not read ({r}), so it is not given to an analysis"]
     out, windows = [], windows_of(sa)
     if not written:
         if not t["date_columns"]:
-            out.append(f"`{shown}` is a Parquet file with no date column (none typed as a date or a time, none named like one): the fence "
-                       "lets a Parquet file into a look only by reading the date of every row")
+            out.append(f"`{shown}` is a Parquet file with no date column (none typed as a date or a time, none named like one): the sandbox "
+                       "lets a Parquet file into an analysis only by reading the date of every row")
         elif t["undated"]:
-            out.append(f"`{shown}` has {t['undated']} row(s) whose date the fence cannot read: a row it cannot date may be set-aside data")
+            out.append(f"`{shown}` has {t['undated']} row(s) whose date the sandbox cannot read: a row it cannot date may be held-out data")
 
     def meets(a_, b_):
         return any(sf.windows_overlap({"start": a_.isoformat(), "end": b_.isoformat()}, core(w)) for w in windows)
@@ -566,39 +566,39 @@ def parquet_problems(f: Path, sa: dict, shown: str, written: bool = False) -> li
             quick.append(g)
     inside = sum(n for a_, b_, n in t["dated"] if meets(a_, b_))
     if inside:
-        out.append(f"`{shown}` holds {inside} row(s) dated inside the set-aside window"
+        out.append(f"`{shown}` holds {inside} row(s) dated inside the held-out window"
                    + (" (the row-group statistics showed it before the full read confirmed it)" if quick else ""))
     else:
         # A6-20: the statistics refuse on their own. A row group's least or greatest value is a value the column holds; one inside
         # the window that the full read did not find is a disagreement between two readings of one file, and the file is refused.
         seen = [g for g in t["row_groups"] for v in (g["min"], g["max"]) for d in [read_date(v, g["column"])] if d and meets(d[0], d[1])]
         if seen:
-            out.append(f"`{shown}`: the row-group statistics of its column `{seen[0]['column']}` hold a value inside the set-aside window "
+            out.append(f"`{shown}`: the row-group statistics of its column `{seen[0]['column']}` hold a value inside the held-out window "
                        "that the full read of every row did not find; two readings of one file that disagree refuse it")
     toks = tokens_of(sa)
     for col, vals in sorted(t["text"].items()):
         hit = next((tok for v in vals for tok in toks if names_token(str(v).casefold(), tok, sa)), None)
         if hit:
-            out.append(f"`{shown}` holds `{hit}`, which was set aside, in its column `{col}`")
+            out.append(f"`{shown}` holds `{hit}`, which was held out, in its column `{col}`")
     out += [q for q in parquet_more_problems(t, sa, shown) if q not in out]
     return out
 
 
 def place_working(src: Path, dest: Path, sha: str | None = None, data: bool = True) -> dict | None:
-    """Put a file a look is given into its scratch folder. A Parquet file (data, not the script) is never copied byte for byte: the
-    tool writes a new Parquet file from the values of the columns the file's schema declares, after the fence read the file it is
-    written from (by checksum), so no byte the fence did not read reaches the look (A7-07); what was written is returned. Any other
-    file is copied, and must be the file the fence read, by checksum; None is returned."""
+    """Put a file an analysis is given into its scratch folder. A Parquet file (data, not the script) is never copied byte for byte: the
+    tool writes a new Parquet file from the values of the columns the file's schema declares, after the sandbox read the file it is
+    written from (by checksum), so no byte the sandbox did not read reaches the analysis (A7-07); what was written is returned. Any other
+    file is copied, and must be the file the sandbox read, by checksum; None is returned."""
     if data and stac_tool().is_parquet(src):
         return stac_tool().parquet_copy(src, dest, sha)
     shutil.copyfile(src, dest)
-    if sha and sf.sha_file(dest) != sha:  # the copy the script gets is the file the fence read, by checksum
-        raise Refused(f"`{src.name}` changed between the fence's reading of it and its copy into the look's folder; nothing was run")
+    if sha and sf.sha_file(dest) != sha:  # the copy the script gets is the file the sandbox read, by checksum
+        raise Refused(f"`{src.name}` changed between the sandbox's reading of it and its copy into the analysis's folder; nothing was run")
     return None
 
 
 def parquet_in_words(f: Path) -> dict:
-    """What the fence read of a Parquet file, for the receipt: its checksum, rows, date columns, first and last day."""
+    """What the sandbox read of a Parquet file, for the output record: its checksum, rows, date columns, first and last day."""
     t = parquet_reading(f)
     return {"sha256": t["sha256"], "rows": t["rows"], "date_columns": t["date_columns"], "row_groups_read": len(t["row_groups"]),
             "first": min((a_ for a_, _b, _n in t["dated"]), default=None).isoformat() if t["dated"] else None,
@@ -607,13 +607,13 @@ def parquet_in_words(f: Path) -> dict:
 
 
 def file_problems(f: Path, sa: dict, shown: str, figure: bool = False, written: bool = False) -> list:
-    """Read one existing file the way the fence reads it."""
+    """Read one existing file the way the sandbox reads it."""
     for path in sa.get("paths") or []:
         if f.resolve() == Path(path).resolve() or f.resolve().is_relative_to(Path(path).resolve()):
-            return [f"`{shown}` is a set-aside path"]
+            return [f"`{shown}` is a held-out path"]
     if f.suffix.lower() == ".parquet" or stac_tool().is_parquet(f):
         if not stac_tool().is_parquet(f):
-            return [f"`{shown}` is named like a Parquet file and is not one, so the fence cannot read it"]
+            return [f"`{shown}` is named like a Parquet file and is not one, so the sandbox cannot read it"]
         return parquet_problems(f, sa, shown, written)
     try:
         raw = f.read_bytes()
@@ -623,8 +623,8 @@ def file_problems(f: Path, sa: dict, shown: str, figure: bool = False, written: 
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         if figure and f.suffix.lower() in FIGURES:
-            return []  # a picture a look drew: the fence cannot read it, and the receipt keeps it by checksum
-        return [f"`{shown}` is not text, so the fence cannot read it: a look names text files (JSON, CSV, scripts)"]
+            return []  # a picture an analysis drew: the sandbox cannot read it, and the output record keeps it by checksum
+        return [f"`{shown}` is not text, so the sandbox cannot read it: an analysis names text files (JSON, CSV, scripts)"]
     if f.suffix.lower() == ".json":
         try:
             return json_problems(json.loads(text), sa, f"`{shown}`")
@@ -633,7 +633,7 @@ def file_problems(f: Path, sa: dict, shown: str, figure: bool = False, written: 
     return text_problems(text, sa, f"`{shown}`", marked=not written)
 
 
-def set_aside_present(sa: dict) -> list:
+def held_out_present(sa: dict) -> list:
     return [str(p) for p in sa.get("paths") or [] if Path(p).exists()]
 
 
@@ -648,38 +648,38 @@ def last(ev: list, kind: str):
     return next((e for e in reversed(ev) if e["kind"] == kind), None)
 
 
-def fence_counts(ev: list) -> dict:
-    """How many looks ran with the kernel fence applied and tried, and how many in a scratch folder only."""
-    runs = [(e["data"].get("ran_in") or {}).get("confined") for e in ev if e["kind"] == "look.run"]
-    return {"with_the_kernel_fence": runs.count(CONFINED_BY_THE_KERNEL), "in_a_scratch_folder_only": len(runs) - runs.count(CONFINED_BY_THE_KERNEL)}
+def sandbox_counts(ev: list) -> dict:
+    """How many analyses ran with the kernel sandbox applied and tried, and how many in a scratch folder only."""
+    runs = [(e["data"].get("ran_in") or {}).get("confined") for e in ev if e["kind"] == "analysis.run"]
+    return {"with_the_kernel_sandbox": runs.count(CONFINED_BY_THE_KERNEL), "in_a_scratch_folder_only": len(runs) - runs.count(CONFINED_BY_THE_KERNEL)}
 
 
-def lead_on_file(ev: list):
-    """The event that says what lead.json and lead.md are now: the latest lead, or the latest correction of its wording."""
-    return next((e for e in reversed(ev) if e["kind"] in ("lead.recorded", "lead.corrected")), None)
+def preliminary_result_on_file(ev: list):
+    """The event that says what preliminary-result.json and preliminary-result.md are now: the latest preliminary result, or the latest correction of its wording."""
+    return next((e for e in reversed(ev) if e["kind"] in ("preliminary-result.recorded", "preliminary-result.corrected")), None)
 
 
 def reviewed(ev: list) -> bool:
-    """Has a review agent looked at the latest lead?"""
-    lead = last(ev, "lead.recorded")
-    return bool(lead) and any(e["kind"] == "review.verdict" and e["seq"] > lead["seq"] for e in ev)
+    """Has a review agent looked at the latest preliminary result?"""
+    preliminary_result = last(ev, "preliminary-result.recorded")
+    return bool(preliminary_result) and any(e["kind"] == "review.verdict" and e["seq"] > preliminary_result["seq"] for e in ev)
 
 
 def review_stands(ev: list) -> bool:
-    """Has a review agent looked at the lead as it stands now? A new version and a correction of wording both
+    """Has a review agent looked at the preliminary result as it stands now? A new version and a correction of wording both
     come after the review that went before them: the review covers the words the reviewer saw and no others, except
-    that a correction taking a tidy the standing review named keeps that review standing."""
-    now = lead_on_file(ev)
+    that a correction taking a minor point the standing review named keeps that review standing."""
+    now = preliminary_result_on_file(ev)
     if not now:
         return False
     if any(e["kind"] == "review.verdict" and e["seq"] > now["seq"] for e in ev):
         return True
-    # a correction that took a tidy of the review that stood keeps that review standing (the tool checked it stood then)
-    return now["kind"] == "lead.corrected" and bool(now["data"].get("tidy"))
+    # a correction that took a minor point of the review that stood keeps that review standing (the tool checked it stood then)
+    return now["kind"] == "preliminary-result.corrected" and bool(now["data"].get("minor"))
 
 
 def reviewers(ev: list, before: int) -> dict:
-    """Who was named as a reviewer of this exploration before a given point of the log, and by whom."""
+    """Who was named as a reviewer of this exploratory study before a given point of the log, and by whom."""
     return {e["data"]["reviewer"].casefold(): e["actor"] for e in ev if e["kind"] == "reviewer.named" and e["seq"] < before}
 
 
@@ -696,37 +696,37 @@ def listed_not_read(ev: list) -> list:
 
 
 def order_of(ev: list) -> dict:
-    """The order in which looks, choices, leads and reviews were written into the log. The log cannot say when a choice
-    was made, only when it was written down; this sets each choice beside the looks that had already run."""
-    steps, looks, per_choice = [], 0, {}
+    """The order in which analyses, choices, preliminary results and reviews were written into the log. The log cannot say when a choice
+    was made, only when it was written down; this sets each choice beside the analyses that had already run."""
+    steps, analyses, per_choice = [], 0, {}
     for e in ev:
         k, d = e["kind"], e["data"]
-        if k == "look.run":
-            looks += 1
-            steps.append(("look", d["id"]))
+        if k == "analysis.run":
+            analyses += 1
+            steps.append(("analysis", d["id"]))
         elif k == "choice.recorded":
-            prev = next((s[1] for s in reversed(steps) if s[0] == "look"), None)
-            per_choice[d["id"]] = {"after_looks": looks, "after": prev, "at": e["at"]}
+            prev = next((s[1] for s in reversed(steps) if s[0] == "analysis"), None)
+            per_choice[d["id"]] = {"after_analyses": analyses, "after": prev, "at": e["at"]}
             steps.append(("choice", d["id"]))
-        elif k == "lead.recorded":
-            steps.append(("lead", f"lead version {d['version']}"))
+        elif k == "preliminary-result.recorded":
+            steps.append(("preliminary-result", f"preliminary result version {d['version']}"))
         elif k == "review.verdict":
             steps.append(("review", f"REVIEW-{d['n']:03d}"))
     runs = []
     for kind, name in steps:
-        if runs and runs[-1][0] == kind and kind in ("look", "choice"):
+        if runs and runs[-1][0] == kind and kind in ("analysis", "choice"):
             runs[-1][2] = name
             runs[-1][3] += 1
         else:
             runs.append([kind, name, name, 1])
-    words = [first if n == 1 else f"{first} to {end_} ({n} {kind}s)" if kind == "look" else f"{first} to {end_}"
+    words = [first if n == 1 else f"{first} to {end_} ({n} {kind}s)" if kind == "analysis" else f"{first} to {end_}"
              for kind, first, end_, n in runs]
-    late = [c for c, v in per_choice.items() if v["after_looks"] > 0]
-    return {"sequence": words, "choices": per_choice, "choices_recorded_after_looks": len(late), "choices_in_all": len(per_choice)}
+    late = [c for c, v in per_choice.items() if v["after_analyses"] > 0]
+    return {"sequence": words, "choices": per_choice, "choices_recorded_after_analyses": len(late), "choices_in_all": len(per_choice)}
 
 
 def breached(ev: list) -> list:
-    return [e for e in ev if e["kind"] == "fence.breached"]
+    return [e for e in ev if e["kind"] == "held-out.reached"]
 
 def count(ev: list, kind: str) -> int:
     return sum(1 for e in ev if e["kind"] == kind)

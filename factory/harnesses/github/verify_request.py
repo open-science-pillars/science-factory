@@ -3,9 +3,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""verify_request: the required check on a pull request that carries a lock, signature or void request.
+"""verify_request: the required check on a pull request that carries a registration, sign-off or retry request.
 
-The lock and the steward's signature are acts by people. In a real study each is a pull request, approved and
+The registration and the responsible scientist's sign-off are acts by people. In a real study each is a pull request, approved and
 merged on a protected branch of the repository where the study lives, so that who acted is the platform's
 record and not a name typed on a machine that agents share. This program is the check that pull request must pass. It is run by the workflow beside it (acts.workflow.yml) and can be run by hand:
 
@@ -17,18 +17,18 @@ record and not a name typed on a machine that agents share. This program is the 
   --reviews   the platform's list of reviews of the pull request (the reviews API, one page or several)
   --tools     the science factory's tools/ to check with (default: tools/ in --repo). The workflow gives the
               protected branch's, so that a pull request cannot bring its own check with it
-  --factory   the definition to check against (default: factory/ beside --tools)
+  --factory   the factory to check against (default: factory/ beside --tools)
   --image-base  the address the request's figures are served from at the head of the pull request (the workflow
               gives https://github.com/OWNER/REPO/raw/HEAD_SHA): a figure the evidence summary links by a path
               relative to its folder is shown in the comment from there, so a reviewer sees each picture
 
 What it checks, each said in plain words when it fails:
-  1. the pull request targets the protected branch the definition names for the act;
+  1. the pull request targets the protected branch the factory names for the act;
   2. a pull request that carries a request changes nothing in tools/, factory/ or .github/;
-  3. the request's manifest matches the files at the head of the pull request (`sf.py check-request`, or for a so what
+  3. the request's manifest matches the files at the head of the pull request (`sf.py check-request`, or for a decision
      `explore.py check-request`);
   4. enough people other than the pull request's author approve it now (the latest review of each counts), as many
-     as the definition asks: the author's own approval never counts;
+     as the factory asks: the author's own approval never counts;
   5. no commit after a counted approval changed what the approval covered: the request's manifest and evidence
      summary at the approved commit are the ones at the head (the manifest binds every other file by checksum).
 
@@ -66,7 +66,7 @@ import importlib.util  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
-REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>lock|signature|void)-request/(?:manifest\.json|EVIDENCE\.md)$")
+REQUEST = re.compile(r"^(?P<study>(?:.*/)?[^/]+)/(?P<act>registration|sign-off|retry)-request/(?:manifest\.json|EVIDENCE\.md)$")
 NOT_WITH_A_REQUEST = ("tools/", "factory/", ".github/")
 
 
@@ -114,15 +114,15 @@ def requests_touched(repo: Path, base: str, head: str) -> tuple:
 
 
 def declared(factory: Path) -> dict:
-    """The acts as the definition declares them, each pull request with the platform it is carried by (procedure.platform)."""
+    """The acts as the factory declares them, each pull request with the platform it is carried by (procedure.platform)."""
     spec = yaml.safe_load((factory / "factory.yaml").read_text())
     common = neighbour("common")
     acts = common.acts_declared(spec)
-    return {**acts, "void": acts.get("lock") or {}}  # a void is carried as the lock is
+    return {**acts, "retry": acts.get("registration") or {}}  # a retry is carried as the registration is
 
 
 def check_argv(tools: Path, factory: Path, folder: Path, act: str) -> list:
-    """The study tool's check of a lock, signature or void request, from the given tools."""
+    """The study tool's check of a registration, sign-off or retry request, from the given tools."""
     return ["uv", "run", "--no-config", "--quiet", str(tools / "sf.py"), "check-request", "--study", str(folder), "--act", act,
             "--factory", str(factory)]
 
@@ -162,11 +162,11 @@ def verify(repo: Path, event: dict, reviews, tools: Path, factory: Path, image_b
         rules = acts.get(act) or {}
         need, branch = int(rules.get("approvals") or 1), rules.get("protected_branch")
         checks = []
-        checks.append((f"the pull request targets `{branch}`, the protected branch the definition names for the {act}",
+        checks.append((f"the pull request targets `{branch}`, the protected branch the factory names for the {act}",
                        base_ref == branch, f"it targets `{base_ref}`"))
         beside = [p for p in paths if p.startswith(NOT_WITH_A_REQUEST)]
         checks.append(("the pull request changes nothing in tools/, factory/ or .github/", not beside,
-                       "it also changes " + ", ".join(beside[:5]) + ": a change to the tools, the definition or the workflows is a pull "
+                       "it also changes " + ", ".join(beside[:5]) + ": a change to the tools, the factory or the workflows is a pull "
                        "request of its own, merged before the request is prepared"))
         done = subprocess.run(check_argv(tools, factory, repo / study, act), capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = [ln for ln in (done.stderr + done.stdout).strip().splitlines() if not ln.startswith("warning: ")]

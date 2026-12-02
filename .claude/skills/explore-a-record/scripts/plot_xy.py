@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Draw one quantity of a record against another, as a figure a look can keep.
+"""Draw one quantity of a record against another, as a figure an analysis can keep.
 
 For a JSON file that holds a list of rows: plot `--y` against `--x`, one
 point for each row, coloured by `--color` when given. With `--residual` the
@@ -13,15 +13,15 @@ the line does not have. An x that reads as a time is plotted in days from
 the first row.
 
 It writes an SVG file (text, no plotting library, nothing fetched) and
-prints what it drew as numbers, so the look's output says what the picture
+prints what it drew as numbers, so the analysis's output says what the picture
 holds. It knows nothing about any dataset: it draws the keys it is given.
 
 Usage: uv run plot_xy.py FILE.json --x KEY --y KEY --out figures/NAME.svg
          [--rows KEY.PATH] [--color KEY] [--label KEY] [--residual] [--title TEXT]
        uv run plot_xy.py --selftest
 
-Run it through `explore.py look` with `--out figures/<name>.svg`: a file a
-look writes into the exploration's `figures/` folder is logged by checksum.
+Run it through `explore.py run` with `--out figures/<name>.svg`: a file an
+analysis writes into the exploratory study's `figures/` folder is logged by checksum.
 """
 import argparse
 import datetime as dt
@@ -194,7 +194,7 @@ def selftest() -> int:
     svg2, said2 = draw(rows, "time", "b", "slope", None, False, "b over the year")
     results.append(("an x that reads as a time is plotted in days from the first row", "days from 2024-01-15" in said2[0] and "b over the year" in svg2))
     results.append(("a quantity with many values is a ramp from light to dark", "light to dark" in said2[-1]))
-    results.append(("the figure is text, so the fence of the exploring tool can read it", svg.startswith("<svg") and svg.isascii()))
+    results.append(("the figure is text, so the sandbox of the exploring tool can read it", svg.startswith("<svg") and svg.isascii()))
     try:
         draw(rows[:1], "a", "b", None, None, False, None)
         results.append(("fewer than two usable rows draws nothing", False))

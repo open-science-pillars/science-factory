@@ -1,0 +1,38 @@
+# The words the overclaiming check suggests plainer wording for, in preliminary results, reviews and findings. A factory edits this
+# list: each entry is a pattern (a regular expression, matched without regard to case, at word boundaries), why it reads
+# as more than the work shows, and `suggest`: plainer words to put in its place. `when: not-supported` marks a claim of
+# confirmation: it is suggested against only where the registered rules did not give `supported` (in a preliminary result, always: a preliminary result is
+# tested on nothing), and in a finding it is the one kind that blocks the attach, because it claims more than the output record
+# shows. `unless` is a pattern that, when it stands on the same line, clears the suggestion; a fixed expression that is no
+# claim (`significant figures`) is left out of the pattern itself. Every other entry is a suggestion and never blocks.
+# Each names the phrase, the line and the plainer words.
+phrases:
+  - {pattern: "good agreement", why: "say what agreed with what, by how much, against which criterion", suggest: "agrees within <the difference> of <what it is compared with>"}
+  - {pattern: "excellent(ly)?", why: "a judgement, not a measurement: give the number and what it is compared with", suggest: "<the number>, against <what it is compared with>"}
+  - {pattern: "clearly", why: "if it is clear, the number shows it; say the number", suggest: "leave the word out and give the number"}
+  - {pattern: "definitive(ly)?", why: "one test on one window settles nothing for good", suggest: "on this window, under this rule"}
+  - {pattern: "prov(es|ed|en|e)", why: "a test supports or refutes an idea under a stated rule; it does not prove it", suggest: "supports (or refutes), under the registered rule"}
+  - {pattern: "confirm(s|ed)", when: not-supported, why: "only an unblinding whose registered rule gave `supported` confirms anything, and then only for that data", suggest: "is consistent with, or shows"}
+  - {pattern: "remarkabl(e|y)", why: "let the reader judge what is remarkable", suggest: "leave the word out and give the number"}
+  - {pattern: "breakthrough", why: "let the reader judge what is a breakthrough", suggest: "say what was done and what it gave"}
+  - {pattern: "(years|decades|months|weeks) of (work|effort|labou?r|research)", why: "a dramatic timescale: say what was done, not what it would have cost", suggest: "say what was done"}
+  - {pattern: "what (would have )?(took|taken|take) (years|decades|months|weeks)", why: "a dramatic timescale: say what was done, not what it would have cost", suggest: "say what was done"}
+  - {pattern: "(in|within) (seconds|minutes|hours|days) (what|that)", why: "a dramatic timescale: say what was done, not how fast it was", suggest: "say what was done"}
+  - {pattern: "significant(ly)?(?!\\s+(figures?|digits?|bits?|wave\\s+heights?))", unless: "(p\\s*[<=>≤≥]|p-value|\\btest\\b|interval|confidence|sign test)", why: "say which test, at what level; without one, `significant` is a mood", suggest: "<the estimate and its interval>, or name the test and its level"}
+# The factory's own terms: the standings of an act and the verdict words as a plan defines them. The check never suggests
+# against words inside these, wherever they stand (the tool adds the standings it names itself).
+factory_terms:
+  - "approved on this machine"
+  - "confirmatory study"
+  - "worth-testing"
+  - "worth testing"
+  - "supported"
+  - "refuted"
+  - "inconclusive"
+  - "no-holes-found"
+  - "holes-found"
+precision:
+  # A number stated with more decimals than its uncertainty supports gets a suggestion: at most this many digits beyond the
+  # first significant digit of the uncertainty, read from `X ± U` on the same line or from an output record that gives an
+  # interval or an uncertainty beside the number. The suggestion gives the number rounded so.
+  digits_beyond_uncertainty: 1

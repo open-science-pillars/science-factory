@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">The acts by people: two tiers and five standings</title>
-  <desc id="desc">Two columns. Left, the steers: the so what on a reviewed lead, and the acceptance of drafted pages into the wiki. A person tells the agent; the agent records their words with the name it was given (explore.py told-the-agent, knowledge.py told-the-agent). Its standing is told the agent: it steers the work and opens or signs nothing. Right, the acts that open or sign: the lock, the void of a failed opening, and the signature. A tool writes the request, an evidence summary that begins with the thirty seconds and a manifest of checksums. Then one of two routes. On GitHub, a person approves the pull request the agent's App opened, and auto-merge merges it; the act is recorded as merge found, people not verified, because git alone shows nothing about people, and becomes verified only on GitHub's answer, asked wherever the standing is used. In local mode, the person runs the act's command in a terminal of their own, outside the agent's sandbox, and the acts ledger holds it: confirmed on this machine. Beneath both, the fifth standing, practice: typed at a command line to try the tools out, which counts for nothing. At the foot: the fresh data opens only on a lock that is verified, or in local mode confirmed on this machine.</desc>
+  <desc id="desc">Two columns. Left, the steers: the decision on a reviewed preliminary result, and the acceptance of drafted pages into the wiki. A person tells the agent; the agent records their words with the name it was given (explore.py told-the-agent, knowledge.py told-the-agent). Its standing is told the agent: it steers the work and unblinds or signs nothing. Right, the acts that unblind or sign: the registration, the retry of a failed unblinding, and the sign-off. A tool writes the request, an evidence summary that begins with the summary and a manifest of checksums. Then one of two routes. On GitHub, a person approves the pull request the agent's App opened, and auto-merge merges it; the act is recorded as approved on GitHub, not checked, because git alone shows nothing about people, and becomes approved and checked only on GitHub's answer, asked wherever the standing is used. In local mode, the person runs the act's command in a terminal of their own, outside the agent's sandbox, and the acts ledger holds it: approved on this machine. Beneath both, the fifth standing, practice: typed at a command line to try the tools out, which counts for nothing. At the foot: the held-out data is unblinded only on a registration that is verified, or in local mode approved on this machine.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -8,7 +8,7 @@
   </defs>
   <rect x="0" y="0" width="1000" height="640" fill="#FFFFFF"/>
   <text x="170.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">The steers</text>
-  <text x="170.0" y="54.0" text-anchor="middle" dy="0.35em" font-size="14">the so what; accepting drafts into the wiki</text>
+  <text x="170.0" y="54.0" text-anchor="middle" dy="0.35em" font-size="14">the decision; accepting drafts into the wiki</text>
   <rect x="20" y="80" width="300" height="64" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="170.0" y="102.9" text-anchor="middle" dy="0.35em" font-size="14">A person tells the agent,</text>
   <text x="170.0" y="121.1" text-anchor="middle" dy="0.35em" font-size="14">in their own words</text>
@@ -19,14 +19,14 @@
   <path d="M 170 144 L 170 190" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="20" y="318" width="300" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
   <text x="170.0" y="340.9" text-anchor="middle" dy="0.35em" font-size="14">told the agent</text>
-  <text x="170.0" y="359.1" text-anchor="middle" dy="0.35em" font-size="14">steers the work; opens and signs nothing</text>
+  <text x="170.0" y="359.1" text-anchor="middle" dy="0.35em" font-size="14">steers the work; unblinds and signs nothing</text>
   <path d="M 170 272 L 170 318" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <path d="M 360 20 L 360 520" fill="none" stroke="#374151" stroke-width="1.25"/>
-  <text x="690.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">The acts that open or sign</text>
-  <text x="690.0" y="54.0" text-anchor="middle" dy="0.35em" font-size="14">the lock; the void of a failed opening; the signature</text>
+  <text x="690.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">The acts that unblind or sign</text>
+  <text x="690.0" y="54.0" text-anchor="middle" dy="0.35em" font-size="14">the registration; the retry of a failed unblinding; the sign-off</text>
   <rect x="520" y="80" width="340" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="690.0" y="102.9" text-anchor="middle" dy="0.35em" font-size="14">A tool writes the request:</text>
-  <text x="690.0" y="121.1" text-anchor="middle" dy="0.35em" font-size="14">the thirty seconds, evidence, manifest</text>
+  <text x="690.0" y="121.1" text-anchor="middle" dy="0.35em" font-size="14">the summary, evidence, manifest</text>
   <text x="535.0" y="176.0" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">On GitHub</text>
   <text x="845.0" y="176.0" text-anchor="middle" dy="0.35em" font-size="14" font-weight="600">In local mode</text>
   <path d="M 640 144 L 640 160 L 460 160 L 460 190" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
@@ -40,19 +40,19 @@
   <text x="845.0" y="231.0" text-anchor="middle" dy="0.35em" font-size="14">in a terminal of their own,</text>
   <text x="845.0" y="249.2" text-anchor="middle" dy="0.35em" font-size="14">outside the agent's sandbox</text>
   <rect x="400" y="318" width="270" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="535.0" y="340.9" text-anchor="middle" dy="0.35em" font-size="14">merge found, people not verified</text>
+  <text x="535.0" y="340.9" text-anchor="middle" dy="0.35em" font-size="14">approved on GitHub, not checked</text>
   <text x="535.0" y="359.1" text-anchor="middle" dy="0.35em" font-size="14">git shows a merge; nothing of people</text>
   <path d="M 535 272 L 535 318" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="400" y="428" width="270" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="535.0" y="450.9" text-anchor="middle" dy="0.35em" font-size="14">verified</text>
+  <text x="535.0" y="450.9" text-anchor="middle" dy="0.35em" font-size="14">approved and checked</text>
   <text x="535.0" y="469.1" text-anchor="middle" dy="0.35em" font-size="14">GitHub, asked at each use</text>
   <path d="M 535 382 L 535 428" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="710" y="318" width="270" height="64" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="845.0" y="340.9" text-anchor="middle" dy="0.35em" font-size="14">confirmed on this machine</text>
+  <text x="845.0" y="340.9" text-anchor="middle" dy="0.35em" font-size="14">approved on this machine</text>
   <text x="845.0" y="359.1" text-anchor="middle" dy="0.35em" font-size="14">the acts ledger holds it</text>
   <path d="M 845 272 L 845 318" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="20" y="540" width="960" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
   <text x="500.0" y="560.0" text-anchor="middle" dy="0.35em" font-size="14">practice: typed at a command line to try the tools out (--local-practice); it counts for nothing, and never closes as signed</text>
-  <rect x="170" y="594" width="660" height="40" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
-  <text x="500.0" y="614.0" text-anchor="middle" dy="0.35em" font-size="14">The fresh data opens only on a lock that is verified, or in local mode confirmed on this machine</text>
+  <rect x="120" y="594" width="760" height="40" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
+  <text x="500.0" y="614.0" text-anchor="middle" dy="0.35em" font-size="14">Held-out data is unblinded only on a registration approved and checked, or approved on this machine</text>
 </svg>

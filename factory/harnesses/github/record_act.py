@@ -3,18 +3,18 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""record_act: after a pull request that carried a lock, signature or void request is merged, write the act
+"""record_act: after a pull request that carried a registration, sign-off or retry request is merged, write the act
 into the study log.
 
 Run by the job that follows the merge on the protected branch (acts.workflow.yml), under the repository's own
 identity. It reads the platform's record of the merged pull request and of its reviews, and hands the study tool
 a small file made from them: the pull request, its author, who merged it, and each person other than the author
 whose latest review is an approval, with the commit they approved. The study tool then checks the merge with git
-(`sf.py lock --record-merge`, `sf.py signature --record-merge`) and writes the lock or the signature under the
-actor `platform:github`. The names it handed over are recorded as handed over, and the act stands as `merge
-found, people not verified`: the study tool cannot tell this job from anybody else who runs the same command with
+(`sf.py record-registration --record-merge`, `sf.py record-sign-off --record-merge`) and writes the registration or the sign-off under the
+actor `platform:github`. The names it handed over are recorded as handed over, and the act stands as `approved
+on GitHub, not checked`: the study tool cannot tell this job from anybody else who runs the same command with
 a file of their own. The step after this one in the workflow, `sf.py verify-acts`, asks the platform itself, and
-only its answer makes the act `verified`.
+only its answer makes the act `approved and checked`.
 
   record_act.py --repo CHECKOUT --pull PULL.json --reviews REVIEWS.json --commit MERGE_SHA [--verify] [--tools DIR] [--factory DIR]
   record_act.py --which-pull PULLS.json --commit MERGE_SHA     the number of the pull request that commit merged, or nothing
@@ -100,7 +100,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
         return 1
     found, _paths = check.requests_touched(repo, f"{commit}^1", commit)
     if not found:
-        print("record_act: this merge brought in no lock, signature or void request; nothing to record")
+        print("record_act: this merge brought in no registration, sign-off or retry request; nothing to record")
         return 0
     worst = 0
     for study, act in found:
@@ -108,7 +108,7 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             rec = Path(t) / "platform-record.json"
             rec.write_text(json.dumps(platform_record(repo, pull, reviews, study, act), indent=1))
             uv = ["uv", "run", "--no-config", "--quiet"]
-            argv = uv + [str(tools / "sf.py"), "void-unread" if act == "void" else act, "--study", str(repo / study), "--factory", str(factory)]
+            argv = uv + [str(tools / "sf.py"), "record-" + act, "--study", str(repo / study), "--factory", str(factory)]
             done = subprocess.run(argv + ["--record-merge", commit, "--platform-record", str(rec), "--by", "platform:github"],
                                   capture_output=True, text=True, stdin=subprocess.DEVNULL, env=uv_env())
         said = "\n".join(ln for ln in (done.stdout + done.stderr).splitlines() if not ln.startswith("warning: "))
@@ -120,14 +120,14 @@ def record(repo: Path, pull: dict, reviews, commit: str, tools: Path, factory: P
             said = "\n".join(ln for ln in (asked.stdout + asked.stderr).splitlines() if not ln.startswith("warning: "))
             good = asked.returncode == 0
             print(f"record_act: the platform was asked about the acts of {study}: "
-                  + ("verified" if good else "NOT VERIFIED (the act stays at `merge found, people not verified`)") + "\n" + said)
+                  + ("verified" if good else "NOT VERIFIED (the act stays at `approved on GitHub, not checked`)") + "\n" + said)
     return worst
 
 
 def selftest(only: str | None = None) -> int:
     """One throwaway repository under the temporary folder, with a protected-branch stand-in (a branch named main),
-    a study, a lock request on a branch of its own, the required check on payloads in the platform's shapes, a
-    merge, the recording, the opening, and the same for the signature. Nothing here is a real person: the logins
+    a study, a registration request on a branch of its own, the required check on payloads in the platform's shapes, a
+    merge, the recording, the unblinding, and the same for the sign-off. Nothing here is a real person: the logins
     are the placeholders the fixtures carry."""
     import contextlib
     import io
@@ -180,20 +180,20 @@ def selftest(only: str | None = None) -> int:
         sf.PLATFORM_CALL = sf._dead_platform  # no self-test asks a platform; recorded answers are put here where a check needs them
         sf.STAND_INS_COUNT = True  # inside this self-test a stand-in's `verified` counts; each answer is still marked as a stand-in's
         try:
-            g("checkout", "-q", "-b", "lock/S1")
+            g("checkout", "-q", "-b", "registration/S1")
             study = sf._fresh(repo / "studies", "S1", start=A(id="STUDY-TEST", question=sf.PLAN["question"], by="agent:coordinating"))
-            sf.cmd_test(study, A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(study, A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(study, A(by="agent:coordinating"))
-            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            sf.cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(study, A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(study, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "registration request")
             head = sha()
-            event = lambda **more: fixture("pull_request.opened.json", **{"HEAD_SHA": head, "BASE_SHA": base, "HEAD_REF": "lock/S1", "BASE_REF": "main", **more})  # noqa: E731
+            event = lambda **more: fixture("pull_request.opened.json", **{"HEAD_SHA": head, "BASE_SHA": base, "HEAD_REF": "registration/S1", "BASE_REF": "main", **more})  # noqa: E731
             tools, factory = ROOT / "tools", ROOT / "factory"
             run = lambda ev, reviews: check.verify(repo, ev, reviews, tools, factory)  # noqa: E731
             said = lambda got: "\n".join(got[1])  # noqa: E731
 
-            ok("a study whose lock is only requested is not locked: no lock is in its log, and its status says the request waits",
-               not study.last("lock.recorded") and "requested" in str(sf.acts_report(study)["lock"]), V)
+            ok("a study whose registration is only requested is not registered: no registration is in its log, and its status says the request waits",
+               not study.last("registration.recorded") and "requested" in str(sf.acts_report(study)["registration"]), V)
             none = run(event(), fixture("reviews.none.json"))
             ok("a request nobody has approved, and nothing else wrong, waits: the check says so in words, not as a failure, with the "
                "evidence summary shown all the same, and its check run is `action_required` (GitHub counts only success, skipped and "
@@ -209,13 +209,13 @@ def selftest(only: str | None = None) -> int:
                own[0] == 3 and "0 do" in said(own), V)
             good = run(event(), fixture("reviews.approved.json", APPROVED_SHA=head))
             ok("approved at its head by somebody other than the author, with a manifest that matches the files, the request passes",
-               good[0] == 0 and "every check passed" in said(good) and "octo-steward" in said(good), V)
+               good[0] == 0 and "every check passed" in said(good) and "octo-responsible-scientist" in said(good), V)
             base_url = "https://github.com/example-org/example-studies/raw/" + head
-            shown = check.with_images("![a picture](../exploration-figures/LOOK-003-residual.svg)\n![away](https://example.org/x.png)\n![out](../../../../x.svg)",
-                                      base_url, "studies/S1/lock-request")
+            shown = check.with_images("![a picture](../exploration-figures/A-003-residual.svg)\n![away](https://example.org/x.png)\n![out](../../../../x.svg)",
+                                      base_url, "studies/S1/registration-request")
             ok("the evidence summary on the pull request points each figure at the head of the pull request, so a reviewer sees it in the "
                "comment; a link elsewhere, or out of the repository, is left alone",
-               f"]({base_url}/studies/S1/exploration-figures/LOOK-003-residual.svg)" in shown and "](https://example.org/x.png)" in shown
+               f"]({base_url}/studies/S1/exploration-figures/A-003-residual.svg)" in shown and "](https://example.org/x.png)" in shown
                and "](../../../../x.svg)" in shown, V)
             bots = run(event(), fixture("reviews.bot-only.json", APPROVED_SHA=head))
             ok("an approval by a bot or an app is not an approval by a person, whatever its login looks like",
@@ -238,14 +238,14 @@ def selftest(only: str | None = None) -> int:
             ok("a commit after the approval that changes a bound file fails the check, as a failure and not a wait: the manifest no longer "
                "matches the files", check.check_run(late[0], said(late))["conclusion"] == "failure" and late[0] == 1 and "FAILED: the request's manifest matches the files" in said(late) and "toy.py" in said(late), V)
             # the request prepared again: the files match, and the old approval no longer covers it
-            sf.cmd_test(study, A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(study, A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(study, A(by="agent:coordinating"))
+            sf.cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(study, A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(study, A(by="agent:coordinating"))
             g("add", "-A"), g("commit", "-q", "-m", "the request, prepared again")
             again = sha()
             stale = check.verify(repo, event(HEAD_SHA=again), fixture("reviews.approved.json", APPROVED_SHA=head), tools, factory)
             ok("a request prepared again after an approval passes the manifest check and waits on a fresh approval, naming the stale one",
-               stale[0] == 3 and "passed: the request's manifest matches" in said(stale) and "changed after the approval of octo-steward" in said(stale), V)
+               stale[0] == 3 and "passed: the request's manifest matches" in said(stale) and "changed after the approval of octo-responsible-scientist" in said(stale), V)
             fresh = check.verify(repo, event(HEAD_SHA=again), fixture("reviews.approved.json", APPROVED_SHA=again), tools, factory)
             ok("approved again as it now stands, it passes", fresh[0] == 0, V)
             # a pull request that carries a request and also changes the tools
@@ -256,177 +256,177 @@ def selftest(only: str | None = None) -> int:
             both = check.verify(repo, event(HEAD_SHA=sha()), fixture("reviews.approved.json", APPROVED_SHA=sha()), tools, factory)
             ok("a pull request that carries a request and also changes tools/ fails: the check is not brought along by what it checks",
                both[0] == 1 and "it also changes tools/sf.py" in said(both), V)
-            g("checkout", "-q", "lock/S1")
+            g("checkout", "-q", "registration/S1")
             shutil.rmtree(repo / "tools", ignore_errors=True)
             g("checkout", "-q", "-b", "no-request", base)
             (repo / "notes.md").write_text("nothing to do with a study\n")
             g("add", "-A"), g("commit", "-q", "-m", "an ordinary change")
             ok("a pull request that touches no request has nothing to check and passes",
                check.verify(repo, event(HEAD_SHA=sha()), [], tools, factory) == (0, []), V)
-            g("checkout", "-q", "lock/S1")
+            g("checkout", "-q", "registration/S1")
 
             # ---- the merge, and the recording
-            pull = lambda **more: fixture("pull.merged.json", **{"HEAD_SHA": again, "BASE_SHA": base, "HEAD_REF": "lock/S1", "BASE_REF": "main", **more})  # noqa: E731
+            pull = lambda **more: fixture("pull.merged.json", **{"HEAD_SHA": again, "BASE_SHA": base, "HEAD_REF": "registration/S1", "BASE_REF": "main", **more})  # noqa: E731
             reviews = fixture("reviews.approved.json", APPROVED_SHA=again)
             ok("the number of the pull request a commit merged is read from the platform's list, and a commit that merged none gives nothing",
                which_pull(fixture("commit.pulls.json", MERGE_SHA="abc"), "abc") == "7" and which_pull(fixture("commit.pulls.json", MERGE_SHA="abc"), "def") == "", R)
             ok("before the merge nothing can be recorded: the commit the request sits on is not on the protected branch",
-               record(repo, pull(MERGE_SHA=again), reviews, again, tools, factory) == 1 and not study.last("lock.recorded"), R)
+               record(repo, pull(MERGE_SHA=again), reviews, again, tools, factory) == 1 and not study.last("registration.recorded"), R)
             g("checkout", "-q", "main")
-            g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/S1")
+            g("merge", "-q", "--no-ff", "-m", "Merge the registration request", "registration/S1")
             merge = sha()
             ok("a pull request the platform does not call merged is not recorded",
-               record(repo, {**pull(MERGE_SHA=merge), "merged": False}, reviews, merge, tools, factory) == 1 and not study.last("lock.recorded"), R)
+               record(repo, {**pull(MERGE_SHA=merge), "merged": False}, reviews, merge, tools, factory) == 1 and not study.last("registration.recorded"), R)
             ok("a merge approved by nobody but its author is not recorded",
                record(repo, pull(MERGE_SHA=merge), fixture("reviews.author-only.json", HEAD_SHA=again), merge, tools, factory) == 1
-               and not study.last("lock.recorded"), R)
+               and not study.last("registration.recorded"), R)
             ok("a merge whose only approval was given before the request changed is not recorded",
                record(repo, pull(MERGE_SHA=merge), fixture("reviews.approved.json", APPROVED_SHA=head), merge, tools, factory) == 1
-               and not study.last("lock.recorded"), R)
+               and not study.last("registration.recorded"), R)
             ok("a merge into another branch than the protected one is not recorded",
-               record(repo, pull(MERGE_SHA=merge, BASE_REF="develop"), reviews, merge, tools, factory) == 1 and not study.last("lock.recorded"), R)
+               record(repo, pull(MERGE_SHA=merge, BASE_REF="develop"), reviews, merge, tools, factory) == 1 and not study.last("registration.recorded"), R)
             tokens = {k: os.environ.pop(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
             try:  # with no token in the environment the step that asks the platform asks nothing, and says so
                 done = record(repo, pull(MERGE_SHA=merge), reviews, merge, tools, factory, verify=True)
             finally:
                 os.environ.update(tokens)
-            lock = study.last("lock.recorded")
+            registration = study.last("registration.recorded")
             ok("asked to verify after recording, with no token, the job records that the platform was not asked: `not checked`, never a pass",
                done == 0 and study.last("act.verification")["actor"] == "platform:github" and study.last("act.verification")["data"]["result"] == "not checked"
                and "no token" in study.last("act.verification")["data"]["problems"][0], R)
-            ok("the merge is recorded as the lock: under the platform's name, citing the merge commit, the pull request and the people "
+            ok("the merge is recorded as the registration: under the platform's name, citing the merge commit, the pull request and the people "
                "who approved by the platform's record, with nothing typed",
-               done == 0 and lock is not None and lock["actor"] == "platform:github" and lock["data"]["route"] == "pull-request"
-               and lock["data"]["merge"]["commit"] == merge and lock["data"]["merge"]["pull_request"] == 7
-               and lock["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-steward"], "merged_by": "octo-steward", "merged_by_type": "User"}
+               done == 0 and registration is not None and registration["actor"] == "platform:github" and registration["data"]["route"] == "pull-request"
+               and registration["data"]["merge"]["commit"] == merge and registration["data"]["merge"]["pull_request"] == 7
+               and registration["data"]["merge"]["people"] == {"author": "octo-author", "approved": ["octo-responsible-scientist"], "merged_by": "octo-responsible-scientist", "merged_by_type": "User"}
                and not any(e["actor"].startswith("human:") for e in study.events()), R)
-            ok("what the job recorded stands as `merge found, people not verified`: the names it copied are shown as handed to the tool",
-               sf.acts_report(study)["lock"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["lock"], R)
+            ok("what the job recorded stands as `approved on GitHub, not checked`: the names it copied are shown as handed to the tool",
+               sf.acts_report(study)["registration"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["registration"], R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
-            ok("the held-out data is not opened on what the job recorded alone: the platform has to be asked",
-               "opened only on a verified lock" in sf._refusal(sf.cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-               and not study.last("opening.started"), R)
-            sf.PLATFORM_CALL = sf._stand_in_platform(study, "lock", merge, again)
+            ok("the held-out data is not unblinded on what the job recorded alone: the platform has to be asked",
+               "unblinded only on a registration approved and checked" in sf._refusal(sf.cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+               and not study.last("unblinding.started"), R)
+            sf.PLATFORM_CALL = sf._stand_in_platform(study, "registration", merge, again)
             sf.cmd_verify_acts(study, A(by="platform:github", factory=str(factory)))
-            ok("the step after the recording asks the platform and records its answer under the platform's name: the lock is then verified",
-               study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["lock"]["standing"] == sf.VERIFIED
-               and sf.acts_report(study)["lock"]["approved_by"] == ["example-scientist"], R)
+            ok("the step after the recording asks the platform and records its answer under the platform's name: the registration is then verified",
+               study.last("act.verification")["actor"] == "platform:github" and sf.acts_report(study)["registration"]["standing"] == sf.APPROVED_CHECKED
+               and sf.acts_report(study)["registration"]["approved_by"] == ["example-scientist"], R)
             group_words = sf.stage_of(study, factory)["in_plain_words"]
             (repo / ".github").mkdir(exist_ok=True)
             (repo / ".github" / "CODEOWNERS").write_text("* @example-scientist\n")  # one person: the work tree only, never committed here
             alone = sf.stage_of(study, factory)
             (repo / ".github" / "CODEOWNERS").unlink()
-            ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified lock was \"approved by you\", "
+            ok("quiet standings: in a repository whose CODEOWNERS names one person, status says the verified registration was \"approved by you\", "
                "naming no standing, while the record keeps it in full; for a group it names the standing and who approved",
                alone["audience"] == "one-scientist" and alone["in_plain_words"][0] == "the registration of the plan: approved by you"
-               and alone["acts"]["lock"]["standing"] == sf.VERIFIED and group_words[0] == "the registration of the plan: verified, approved by example-scientist", R)
+               and alone["acts"]["registration"]["standing"] == sf.APPROVED_CHECKED and group_words[0] == "the registration of the plan: approved and checked (approved by example-scientist)", R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the verification of " + merge)
-            sf.cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-            ok("with the lock recorded from the merge, committed, and confirmed by the platform when the opening asks, the held-out data is "
+            sf.cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+            ok("with the registration recorded from the merge, committed, and confirmed by the platform when the unblinding asks, the held-out data is "
                "opened, with no practice flag anywhere",
-               study.last("opening.finished") is not None and study.last("opening.started")["data"]["lock_route"] == "pull-request"
-               and study.last("opening.started")["data"]["lock_standing"] == sf.VERIFIED, R)
+               study.last("unblinding.finished") is not None and study.last("unblinding.started")["data"]["registration_route"] == "pull-request"
+               and study.last("unblinding.started")["data"]["registration_standing"] == sf.APPROVED_CHECKED, R)
 
-            # ---- the signature, the same way
+            # ---- the sign-off, the same way
             g("checkout", "-q", "-b", "sign/S1")
-            (tmp / "finding.md").write_text(sf.HS + " A finding drafted from receipts.\n")  # the estimate first (definition 0.46.0)
+            (tmp / "finding.md").write_text(sf.HS + " A finding drafted from output records.\n")  # the estimate first (factory version 0.46.0)
             (tmp / "verdict.md").write_text("APPROVE\n")
-            sf.cmd_attach(study, A(by="agent:analysis", file=str(tmp / "finding.md")))  # the lock is confirmed when attach asks the platform now
-            sf._result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
+            sf.cmd_attach(study, A(by="agent:analyst", file=str(tmp / "finding.md")))  # the registration is confirmed when attach asks the platform now
+            sf._result_page(study, tmp)  # the result page, written at the finding step (factory version 0.49.0)
             sf.PLATFORM_CALL = sf._dead_platform
             sf.cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "verdict.md")))
             posted = sf._posted(study)
-            sf.cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None))
-            g("add", "-A"), g("commit", "-q", "-m", "signature request")
+            sf.cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None))
+            g("add", "-A"), g("commit", "-q", "-m", "sign-off request")
             s_head = sha()
             s_event = fixture("pull_request.opened.json", HEAD_SHA=s_head, BASE_SHA=merge, HEAD_REF="sign/S1", BASE_REF="main")
             s_check = check.verify(repo, s_event, fixture("reviews.approved.json", APPROVED_SHA=s_head), tools, factory)
-            ok("a signature request passes the same check, and its summary shows the finding and the review",
-               s_check[0] == 0 and "# Request to sign off: STUDY-TEST" in said(s_check) and "A finding drafted from receipts" in said(s_check)
+            ok("a sign-off request passes the same check, and its summary shows the finding and the review",
+               s_check[0] == 0 and "# Request to sign off: STUDY-TEST" in said(s_check) and "A finding drafted from output records" in said(s_check)
                and "agent:review: approve" in said(s_check), V)
             g("checkout", "-q", "main")
-            g("merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/S1")
+            g("merge", "-q", "--no-ff", "-m", "Merge the sign-off request", "sign/S1")
             s_merge = sha()
             s_pull = fixture("pull.merged.json", HEAD_SHA=s_head, BASE_SHA=merge, HEAD_REF="sign/S1", BASE_REF="main", MERGE_SHA=s_merge)
             s_done = record(repo, s_pull, fixture("reviews.approved.json", APPROVED_SHA=s_head), s_merge, tools, factory)
-            sig = study.last("signature.recorded")
-            ok("the merged signature request is recorded as the steward's signature, with the decision the request carried",
+            sig = study.last("sign-off.recorded")
+            ok("the merged sign-off request is recorded as the responsible scientist's sign-off, with the decision the request carried",
                s_done == 0 and sig is not None and sig["actor"] == "platform:github" and sig["data"]["decision"] == "signed"
                and sig["data"]["merge"]["commit"] == s_merge and sig["data"]["finding"]["sha"] == sf.sha_file(study.d / sig["data"]["finding"]["file"])
                and (study.d / sig["data"]["finding"]["file"]).read_text().startswith((tmp / "finding.md").read_text()), R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + s_merge)
-            ok("a study whose signature is a merge the job recorded, and nothing more, is awaiting verification and does not close as a signed finding",
+            ok("a study whose sign-off is a merge the job recorded, and nothing more, is awaiting verification and does not close as a signed finding",
                sf.check_log(study, posted)["status"] == sf.AWAITING
                and "awaiting verification, not signed" in sf._refusal(
                    sf.cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted)), R)
-            sf.PLATFORM_CALL = sf._either(sf._stand_in_platform(study, "lock", merge, again), sf._stand_in_platform(study, "signature", s_merge, s_head, number=8))
+            sf.PLATFORM_CALL = sf._either(sf._stand_in_platform(study, "registration", merge, again), sf._stand_in_platform(study, "sign-off", s_merge, s_head, number=8))
             sf.cmd_verify_acts(study, A(by="platform:github", factory=str(factory)))
             sf.cmd_close(study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted))
-            ok("a study whose lock and signature were merged pull requests, each confirmed by the platform, closes as a signed finding",
+            ok("a study whose registration and sign-off were merged pull requests, each confirmed by the platform, closes as a signed finding",
                study.last("study.closed")["data"]["outcome"] == "finding-signed" and sf.check_log(study, posted)["status"].startswith(sf.SIGNED), R)
 
-            # ---- a void, the same way: a fetch that failed and left nothing, written up by an agent, approved and merged by a person
-            VD = "the void request"
+            # ---- a retry, the same way: a fetch that failed and left nothing, written up by an agent, approved and merged by a person
+            VD = "the retry request"
             sf.PLATFORM_CALL = sf._dead_platform
-            g("checkout", "-q", "-b", "lock/S2", "main")
+            g("checkout", "-q", "-b", "registration/S2", "main")
             s2 = sf._fresh(repo / "studies", "S2", start=A(id="STUDY-S2", question=sf.PLAN["question"], by="agent:coordinating"))
-            sf.cmd_test(s2, A(what="known-answers", by="agent:analysis"))
-            sf.cmd_test(s2, A(what="working-data", by="agent:analysis"))
-            sf.cmd_request_lock(s2, A(by="agent:coordinating"))
-            g("add", "-A"), g("commit", "-q", "-m", "lock request S2")
+            sf.cmd_test(s2, A(what="simulation-study", by="agent:analyst"))
+            sf.cmd_test(s2, A(what="working-data", by="agent:analyst"))
+            sf.cmd_request_registration(s2, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "registration request S2")
             l2_head = sha()
-            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the lock request S2", "lock/S2")
+            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the registration request S2", "registration/S2")
             l2_merge = sha()
-            record(repo, fixture("pull.merged.json", HEAD_SHA=l2_head, BASE_SHA=base, HEAD_REF="lock/S2", BASE_REF="main", MERGE_SHA=l2_merge),
+            record(repo, fixture("pull.merged.json", HEAD_SHA=l2_head, BASE_SHA=base, HEAD_REF="registration/S2", BASE_REF="main", MERGE_SHA=l2_merge),
                    fixture("reviews.approved.json", APPROVED_SHA=l2_head), l2_merge, tools, factory)
-            g("add", "-A"), g("commit", "-q", "-m", "Record the lock S2")
-            lock_said = sf._stand_in_platform(s2, "lock", l2_merge, l2_head, number=11)
-            sf.PLATFORM_CALL = lock_said
+            g("add", "-A"), g("commit", "-q", "-m", "Record the registration S2")
+            registration_said = sf._stand_in_platform(s2, "registration", l2_merge, l2_head, number=11)
+            sf.PLATFORM_CALL = registration_said
             (s2.d / "fetch-is-down").write_text("")
-            sf._refusal(sf.cmd_open_held_out, s2, A(test="held-out", by="agent:coordinating"))
+            sf._refusal(sf.cmd_unblind, s2, A(test="held-out", by="agent:coordinating"))
             (s2.d / "fetch-is-down").unlink()
-            ok("a typed void in a study whose lock was a pull request is refused unless it says practice, and nothing is voided",
-               "request-void" in sf._refusal(sf.cmd_void_unread, s2, A(test="held-out", by="human:throwaway-placeholder", evidence=sf.URL,
+            ok("a typed retry in a study whose registration was a pull request is refused unless it says practice, and nothing is retried",
+               "request-retry" in sf._refusal(sf.cmd_retry, s2, A(test="held-out", by="human:throwaway-placeholder", evidence=sf.URL,
                                                                        reason="the provider was down", local_practice=False))
-               and not s2.last("opening.voided"), VD)
-            ok("a void request without the agent's recommendation is refused, and nothing is written",
-               "--recommend" in sf._refusal(sf.cmd_request_void, s2, A(test="held-out", by="agent:coordinating", reason="the provider was down",
-                                                                        recommend=None)) and not (s2.d / "void-request").exists(), VD)
-            g("checkout", "-q", "-b", "agent/void-S2")
-            sf.cmd_request_void(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
+               and not s2.last("retry.recorded"), VD)
+            ok("a retry request without the agent's recommendation is refused, and nothing is written",
+               "--recommend" in sf._refusal(sf.cmd_request_retry, s2, A(test="held-out", by="agent:coordinating", reason="the provider was down",
+                                                                        recommend=None)) and not (s2.d / "retry-request").exists(), VD)
+            g("checkout", "-q", "-b", "agent/retry-S2")
+            sf.cmd_request_retry(s2, A(test="held-out", by="agent:coordinating", reason="the provider was down, exit 7",
                                       asked=["Did the provider say it was down?=Yes, their status page did."]))
-            v_text = (s2.d / "void-request" / "EVIDENCE.md").read_text()
-            ok("request-void writes a void request with the layered top, readable in thirty seconds, and the person's answer under what they told the agent; "
-               "nothing is voided", not s2.last("opening.voided") and not sf.common.top_problems(v_text)
+            v_text = (s2.d / "retry-request" / "EVIDENCE.md").read_text()
+            ok("request-retry writes a retry request with the layered top, readable at a glance, and the person's answer under what they told the agent; "
+               "nothing is retried", not s2.last("retry.recorded") and not sf.common.top_problems(v_text)
                and "*Did the provider say it was down?* Yes, their status page did." in v_text and "Whether to let unblinding 1 of held-out" in v_text, VD)
-            g("add", "-A"), g("commit", "-q", "-m", "Void request S2")
+            g("add", "-A"), g("commit", "-q", "-m", "Retry request S2")
             v_head = sha()
-            v_event = fixture("pull_request.opened.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/void-S2", BASE_REF="main")
+            v_event = fixture("pull_request.opened.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/retry-S2", BASE_REF="main")
             v_check = check.verify(repo, v_event, fixture("reviews.approved.json", APPROVED_SHA=v_head), tools, factory)
-            ok("the void request passes the required check like any request, and the comment shows its thirty-second part outside the details",
-               v_check[0] == 0 and "## The void of `studies/S2`: every check passed" in said(v_check)
+            ok("the retry request passes the required check like any request, and the comment shows its summary outside the details",
+               v_check[0] == 0 and "## The retry of `studies/S2`: every check passed" in said(v_check)
                and said(v_check).index("## What you are deciding") < said(v_check).index("<details>"), V)
-            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the void request", "agent/void-S2")
+            g("checkout", "-q", "main"), g("merge", "-q", "--no-ff", "-m", "Merge the retry request", "agent/retry-S2")
             v_merge = sha()
-            v_done = record(repo, fixture("pull.merged.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/void-S2", BASE_REF="main",
+            v_done = record(repo, fixture("pull.merged.json", HEAD_SHA=v_head, BASE_SHA=l2_merge, HEAD_REF="agent/retry-S2", BASE_REF="main",
                                           MERGE_SHA=v_merge), fixture("reviews.approved.json", APPROVED_SHA=v_head), v_merge, tools, factory)
-            vd = s2.last("opening.voided")
-            ok("after the merge the job records the void under the platform's name, standing `merge found, people not verified`",
+            vd = s2.last("retry.recorded")
+            ok("after the merge the job records the retry under the platform's name, standing `approved on GitHub, not checked`",
                v_done == 0 and vd is not None and vd["actor"] == "platform:github" and vd["data"]["route"] == "pull-request"
                and vd["data"]["merge"]["commit"] == v_merge and sf.standing_of(s2.events(), vd) == sf.MERGE_FOUND, VD)
-            g("add", "-A"), g("commit", "-q", "-m", "Record the void S2")
-            ok("a new opening waits until the platform confirms the void: one it does not confirm is refused, and nothing is used up",
-               "voided by a pull request whose people the platform did not confirm" in sf._refusal(sf.cmd_open_held_out, s2, A(test="held-out", by="agent:coordinating"))
-               and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 1, VD)
-            sf.PLATFORM_CALL = sf._either(lock_said, sf._stand_in_platform(s2, "void", v_merge, v_head, number=12))
+            g("add", "-A"), g("commit", "-q", "-m", "Record the retry S2")
+            ok("a new unblinding waits until the platform confirms the retry: one it does not confirm is refused, and nothing is used up",
+               "retried by a pull request whose people the platform did not confirm" in sf._refusal(sf.cmd_unblind, s2, A(test="held-out", by="agent:coordinating"))
+               and len([e for e in s2.events() if e["kind"] == "unblinding.started"]) == 1, VD)
+            sf.PLATFORM_CALL = sf._either(registration_said, sf._stand_in_platform(s2, "retry", v_merge, v_head, number=12))
             sf.cmd_verify_acts(s2, A(by="platform:github", factory=str(factory)))
-            g("add", "-A"), g("commit", "-q", "-m", "Record the verification of the void")
-            sf.cmd_open_held_out(s2, A(test="held-out", by="agent:coordinating", local_practice=False))
-            ok("confirmed, the void lets the opening be tried once more",
-               sf.acts_report(s2).get("lock", {}).get("standing") == sf.VERIFIED and len([e for e in s2.events() if e["kind"] == "opening.started"]) == 2
-               and s2.last("opening.finished")["data"]["exit"] == 0, VD)
-            rep = "\n".join(sf.opening_report(s2, "held-out"))
-            ok("the opening report tells the person what came out, in the layered shape, readable in thirty seconds",
+            g("add", "-A"), g("commit", "-q", "-m", "Record the verification of the retry")
+            sf.cmd_unblind(s2, A(test="held-out", by="agent:coordinating", local_practice=False))
+            ok("confirmed, the retry lets the unblinding be tried once more",
+               sf.acts_report(s2).get("registration", {}).get("standing") == sf.APPROVED_CHECKED and len([e for e in s2.events() if e["kind"] == "unblinding.started"]) == 2
+               and s2.last("unblinding.finished")["data"]["exit"] == 0, VD)
+            rep = "\n".join(sf.unblinding_report(s2, "held-out"))
+            ok("the unblinding report tells the person what came out, in the layered shape, readable at a glance",
                rep.startswith("# What came out: STUDY-TEST, unblinding 2 of held-out") and not sf.common.top_problems(rep) and "What the agent recommends" in rep, VD)
 
         finally:
@@ -486,8 +486,8 @@ def workflow_checks() -> list:
         (head / "tools" / "sf.py").write_text("# the factory, being set up\n")
         g("add", "-A"), g("commit", "-q", "-m", "set the factory up")
         setup = g("rev-parse", "HEAD").stdout.strip()
-        (head / "studies" / "S1" / "lock-request").mkdir(parents=True)
-        (head / "studies" / "S1" / "lock-request" / "manifest.json").write_text("{}\n")
+        (head / "studies" / "S1" / "registration-request").mkdir(parents=True)
+        (head / "studies" / "S1" / "registration-request" / "manifest.json").write_text("{}\n")
         g("add", "-A"), g("commit", "-q", "-m", "and a request with it")
         with_request = g("rev-parse", "HEAD").stdout.strip()
         (work / "base").mkdir()
@@ -502,7 +502,7 @@ def workflow_checks() -> list:
         W("G1: one that also carries a request fails, saying the protected branch has no factory yet (the step hands the result on, and the "
           "last step of the job fails on it)", code == 0 and "rc=1" in outs
           and "the protected branch has no factory yet: a request is checked with the factory of the protected branch" in summary
-          and "studies/S1/lock-request/manifest.json" in summary)
+          and "studies/S1/registration-request/manifest.json" in summary)
         (work / "base" / "factory" / "harnesses" / "github").mkdir(parents=True)
         (work / "base" / "factory" / "harnesses" / "github" / "verify_request.py").write_text("# the protected branch's check\n")
         code, said, _s, _o = run_step(text, work, {**env, "BASE_SHA": base, "HEAD_SHA": with_request, "IMAGE_BASE": "https://x.invalid"}, uv)
@@ -529,9 +529,9 @@ def workflow_checks() -> list:
           [run_step(last_step, work, {"RC": rc})[0] for rc in ("3", "0", "1", "2")] == [0, 0, 1, 1])
         steps = workflow_steps("agent-requests.workflow.yml")
         auto, _e = steps["Turn auto-merge on, with a merge commit, so the person's approval is the one gesture"]
-        on_ = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/lock-S1"},
+        on_ = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/registration-S1"},
                        'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "gh $*" >&2;; esac; }')
-        off = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/lock-S1"},
+        off = run_step(auto, work, {"GH_TOKEN": "x", "BRANCH": "agent/registration-S1"},
                        'gh() { case "$1" in pr) echo PR_NODE_ID;; api) echo "auto-merge is not allowed" >&2; return 1;; esac; }')
         W("auto-merge: after opening the pull request the agent's route turns GitHub's auto-merge on for it with a merge commit "
           "(enablePullRequestAutoMerge, mergeMethod MERGE), never merging it itself; where the repository does not allow it, the step "

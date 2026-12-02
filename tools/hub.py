@@ -12,8 +12,8 @@ members and the people who work in each) and the group's knowledge base (a
 wiki in the OpenWiki layout), and its workflows rebuild one combined page
 for GitHub Pages: what each member is doing and what waits on whom. It
 keeps no studies. This tool runs no language model. The shared registry of
-openings, the catalog of findings and the timeline across members were
-removed at definition 0.42.0: members share no record of openings, so a
+unblindings, the catalog of findings and the timeline across members were
+removed at factory version 0.42.0: members share no record of unblindings, so a
 window one member opened is not refused in another.
 
 Commands.
@@ -62,7 +62,7 @@ name. Its pin (factory-pin.yaml) and its CODEOWNERS are read from its
 protected branch.
 
 Usage:
-  hub.py init --hub DIR --name NAME [--steward LOGIN ...] [--member OWNER/NAME=VISIBILITY:LOGIN,LOGIN ...] [--page public|private]
+  hub.py init --hub DIR --name NAME [--responsible-scientist LOGIN ...] [--member OWNER/NAME=VISIBILITY:LOGIN,LOGIN ...] [--page public|private]
   hub.py check --hub DIR [--member-clone OWNER/NAME=DIR ...] [--github-at URL] [--json]
   hub.py gather --hub DIR [--member-clone ...] [--github-at URL] [--out DIR] [--html FILE] [--json] [--show-private]
   hub.py waiting --hub DIR [--person LOGIN] [--from FILE] [--json]
@@ -128,7 +128,7 @@ HERE = Path(__file__).resolve().parent
 waiting_tool = neighbour("waiting")  # it loads the exploring tool, which loads the study tool: one copy of each
 explore, sf = waiting_tool.explore, waiting_tool.sf
 report_tool = neighbour("report")
-common = neighbour("common")  # what the tools share: the time, git by policy, the words of a refusal inside a look
+common = neighbour("common")  # what the tools share: the time, git by policy, the words of a refusal inside an analysis
 Refused = sf.Refused
 
 HUB_SCHEMA = "science-factory/hub/v1"
@@ -141,7 +141,7 @@ TOKEN_VARS = ("SF_HUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 RAW, API = "https://raw.githubusercontent.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
-HUB_KEYS = ("schema", "name", "about", "factory", "page", "stewards", "members", "knowledge")
+HUB_KEYS = ("schema", "name", "about", "factory", "page", "responsible_scientists", "members", "knowledge")
 FACTORY_KEYS = ("source", "version", "commit")
 MEMBER_KEYS = ("repository", "visibility", "people", "branch", "about")
 PLACES = {"knowledge": "knowledge"}
@@ -149,8 +149,8 @@ TEMPLATES = sf.FACTORY / "harnesses" / "github" / "hub"
 VIEW = "view"  # where gather writes, inside the hub, by default; the hub's .gitignore leaves it out of git
 MOST = 20 * 1024 * 1024
 CODEOWNERS_AT = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
-PRIVACY = {"public": ("This page is public: anyone with its address can read it. It shows each public member's studies and explorations, "
-                      "their stages, the time each waited on a person and, once fresh data was opened, the outcome. A private member is "
+PRIVACY = {"public": ("This page is public: anyone with its address can read it. It shows each public member's studies and exploratory studies, "
+                      "their stages, the time each waited on a person and, once held-out data was unblinded, the outcome. A private member is "
                       "read and listed, and what it holds is not shown here (hub.yaml says `page: public`)."),
            "private": ("hub.yaml says `page: private`: this page shows every member, private ones included, outcomes included. Publish it "
                        "only where its readers may see all of them (Pages with access control, or not at all).")}
@@ -176,7 +176,7 @@ def manifest_problems(m) -> list:
     """Everything wrong with hub.yaml's form, in words. Unknown keys are refused everywhere."""
     out = []
     if not isinstance(m, dict):
-        return ["hub.yaml is a mapping of keys (schema, name, factory, page, stewards, members, and optionally knowledge, about)"]
+        return ["hub.yaml is a mapping of keys (schema, name, factory, page, responsible scientists, members, and optionally knowledge, about)"]
     out += [f"unknown key `{k}` in hub.yaml (the keys are {', '.join(HUB_KEYS)})" for k in m if k not in HUB_KEYS]
     if m.get("schema") != HUB_SCHEMA:
         out.append(f"`schema` is {HUB_SCHEMA}")
@@ -190,16 +190,16 @@ def manifest_problems(m) -> list:
         if not str(f.get("source") or "").strip():
             out.append("`factory.source` is where the shared factory comes from (its repository's address)")
         if not re.fullmatch(r"\d+\.\d+\.\d+(?:\+[A-Za-z0-9.]+)?", str(f.get("version") or "")):
-            out.append("`factory.version` is the definition's version the group shares, such as 0.22.0")
+            out.append("`factory.version` is the factory's version the group shares, such as 0.22.0")
         if f.get("commit") is not None and not re.fullmatch(r"[0-9a-f]{40,64}", str(f.get("commit"))):
             out.append("`factory.commit`, when given, is the full checksum of a commit of the source")
     if m.get("page") not in ("public", "private"):
         out.append("`page` says who can read the combined page: public (a private member is then listed and not shown) or private")
-    stewards = m.get("stewards")
-    if not isinstance(stewards, list) or not stewards:
-        out.append("`stewards` lists the GitHub logins of the people who approve the group's knowledge (at least one)")
+    responsible_scientists = m.get("responsible_scientists")
+    if not isinstance(responsible_scientists, list) or not responsible_scientists:
+        out.append("`responsible scientists` lists the GitHub logins of the people who approve the group's knowledge (at least one)")
     else:
-        out += [f"`stewards`: {s!r} is not a GitHub login" for s in stewards if not LOGIN.fullmatch(str(s))]
+        out += [f"`responsible scientists`: {s!r} is not a GitHub login" for s in responsible_scientists if not LOGIN.fullmatch(str(s))]
     for k in PLACES:
         v = m.get(k)
         if v is None:
@@ -444,12 +444,12 @@ def owners_of(rules: list, path: str) -> tuple:
     return hit if hit else ([], None)
 
 
-ACT_PATHS = {"lock-request-not-merged": "lock-request/EVIDENCE.md", "lock-merged-not-verified": "lock-request/EVIDENCE.md",
-             "signature-request-not-merged": "signature-request/EVIDENCE.md", "signature-merged-not-verified": "signature-request/EVIDENCE.md"}
+ACT_PATHS = {"registration-request-not-merged": "registration-request/EVIDENCE.md", "registration-merged-not-checked": "registration-request/EVIDENCE.md",
+             "sign-off-request-not-merged": "sign-off-request/EVIDENCE.md", "sign-off-merged-not-checked": "sign-off-request/EVIDENCE.md"}
 
 
 def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: dict) -> tuple:
-    """(the logins an item waits on, where that came from): the member's CODEOWNERS for the lock, the signature and knowledge
+    """(the logins an item waits on, where that came from): the member's CODEOWNERS for the registration, the sign-off and knowledge
     drafts; else the tracking issue's assignees where the member's workflow knew them; else the member's people in hub.yaml. An item
     for an agent or a data release waits on no person."""
     who = str(item.get("who") or "")
@@ -458,7 +458,7 @@ def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: 
     path = None
     if item["what"] in ACT_PATHS:
         path = f"{group['path']}/{ACT_PATHS[item['what']]}"
-    elif item["what"] == "draft-awaiting-the-steward":
+    elif item["what"] == "draft-awaiting-the-responsible-scientist":
         path = str((item.get("details") or {}).get("page") or "knowledge-queue/")
     if path:
         if rules is None:
@@ -640,7 +640,7 @@ def report_tables(rep: dict) -> list:
             continue
         for w in x["work"] or [{"path": "(nothing yet)", "kind": "", "stage": "", "outcome": "", "waiting_on_a_person_seconds": 0}]:
             rows.append([x["member"], w["path"], w["kind"], report_tool.say(w["stage"]), report_tool.say(w["outcome"]), span(w["waiting_on_a_person_seconds"])])
-    out.append(("Each member's studies and explorations", "In the order hub.yaml lists the members.", ["member", "path", "kind", "stage", "outcome",
+    out.append(("Each member's studies and exploratory studies", "In the order hub.yaml lists the members.", ["member", "path", "kind", "stage", "outcome",
                                                                                                        "waiting on a person"], rows))
     return out
 
@@ -766,28 +766,28 @@ def check(hub, reader: Reader) -> dict:
         if not (p["path"] / need).is_file():
             problems.append(f"the {what} has no {need} in {p['as_written']}/ (`hub.py init` writes one)")
     k = place_of(hub, m, "knowledge")
-    stewards = [str(s).lower() for s in m["stewards"]]
+    responsible_scientists = [str(s).lower() for s in m["responsible_scientists"]]
     if k["inside"] and k["path"].is_dir():
         kn = neighbour("knowledge")
         for path, fm, body in kn.concepts(k["path"]):
             signed, people = kn.signed_by(fm, body)
-            outside = [p for p in people if p.partition(":")[2].lower() not in stewards]
+            outside = [p for p in people if p.partition(":")[2].lower() not in responsible_scientists]
             if signed and outside:
-                problems.append(f"the knowledge page {path.relative_to(hub).as_posix()} is signed by {', '.join(outside)}, who is not a steward in hub.yaml")
+                problems.append(f"the knowledge page {path.relative_to(hub).as_posix()} is signed by {', '.join(outside)}, who is not a responsible scientist in hub.yaml")
     own_rules = None
     for at in CODEOWNERS_AT:
         if (hub / at).is_file():
             own_rules = codeowners((hub / at).read_text())
             break
     if own_rules is None:
-        problems.append("the hub has no CODEOWNERS (.github/CODEOWNERS): its stewards must approve every change to its shared records")
+        problems.append("the hub has no CODEOWNERS (.github/CODEOWNERS): its responsible scientists must approve every change to its shared records")
     else:
         for what in ("hub.yaml", *[f"{place_of(hub, m, w)['as_written']}/x" for w in PLACES if place_of(hub, m, w)["inside"]]):
             owners, _pat = owners_of(own_rules, what)
             if not owners:
-                problems.append(f"the hub's CODEOWNERS names nobody for {what.removesuffix('/x')}: a steward must approve each change there")
-            elif not {o.lower() for o in owners} & set(stewards) and not any("/" in o for o in owners):
-                warnings.append(f"the hub's CODEOWNERS names {', '.join(owners)} for {what.removesuffix('/x')}, none of them a steward in hub.yaml")
+                problems.append(f"the hub's CODEOWNERS names nobody for {what.removesuffix('/x')}: a responsible scientist must approve each change there")
+            elif not {o.lower() for o in owners} & set(responsible_scientists) and not any("/" in o for o in owners):
+                warnings.append(f"the hub's CODEOWNERS names {', '.join(owners)} for {what.removesuffix('/x')}, none of them a responsible scientist in hub.yaml")
     if not m["members"]:
         warnings.append("the hub has no members yet")
     unread = False
@@ -806,11 +806,11 @@ def check(hub, reader: Reader) -> dict:
             warnings.append(f"{mem['repository']} is ahead of the shared factory: it pins {said['pin']['version']}, the group shares {shared}")
         people = {str(p).lower() for p in mem["people"]}
         if len(people) < 2:
-            warnings.append(f"{mem['repository']} names only one person ({mem['people'][0]}): a lock or a signature needs an approval by somebody "
-                            "other than the pull request's author, so this member can lock nothing for real until the group names a second reader")
+            warnings.append(f"{mem['repository']} names only one person ({mem['people'][0]}): a registration or a sign-off needs an approval by somebody "
+                            "other than the pull request's author, so this member can register nothing for real until the group names a second reader")
         if got["files"].get("codeowners") is not None:
             rules = codeowners(got["files"]["codeowners"])
-            for act in ("lock-request", "signature-request"):
+            for act in ("registration-request", "sign-off-request"):
                 owners, _p = owners_of(rules, f"studies/S/{act}/EVIDENCE.md")
                 teams = [o for o in owners if "/" in o]
                 if teams:  # A6-13: a team's members are not known here, so a team never stands for two accounts
@@ -841,29 +841,29 @@ def check_words(c: dict) -> str:
 
 
 # ---------------------------------------------------------------- init
-def init(hub, name: str, stewards: list, members: list, page: str = "public") -> Path:
+def init(hub, name: str, responsible_scientists: list, members: list, page: str = "public") -> Path:
     hub = Path(os.path.abspath(hub))
     if hub.exists() and any(p.name != ".git" for p in hub.iterdir()):
         raise Refused(f"{hub} is not empty: a hub is written into an empty folder (a new clone with only .git is fine)")
-    for s in stewards:
+    for s in responsible_scientists:
         if not LOGIN.fullmatch(str(s)):
-            raise Refused(f"--steward is a GitHub login: {str(s)[:40]!r}")
+            raise Refused(f"--responsible-scientist is a GitHub login: {str(s)[:40]!r}")
     hub.mkdir(parents=True, exist_ok=True)
     spec = yaml.safe_load((sf.FACTORY / "factory.yaml").read_text())
     m = {"schema": HUB_SCHEMA, "name": name, "factory": {"source": "https://github.com/open-science-pillars/science-factory", "version": str(spec["version"])},
-         "page": page, "stewards": list(stewards), "members": members, **PLACES}
-    problems = [p for p in manifest_problems(m) if not (not stewards and "stewards" in p)]
+         "page": page, "responsible_scientists": list(responsible_scientists), "members": members, **PLACES}
+    problems = [p for p in manifest_problems(m) if not (not responsible_scientists and "responsible_scientists" in p)]
     if problems:
         raise Refused("the hub cannot be written: " + "; ".join(problems))
     head = ("# The hub of a group that shares one factory (tools/hub.py reads this file; `hub.py check` validates it).\n"
             "# factory: the factory the group shares, by its source and version; every member pins a version (factory-pin.yaml).\n"
             "# page: who can read the combined page: public (a private member is read, listed and not shown) or private.\n"
-            "# stewards: the GitHub logins who approve the group's knowledge; .github/CODEOWNERS names them.\n"
+            "# responsible scientists: the GitHub logins who approve the group's knowledge; .github/CODEOWNERS names them.\n"
             "# members: each study repository, public or private as it is on GitHub, and the logins of the people who work in it.\n"
-            "#   Name at least two: a lock and a signature need an approval by somebody other than the pull request's author.\n"
+            "#   Name at least two: a registration and a sign-off need an approval by somebody other than the pull request's author.\n"
             "# knowledge: a folder of this hub (or owner/name:folder of another repository).\n")
     (hub / "hub.yaml").write_text(head + yaml.safe_dump(m, sort_keys=False))
-    sub = lambda text: text.replace("{{NAME}}", name).replace("@THE-STEWARDS", " ".join(f"@{s}" for s in stewards) or "@THE-STEWARD")  # noqa: E731
+    sub = lambda text: text.replace("{{NAME}}", name).replace("@THE-RESPONSIBLE-SCIENTISTS", " ".join(f"@{s}" for s in responsible_scientists) or "@THE-RESPONSIBLE-SCIENTIST")  # noqa: E731
     (hub / ".github" / "workflows").mkdir(parents=True)
     for src, dest in (("hub.workflow.yml", ".github/workflows/hub.yml"), ("hub-check.workflow.yml", ".github/workflows/hub-check.yml"),
                       ("CODEOWNERS.template", ".github/CODEOWNERS"), ("README.template.md", "README.md")):
@@ -876,12 +876,12 @@ def init(hub, name: str, stewards: list, members: list, page: str = "public") ->
     (k / "quickstart.md").write_text("---\ntype: quickstart\nspheres: []\nstatus: draft\n---\n\n# Quickstart: the group's knowledge\n\n"
                                      "This wiki holds what the group knows about its data and methods, shared by every member's agents (they read "
                                      "it with `tools/knowledge.py about --wiki` and the wiki server pointed here). A page is signed only when its own "
-                                     "`verified` line names a person, added by a steward in a pull request to this hub that a steward named in "
+                                     "`verified` line names a person, added by a responsible scientist in a pull request to this hub that a responsible scientist named in "
                                      ".github/CODEOWNERS approves. Agents never write here.\n")
     (k / "log.md").write_text(f"# Log\n\n## {now()[:10]}\n\nThe knowledge base of the hub, empty, written by `hub.py init`.\n")
     (k / "INSTRUCTIONS.md").write_text("# Instructions for this wiki\n\n*A starting brief written by `hub.py init`: replace it with the group's own words.*\n\n"
                                        "One thing to a page, said in its title. No findings here: they stay in each member's studies. A page comes "
-                                       "from a member's queue of drafts by a pull request to this hub; a steward signs it with their own `verified` line.\n")
+                                       "from a member's queue of drafts by a pull request to this hub; a responsible scientist signs it with their own `verified` line.\n")
     shutil.copytree(sf.FACTORY, hub / "factory", ignore=shutil.ignore_patterns("__pycache__"))
     (hub / "tools").mkdir()
     for t in sf.definition_tool().TOOL_FILES:
@@ -936,7 +936,7 @@ def reader_of(a) -> Reader:
 
 
 def cmd_init(a) -> None:
-    hub = init(a.hub, a.name, a.steward or [], [parse_member(x) for x in a.member or []], a.page)
+    hub = init(a.hub, a.name, a.responsible_scientist or [], [parse_member(x) for x in a.member or []], a.page)
     print(f"hub written: {hub}. Commit it, then `uv run tools/hub.py check --hub {hub}`; docs/A-GROUP.md says the rest")
 
 
@@ -1010,7 +1010,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("init", allow_abbrev=False, help="write a hub's skeleton into an empty folder")
     p.add_argument("--hub", required=True)
     p.add_argument("--name", required=True, help="the group's name")
-    p.add_argument("--steward", action="append", default=None, help="a steward's GitHub login (repeatable)")
+    p.add_argument("--responsible-scientist", action="append", default=None, help="a responsible scientist's GitHub login (repeatable)")
     p.add_argument("--member", action="append", default=None, help="OWNER/NAME=public|private:LOGIN,LOGIN (repeatable)")
     p.add_argument("--page", choices=("public", "private"), default="public", help="who can read the combined page (default public)")
     p.set_defaults(fn=cmd_init)
@@ -1041,7 +1041,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kind", required=True, choices=("report", "waiting"))
     p.add_argument("--workspace", default=".")
     p.add_argument("--out", required=True)
-    p.add_argument("--repository", default=None, help="the member's owner/name (default: GITHUB_REPOSITORY, or the definition's)")
+    p.add_argument("--repository", default=None, help="the member's owner/name (default: GITHUB_REPOSITORY, or the factory's)")
     p.add_argument("--assignees", default=None, help="waiting: a JSON file of {issue number: [login]}, as the workflow read them")
     p.add_argument("--factory", type=Path, default=sf.FACTORY)
     p.set_defaults(fn=cmd_member_status)
@@ -1053,7 +1053,7 @@ def main() -> int:
     a = build_parser().parse_args()
     try:
         sf.refuse_dirty_environment()
-        sf.refuse_inside_a_look()
+        sf.refuse_inside_an_analysis()
         if a.cmd == "selftest":
             return selftest()
         return a.fn(a) or 0

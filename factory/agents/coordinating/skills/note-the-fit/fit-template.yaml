@@ -1,5 +1,5 @@
 # A fit note (skill note-the-fit): written at intake before the work starts, recorded right after the start and before the
-# first look or test. Advice to the person; it blocks nothing.
+# first analysis or test. Advice to the person; it blocks nothing.
 answer_is: "checkable"               # exact | checkable | a judgement
 data_at_hand: "yes"                  # yes | partly | no
 mostly: "computation"                # computation | reading | judgement

@@ -4,16 +4,16 @@
 # dependencies = []
 # ///
 """confront: apply the plan's quality screen, run the pairing step the
-plan names, then the gain estimate, and write one receipt that binds all
+plan names, then the gain estimate, and write one output record that binds all
 three.
 
 PROTOTYPE, like gain.py, and part of the same built-in method. The pairing
 step is a parameter (--executor): the system trial that ships here names
 this repository's own (methods/built-in-pairing/pair_records.py), and a
 study of a real record names the script its own discipline keeps for the
-purpose. The same function serves the known-answer tests, the working data
-and the one opening of the held-out data, which is this procedure's
-version of test-as-you-fly: the code the lock covers is the code that
+purpose. The same function serves the simulation study, the working data
+and the one unblinding of the held-out data, which is this procedure's
+version of test-as-you-fly: the code the registration covers is the code that
 reads the held-out data.
 
 The input tree keeps the names of the method's first use, a satellite
@@ -34,26 +34,26 @@ What happens to an input tree, in order:
      and upper half of stage, which no rule uses.
 
 A refusal (too few pairs, mixed identifiers, the executor declining) is
-written into the receipt as `refused`. For an opening of held-out data a
+written into the output record as `refused`. For an unblinding of held-out data a
 refusal is a result, planned as inconclusive, so the command still exits 0
 when asked to treat it that way.
 
-The method is never given the answer. A known-answer test case is two
+The method is never given the answer. A simulation study case is two
 parts (test_cases.py): the data, which is what arrives here, and what was
 put in, which stays with whoever scores the method. An input that carries
 a `put_in` block is refused outright.
 
-The known-answer tests run this file as a process of its own (--batch): it
+The simulation study run this file as a process of its own (--batch): it
 is started with the data of many test cases, one to a line, the planned
 handling, and nothing else, and it writes one line back for each. What was
 put in, and the seed the cases were made from, are in another process. The
 same function, confront_tree, serves a batch and a single input tree.
 
-The receipt this writes is a run receipt: the record a run writes, with its
+The output record this writes is an output record: the record a run writes, with its
 code and inputs by checksum and every number it produced.
 
 Usage:
-  confront.py --executor PATH/pair_records.py --inputs TREE.json --out receipt.json
+  confront.py --executor PATH/pair_records.py --inputs TREE.json --out output-record.json
               [--screen-reach-q 2] [--require-crid] [--refusal-is-a-result]
   confront.py --executor PATH/pair_records.py --batch CASES.jsonl --out RESULTS.jsonl
               [--screen-reach-q 2] [--require-crid]
@@ -82,7 +82,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def neighbour(name: str):
-    """Load a file of this folder by its path, so what runs is the file the lock hashed and nothing that
+    """Load a file of this folder by its path, decision runs is the file the registration hashed and nothing that
     shares its name somewhere else on the import path."""
     if name not in sys.modules:
         spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
@@ -115,7 +115,7 @@ def load_executor(path: Path):
 
 def run_executor(mod, tree: dict, tolerance: int, scratch: Path) -> tuple:
     """Call the executor's main() exactly as its command line would."""
-    inp, out = scratch / "inputs.json", scratch / "executor-receipt.json"
+    inp, out = scratch / "inputs.json", scratch / "executor-output-record.json"
     inp.write_text(json.dumps(tree))
     out.unlink(missing_ok=True)
     argv, err = sys.argv, io.StringIO()
@@ -180,9 +180,9 @@ def confront_tree(tree: dict, mod, scratch: Path, tolerance: int = 15, screen_q:
 
 
 def run_batch(a) -> int:
-    """The known-answer tests' way in. Each line of the batch is the data of one test case; each line written
-    back is what confront_tree made of it, with the executor's own receipt cut down to the one block the
-    known-answer tests compare against. This process is told nothing about the cases but their data."""
+    """The simulation study' way in. Each line of the batch is the data of one test case; each line written
+    back is what confront_tree made of it, with the executor's own output record cut down to the one block the
+    simulation study compare against. This process is told nothing about the cases but their data."""
     mod = load_executor(a.executor)
     with tempfile.TemporaryDirectory() as tmp, a.batch.open() as given, a.out.open("w") as back:
         for line in given:
@@ -202,8 +202,8 @@ def run_batch(a) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--executor", type=Path, required=True)
-    ap.add_argument("--inputs", type=Path, help="one input tree; the receipt goes to --out")
-    ap.add_argument("--batch", type=Path, help="many input trees, one to a line (the known-answer tests); one line each goes to --out")
+    ap.add_argument("--inputs", type=Path, help="one input tree; the output record goes to --out")
+    ap.add_argument("--batch", type=Path, help="many input trees, one to a line (the simulation study); one line each goes to --out")
     ap.add_argument("--tolerance-minutes", type=int, default=15)
     ap.add_argument("--screen-reach-q", type=int, default=2)
     ap.add_argument("--require-crid", action="store_true")
@@ -226,7 +226,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         c = confront_tree(tree, load_executor(a.executor), Path(tmp), a.tolerance_minutes, a.screen_reach_q, a.require_crid)
     r = c.pop("_executor", None)
-    receipt = {
+    output_record = {
         "computation": "gain of one record against another, after pairing (prototype)",
         "sanctioned": False,
         "code": {"executor_sha256": sha(a.executor), "gain_sha256": sha(HERE / "gain.py"),
@@ -237,7 +237,7 @@ def main() -> int:
         **c,
     }
     if r is not None:
-        receipt.update({
+        output_record.update({
             "pair": r["pair"], "window": r["window"], "collection_named": r["collection_named"],
             "matching": {k: r["matching"][k] for k in ("tolerance_minutes", "passes_offered", "pairs")},
             "approval_values": r["approval"]["values_used"],
@@ -246,15 +246,15 @@ def main() -> int:
                 "change_correlation": r["confrontation_on_changes"]["correlation"],
                 "reported_uncertainty_median_m": r["satellite_reported_uncertainty_m"]["median"],
                 "residual_sd_over_reported_uncertainty": (
-                    round(receipt["gain"]["residual_sd_m"] / r["satellite_reported_uncertainty_m"]["median"], 2)
-                    if "refused" not in receipt.get("gain", {"refused": 1}) else None)},
+                    round(output_record["gain"]["residual_sd_m"] / r["satellite_reported_uncertainty_m"]["median"], 2)
+                    if "refused" not in output_record.get("gain", {"refused": 1}) else None)},
         })
-    a.out.write_text(json.dumps(receipt, indent=1))
-    if "refused" in receipt:
-        print(f"{a.out}: refused ({receipt['refused']})", file=sys.stderr)
+    a.out.write_text(json.dumps(output_record, indent=1))
+    if "refused" in output_record:
+        print(f"{a.out}: refused ({output_record['refused']})", file=sys.stderr)
         return 0 if a.refusal_is_a_result else 3
-    print(f"{a.out}: {receipt['matching']['pairs']} pairs after excluding "
-          f"{receipt['screen']['passes_excluded']} flagged passes, gain {receipt['gain']['gain']}", file=sys.stderr)
+    print(f"{a.out}: {output_record['matching']['pairs']} pairs after excluding "
+          f"{output_record['screen']['passes_excluded']} flagged passes, gain {output_record['gain']['gain']}", file=sys.stderr)
     return 0
 
 

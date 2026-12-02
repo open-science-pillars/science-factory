@@ -1,6 +1,6 @@
 # The scientist's request as an issue form. Its lines are those of factory/templates/request.md, in the same order.
 # The issue becomes the study's tracking issue: the study tool binds a saved copy of its text by checksum
-# (`sf.py start --request request.md`), and the lock's and the signature's pull requests link back to it.
+# (`sf.py start --request request.md`), and the registration's and the sign-off's pull requests link back to it.
 name: Request
 description: Ask the science factory a question, in your own words and your own units.
 title: "Request: "
@@ -8,14 +8,14 @@ body:
   - type: markdown
     attributes:
       value: >
-        One page, in your own words. The analysis agent (an AI agent) turns it into a plan, and you see the plan
-        before anything is locked. Leave a box empty if you do not know. The agent asks you four questions about the
+        One page, in your own words. The analyst (an AI agent) turns it into a plan, and you see the plan
+        before anything is registered. Leave a box empty if you do not know. The agent asks you four questions about the
         boxes marked "asked back", and then stops.
   - type: textarea
     id: what
     attributes:
       label: What I want to know
-      description: One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just look" asks for exploring.
+      description: One to three sentences, as you would say it to a colleague. A suspicion is fine. "No idea yet, just explore" asks for exploring.
     validations:
       required: true
   - type: textarea
@@ -44,7 +44,7 @@ body:
       label: Data I have not looked at (leave empty if unsure)
       description: >
         A later period, a site you have not touched, a product you have never loaded, a release not yet out. You do
-        not have to find it: an agent proposes the fresh data for the check, with its reasons, and you approve it at the lock.
+        not have to find it: an agent proposes the held-out data for the check, with its reasons, and you approve it at the registration.
   - type: textarea
     id: answers
     attributes:
@@ -75,7 +75,7 @@ body:
     id: who
     attributes:
       label: Who is on it
-      description: Authors, and who should approve the plan with the steward at the lock (the repository's code owners say who may).
+      description: Authors, and who should approve the plan with the responsible scientist at the registration (the repository's code owners say who may).
   - type: textarea
     id: back
     attributes:

@@ -3,17 +3,17 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""verify_acts: ask the platform whether the people really approved a lock or a signature.
+"""verify_acts: ask the platform whether the people really approved a registration or a sign-off.
 
 A clone cannot prove that people acted. git on a machine shows a merge of a request on a branch with the protected
 branch's name, and a clone can make such a merge by itself; a file of approvals on that machine is a file anybody
-with the account can write. So the study tool calls an act found that way `merge found, people not verified`, and
-moves it to `verified` only on what this program is told by the platform itself, asked over HTTPS with a token
+with the account can write. So the study tool calls an act found that way `approved on GitHub, not checked`, and
+moves it to `approved and checked` only on what this program is told by the platform itself, asked over HTTPS with a token
 from the environment. The study tool calls it (`sf.py verify-acts --study ...`); this file holds everything that
 is about GitHub, and the one function that talks to it.
 
 What it asks, for one act (the endpoints are GitHub's REST API, written here from its documentation):
-  GET /repos/{repository}                                   that the repository answers under the name the definition gives
+  GET /repos/{repository}                                   that the repository answers under the name the factory gives
   GET /repos/{repository}/commits/{commit}/pulls            which pull requests the merge commit belongs to
   GET /repos/{repository}/pulls/{number}                    that it was merged, as which commit, into which branch of which repository, by whom
   GET /repos/{repository}/pulls/{number}/reviews            who approved, when, on which commit; every page
@@ -25,14 +25,14 @@ What it asks, for one act (the endpoints are GitHub's REST API, written here fro
   GET /repos/{repository}/contents/{path}?ref={commit}      the request's manifest and evidence summary as they stood at each approved commit
 
 What `verified` then means, and no more: the platform said, when asked, that the commit the act cites is the merge
-of a pull request into the protected branch of the repository the definition names; that enough accounts other
+of a pull request into the protected branch of the repository the factory names; that enough accounts other
 than the pull request's author, none of them a bot, hold an approving review as their latest word, given before
 the merge, on a commit whose request (manifest and evidence summary) is byte for byte the one that was merged;
 that the commit is on that branch now; and that the branch is protected. Where the token may read the branch's
-rules they are held to the definition too (a pull request required, as many approvals, the check `request-check`
+rules they are held to the factory too (a pull request required, as many approvals, the check `request-check`
 required); where it may not, the answer says the rules were not shown.
 
-A void is asked about exactly as the lock is, with its folder void-request/. Who merged is recorded as the platform says,
+A retry is asked about exactly as the registration is, with its folder retry-request/. Who merged is recorded as the platform says,
 and decides nothing: with auto-merge it is the App, and the approvals are the decision.
 
 What it does not mean: that the approving accounts are the right people (whoever reads the names judges that; the
@@ -249,7 +249,7 @@ def rules_seen(answers: dict) -> dict:
 
 
 def judge(gathered: dict, expect: dict) -> dict:
-    """Hold what the platform said to what the act claims. `expect` is what the study tool knows from the definition
+    """Hold what the platform said to what the act claims. `expect` is what the study tool knows from the factory
     and from git: {"repository": owner/name, "branch", "commit": the merge commit, "approvals": how many,
     "parents": the commit's parents here, "request": {"manifest": {"path", "blob"}, "evidence": {"path", "blob"}}}
     (a blob is git's own checksum of the file as it is in the merge commit). Returns {"result": verified, refuted or
@@ -269,7 +269,7 @@ def judge(gathered: dict, expect: dict) -> dict:
     if first.get("status") != 200:
         if first.get("status") in (301, 302, 307, 308):
             problems.append(f"the platform answered {first['status']} for the repository `{expect['repository']}`: it has moved or been renamed, "
-                            "and a redirect is not followed. Name the repository in the definition as it is called now")
+                            "and a redirect is not followed. Name the repository in the factory as it is called now")
         elif first.get("status") == 404:
             problems.append(f"the platform does not show a repository `{expect['repository']}` to this token (404): it does not exist, or "
                             "the token may not read it. Nothing was verified")
@@ -280,7 +280,7 @@ def judge(gathered: dict, expect: dict) -> dict:
     repo = ans.get("repository") if isinstance(ans.get("repository"), dict) else {}
     told["repository"] = {"full_name": repo.get("full_name"), "private": repo.get("private"), "default_branch": repo.get("default_branch")}
     if str(repo.get("full_name") or "").casefold() != str(expect["repository"]).casefold():
-        problems.append(f"the platform answered for the repository `{repo.get('full_name')}`, and the definition names `{expect['repository']}`")
+        problems.append(f"the platform answered for the repository `{repo.get('full_name')}`, and the factory names `{expect['repository']}`")
     blocked = [a for a in not_reached if not a["endpoint"].endswith("/protection")]
     if blocked:
         problems.append("the platform did not answer every question (" + ", ".join(f"{a['status']} for {a['endpoint']}" for a in blocked[:3])
@@ -312,7 +312,7 @@ def judge(gathered: dict, expect: dict) -> dict:
     if base_repo.casefold() != str(expect["repository"]).casefold():
         problems.append(f"pull request {pull.get('number')} is a pull request of another repository (`{base_repo}`), not of `{expect['repository']}`")
     if base.get("ref") != expect["branch"]:
-        problems.append(f"pull request {pull.get('number')} was merged into `{base.get('ref')}`, and the definition names `{expect['branch']}` as the protected branch")
+        problems.append(f"pull request {pull.get('number')} was merged into `{base.get('ref')}`, and the factory names `{expect['branch']}` as the protected branch")
     if not author:
         problems.append("the platform's record of the pull request names no author, so nobody can be told apart from the author")
 
@@ -338,7 +338,7 @@ def judge(gathered: dict, expect: dict) -> dict:
         if login and str(r.get("state")).upper() in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             latest[login.casefold()] = r
     want = {what: expect["request"][what]["blob"] for what in ("manifest", "evidence")}
-    counted, set_aside = [], []
+    counted, held_out = [], []
     for key, r in sorted(latest.items()):
         login, state = _login(r.get("user")), str(r.get("state")).upper()
         line = {"login": login, "type": (r.get("user") or {}).get("type"), "state": state, "commit": r.get("commit_id"), "submitted_at": r.get("submitted_at")}
@@ -357,15 +357,15 @@ def judge(gathered: dict, expect: dict) -> dict:
                 why = ("the request this account approved is not the request that was merged: at the approved commit "
                        f"({str(r.get('commit_id'))[:12]}) the manifest or the evidence summary was another, or the platform does not show it")
         if why:
-            set_aside.append({**line, "not_counted_because": why})
+            held_out.append({**line, "not_counted_because": why})
         else:
             counted.append(line)
     told["approved_by"] = counted
-    told["reviews_not_counted"] = set_aside
+    told["reviews_not_counted"] = held_out
     need = int(expect.get("approvals") or 1)
     if len(counted) < need:
-        problems.append(f"{len(counted)} approval(s) count, and the definition asks for {need}"
-                        + ("".join(f"; {s['login']}: {s['not_counted_because']}" for s in set_aside[:4]) if set_aside else "; nobody approved"))
+        problems.append(f"{len(counted)} approval(s) count, and the factory asks for {need}"
+                        + ("".join(f"; {s['login']}: {s['not_counted_because']}" for s in held_out[:4]) if held_out else "; nobody approved"))
 
     # ---- the branch
     branch = ans.get("branch") if isinstance(ans.get("branch"), dict) else {}
@@ -376,7 +376,7 @@ def judge(gathered: dict, expect: dict) -> dict:
     if seen["pull_request_required"] is False:
         problems.append(f"the rules of `{expect['branch']}` that the platform showed do not require a pull request before merging")
     if isinstance(seen["approvals_required"], int) and seen["approvals_required"] < need:
-        problems.append(f"the rules of `{expect['branch']}` ask for {seen['approvals_required']} approval(s), and the definition asks for {need}")
+        problems.append(f"the rules of `{expect['branch']}` ask for {seen['approvals_required']} approval(s), and the factory asks for {need}")
     if seen["checks_required"] is not None and REQUIRED_CHECK not in seen["checks_required"]:
         problems.append(f"the rules of `{expect['branch']}` that the platform showed do not make `{REQUIRED_CHECK}` a required check")
     told["not_shown"] = [x for x, v in (("whether a pull request is required", seen["pull_request_required"]),
@@ -439,8 +439,8 @@ def recorded(fill: dict, case: str | None = None, number: int = 7, change: dict 
 
 
 FILL = {"REPOSITORY": "example-org/example-studies", "BRANCH": "main", "MERGE_SHA": "a" * 40, "FIRST_PARENT": "b" * 40,
-        "SECOND_PARENT": "c" * 40, "HEAD_SHA": "c" * 40, "OLDER_SHA": "d" * 40, "MANIFEST_PATH": "studies/S1/lock-request/manifest.json",
-        "EVIDENCE_PATH": "studies/S1/lock-request/EVIDENCE.md", "MANIFEST_BLOB": "1" * 40, "EVIDENCE_BLOB": "2" * 40}
+        "SECOND_PARENT": "c" * 40, "HEAD_SHA": "c" * 40, "OLDER_SHA": "d" * 40, "MANIFEST_PATH": "studies/S1/registration-request/manifest.json",
+        "EVIDENCE_PATH": "studies/S1/registration-request/EVIDENCE.md", "MANIFEST_BLOB": "1" * 40, "EVIDENCE_BLOB": "2" * 40}
 EXPECT = {"repository": FILL["REPOSITORY"], "branch": "main", "commit": FILL["MERGE_SHA"], "approvals": 1,
           "parents": [FILL["FIRST_PARENT"], FILL["SECOND_PARENT"]],
           "request": {"manifest": {"path": FILL["MANIFEST_PATH"], "blob": FILL["MANIFEST_BLOB"]},
@@ -458,7 +458,7 @@ def selftest() -> int:
     ok("on the recorded answers of an approved, merged pull request on a protected branch the act is verified, and the answer names the "
        "pull request, its author, who merged it and who approved, with the commit they approved",
        good["result"] == VERIFIED and not good["problems"] and good["told"]["pull_request"]["number"] == 7
-       and good["told"]["pull_request"]["author"] == "example-author" and good["told"]["pull_request"]["merged_by"] == "example-steward"
+       and good["told"]["pull_request"]["author"] == "example-author" and good["told"]["pull_request"]["merged_by"] == "example-responsible-scientist"
        and [a["login"] for a in good["told"]["approved_by"]] == ["example-scientist"] and good["told"]["approved_by"][0]["commit"] == FILL["HEAD_SHA"])
     ok("every endpoint that was asked is in the answer, in order, with its status, and the first is the repository",
        good["asked"][0] == {"endpoint": f"{API}/repos/example-org/example-studies", "status": 200} and len(good["asked"]) >= 10
@@ -480,7 +480,7 @@ def selftest() -> int:
         ok(f"hostile: {case['name']}: {case['expect']}, and it says why",
            got["result"] == case["expect"] and case["says"] in " | ".join(got["problems"]) and got["result"] != VERIFIED)
     two = verify(recorded(FILL), API, "a-token", {**EXPECT, "approvals": 2})
-    ok("one approval where the definition asks for two is not verified", two["result"] == REFUTED and "the definition asks for 2" in two["problems"][0])
+    ok("one approval where the factory asks for two is not verified", two["result"] == REFUTED and "the factory asks for 2" in two["problems"][0])
     moved = verify(recorded(FILL), API, "a-token", {**EXPECT, "request": {**EXPECT["request"], "manifest": {**EXPECT["request"]["manifest"], "blob": "9" * 40}}})
     ok("a merge whose manifest is not the one the approver saw is not verified: the approval covers the request as it stood",
        moved["result"] == REFUTED and "is not the request that was merged" in " ".join(moved["problems"]))
@@ -580,7 +580,7 @@ def ask(question: dict) -> dict:
     def call(api: str, path: str, tok: str) -> dict:
         return platform_call(API, path, tok)
     if question.get("what") != "act":
-        return {"result": NOT_CHECKED, "problems": ["only an act is asked about (a comment was a so what's route before definition 0.41.0)"],
+        return {"result": NOT_CHECKED, "problems": ["only an act is asked about (a comment was a decision's route before factory version 0.41.0)"],
                 "told": {}, "asked": [], "answers_sha256": None, "via": via, "token_from": name}
     got = verify(call, API, token, question["expect"])
     got.update(via=via, token_from=name)

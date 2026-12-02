@@ -3,10 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml"]
 # ///
-"""check_roles: the agent files and the definition say the same thing.
+"""check_roles: the agent files and the factory say the same thing.
 
 The roles are files, `factory/agents/<name>/agent.md`, one per role, in a form no agent
-platform owns. The definition's root file (factory/factory.yaml) has a `procedure.agents`
+platform owns. The factory's root file (factory/factory.yaml) has a `procedure.agents`
 block written for people. This check fails when the two disagree, so neither can
 drift from the other unnoticed. It runs no language model and it edits
 nothing.
@@ -25,21 +25,21 @@ What it checks:
   may_call    every command names a tool in tools/ and a command that tool
               has; every skill is a shared one or the
               role's own; every role is a role
-  the acts    no role may call the lock, the signature or the voiding of an
-  of people   opening: those belong to people
+  the acts    no role may call the registration, the sign-off or the retrying of an
+  of people   unblinding: those belong to people
   separations the review role calls nothing that does the work; only the
               review role records a review; the curating role is the only
-              one that resolves notes; only the analysis role starts an
-              exploration or runs a look
+              one that resolves notes; only the analyst role starts an
+              exploratory study or runs an analysis
   the stages  each stage factory.yaml gives to a role has its command in
               that role's may_call
   own places  every role that writes may write its account in record/<role>/ and in no
               other role's place, and the review role's `must_never_see`
-              names the analysis role's account as paths, both in a
+              names the analyst role's account as paths, both in a
               folder of its own and as flat files in record/, so a harness
               can refuse it
   reviewer    only the coordinating role names the reviewer of an
-              exploration, and it may call nothing that is part of the
+              exploratory study, and it may call nothing that is part of the
               exploring
   commands    every command shown in a role file, a skill or AGENTS.md
   shown       (`uv run tools/<tool>.py <command> ...`) parses under that
@@ -50,15 +50,15 @@ What it checks:
               value, a part in square brackets is read as given, and `...`
               is left out
   same words  where a role file and a skill both say in what order things
-              are done (what is read before data is set aside, when an
-              exploration is ended, where a review is written, when the
+              are done (what is read before data is held out, when an
+              exploratory study is ended, where a review is written, when the
               curating agent starts), they say it in the same words:
               the paragraph in the role file that begins with the label
               stands, word for word, in each skill named for it
 
 These are the `roles` rule of the validator: `uv run tools/check_factory.py` runs them, and says which failed. This
 file has one command of its own, its self-test. (Its own command line for the check, `check_roles.py [--root DIR]`,
-was removed at definition 0.27.0: it ran the same rule as the validator.)
+was removed at factory version 0.27.0: it ran the same rule as the validator.)
 
 Usage: check_roles.py --selftest        every disagreement it claims to catch is caught
 """
@@ -86,32 +86,32 @@ import importlib.util  # noqa: E402
 
 
 KEYS = ("description", "may_call", "must_never_see", "reads", "writes", "hands_on")
-ACTS_OF_PEOPLE = ("tools/sf.py lock", "tools/sf.py signature", "tools/sf.py void-unread", "tools/explore.py so-what")
+ACTS_OF_PEOPLE = ("tools/sf.py record-registration", "tools/sf.py record-sign-off", "tools/sf.py record-retry", "tools/explore.py decision")
 SAME_WORDS = {  # a role, the label that begins a paragraph of its file, and the skills that carry the same paragraph
-    "analysis": {"**The order.**": ["explore-a-record"], "**When to end.**": ["explore-a-record", "write-up-a-lead"],
-                 "**Notebooks.**": ["explore-a-record", "write-up-a-lead"]},
+    "analyst": {"**The order.**": ["explore-a-record"], "**When to end.**": ["explore-a-record", "write-up-a-preliminary-result"],
+                 "**Notebooks.**": ["explore-a-record", "write-up-a-preliminary-result"]},
     "review": {"**Where you write.**": ["review-work"]},
     "curating": {"**When you start.**": ["draft-a-knowledge-page"]},
 }
-DOES_THE_WORK = ("tools/explore.py start", "tools/explore.py look", "tools/explore.py choice", "tools/explore.py lead", "tools/explore.py end",
+DOES_THE_WORK = ("tools/explore.py start", "tools/explore.py run", "tools/explore.py choice", "tools/explore.py preliminary-result", "tools/explore.py end",
                  "tools/explore.py correct",
-                 "tools/sf.py start", "tools/sf.py test", "tools/sf.py rehearse", "tools/sf.py attach", "tools/sf.py open-held-out")
+                 "tools/sf.py start", "tools/sf.py test", "tools/sf.py dry-run", "tools/sf.py attach", "tools/sf.py unblind")
 ONLY = {  # a command and the one role that may call it
     "tools/explore.py review": "review", "tools/sf.py review": "review",
     "tools/explore.py resolve": "curating", "tools/sf.py resolve": "curating",
-    "tools/explore.py start": "analysis", "tools/explore.py look": "analysis", "tools/explore.py lead": "analysis",
-    "tools/explore.py correct": "analysis", "tools/explore.py end": "analysis",
-    "tools/explore.py hand-over": "coordinating", "tools/sf.py open-held-out": "coordinating",
+    "tools/explore.py start": "analyst", "tools/explore.py run": "analyst", "tools/explore.py preliminary-result": "analyst",
+    "tools/explore.py correct": "analyst", "tools/explore.py end": "analyst",
+    "tools/explore.py hand-over": "coordinating", "tools/sf.py unblind": "coordinating",
     "tools/explore.py reviewer": "coordinating", "tools/explore.py ask-the-scientist": "coordinating",  # the reviewer is named by the role that does none of the exploring
     "tools/explore.py told-the-agent": "coordinating", "tools/knowledge.py told-the-agent": "coordinating",  # the person tells the agent that talks with them
 }
-NEVER_SEEN_BY_REVIEW = ("path:record/analysis/*", "path:record/*analysis*")  # the author's account: in its own folder, and as flat files in record/
+NEVER_SEEN_BY_REVIEW = ("path:record/analyst/*", "path:record/*analyst*")  # the author's account: in its own folder, and as flat files in record/
 STAGE_COMMANDS = {  # the stage, the role named in `done_by`, the command that stage needs
     ("ask", "coordinating"): ["tools/sf.py start"],
-    ("plan", "analysis"): ["tools/sf.py check-plan"],
-    ("test", "analysis"): ["tools/sf.py test", "tools/sf.py rehearse"],
-    ("open", "coordinating"): ["tools/sf.py open-held-out"],
-    ("review", "analysis"): ["tools/sf.py attach"],
+    ("plan", "analyst"): ["tools/sf.py check-plan"],
+    ("test", "analyst"): ["tools/sf.py test", "tools/sf.py dry-run"],
+    ("open", "coordinating"): ["tools/sf.py unblind"],
+    ("review", "analyst"): ["tools/sf.py attach"],
     ("review", "review"): ["tools/sf.py review"],
     ("learn", "curating"): ["tools/sf.py curation-list", "tools/sf.py resolve"],
     ("close", "coordinating"): ["tools/sf.py close"],
@@ -137,7 +137,7 @@ def load_role(path: Path) -> tuple:
     return (fm if isinstance(fm, dict) else None), text[end + 5:]
 
 
-DEFINITION = {}  # a repository and the definition tree to read for it, when that is not its `factory/` folder
+DEFINITION = {}  # a repository and the factory tree to read for it, when that is not its `factory/` folder
 
 
 def definition_of(root: Path) -> Path:
@@ -173,7 +173,7 @@ def commands_of(tool: Path) -> set:
 
 _PARSERS = {}
 FULL = re.compile(r"uv run (?:--no-config )?(?:--script )?tools/([a-z_]+)\.py\s+(.*)$")
-NAMED = re.compile(r"^(sf|explore|knowledge|fresh_data)\.py\s+([a-z][a-z-]*)\s+(.*--.*)$")
+NAMED = re.compile(r"^(sf|explore|knowledge|held_out_data)\.py\s+([a-z][a-z-]*)\s+(.*--.*)$")
 
 
 def parser_of(tool: Path):
@@ -281,7 +281,7 @@ def shown_problems(root: Path) -> list:
 
 def problems(root: Path, definition: Path | None = None) -> list:
     """Every disagreement, in words. `root` is the repository the tools are in (a command in `may_call` is a file
-    there); `definition` is the definition tree, by default the repository's `factory/` folder."""
+    there); `definition` is the factory tree, by default the repository's `factory/` folder."""
     if definition is not None:
         DEFINITION[root] = Path(definition)
     p = []
@@ -352,7 +352,7 @@ def problems(root: Path, definition: Path | None = None) -> list:
                     p.append(f"{where}: the review agent may call `{cmd}`, which does the work it is there to check")
             for pat in NEVER_SEEN_BY_REVIEW:
                 if pat not in [str(x) for x in fm["must_never_see"]]:
-                    p.append(f"{where}: `must_never_see` does not name the analysis agent's own account as a path ({pat}), "
+                    p.append(f"{where}: `must_never_see` does not name the analyst's own account as a path ({pat}), "
                              "so no harness can keep the reviewer away from the author's account of the work")
         if "tools/explore.py reviewer" in calls:
             for cmd in DOES_THE_WORK:
@@ -360,8 +360,8 @@ def problems(root: Path, definition: Path | None = None) -> list:
                     p.append(f"{where}: the role that names the reviewer may call `{cmd}`, which is part of the exploring; "
                              "whoever names the reviewer does none of it")
         if name == "coordinating" and "tools/explore.py reviewer" not in calls:
-            p.append(f"{where}: may_call does not hold `tools/explore.py reviewer`: a lead is refused until the coordinating "
-                     "agent has named the reviewer, so no exploration could reach one")
+            p.append(f"{where}: may_call does not hold `tools/explore.py reviewer`: a preliminary result is refused until the coordinating "
+                     "agent has named the reviewer, so no exploratory study could reach one")
         writes = [str(w) for w in fm["writes"]]
         if writes and f"record/{name}/*.md" not in writes:  # a role that writes nothing has its tasks kept by the launcher
             p.append(f"{where}: `writes` does not give the role its own place for its account (record/{name}/*.md)")
@@ -392,8 +392,8 @@ def problems(root: Path, definition: Path | None = None) -> list:
                     p.append(f"{where}: factory.yaml says this role never sees \"{squash(item)}\", and `must_never_see` does not list it")
                 if squash(item) not in text:
                     p.append(f"{where}: it does not quote what factory.yaml says this role never sees (\"{squash(item)}\")")
-            if "may_not" in said and "sign" in str(said["may_not"]) and "tools/sf.py signature" in calls:
-                p.append(f"{where}: factory.yaml says this role may not sign, and may_call holds the signature")
+            if "may_not" in said and "sign" in str(said["may_not"]) and "tools/sf.py record-sign-off" in calls:
+                p.append(f"{where}: factory.yaml says this role may not sign, and may_call holds the sign-off")
     for st in stages if isinstance(stages, list) else []:
         done_by = st.get("done_by") if isinstance(st.get("done_by"), list) else []
         for (stage, role), cmds in STAGE_COMMANDS.items():

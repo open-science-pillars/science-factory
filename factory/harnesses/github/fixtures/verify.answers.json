@@ -34,7 +34,7 @@
     "merged": true,
     "merged_at": "2026-01-02T10:05:00Z",
     "merged_by": {
-     "login": "example-steward",
+     "login": "example-responsible-scientist",
      "type": "User"
     },
     "merge_commit_sha": "MERGE_SHA",
@@ -46,7 +46,7 @@
      }
     },
     "head": {
-     "ref": "lock/S1",
+     "ref": "registration/S1",
      "sha": "HEAD_SHA",
      "repo": {
       "full_name": "REPOSITORY"

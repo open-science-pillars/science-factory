@@ -1,9 +1,9 @@
-# Part of tools/sf.py: the study log: the Study, its hash chain, appends under a lock, held writes, the committed log. Not a tool and not a module of its own: sf.py runs this file from its source
+# Part of tools/sf.py: the study log: the Study, its hash chain, appends under a registration, held writes, the committed log. Not a tool and not a module of its own: sf.py runs this file from its source
 # text in its own globals at the place it stood (`_part("log")`), so every name here is the tool's and the tool's are its.
 
 class Study:
     default_model = None  # a model for every agent event of this process; only the self-tests and the blind test harness set it
-    default_route = None  # `practice` in the self-tests and the blind test harness, which type their locks; never set by a command
+    default_route = None  # `practice` in the self-tests and the blind test harness, which type their registrations; never set by a command
 
     def __init__(self, d):
         self.model = None  # the model the caller declares for the events of this command (--model)
@@ -12,7 +12,7 @@ class Study:
         self.d = Path(d).resolve()
         if given.is_symlink() or given.parent.resolve() / given.name != self.d:
             raise Refused(f"the study directory {given} is reached through a symlink (it is really {self.d}). The record of "
-                          "what has been opened sits beside the real directory, so name the real directory")
+                          "what has been unblinded sits beside the real directory, so name the real directory")
         self.log = self.d / "study-log.jsonl"
         self.plan_path = self.d / "analysis-plan.yaml"
 
@@ -61,7 +61,7 @@ class Study:
     @contextlib.contextmanager
     def held(self):
         """The study log, held for one writer. Whatever is decided from the log and then written to it (the
-        openings allowed, then the opening) is decided while it is held, so two commands cannot both pass."""
+        unblindings allowed, then the unblinding) is decided while it is held, so two commands cannot both pass."""
         self.d.mkdir(parents=True, exist_ok=True)
         with self.log.open("a+") as f:
             if fcntl:
@@ -100,8 +100,8 @@ class Study:
     def append(self, actor: str, kind: str, data: dict, f=None) -> dict:
         self.check_actor(actor)
         if PLATFORM_ACTOR.fullmatch(actor or "") and kind != "act.verification" and not (
-                kind in ACTS_BY_PEOPLE + ("opening.voided",) and data.get("route") == "pull-request" and data.get("merge")):
-            raise Refused("an actor `platform:<host>` records two things only: a lock, a signature or a void that was a merged pull "
+                kind in ACTS_BY_PEOPLE + ("retry.recorded",) and data.get("route") == "pull-request" and data.get("merge")):
+            raise Refused("an actor `platform:<host>` records two things only: a registration, a sign-off or a retry that was a merged pull "
                           "request (`--record-merge`), and the verification of one (`verify-acts`). Everything else is written by "
                           "human:<id> or agent:<id>")
         if f is None:
@@ -128,7 +128,7 @@ class Study:
     def committed_log(self) -> tuple:
         """(in a git work tree?, the study log as last committed or None).
         The commit history is the one record a workspace cannot quietly
-        redo once it is pushed, so the opening and the log check lean on
+        redo once it is pushed, so the unblinding and the log check lean on
         it. The tool takes any local commit; that the commit is a reviewed
         one on a protected branch is for the repository's settings on GitHub to hold."""
         try:
@@ -177,7 +177,7 @@ class Study:
 
     def declared_outputs(self, plan: dict) -> dict:
         """The paths the plan says a step writes, resolved, each with what declares it: the held-out data path,
-        every receipt, and every `writes` entry. They are results, so they are not locked with the code."""
+        every output record, and every `writes` entry. They are results, so they are not registered with the code."""
         out = {}
 
         def add(rel, what):
@@ -187,19 +187,19 @@ class Study:
         add(held.get("path"), "data.held_out.path")
         for t, spec in (plan.get("tests") or {}).items():
             spec = spec if isinstance(spec, dict) else {}
-            add(spec.get("receipt"), f"tests.{t}.receipt")
+            add(spec.get("output_record"), f"tests.{t}.output_record")
             add(spec.get("data"), f"tests.{t}.data")
             for w in spec.get("writes") or []:
                 add(w, f"tests.{t}.writes")
             for fig in figures_declared(spec):
                 add(fig["file"], f"tests.{t}.figures")
-        for i, reh in enumerate(plan.get("rehearsals") or []):
+        for i, reh in enumerate(plan.get("dry_runs") or []):
             reh = reh if isinstance(reh, dict) else {}
-            add(reh.get("receipt"), f"rehearsals[{reh.get('id', i)}].receipt")
+            add(reh.get("output_record"), f"dry_runs[{reh.get('id', i)}].output_record")
             for w in reh.get("writes") or []:
-                add(w, f"rehearsals[{reh.get('id', i)}].writes")
+                add(w, f"dry_runs[{reh.get('id', i)}].writes")
             for fig in figures_declared(reh):
-                add(fig["file"], f"rehearsals[{reh.get('id', i)}].figures")
+                add(fig["file"], f"dry_runs[{reh.get('id', i)}].figures")
         return out
 
     @staticmethod
@@ -211,11 +211,11 @@ class Study:
             for k in ("command", "fetch"):
                 if isinstance(spec.get(k), list):
                     out.append((f"tests.{t}.{k}", spec[k]))
-        for i, reh in enumerate(plan.get("rehearsals") or []):
+        for i, reh in enumerate(plan.get("dry_runs") or []):
             reh = reh if isinstance(reh, dict) else {}
             for j, st in enumerate(reh.get("steps") or []):
                 if isinstance(st, list):
-                    out.append((f"rehearsals[{reh.get('id', i)}].steps[{j}]", st))
+                    out.append((f"dry_runs[{reh.get('id', i)}].steps[{j}]", st))
         return out
 
     @staticmethod
@@ -264,21 +264,21 @@ class Study:
         return out
 
     def code_hashes(self, plan: dict) -> dict:
-        """Everything that decides a result is locked: the plan's code
-        list; every existing file a test command, a fetch or a rehearsal
+        """Everything that decides a result is registered: the plan's code
+        list; every existing file a test command, a fetch or a dry run
         step names, inside the study or outside it (a script, a generator
-        of known-answer test cases, a working-data fixture, a parameter
+        of simulation study cases, a working-data fixture, a parameter
         file); and everything importable from the folder of one of those.
         The plan's declared outputs are left out. Keys are the unexpanded
         words, so the same plan hashes the same on another machine and
         from any directory the tool is called from."""
         tokens = [str(c) for c in plan["code"]]
         outputs = self.declared_outputs(plan)
-        for _, argv in self.commands(plan):  # the script each command runs: bound even when absent, so the lock refuses
+        for _, argv in self.commands(plan):  # the script each command runs: bound even when absent, so the registration refuses
             launcher, script = launch(argv)
             if launcher and script not in tokens:
                 tokens.append(script)
-        for reh in plan.get("rehearsals") or []:
+        for reh in plan.get("dry_runs") or []:
             tokens += [str(n) for n in (reh or {}).get("needs") or [] if str(n) not in tokens]
         for _, argv in self.commands(plan):
             for word in argv:
@@ -295,8 +295,8 @@ class Study:
                     if f.is_file() or (rooted and not f.exists()):
                         tokens.append(tok)
         out = {c: sha_file(self.word(c, plan)) for c in tokens}
-        # the code that evaluates the rules is locked with them: this file, and the fence it runs every command through
-        out["(the study tool)"] = f"{sha_file(TOOL)}+fence:{sha_file(FENCE)}"
+        # the code that evaluates the rules is registered with them: this file, and the sandbox it runs every command through
+        out["(the study tool)"] = f"{sha_file(TOOL)}+sandbox:{sha_file(SANDBOX)}"
         if uses_uv(plan):
             for key, sha in self.uv_picks_up().items():
                 out.setdefault(key, sha)
@@ -327,7 +327,7 @@ class Study:
         return out
 
     def allowed(self, plan: dict | None, test: str) -> int:
-        return 1  # one opening of each held-out test; more needs sequential inference, which is not built
+        return 1  # one unblinding of each held-out test; more needs sequential inference, which is not built
 
 
 def same_code(a: dict | None, b: dict | None, tool_too: bool = True) -> bool:
@@ -338,16 +338,16 @@ def same_code(a: dict | None, b: dict | None, tool_too: bool = True) -> bool:
     return {k: v for k, v in a.items() if k != "(the study tool)"} == {k: v for k, v in b.items() if k != "(the study tool)"}
 
 
-def code_difference(locked: dict, here: dict) -> list:
+def code_difference(registered: dict, here: dict) -> list:
     """Which bound things differ between two identities, the study tool apart."""
-    keys = sorted((set(locked) | set(here)) - {"(the study tool)"})
+    keys = sorted((set(registered) | set(here)) - {"(the study tool)"})
     out = []
     for k in keys:
         if k not in here:
-            out.append(f"{k} (bound at the lock, not here now)")
-        elif k not in locked:
-            out.append(f"{k} (new since the lock)")
-        elif locked[k] != here[k]:
+            out.append(f"{k} (bound at the registration, not here now)")
+        elif k not in registered:
+            out.append(f"{k} (new since the registration)")
+        elif registered[k] != here[k]:
             out.append(f"{k} (changed)" if here[k] else f"{k} (missing)")
     return out
 

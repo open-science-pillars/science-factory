@@ -1,12 +1,12 @@
-# A harness for the acts by people. It starts no agent. It carries a lock, a signature or a void as a pull request an agent opened in the repository
+# A harness for the acts by people. It starts no agent. It carries a registration, a sign-off or a retry as a pull request an agent opened in the repository
 # where the work lives, and records the merge in the log afterwards. The name of this harness
 # is the name of this folder, and factory.yaml names it under procedure.platform, which the acts share.
-description: "Carries the lock, the signature and the void as pull requests on a protected branch, opened by the repository's GitHub App with auto-merge on: a required check on the request that waits in words before the approval, a job that records the merge, and a verification that asks the platform who approved."
+description: "Carries the registration, the sign-off and the retry as pull requests on a protected branch, opened by the repository's GitHub App with auto-merge on: a required check on the request that waits in words before the approval, a job that records the merge, and a verification that asks the platform who approved."
 starts: "no agent: a GitHub workflow (acts.workflow.yml) runs verify_request.py on a pull request that touches a study's request, and record_act.py after the merge; `sf.py verify-acts` runs verify_acts.py, there and on any machine"
 models: any                         # no model runs here; the two scripts call no model
 status: "built"                     # partly exercised: the scripts test themselves on recorded payloads and a throwaway repository; the workflows have run in one study repository (docs/reviews/README.md, G), and no act has been verified there yet
 # The platform a verification asks (`sf.py verify-acts`, and every command where an act's standing decides or is shown).
-# The address is here, in the definition and under its checksum, and verify_acts.py asks that one host and no other. It
+# The address is here, in the factory and under its checksum, and verify_acts.py asks that one host and no other. It
 # runs in a process of its own, with an environment that holds the token and this machine's proxy and certificate settings.
 platform:
   name: github
@@ -17,7 +17,7 @@ platform:
     - "in a workflow, the job's own token with `contents: read` and `pull-requests: read`"
     - "optional, to be shown the classic branch protection in full: read access to Administration. Without it the verification still runs, and says which rules it was not shown"
   asks:
-    - "the repository, by the name the definition gives"
+    - "the repository, by the name the factory gives"
     - "the pull requests the merge commit belongs to, and the one whose merge it is"
     - "that pull request: merged or not, as which commit, into which branch of which repository, by whom, written by whom"
     - "its reviews, every page: who approved, when, on which commit"
@@ -34,14 +34,14 @@ platform:
     - "anything at all against GitHub so far: it has been tested on answers written by hand in the platform's shapes, never on the platform"
 holds:
   - "that the request's manifest matches the files at the head of the pull request (verify_request.py, through sf.py check-request)"
-  - "that somebody other than the pull request's author approved, as many as the definition asks (verify_request.py, from the platform's reviews)"
+  - "that somebody other than the pull request's author approved, as many as the factory asks (verify_request.py, from the platform's reviews)"
   - "that no commit after an approval changed what the approval covered (verify_request.py)"
   - "that a pull request which carries a request changes nothing in tools/, factory/ or .github/ (verify_request.py)"
-  - "that a void merged from a void request is recorded under the platform's name and counts for a new opening only on the platform's answer (record_act.py, sf.py void-unread --record-merge)"
+  - "that a retry merged from a retry request is recorded under the platform's name and counts for a new unblinding only on the platform's answer (record_act.py, sf.py record-retry --record-merge)"
   - "that before the approval, with nothing else wrong, the required check run `request-check` is `action_required` and titled \"Waiting on your approval: nothing is wrong\", and a request that does not check out is `failure` (verify_request.py --check-run-out, acts.workflow.yml)"
   - "that the agent's route turns auto-merge on with a merge commit by GitHub's own mutation, never merging itself, and that a merge GitHub made by auto-merge is recorded and verified on the approvals, with who merged kept as GitHub says (agent-requests.workflow.yml, record_act.py, verify_acts.py)"
-  - "that the lock or the signature in the study log cites the merge commit, and that the commit has the shape of an allowed merge method (record_act.py, through sf.py --record-merge); the names it copies are not verified by being copied"
-  - "that an act is called `verified` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
+  - "that the registration or the sign-off in the study log cites the merge commit, and that the commit has the shape of an allowed merge method (record_act.py, through sf.py --record-merge); the names it copies are not verified by being copied"
+  - "that an act is called `approved and checked` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
 by_instruction_only:
   - "that the branch is protected, the check is required and the code owners are the right people: the repository's settings, which README.md lists as a checklist and tools/doctor.py reads where a token may see them"
   - "that the workflow file in the repository is this one, unchanged: a change to .github/ is itself a pull request the same people review"

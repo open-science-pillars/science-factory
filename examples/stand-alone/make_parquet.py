@@ -3,7 +3,7 @@
 # dependencies = ["duckdb"]
 # ///
 """Make the stand-alone example's synthetic gauge record as two Parquet files, one for each year: a day, a position and a
-stage that rises by a known 0.01 a day from 1.0. Exploring 2024 should find that slope; 2025 is the fresh data.
+stage that rises by a known 0.01 a day from 1.0. Exploring 2024 should find that slope; 2025 is the held-out data.
 
   uv run examples/stand-alone/make_parquet.py YEAR OUT.parquet
 """

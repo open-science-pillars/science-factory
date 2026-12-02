@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "duckdb"]
 # ///
-"""stac: data described as STAC, for the fresh-data tool and the fence.
+"""stac: data described as STAC, for the held-out data tool and the sandbox.
 
 STAC (the SpatioTemporal Asset Catalog, an OGC Community Standard, core
 1.1.0) describes data as Items grouped in Collections. Here a description is
@@ -13,15 +13,15 @@ file) that live in git and read in a pull request's diff. Each asset of an Item 
 `file:size`). This file reads such descriptions, writes them, checks that
 what it wrote reads back as a description the proposing step accepts,
 queries them (a collection, a time after a cut-off or inside a window, a
-bounding box), and reads the date column of a Parquet file for the fence.
+bounding box), and reads the date column of a Parquet file for the sandbox.
 Nothing here goes to the network: a live STAC API and the stac-geoparquet
-index were removed at definition 0.42.0. It runs no language model.
+index were removed at factory version 0.42.0. It runs no language model.
 
 DuckDB is the engine, never a store: it runs in this process, with its
 extensions neither loaded nor installed on demand and with no file outside
 the folders a query names (`enable_external_access` off, the folders
-allowed one by one, the configuration locked). It reads Parquet working
-data for the fence.
+allowed one by one, the configuration fixed). It reads Parquet working
+data for the sandbox.
 
 Fields of this factory, beside the STAC fields: on a Collection,
 `sf:subject` (what the data is about, as key and value) and `sf:releases`
@@ -31,8 +31,8 @@ Fields of this factory, beside the STAC fields: on a Collection,
 schema of its own.
 
 A library of the other tools, with one command: `stac.py selftest`, the tool tests itself. A description is written
-by `fresh_data.py describe`, and searched inside a proposal. Validation against the STAC JSON schemas shipped in
-pystac was removed at definition 0.42.0.
+by `held_out.py describe`, and searched inside a proposal. Validation against the STAC JSON schemas shipped in
+pystac was removed at factory version 0.42.0.
 
 Usage: stac.py selftest
 """
@@ -117,7 +117,7 @@ def day_of(text) -> dt.date | None:
 def duck(allowed: list):
     """A DuckDB connection in this process that may read only the folders and files listed: no extension is loaded or
     installed on demand, none from the community or unsigned, nothing outside the list (so no remote file), and the
-    configuration locked so that nothing run on it later can change that."""
+    configuration fixed so that nothing run on it later can change that."""
     try:
         import duckdb
     except ImportError:
@@ -278,7 +278,7 @@ def parse_bbox(text) -> list | None:
 
 
 def to_metadata(desc: dict, drop=()) -> dict:
-    """The description in the shape the fresh-data tool reads (subject, items, files, releases), with what is STAC's beside it.
+    """The description in the shape the held-out data tool reads (subject, items, files, releases), with what is STAC's beside it.
     Only the fields a proposal may read are read. A property or an asset field it does not know may hold a measured value
     (cloud cover, a band's statistics), so it is refused unless it is named in `drop`, and then left unread and listed."""
     drop = {d.strip() for d in drop if str(d).strip()}
@@ -325,7 +325,7 @@ def to_metadata(desc: dict, drop=()) -> dict:
         if span:
             entry["start"], entry["end"] = span[0].isoformat(), span[1].isoformat()
         for k, mk in (("sf:series", "series"), ("sf:site", "site"), ("sf:region", "region"), ("sf:release", "release"), ("sf:count", "count")):
-            if props.get(k) is not None:  # passed on as it is: the fresh-data tool refuses a count that is not a whole number, a name that is not text
+            if props.get(k) is not None:  # passed on as it is: the held-out data tool refuses a count that is not a whole number, a name that is not text
                 entry[mk] = props[k]
         out_items.append(entry)
         assets = assets_of(it)
@@ -346,7 +346,7 @@ def to_metadata(desc: dict, drop=()) -> dict:
 
 # ---- a query ----------------------------------------------------------------------------------------------------
 def query_of(collection: str, start: str | None = None, end: str | None = None, bbox: list | None = None) -> dict:
-    """The fresh data as a STAC query: a collection, an interval of time (open at either end), a bounding box or none."""
+    """The held-out data as a STAC query: a collection, an interval of time (open at either end), a bounding box or none."""
     return {"collections": [collection], "datetime": f"{iso(dt.date.fromisoformat(start)) if start else '..'}/"
                                                    f"{iso(dt.date.fromisoformat(end), True) if end else '..'}",
             "bbox": bbox}
@@ -459,7 +459,7 @@ def rebase_assets(items: list, from_dir: Path, to_dir: Path) -> None:
             a["href"] = os.path.relpath(Path(os.path.normpath(from_dir / a["href"])), to_dir)
 
 
-# ---- well-known binary, for the fence's reading of a geometry column ------------------------------------------------
+# ---- well-known binary, for the sandbox's reading of a geometry column ------------------------------------------------
 def wkb_to_geojson(b) -> dict | None:
     b = bytes(b)
     if not b:
@@ -480,7 +480,7 @@ def wkb_to_geojson(b) -> dict | None:
     return {"type": "Unknown", "wkb_type": t}
 
 
-# ---- the fence's reading of a Parquet file ------------------------------------------------------------------------
+# ---- the sandbox's reading of a Parquet file ------------------------------------------------------------------------
 PARQUET_MAGIC = b"PAR1"
 
 
@@ -496,7 +496,7 @@ def is_parquet(f: Path) -> bool:
 
 def sql_ident(name: str) -> str:
     """A name as a quoted SQL identifier: every `"` doubled. A name holding a control character (a NUL, a new line) is one
-    this tool will not quote, and is refused. The fence's own queries name no column by its text at all (A6-01): they
+    this tool will not quote, and is refused. The sandbox's own queries name no column by its text at all (A6-01): they
     select by position; this is for the few statements that must name one."""
     n = str(name)
     if not n or any(ord(ch) < 32 or ord(ch) == 127 for ch in n) or len(n) > 1000:
@@ -507,12 +507,12 @@ def sql_ident(name: str) -> str:
 
 WHOLE_TYPES = re.compile(r"(FLOAT|DOUBLE|REAL|DECIMAL(\(\d+,\s*\d+\))?)")  # read value by value: a whole value is read as a whole number (A6-08)
 
-# ---- the types the fence can bound (A7-07) -----------------------------------------------------------------------
+# ---- the types the sandbox can bound (A7-07) -----------------------------------------------------------------------
 # Every type DuckDB gives a Parquet column, from a file DuckDB, pyarrow or another writer made, is one of these, or the file is
-# refused: the fence lets in what it knows how to read in full, never what it does not know.
+# refused: the sandbox lets in what it knows how to read in full, never what it does not know.
 NUMBER_TYPES = {"TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "UHUGEINT",
                 "FLOAT", "DOUBLE", "REAL", "DECIMAL"}  # every whole value is read as a date too (days, seconds and so on since 1970, YYYYMMDD)
-TEXT_TYPES = {"VARCHAR", "JSON", "ENUM", "UUID"}       # read as text, for window dates and set-aside names
+TEXT_TYPES = {"VARCHAR", "JSON", "ENUM", "UUID"}       # read as text, for window dates and held-out names
 DATE_TYPES = {"DATE", "TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS", "TIMESTAMP WITH TIME ZONE", "TIMESTAMPTZ",
               "TIMESTAMPTZ_NS", "TIMESTAMP_NS WITH TIME ZONE"}  # a date column, read row by row
 SPAN_TYPES = {"INTERVAL", "TIME", "TIME_NS", "TIME WITH TIME ZONE", "TIMETZ"}  # a length of time: read as whole numbers of days,
@@ -563,7 +563,7 @@ def type_leaves(t: str) -> list:
 
 
 def type_problem(name: str, t: str) -> str | None:
-    """Why the fence cannot bound a column of this type, or None (A7-07): a type it does not know, an unbounded one (VARIANT,
+    """Why the sandbox cannot bound a column of this type, or None (A7-07): a type it does not know, an unbounded one (VARIANT,
     BIT and the like), or a length of time or a geometry inside a nested type, where it would not be read as one."""
     leaves = type_leaves(t)
     nested = leaves != [" ".join(str(t).split()).upper()] and not re.fullmatch(r"(DECIMAL|ENUM|GEOMETRY)\(.*\)", " ".join(str(t).split()).upper())
@@ -572,10 +572,10 @@ def type_problem(name: str, t: str) -> str | None:
             continue
         if leaf in SPAN_TYPES | SHAPE_TYPES and not nested:
             continue
-        why = ("a length of time or a geometry inside a nested type, which the fence would read as words, not as the number it is"
+        why = ("a length of time or a geometry inside a nested type, which the sandbox would read as words, not as the number it is"
                if leaf in SPAN_TYPES | SHAPE_TYPES else
-               "a type whose values the fence cannot bound" if leaf.startswith(UNBOUNDED_TYPES) else "a type the fence does not know")
-        return (f"its column `{str(name)[:80]}` is of the type {str(t)[:120]}, {why}: the fence lets a Parquet file into a look only when it "
+               "a type whose values the sandbox cannot bound" if leaf.startswith(UNBOUNDED_TYPES) else "a type the sandbox does not know")
+        return (f"its column `{str(name)[:80]}` is of the type {str(t)[:120]}, {why}: the sandbox lets a Parquet file into an analysis only when it "
                 "can read every value of every column, so the file is refused")
     return None
 
@@ -591,10 +591,10 @@ def _whole(o):
 
 
 def parquet_table(f: Path, date_column, read_date) -> dict:
-    """What the fence needs of a Parquet file, read with DuckDB in this process: its columns and types; the row-group
+    """What the sandbox needs of a Parquet file, read with DuckDB in this process: its columns and types; the row-group
     statistics of each date column (the quick check); and every row's date read in full (the confirmation), as
-    (first, last) per distinct value with its count; and the distinct text of each text column, for set-aside names.
-    `date_column(name)` says whether a column is named like a time; `read_date(value, column)` is the fence's own reader.
+    (first, last) per distinct value with its count; and the distinct text of each text column, for held-out names.
+    `date_column(name)` says whether a column is named like a time; `read_date(value, column)` is the sandbox's own reader.
     {"rows", "columns", "date_columns", "row_groups": [{"column", "min", "max"}], "dated": [(first, last, n)],
      "undated": n, "text": {column: [values]}, "sha256"}.
 
@@ -610,7 +610,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
     def by_position(i: int, name: str, cur):
         got = [d[0] for d in cur.description or []]
         if not got or got[0] != name:
-            raise Refused(f"{f.name}: the column read at position {i} came back as {str(got[:1])[:80]}, not as `{name[:80]}`: the fence "
+            raise Refused(f"{f.name}: the column read at position {i} came back as {str(got[:1])[:80]}, not as `{name[:80]}`: the sandbox "
                           "reads a column it can name exactly, or nothing")
         return cur
     try:
@@ -620,7 +620,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             sql_ident(n)  # refused here when it cannot be quoted, though no query below pastes it
         pos = {n: i + 1 for i, (n, _t) in enumerate(names)}
         if len(pos) != len(names):
-            raise Refused(f"{f.name} names two columns alike: the fence reads a column it can name exactly, or nothing")
+            raise Refused(f"{f.name} names two columns alike: the sandbox reads a column it can name exactly, or nothing")
         for n, t in names:
             why = type_problem(n, t)
             if why:
@@ -646,7 +646,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             q = ", ".join(f"#{pos[c]}" for c in timey)
             cur = con.execute(f"SELECT {q}, count(*) FROM {src} GROUP BY ALL", path)
             if [d[0] for d in cur.description][:len(timey)] != timey:
-                raise Refused(f"{f.name}: the date columns came back under other names than the file's: the fence reads a column it can "
+                raise Refused(f"{f.name}: the date columns came back under other names than the file's: the sandbox reads a column it can "
                               "name exactly, or nothing")
             for row in cur.fetchall():
                 *vals, n = row
@@ -674,7 +674,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
                 text[n] = [r[0] for r in cur.fetchall()]
         # Everything else, read as strictly as text (A5-02): every column at every depth (a list, a struct, a map, its keys and
         # values) rendered as JSON text, every whole number found at any depth (a whole-valued DOUBLE or DECIMAL too, A6-08),
-        # the column names, and the footer's key-value metadata and its writer. A date in any of them is read by the fence like a
+        # the column names, and the footer's key-value metadata and its writer. A date in any of them is read by the sandbox like a
         # date in a text file. A number with a fractional part is a measured value.
         texts, integers = [" ".join(str(n) for n, _t in names)], {}
 
@@ -704,7 +704,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
             if t in SHAPE_TYPES or t.startswith("GEOMETRY"):  # a geometry, and nothing else, may be bytes
                 if t == "BLOB" and n not in geo_columns:
                     raise Refused(f"{f.name}: its column `{n[:80]}` holds bytes (BLOB) and is not a geometry the file's GeoParquet metadata "
-                                  "names: the fence cannot read bytes, so the file is refused")
+                                  "names: the sandbox cannot read bytes, so the file is refused")
                 cur = by_position(i, n, con.execute(f"SELECT DISTINCT #{i} FROM {src} WHERE #{i} IS NOT NULL", path))
                 for (v,) in cur.fetchall():
                     shape = None
@@ -712,7 +712,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
                         shape = wkb_to_geojson(v)
                     if not shape or shape.get("type") == "Unknown":
                         raise Refused(f"{f.name}: its geometry column `{n[:80]}` holds a value that is not a point or a polygon in "
-                                      "well-known binary: the fence cannot read it, so the file is refused")
+                                      "well-known binary: the sandbox cannot read it, so the file is refused")
                     walk(shape.get("coordinates"), n)
                 continue
             if WHOLE_TYPES.fullmatch(t):  # value by value, so that a decimal keeps its digits; only a whole value is kept
@@ -734,7 +734,7 @@ def parquet_table(f: Path, date_column, read_date) -> dict:
     finally:
         con.close()
     if sha_file(f) != sha:
-        raise Refused(f"{f.name} changed while the fence read it")
+        raise Refused(f"{f.name} changed while the sandbox read it")
     return {"rows": rows, "columns": names, "date_columns": timey, "row_groups": groups, "dated": dated, "undated": undated,
             "text": text, "texts": texts, "integers": {k: sorted(v) for k, v in integers.items()}, "sha256": sha}
 
@@ -751,14 +751,14 @@ def span_wholes(v) -> list:
 
 
 def parquet_copy(src: Path, dest: Path, sha: str | None = None) -> dict:
-    """The working copy a look is given of a Parquet file (A7-07): written here, by DuckDB in this process, from the values of the
+    """The working copy an analysis is given of a Parquet file (A7-07): written here, by DuckDB in this process, from the values of the
     columns the file's schema declares and nothing else, so that no byte of the file that no column holds (between its column
-    chunks and its footer, in its footer's key-value metadata, in a page no row points at) is in it. The file the fence read must
+    chunks and its footer, in its footer's key-value metadata, in a page no row points at) is in it. The file the sandbox read must
     be the file copied, by checksum (`sha`). Returns {"sha256" of the copy, "from_sha256", "rows", "columns"}."""
     src, dest = Path(src).resolve(), Path(os.path.abspath(dest))
     before = sha_file(src)
     if sha and before != sha:
-        raise Refused(f"{src.name} is not the file the fence read (its checksum differs)")
+        raise Refused(f"{src.name} is not the file the sandbox read (its checksum differs)")
     dest.parent.mkdir(parents=True, exist_ok=True)
     con = duck([src, dest.parent])
     try:
@@ -771,7 +771,7 @@ def parquet_copy(src: Path, dest: Path, sha: str | None = None) -> dict:
         picked = ", ".join(f"#{i}" for i in range(1, len(cols) + 1))
         con.execute(f"CREATE TEMP TABLE given AS SELECT {picked} FROM read_parquet(?)", [str(src)])
         if [c[0] for c in con.execute("DESCRIBE given").fetchall()] != [c[0] for c in cols]:
-            raise Refused(f"{src.name}: its columns came back under other names than the file's: the fence copies a column it can name "
+            raise Refused(f"{src.name}: its columns came back under other names than the file's: the sandbox copies a column it can name "
                           "exactly, or nothing")
         rows = con.execute("SELECT count(*) FROM given").fetchone()[0]
         con.execute("COPY given TO ? (FORMAT parquet)", [str(dest)])  # the path as a parameter

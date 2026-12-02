@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""test_cases: known-answer test cases for the gain of one record against
+"""test_cases: simulation study cases for the gain of one record against
 another.
 
 A test case is a synthetic input tree in the shape the pairing step reads
@@ -28,7 +28,7 @@ are the real ones for a window, and only the satellite elevations are
 synthetic. Pass times and flags cannot move the gain; gauge stage cannot
 either once the screen, the pairing and the model are fixed, which is the
 condition a study's plan states before it counts the gauge record as
-observation metadata. On that condition they may be read before the lock,
+observation metadata. On that condition they may be read before the registration,
 and power computed on them is power for the experiment that will actually
 run.
 
@@ -156,7 +156,7 @@ def make_case(seed: int, sampling: dict | None = None, **overrides) -> tuple:
         times, truth, readings_by_pass, window = _synthetic_sampling(p, rng)
         flags, crids = ["1"] * len(times), ["SYNTHETIC_A"] * len(times)
         gauge = {"datum": "SYNTHETIC", "gauge_datum_altitude_ft": 0.0,
-                 "approval_note": "a known-answer test case, not an observation"}
+                 "approval_note": "a simulation study case, not an observation"}
         pair = {"reach_id": "SYNTHETIC", "gauge": "SYNTHETIC"}
     else:
         times, truth, readings_by_pass, window = _real_sampling(sampling)
@@ -197,7 +197,7 @@ def make_case(seed: int, sampling: dict | None = None, **overrides) -> tuple:
         out_rows.append(row)
     data = {
         "pair": pair, "window": window,
-        "satellite": {"collection_named": "KNOWN_ANSWER_TEST_CASE", "rows": out_rows},
+        "satellite": {"collection_named": "SIMULATION_CASE", "rows": out_rows},
         "gauge": {**gauge, "readings_by_pass": readings_by_pass},
     }
     return data, {"seed": seed, "on_real_sampling": sampling is not None, **p}

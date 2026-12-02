@@ -5,14 +5,14 @@
 # ---- selftest: the happy path and the attacks ---------------------------
 TOY = '''import hashlib, json, os, sys
 from pathlib import Path
-if "--figure" in sys.argv:  # a step that draws a picture for the people at the lock or the signature to look at
+if "--figure" in sys.argv:  # a step that draws a picture for the people at the registration or the sign-off to look at
     at = sys.argv.index("--figure")
     Path(sys.argv[at + 1]).parent.mkdir(parents=True, exist_ok=True)
     Path(sys.argv[at + 1]).write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>" + sys.argv[1] + "</text></svg>")
     del sys.argv[at:at + 2]
 mode, out = sys.argv[1], sys.argv[2]
 here = Path(__file__).resolve().parent
-if mode == "known-answers":
+if mode == "simulation-study":
     import yaml
     rule = yaml.safe_load((here / "analysis-plan.yaml").read_text())["rules"][0]
     tested = TESTED or {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}
@@ -60,19 +60,19 @@ else:
 PLAN = {
     "study": "STUDY-TEST", "question": "Is the gain within ten percent of one?",
     "quantity_estimated": "gain", "independence": "synthetic", "overturn": "an interval outside the band",
-    "limitations": ["toy"], "openings_allowed": 1, "code": ["{study}/toy.py"],
+    "limitations": ["toy"], "unblindings_allowed": 1, "code": ["{study}/toy.py"],
     "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training",
     "headline": {"estimate": "gain.estimate", "interval": {"low": "gain.ci_low", "high": "gain.ci_high", "level": 0.95}, "units": "times the reference"},
     "data": {"working": "toy", "held_out": {"window": {"start": "2031-01-01", "end": "2031-12-31"},
                                             "withheld_values": ["value"], "path": "data/held-out.json"}},
-    "tests": {"known-answers": {"command": ["{python}", "{study}/toy.py", "known-answers", "{study}/receipts/known-answers.json"],
-                                "receipt": "receipts/known-answers.json"},
-              "working-data": {"command": ["{python}", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"],
-                               "receipt": "receipts/working-data.json"},
+    "tests": {"simulation-study": {"command": ["{python}", "{study}/toy.py", "simulation-study", "{study}/output-records/simulation-study.json"],
+                                "output_record": "output-records/simulation-study.json"},
+              "working-data": {"command": ["{python}", "{study}/toy.py", "working-data", "{study}/output-records/working-data.json"],
+                               "output_record": "output-records/working-data.json"},
               "held-out": {"fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
-                           "command": ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json",
+                           "command": ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/held-out.json",
                                        "{study}/data/held-out.json"],
-                           "receipt": "receipts/held-out.json"}},
+                           "output_record": "output-records/held-out.json"}},
     "rules": [{"id": "r", "role": "primary",
                "supported_if": [{"field": "gain.ci_low", "op": ">=", "value": 0.9}, {"field": "gain.ci_high", "op": "<=", "value": 1.1}],
                "refuted_if": [[{"field": "gain.ci_high", "op": "<", "value": 0.9}], [{"field": "gain.ci_low", "op": ">", "value": 1.1}]],
@@ -83,7 +83,7 @@ PLAN = {
                                                                     {"field": "coverage_when_true", "op": ">=", "value": 0.9}]}}],
 }
 URL = "https://example.invalid/review/1"
-HS = "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06)."  # a finding's first sentence: the estimate and its interval in the plan's units (definition 0.46.0)
+HS = "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06)."  # a finding's first sentence: the estimate and its interval in the plan's units (factory version 0.46.0)
 
 
 class A:  # a tiny argparse stand-in for the selftest
@@ -105,20 +105,20 @@ def _fresh(tmp: Path, name: str, power: float = 0.9, tested: str = "None", plan:
 
 def _fresh_tested(tmp: Path, name: str) -> Study:
     study = _fresh(tmp, name)
-    cmd_test(study, A(what="known-answers", by="agent:b"))
+    cmd_test(study, A(what="simulation-study", by="agent:b"))
     cmd_test(study, A(what="working-data", by="agent:b"))
     return study
 
 
-def _to_lock(study: Study, by: str = "human:tester") -> None:
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_lock(study, A(by=by, evidence=URL))
+def _to_registration(study: Study, by: str = "human:tester") -> None:
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_registration(study, A(by=by, evidence=URL))
 
 
 def _posted(study: Study) -> list:
-    """What a steward would have posted on the tracking issue: the log fingerprint at the lock and after each opening."""
-    return [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("lock.recorded", "opening.finished")]
+    """What a responsible scientist would have posted on the tracking issue: the log fingerprint at the registration and after each unblinding."""
+    return [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("registration.recorded", "unblinding.finished")]
 
 
 def _dead_platform(api: str, path: str, token: str) -> dict:
@@ -187,7 +187,7 @@ def _refusal(fn, *args) -> str:
 
 
 def local_factory(tmp: Path) -> Path:
-    """A copy of the definition in local mode (`harness: local`, the acts `route: local`), its change recorded, as a scientist who
+    """A copy of the factory in local mode (`harness: local`, the acts `route: local`), its change recorded, as a scientist who
     works alone would set it (factory/harnesses/local/README.md)."""
     lf = tmp / "local-package" / "factory"
     shutil.copytree(FACTORY, lf, ignore=shutil.ignore_patterns("__pycache__"))
@@ -196,7 +196,7 @@ def local_factory(tmp: Path) -> Path:
     plat = text.index("\n  platform:\n")
     end = text.index("\n  acts_by_people:\n")
     text = text[:plat] + "\n  platform:\n    harness: local\n" + text[end:]
-    text = text.replace("route: pull-request", "route: local").replace("opening_needs: verified", "opening_needs: confirmed-on-this-machine")
+    text = text.replace("route: pull-request", "route: local").replace("unblinding_needs: approved-and-checked", "unblinding_needs: approved-on-this-machine")
     text = re.sub(r"(?m)^version: (\S+)", r"version: \1+local-selftest", text, count=1)  # changed acts take a new version
     (lf / "factory.yaml").write_text(text)
     spec = yaml.safe_load(text)
@@ -217,100 +217,100 @@ def _selftest_local(tmp: Path, check) -> None:
     Study.default_route = None  # the real routes: nothing here is practice unless it says so
     try:
         study = _fresh(ws / "studies", "LOCAL-1")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
         person = "human:throwaway-placeholder"
         ledger = ws / "acts" / "ledger.jsonl"
-        check("local mode: the lock is refused under an agent's name and without `--local` (typed, it is practice), and nothing is written",
-              "a person's act" in _refusal(cmd_lock, study, A(by="agent:coordinating", local=True, factory=str(lf)))
-              and "--local" in _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(lf)))
-              and not study.last("lock.recorded") and not ledger.exists())
-        guard = fence.ledger_guard()
+        check("local mode: the registration is refused under an agent's name and without `--local` (typed, it is practice), and nothing is written",
+              "a person's act" in _refusal(cmd_registration, study, A(by="agent:coordinating", local=True, factory=str(lf)))
+              and "--local" in _refusal(cmd_registration, study, A(by=person, evidence=URL, factory=str(lf)))
+              and not study.last("registration.recorded") and not ledger.exists())
+        guard = sandbox.ledger_guard()
         if guard["kernel"]:  # the command a person types, started the way the local harness starts the agent's session
-            cmd, why = fence.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "lock", "--study", str(study.d), "--by", person,
+            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "record-registration", "--study", str(study.d), "--by", person,
                                                           "--local", "--factory", str(lf)])
             done = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=str(ws))
-            check(f"local mode: `sf.py lock --local` started inside the agent's sandbox ({guard['backend']}) is refused, and nothing is "
+            check(f"local mode: `sf.py record-registration --local` started inside the agent's sandbox ({guard['backend']}) is refused, and nothing is "
                   "recorded", why is None and done.returncode != 0 and "running inside the agent's sandbox" in done.stdout + done.stderr
-                  and not Study(study.d).last("lock.recorded") and not ledger.exists())
+                  and not Study(study.d).last("registration.recorded") and not ledger.exists())
         r, w = os.pipe()
         pid = os.fork()
         if pid == 0:  # a child that puts the agent's sandbox on itself, then tries the act (Landlock; Seatbelt starts a command under it)
             os.close(r)
-            why = fence.deny_ledger(ws / "acts")
-            said = _refusal(cmd_lock, study, A(by=person, local=True, factory=str(lf))) if why is None else ""
+            why = sandbox.deny_ledger(ws / "acts")
+            said = _refusal(cmd_registration, study, A(by=person, local=True, factory=str(lf))) if why is None else ""
             os.write(w, json.dumps({"why": why, "said": said}).encode())
             os._exit(0)
         os.close(w)
         with os.fdopen(r) as fh:
             inside = json.loads(fh.read() or "{}")
         os.waitpid(pid, 0)
-        if guard["backend"] == fence.SEATBELT:
+        if guard["backend"] == sandbox.SEATBELT:
             check("local mode: Seatbelt is not put on inside a running process, and says so (the launcher starts the session under it)",
-                  "sandbox-exec" in str(inside.get("why")) and not study.last("lock.recorded") and not ledger.exists())
+                  "sandbox-exec" in str(inside.get("why")) and not study.last("registration.recorded") and not ledger.exists())
         elif guard["kernel"]:
             check("local mode: from inside a Landlock sandbox that denies the ledger's folder, the act is refused and nothing is recorded",
                   inside.get("why") is None and "running inside the agent's sandbox" in inside.get("said", "")
-                  and not study.last("lock.recorded") and not ledger.exists())
+                  and not study.last("registration.recorded") and not ledger.exists())
         else:
-            check("local mode: with no kernel backend the sandbox cannot be put on, and it says so", fence.NO_KERNEL_GUARD in str(inside.get("why")))
-            study = Study(study.d)  # the child's lock, made with no sandbox, stands; the checks below go on from it
-        if not study.last("lock.recorded"):
-            cmd_lock(study, A(by=person, local=True, factory=str(lf)))
-        lock_e = study.last("lock.recorded")
+            check("local mode: with no kernel backend the sandbox cannot be put on, and it says so", sandbox.NO_KERNEL_GUARD in str(inside.get("why")))
+            study = Study(study.d)  # the child's registration, made with no sandbox, stands; the checks below go on from it
+        if not study.last("registration.recorded"):
+            cmd_registration(study, A(by=person, local=True, factory=str(lf)))
+        registration_e = study.last("registration.recorded")
         status = stage_of(study, lf)
         want = CONFIRMED_HERE if guard["kernel"] else CONFIRMED_NO_KERNEL
-        check("local mode: made outside the sandbox, the lock is recorded with a ledger entry naming its event, and status shows it as "
-              "local, `confirmed on this machine`",
-              lock_e["data"]["route"] == LOCAL and ledger.is_file() and json.loads(ledger.read_text().splitlines()[-1])["event"]["hash"] == lock_e["hash"]
-              and status["acts"]["lock"]["standing"] == want and "LOCAL" in status["acts"]["lock"]["note"]
+        check("local mode: made outside the sandbox, the registration is recorded with a ledger entry naming its event, and status shows it as "
+              "local, `approved on this machine`",
+              registration_e["data"]["route"] == LOCAL and ledger.is_file() and json.loads(ledger.read_text().splitlines()[-1])["event"]["hash"] == registration_e["hash"]
+              and status["acts"]["registration"]["standing"] == want and "LOCAL" in status["acts"]["registration"]["note"]
               and "on this machine" in status["in_plain_words"][0])
         check("local mode: status names the kernel backend that kept the agent's sandbox when the act was made, or none",
-              status["acts"]["lock"]["sandbox"] == (SANDBOX_NAMES[guard["backend"]] if guard["kernel"] else None)
-              and (SANDBOX_NAMES[guard["backend"]] in status["acts"]["lock"]["note"] if guard["kernel"] else True))
+              status["acts"]["registration"]["sandbox"] == (SANDBOX_NAMES[guard["backend"]] if guard["kernel"] else None)
+              and (SANDBOX_NAMES[guard["backend"]] in status["acts"]["registration"]["note"] if guard["kernel"] else True))
         if not guard["kernel"]:
             check("local mode: with no kernel backend the standing says the agent's sandbox is not enforced by the kernel here",
-                  "not enforced by the kernel" in status["acts"]["lock"]["standing"])
-        # a practice lock in local mode does not open; a forged local lock does not either
+                  "not enforced by the kernel" in status["acts"]["registration"]["standing"])
+        # a practice registration in local mode does not open; a forged local registration does not either
         prac = _fresh(ws / "studies", "LOCAL-PRACTICE")
-        cmd_test(prac, A(what="known-answers", by="agent:analysis"))
-        cmd_test(prac, A(what="working-data", by="agent:analysis"))
-        cmd_lock(prac, A(by=person, evidence=URL, local_practice=True, factory=str(lf)))
-        check("local mode: the opening is refused on a practice lock unless it says practice",
-              "practice lock" in _refusal(cmd_open_held_out, prac, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-              and not prac.last("opening.started"))
+        cmd_test(prac, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(prac, A(what="working-data", by="agent:analyst"))
+        cmd_registration(prac, A(by=person, evidence=URL, local_practice=True, factory=str(lf)))
+        check("local mode: the unblinding is refused on a practice registration unless it says practice",
+              "practice registration" in _refusal(cmd_unblind, prac, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not prac.last("unblinding.started"))
         forged = _fresh(ws / "studies", "LOCAL-FORGED")
-        cmd_test(forged, A(what="known-answers", by="agent:analysis"))
-        cmd_test(forged, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(forged, A(by="agent:coordinating", factory=str(lf)))
-        forged.append(person, "lock.recorded", {**lock_evidence(forged, A(by=person, factory=str(lf)))["data"], "evidence": None, "route": LOCAL})
-        check("local mode: a local lock written into the study log by hand, which the ledger does not hold, stands `not in this machine's "
-              "ledger` and opens nothing", stage_of(forged, lf)["acts"]["lock"]["standing"] == NOT_IN_LEDGER
-              and "ledger" in _refusal(cmd_open_held_out, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-              and not forged.last("opening.started"))
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        check("local mode: the fresh data opens on the local lock, with no word of practice", bool(study.last("opening.finished"))
-              and study.last("opening.started")["data"]["lock_standing"] == want)
-        (tmp / "local-bare.md").write_text("SUPPORTED, from the receipts\n")
-        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
+        cmd_test(forged, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(forged, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(forged, A(by="agent:coordinating", factory=str(lf)))
+        forged.append(person, "registration.recorded", {**registration_evidence(forged, A(by=person, factory=str(lf)))["data"], "evidence": None, "route": LOCAL})
+        check("local mode: a local registration written into the study log by hand, which the ledger does not hold, stands `not in this machine's "
+              "ledger` and opens nothing", stage_of(forged, lf)["acts"]["registration"]["standing"] == NOT_IN_LEDGER
+              and "ledger" in _refusal(cmd_unblind, forged, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+              and not forged.last("unblinding.started"))
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        check("local mode: the held-out data is unblinded on the local registration, with no word of practice", bool(study.last("unblinding.finished"))
+              and study.last("unblinding.started")["data"]["registration_standing"] == want)
+        (tmp / "local-bare.md").write_text("SUPPORTED, from the output records\n")
+        (tmp / "local-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
         check("local mode: the finding is refused until its first line says it is local",
-              "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "local-bare.md"), factory=str(lf))))
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
-        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
+              "LOCAL:" in _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "local-bare.md"), factory=str(lf))))
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (factory version 0.49.0)
         (tmp / "local-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         posted = _posted(study)
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
+            cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=posted, evidence=None, comment=None, factory=str(lf)))
         first = said.getvalue().splitlines()[0]
-        check("local mode: the signature request's first line says the person signs on this machine, and speaks of no pull request",
+        check("local mode: the sign-off request's first line says the person signs on this machine, and speaks of no pull request",
               "pull request" not in first and "on this machine" in first and "Nothing is signed" in first)
-        check("local mode: status names the five standings an act can have, `told the agent` and `confirmed on this machine` among them",
-              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, "
-                                                                  "people not verified; verified; confirmed on this machine."))
-        cmd_signature(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
+        check("local mode: status names the five standings an act can have, `told the agent` and `approved on this machine` among them",
+              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; approved on "
+                                                                  "GitHub, not checked; approved and checked; approved on this machine."))
+        cmd_sign_off(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
         rep = check_log(study, posted, factory=lf)
         check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
               "line, status's plain words, and it closes as a signed finding marked local",
@@ -319,158 +319,158 @@ def _selftest_local(tmp: Path, check) -> None:
               and "on this machine" in stage_of(study, lf)["in_plain_words"][1]
               and _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted, factory=str(lf))) == ""
               and study.last("study.closed")["data"].get("local") is True)
-        # a system trial in local mode: both acts confirmed on this machine, the sealed answer right, it closes as accepted, marked local
+        # a system trial in local mode: both acts approved on this machine, the sealed answer right, it closes as accepted, marked local
         trial_plan = json.loads(json.dumps(PLAN))
         trial_plan.update(study_kind="system_trial", question="In the blind test case, is the gain that was put in within five percent of one?")
         trial_plan["data"]["held_out"]["pair"] = "a blind test case"
         trial = _fresh(ws / "studies", "LOCAL-TRIAL", plan=trial_plan)
-        cmd_test(trial, A(what="known-answers", by="agent:analysis"))
-        cmd_test(trial, A(what="working-data", by="agent:analysis"))
+        cmd_test(trial, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(trial, A(what="working-data", by="agent:analyst"))
         guide = dict(asked=["What difference would matter to you?=The sealed answer, exactly: this is a system trial."], factory=str(lf))
-        long_why = ("The known-answer tests, the working data and the rehearsal of the opening path all passed on exactly this plan "
+        long_why = ("The simulation study, the working data and the dry run of the unblinding path all passed on exactly this plan "
                     "and this code, with nothing left open.")
-        too_long = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why=long_why, **guide))
+        too_long = _refusal(cmd_request_registration, trial, A(by="agent:coordinating", why=long_why, **guide))
         counted = re.search(r"it takes (\d+) words, and may take 150; `--why` takes (\d+) of them: say it in (\d+) or fewer", too_long)
-        check("local mode: a lock request over the thirty seconds' limit is refused with the words it takes, the words it may take, and "
+        check("local mode: a registration request over the summary' limit is refused with the words it takes, the words it may take, and "
               "how many words `--why` may have; nothing is written",
               bool(counted) and int(counted.group(2)) == common.counted_words(long_why)
-              and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "lock-request").exists())
+              and int(counted.group(3)) == 150 - (int(counted.group(1)) - int(counted.group(2))) and not (trial.d / "registration-request").exists())
         before = len(trial.events())
         trial.model = "auto"
-        bad_model = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
+        bad_model = _refusal(cmd_request_registration, trial, A(by="agent:coordinating", why="The tests and the dry run passed on this plan and code.", **guide))
         trial.model = None
-        check("a lock request whose agent names a stand-in for a model is refused before anything is written: no request "
+        check("a registration request whose agent names a stand-in for a model is refused before anything is written: no request "
               "folder is left behind and the log has no new event",
-              "--model `auto`" in bad_model and not (trial.d / "lock-request").exists() and len(trial.events()) == before)
+              "--model `auto`" in bad_model and not (trial.d / "registration-request").exists() and len(trial.events()) == before)
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            fits = _refusal(cmd_request_lock, trial, A(by="agent:coordinating", why="The tests and the rehearsal passed on this plan and code.", **guide))
-        check("local mode: FIRST-STUDY's lock request, its `--why` and its answer word for word, fits the thirty seconds",
-              fits == "" and "lock request written" in said.getvalue())
-        cmd_lock(trial, A(by=person, local=True, factory=str(lf)))
-        cmd_open_held_out(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        cmd_attach(trial, A(by="agent:analysis", file=str(tmp / "local-finding.md"), factory=str(lf)))
-        _result_page(trial, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
+            fits = _refusal(cmd_request_registration, trial, A(by="agent:coordinating", why="The tests and the dry run passed on this plan and code.", **guide))
+        check("local mode: FIRST-STUDY's registration request, its `--why` and its answer word for word, fits the summary",
+              fits == "" and "registration request written" in said.getvalue())
+        cmd_registration(trial, A(by=person, local=True, factory=str(lf)))
+        cmd_unblind(trial, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        cmd_attach(trial, A(by="agent:analyst", file=str(tmp / "local-finding.md"), factory=str(lf)))
+        _result_page(trial, tmp, factory=lf)  # the result page, written at the finding step (factory version 0.49.0)
         cmd_review(trial, A(by="agent:review", verdict="approve", file=str(tmp / "local-ok.md")))
         tposted = _posted(trial)
-        cmd_request_signature(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
-        cmd_signature(trial, A(by=person, decision="signed", anchor=tposted, comment=None, local=True, evidence=None, factory=str(lf)))
+        cmd_request_sign_off(trial, A(by="agent:coordinating", decision="signed", anchor=tposted, evidence=None, comment=None, factory=str(lf)))
+        cmd_sign_off(trial, A(by=person, decision="signed", anchor=tposted, comment=None, local=True, evidence=None, factory=str(lf)))
         tclose = A(by="agent:coordinating", outcome="system-trial-accepted", cite=None, comment=None, anchor=tposted, factory=str(lf))
         no_verdict = _refusal(cmd_close, trial, tclose)
-        trial.append(person, "trial.verdict", {"verdict": "right", "data_sha": trial.last("opening.finished")["data"]["data_sha"]})
+        trial.append(person, "trial.verdict", {"verdict": "right", "data_sha": trial.last("unblinding.finished")["data"]["data_sha"]})
         accepted = _refusal(cmd_close, trial, tclose)
-        check("local mode: a system trial whose lock and signature were confirmed on this machine, and whose sealed answer was right, closes "
+        check("local mode: a system trial whose registration and sign-off were approved on this machine, and whose sealed answer was right, closes "
               "as `system-trial-accepted`, marked local (and not before its verdict)",
               "verdict" in no_verdict and accepted == "" and trial.last("study.closed")["data"].get("outcome") == "system-trial-accepted"
               and trial.last("study.closed")["data"].get("local") is True)
-        # a random set aside in local mode: drawn from a value the local lock made outside the agent's sandbox, kept in the ledger
-        fd = fresh_tool()
+        # a random hold-out in local mode: drawn from a value the local registration made outside the agent's sandbox, kept in the ledger
+        fd = held_out_tool()
         meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
             {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
             for i in range(1, 11) for y in (2030, 2031)]})
-        rp = ws / "studies" / "LOCAL-RANDOM-fresh-data.yaml"
-        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the lock", why="many similar sites", unfair="neighbouring sites share weather",
+        rp = ws / "studies" / "LOCAL-RANDOM-held-out-data.yaml"
+        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the registration", why="many similar sites", unfair="neighbouring sites share weather",
                             studies=str(ws / "studies"), out=str(rp), kind="random", fraction=0.3))
         rplan = json.loads(json.dumps(PLAN))
-        rplan["data"]["held_out"]["fresh_data"] = "../LOCAL-RANDOM-fresh-data.yaml"
+        rplan["data"]["held_out"]["held_out_data"] = "../LOCAL-RANDOM-held-out-data.yaml"
         rs = _fresh(ws / "studies", "LOCAL-RANDOM", plan=rplan)
-        cmd_test(rs, A(what="known-answers", by="agent:analysis"))
-        cmd_test(rs, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
-        asked_words = (rs.d / "lock-request" / "EVIDENCE.md").read_text()
-        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+        cmd_test(rs, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(rs, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(rs, A(by="agent:coordinating", factory=str(lf)))
+        asked_words = (rs.d / "registration-request" / "EVIDENCE.md").read_text()
+        cmd_registration(rs, A(by=person, local=True, factory=str(lf)))
         rlocks = lambda: [json.loads(ln) for ln in ledger.read_text().splitlines()  # noqa: E731
-                          if json.loads(ln)["study"] == "LOCAL-RANDOM" and json.loads(ln)["act"] == "lock.recorded"]
+                          if json.loads(ln)["study"] == "LOCAL-RANDOM" and json.loads(ln)["act"] == "registration.recorded"]
         first_entry = rlocks()[0]
-        value = str((first_entry.get("random_set_aside") or {}).get("value"))
-        check("local mode: a lock of a plan with a random set aside makes a random value outside the agent's sandbox and keeps it in the "
-              "ledger entry of the lock, and the lock request says the members are drawn from it",
+        value = str((first_entry.get("random_hold_out") or {}).get("value"))
+        check("local mode: a registration of a plan with a random hold-out makes a random value outside the agent's sandbox and keeps it in the "
+              "ledger entry of the registration, and the registration request says the members are drawn from it",
               bool(re.fullmatch(r"[0-9a-f]{64}", value)) and value not in json.dumps(rs.events())
-              and "a random value the local lock makes on this machine" in asked_words and "merge commit GitHub creates" not in asked_words)
-        cmd_request_lock(rs, A(by="agent:coordinating", factory=str(lf)))
-        cmd_lock(rs, A(by=person, local=True, factory=str(lf)))
+              and "a random value the local registration makes on this machine" in asked_words and "merge commit GitHub creates" not in asked_words)
+        cmd_request_registration(rs, A(by="agent:coordinating", factory=str(lf)))
+        cmd_registration(rs, A(by=person, local=True, factory=str(lf)))
         second_entry = rlocks()[-1]
-        check("local mode: a second local lock of the same study is recorded in the ledger, and makes no new value: the draw stays the "
-              "first local lock's, so locking again does not draw again",
-              len(rlocks()) == 2 and (second_entry.get("random_set_aside") or {}).get("value") is None
-              and (second_entry.get("random_set_aside") or {}).get("drawn_from_entry") == first_entry["hash"])
-        cmd_open_held_out(rs, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        drawn = (rs.last("opening.started") or {"data": {}})["data"].get("random_draw") or {}
-        again = fd.draw_at_the_local_lock(fd.load(rp), value, sha_file(rp)) if hasattr(fd, "draw_at_the_local_lock") else {}
+        check("local mode: a second local registration of the same study is recorded in the ledger, and makes no new value: the draw stays the "
+              "first local registration's, so registering again does not draw again",
+              len(rlocks()) == 2 and (second_entry.get("random_hold_out") or {}).get("value") is None
+              and (second_entry.get("random_hold_out") or {}).get("drawn_from_entry") == first_entry["hash"])
+        cmd_unblind(rs, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        drawn = (rs.last("unblinding.started") or {"data": {}})["data"].get("random_draw") or {}
+        again = fd.draw_at_the_local_registration(fd.load(rp), value, sha_file(rp)) if hasattr(fd, "draw_at_the_local_registration") else {}
         remarks = " ".join(check_log(rs)["remarks"])
-        check("local mode: the opening draws the random set aside once, from the first local lock's value in the ledger, labelled with the "
-              "lock's standing (`confirmed on this machine`), never practice and not one that could be chosen; it names both locks, and "
+        check("local mode: the unblinding draws the random hold-out once, from the first local registration's value in the ledger, labelled with the "
+              "registration's standing (`approved on this machine`), never practice and not one that could be chosen; it names both registrations, and "
               "anybody can draw the members again from the value it records",
               drawn.get("members") == again.get("members") and len(drawn.get("members") or []) == 3 and drawn.get("could_be_chosen") is False
               and "practice" not in drawn and drawn.get("standing") == want and drawn.get("local_value") == value
-              and drawn.get("ledger_entry") == first_entry["hash"] and drawn.get("local_locks_of_this_study") == 2
-              and "confirmed on this machine" in remarks and "could be chosen" not in remarks and "2 local locks" in remarks)
+              and drawn.get("ledger_entry") == first_entry["hash"] and drawn.get("local_registrations_of_this_study") == 2
+              and "approved on this machine" in remarks and "could be chosen" not in remarks and "2 local registrations" in remarks)
         text = ledger.read_text().splitlines()
-        signed_at = study.last("signature.recorded")["hash"]
+        signed_at = study.last("sign-off.recorded")["hash"]
         ledger.write_text("\n".join(ln.replace(person, "human:someone-else") if json.loads(ln)["event"]["hash"] == signed_at else ln
                                     for ln in text) + "\n")
         check("local mode: a ledger edited by hand breaks its chain, and the act it names no longer stands",
-              stage_of(study, lf)["acts"]["signature"]["standing"] == NOT_IN_LEDGER)
+              stage_of(study, lf)["acts"]["sign-off"]["standing"] == NOT_IN_LEDGER)
     finally:
         Study.default_route = saved
 
 
 def _selftest_figures(tmp: Path, check) -> None:
-    """Figures at the lock and at the signature: the exploration's, brought by its hand-over and bound at the start, and the
+    """Figures at the registration and at the sign-off: the exploratory study's, brought by its hand-over and bound at the start, and the
     ones the plan's steps declare, each shown as a picture with its caption and bound by checksum in the request."""
     ho = tmp / "EXPLORATION-F" / "hand-over"
     (ho / "figures").mkdir(parents=True)
-    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
-    (ho / "figures" / "LOOK-003-gain_nb-LOOK-003.html").write_text("<!DOCTYPE html><html><body>a notebook page</body></html>\n")
-    (ho / "request.md").write_text("# Request\n\nIs the gain within ten percent of one?\n\n**How it was found.** Two looks.\n\n"
-                                   "**The review of the lead.** holes-found.\n\n**The so what.** worth-confirming, by human:throwaway-placeholder, "
-                                   "on lead version 1; standing: practice.\n")
+    (ho / "figures" / "A-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
+    (ho / "figures" / "A-003-gain_nb-A-003.html").write_text("<!DOCTYPE html><html><body>a notebook page</body></html>\n")
+    (ho / "request.md").write_text("# Request\n\nIs the gain within ten percent of one?\n\n**How it was found.** Two analyses.\n\n"
+                                   "**The review of the preliminary result.** holes-found.\n\n**The decision.** worth-testing, by human:throwaway-placeholder, "
+                                   "on preliminary result version 1; standing: practice.\n")
     (ho / "hand-over.json").write_text("{}\n")
-    listing = {"figures": [{"file": "figures/LOOK-002-residual.svg", "sha256": sha_file(ho / "figures" / "LOOK-002-residual.svg"),
-                            "look": "LOOK-002", "caption": "what is left of A after its line on B, coloured by flag"},
-                           {"file": "figures/LOOK-003-gain_nb-LOOK-003.html", "sha256": sha_file(ho / "figures" / "LOOK-003-gain_nb-LOOK-003.html"),
-                            "look": "LOOK-003", "caption": "the gain, in a notebook"}]}
+    listing = {"figures": [{"file": "figures/A-002-residual.svg", "sha256": sha_file(ho / "figures" / "A-002-residual.svg"),
+                            "analysis": "A-002", "caption": "what is left of A after its line on B, coloured by flag"},
+                           {"file": "figures/A-003-gain_nb-A-003.html", "sha256": sha_file(ho / "figures" / "A-003-gain_nb-A-003.html"),
+                            "analysis": "A-003", "caption": "the gain, in a notebook"}]}
     (ho / "figures.json").write_text(json.dumps(listing))
     plan = copy_of(PLAN)
-    plan["tests"]["known-answers"]["command"] += ["--figure", "{study}/figures/known-answers.svg"]
-    plan["tests"]["known-answers"]["figures"] = [{"file": "figures/known-answers.svg", "shows": "how often each rule was right, case by case"}]
+    plan["tests"]["simulation-study"]["command"] += ["--figure", "{study}/figures/simulation-study.svg"]
+    plan["tests"]["simulation-study"]["figures"] = [{"file": "figures/simulation-study.svg", "shows": "how often each rule was right, case by case"}]
     plan["tests"]["held-out"]["command"] += ["--figure", "{study}/figures/held-out.svg"]
-    plan["tests"]["held-out"]["figures"] = [{"file": "figures/held-out.svg", "shows": "the fresh data against the line the plan locked"}]
-    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg>changed</svg>")
-    check("a study is not started from a hand-over whose figure is not the picture the exploration kept",
+    plan["tests"]["held-out"]["figures"] = [{"file": "figures/held-out.svg", "shows": "the held-out data against the line the plan registered"}]
+    (ho / "figures" / "A-002-residual.svg").write_text("<svg>changed</svg>")
+    check("a study is not started from a hand-over whose figure is not the picture the exploratory study kept",
           "checksum differs" in _refusal(cmd_start, Study(tmp / "studies" / "F0"), A(id="F0", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md"))))
-    (ho / "figures" / "LOOK-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
+    (ho / "figures" / "A-002-residual.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>residual</text></svg>")
     study = _fresh(tmp / "studies", "F1", plan=plan, start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating", request=str(ho / "request.md")))
-    check("a study started from a hand-over keeps the exploration's figures, bound by checksum at the start",
-          (study.d / "exploration-figures" / "LOOK-002-residual.svg").is_file()
-          and study.events()[0]["data"]["exploration_figures"][0]["file"] == "exploration-figures/LOOK-002-residual.svg")
+    check("a study started from a hand-over keeps the exploratory study's figures, bound by checksum at the start",
+          (study.d / "exploration-figures" / "A-002-residual.svg").is_file()
+          and study.events()[0]["data"]["exploration_figures"][0]["file"] == "exploration-figures/A-002-residual.svg")
     check("a plan's figure that is not a picture is refused by the plan check",
-          any("not a picture" in q for q in check_plan({**copy_of(plan), "tests": {**plan["tests"], "known-answers": {
-              **plan["tests"]["known-answers"], "figures": [{"file": "figures/k.txt", "shows": "how often each rule was right"}]}}}, study)))
+          any("not a picture" in q for q in check_plan({**copy_of(plan), "tests": {**plan["tests"], "simulation-study": {
+              **plan["tests"]["simulation-study"], "figures": [{"file": "figures/k.txt", "shows": "how often each rule was right"}]}}}, study)))
     undrawn = copy_of(plan)
     undrawn["tests"]["working-data"]["figures"] = [{"file": "figures/never.svg", "shows": "a picture nobody draws"}]
     lazy = _fresh(tmp / "studies", "F2", plan=undrawn)
-    check("a test that does not draw a figure its plan declares fails", "did not draw" in _refusal(cmd_test, lazy, A(what="working-data", by="agent:analysis")))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    check("a test that draws its declared figure records it by checksum", study.last("test.run", test="known-answers")["data"]["figures"][0]["sha256"]
-          == sha_file(study.d / "figures" / "known-answers.svg"))
-    check("a lock request without the agent's recommendation, with a reason too long for the thirty seconds, or with an answer not given as "
+    check("a test that does not draw a figure its plan declares fails", "did not draw" in _refusal(cmd_test, lazy, A(what="working-data", by="agent:analyst")))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    check("a test that draws its declared figure records it by checksum", study.last("test.run", test="simulation-study")["data"]["figures"][0]["sha256"]
+          == sha_file(study.d / "figures" / "simulation-study.svg"))
+    check("a registration request without the agent's recommendation, with a reason too long for the summary, or with an answer not given as "
           "QUESTION=ANSWER is refused, and nothing is written",
-          "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend=None))
-          and "--recommend" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", recommend="approve"))
-          and "say it in 30" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", why="because " * 40))
-          and "QUESTION=ANSWER" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", asked=["what difference matters"]))
-          and "would not read in thirty seconds" in _refusal(readable_top, common.layered_summary(
+          "--recommend" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", recommend=None))
+          and "--recommend" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", recommend="approve"))
+          and "say it in 30" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", why="because " * 40))
+          and "QUESTION=ANSWER" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", asked=["what difference matters"]))
+          and "would not read at a glance" in _refusal(readable_top, common.layered_summary(
               title="t", deciding="a decision put in many words " * 12, recommend="merge", why="because", leads_to={k: "x" for k in common.RECOMMENDATIONS},
               wrong="w"))
-          and not (study.d / "lock-request").exists())
-    cmd_request_lock(study, A(by="agent:coordinating", recommend="change", why="The figure of the residual shows a bend the rule does not test.",
+          and not (study.d / "registration-request").exists())
+    cmd_request_registration(study, A(by="agent:coordinating", recommend="change", why="The figure of the residual shows a bend the rule does not test.",
                               asked=["What difference would matter to you?=Five percent, from our release rule."]))
-    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
-    top = common.thirty_seconds(text)
-    check("the lock request begins with the layered summary: the four parts of the thirty seconds, under 150 words and readable at a glance, the "
+    text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    manifest = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+    top = common.summary_part(text)
+    check("the registration request begins with the layered summary: the four parts of the summary, under 150 words and readable at a glance, the "
           "agent's recommendation labelled as its view, then what the person told the agent, the five-minute version with the figures inline, "
           "the full record as links, and the details below",
           text.startswith("# Request to register the plan: STUDY-TEST\n") and not common.top_problems(text) and len(top.split()) <= 150
@@ -482,10 +482,10 @@ def _selftest_figures(tmp: Path, check) -> None:
                                       "## What being wrong would cost", "## What you told the agent", "## The five-minute version",
                                       "## The full record", "\n# The details", "## The question"))
           and "*What difference would matter to you?* Five percent, from our release rule." in text
-          and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in common.five_minutes(text)
+          and "![what is left of A after its line on B, coloured by flag](../exploration-figures/A-002-residual.svg)" in common.five_minutes(text)
           and manifest["recommendation"] == {"recommend": "change", "why": "The figure of the residual shows a bend the rule does not test."}
           and manifest["asked"] == [{"question": "What difference would matter to you?", "answer": "Five percent, from our release rule."}])
-    check("the check of the thirty seconds finds what does not read at a glance: too many words, a table, code, a checksum, a long paragraph",
+    check("the check of the summary finds what does not read at a glance: too many words, a table, code, a checksum, a long paragraph",
           len(common.top_problems(text.replace("## What being wrong would cost", "## What being wrong would cost\n\n" + "word " * 120))) == 2
           and any("table" in p for p in common.top_problems(text.replace("## What being wrong would cost", "| a | b |\n## What being wrong would cost")))
           and any("checksum" in p for p in common.top_problems(text.replace("## What being wrong would cost", "0123456789abcdef\n\n## What being wrong would cost")))
@@ -495,12 +495,12 @@ def _selftest_figures(tmp: Path, check) -> None:
     try:
         (aud / ".github").mkdir()
         owners = lambda text: ((aud / ".github" / "CODEOWNERS").write_text(text), common.audience(aud, {}))[1]  # noqa: E731
-        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"stewards": people[:1], "members": [{"people": people}]})),  # noqa: E731
+        hub_people = lambda people: ((aud / "hub.yaml").write_text(yaml.safe_dump({"responsible_scientists": people[:1], "members": [{"people": people}]})),  # noqa: E731
                                      common.audience(aud, {}))[1]
-        one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-steward\n"),
+        one_said = [owners("* @a-scientist\n/studies/ @a-scientist # the same person\n"), owners("* @a-scientist @a-responsible-scientist\n"),
                     owners("* @example-org/scientists\n"), common.audience(aud, {"home": {"audience": "group"}})]
         (aud / ".github" / "CODEOWNERS").unlink()
-        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-steward"]), common.audience(aud, {"home": {"audience": "one-scientist"}})]
+        one_said += [hub_people(["a-scientist"]), hub_people(["a-scientist", "a-responsible-scientist"]), common.audience(aud, {"home": {"audience": "one-scientist"}})]
     finally:
         shutil.rmtree(aud, ignore_errors=True)
     check("quiet standings: a repository is one scientist's when factory.yaml says so, or its CODEOWNERS names one person and no team, or "
@@ -508,53 +508,53 @@ def _selftest_figures(tmp: Path, check) -> None:
           one_said == ["one-scientist", "group", "group", "group", "one-scientist", "group", "one-scientist"])
     check("quiet standings: for one scientist a verified act is \"approved by you\" and a steer \"you told the agent\", naming no standing; "
           "what does not check out, and every standing for a group, is said in full",
-          common.plain_standing("the lock", VERIFIED, True) == "the lock: approved by you"
-          and common.plain_standing("the so what", "told the agent", True) == "the so what: you told the agent"
-          and "standing" not in common.plain_standing("the lock", VERIFIED, True) + common.plain_standing("the so what", "told the agent", True)
-          and MERGE_FOUND in common.plain_standing("the lock", MERGE_FOUND, True) and "does not check out" in common.plain_standing("the lock", MERGE_FOUND, True)
-          and "practice" in common.plain_standing("the lock", PRACTICE, True)
-          and common.plain_standing("the lock", VERIFIED, False, ["octo-steward"]) == "the lock: verified, approved by octo-steward"
-          and "told the agent" in common.plain_standing("the so what", "told the agent", False)
+          common.plain_standing("the registration", APPROVED_CHECKED, True) == "the registration: approved by you"
+          and common.plain_standing("the decision", "told the agent", True) == "the decision: you told the agent"
+          and "standing" not in common.plain_standing("the registration", APPROVED_CHECKED, True) + common.plain_standing("the decision", "told the agent", True)
+          and MERGE_FOUND in common.plain_standing("the registration", MERGE_FOUND, True) and "does not check out" in common.plain_standing("the registration", MERGE_FOUND, True)
+          and "practice" in common.plain_standing("the registration", PRACTICE, True)
+          and common.plain_standing("the registration", APPROVED_CHECKED, False, ["octo-responsible-scientist"]) == "the registration: approved and checked (approved by octo-responsible-scientist)"
+          and "told the agent" in common.plain_standing("the decision", "told the agent", False)
           and common.approved_phrase(True) == "approved by you" and "GitHub confirms" in common.approved_phrase(False))
-    check("the lock request shows every figure as a picture with its caption, the exploration's and the tests', and asks the person to look",
-          "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/LOOK-002-residual.svg)" in text
-          and "](../figures/known-answers.svg)" in text and "drawn by the exploration's LOOK-002" in text and "Look at each figure yourself" in text)
-    check("the lock request shows the person's so what that came with the hand-over",
-          "A person's answer on the preliminary result (is it worth testing?): worth-confirming, by human:throwaway-placeholder" in text)
-    check("the lock request links an exported notebook page as an interactive figure, with its caption and checksum",
-          "[Open the notebook page: the gain, in a notebook](../exploration-figures/LOOK-003-gain_nb-LOOK-003.html)" in text
-          and "an interactive notebook page exported by the exploration's LOOK-003" in text)
+    check("the registration request shows every figure as a picture with its caption, the exploratory study's and the tests', and asks the person to look",
+          "## The figures: look at each one yourself" in text and "![what is left of A after its line on B, coloured by flag](../exploration-figures/A-002-residual.svg)" in text
+          and "](../figures/simulation-study.svg)" in text and "drawn by the exploratory study's A-002" in text and "Look at each figure yourself" in text)
+    check("the registration request shows the person's decision that came with the hand-over",
+          "A person's answer on the preliminary result (is it worth testing?): worth-testing, by human:throwaway-placeholder" in text)
+    check("the registration request links an exported notebook page as an interactive figure, with its caption and checksum",
+          "[Open the notebook page: the gain, in a notebook](../exploration-figures/A-003-gain_nb-A-003.html)" in text
+          and "an interactive notebook page exported by the exploratory study's A-003" in text)
     check("the manifest binds the figures, so a picture changed after the request shows on the pull request's check",
-          set(manifest["figures"]) == {"exploration-figures/LOOK-002-residual.svg", "exploration-figures/LOOK-003-gain_nb-LOOK-003.html",
-                                       "figures/known-answers.svg"} and not request_problems(study, "lock", FACTORY))
-    (study.d / "figures" / "known-answers.svg").write_text("<svg>another picture</svg>")
-    check("a figure changed after the request is a difference the check names, and the lock is refused until the step runs again",
-          any("figures" in q for q in request_problems(study, "lock", FACTORY)) and "not the picture that was kept" in _refusal(cmd_lock, study, A(by="human:throwaway-placeholder", evidence=URL)))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_lock(study, A(by="human:throwaway-placeholder", evidence=URL))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    check("the opening records the figure its test declares", study.last("opening.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
-    (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f-finding.md")))
-    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
+          set(manifest["figures"]) == {"exploration-figures/A-002-residual.svg", "exploration-figures/A-003-gain_nb-A-003.html",
+                                       "figures/simulation-study.svg"} and not request_problems(study, "registration", FACTORY))
+    (study.d / "figures" / "simulation-study.svg").write_text("<svg>another picture</svg>")
+    check("a figure changed after the request is a difference the check names, and the registration is refused until the step runs again",
+          any("figures" in q for q in request_problems(study, "registration", FACTORY)) and "not the picture that was kept" in _refusal(cmd_registration, study, A(by="human:throwaway-placeholder", evidence=URL)))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_registration(study, A(by="human:throwaway-placeholder", evidence=URL))
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    check("the unblinding records the figure its test declares", study.last("unblinding.finished")["data"]["figures"][0]["file"] == "figures/held-out.svg")
+    (tmp / "f-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from output records.\n")
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (factory version 0.49.0)
     (tmp / "f-v.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "f-v.md")))
-    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
     check("the finding carries who did each step, from the log, with the agents' declared models and what the log cannot show",
-          "## Who did what, from the logs" in attached and "agent:analysis (an AI agent, the analysis role, model selftest-model as declared)" in attached
+          "## Who did what, from the logs" in attached and "agent:analyst (an AI agent, the analyst role, model selftest-model as declared)" in attached
           and "human:throwaway-placeholder (a person, by the name typed)" in attached and "What the logs cannot show" in attached
           and sha_file(study.d / study.last("finding.attached")["data"]["file"]) == study.last("finding.attached")["data"]["sha"])
     cmd_contribution(study, A(factory=str(FACTORY)))
     table = (study.d / "contribution.md").read_text()
     check("the contribution statement of a study is a paragraph and a table by kind of work, with counts",
           table.startswith("# Who did what: F1") and "| registering the plan | human:throwaway-placeholder (a person, by the name typed) | 1 |" in table
-          and "| writing the finding | agent:analysis (an AI agent, the analysis role, model selftest-model as declared) | 1 |" in table
+          and "| writing the finding | agent:analyst (an AI agent, the analyst role, model selftest-model as declared) | 1 |" in table
           and "Contributions, from the logs." in table and "The request names nobody as having asked" in table)
-    sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
-    check("the signature request shows the opening's figure with its caption and binds it",
+    sig = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+    check("the sign-off request shows the unblinding's figure with its caption and binds it",
           "## The figures the unblinding drew: look at each one yourself" in sig and "](../figures/held-out.svg)" in sig
-          and "figures/held-out.svg" in json.loads((study.d / "signature-request" / "manifest.json").read_text())["figures"])
+          and "figures/held-out.svg" in json.loads((study.d / "sign-off-request" / "manifest.json").read_text())["figures"])
 
 
 def _selftest_overclaiming(tmp: Path, check) -> None:
@@ -563,72 +563,72 @@ def _selftest_overclaiming(tmp: Path, check) -> None:
     name, listing = overclaiming_listing(FACTORY, "study")
     text = ("The fit shows good agreement and is clearly right.\nThis is definitive and proves the idea, a remarkable breakthrough.\n"
             "It saves years of work.\nThe change is significant.\nThe change is significant (sign test, p < 0.01).\n"
-            "The opening confirms the idea.\nThe gain is 1.02811 ± 0.012, or 1.028 ± 0.012.\nFrom the receipt: 1.02811, and 1.028.\n"
+            "The unblinding confirms the idea.\nThe gain is 1.02811 ± 0.012, or 1.028 ± 0.012.\nFrom the output record: 1.02811, and 1.028.\n"
             "## Who did what, from the logs\nclearly not the author's words\n")
-    receipt = {"gain": {"estimate": 1.02811, "ci_low": 1.016, "ci_high": 1.040}}
-    flags = overclaiming_flags(text, listing, False, "finding.md", (receipt,))
+    output_record = {"gain": {"estimate": 1.02811, "ci_low": 1.016, "ci_high": 1.040}}
+    flags = overclaiming_flags(text, listing, False, "finding.md", (output_record,))
     said = {(f["line"], f["phrase"].lower()) for f in flags}
     check("the overclaiming check flags each phrase of the factory's list with its line: good agreement, clearly, definitive, proves, "
           "remarkable, breakthrough, a dramatic timescale, significant with no test, and confirms when the rules did not support it",
           name == "overclaiming-in-findings" and {(1, "good agreement"), (1, "clearly"), (2, "definitive"), (2, "proves"), (2, "remarkable"),
                                                     (2, "breakthrough"), (3, "years of work"), (4, "significant"), (6, "confirms")} <= said
           and (5, "significant") not in said and all(f["why"] for f in flags))
-    check("it flags a number stated more finely than the uncertainty beside it, on the line or in the receipt, and not one stated as finely as it allows",
+    check("it flags a number stated more finely than the uncertainty beside it, on the line or in the output record, and not one stated as finely as it allows",
           (7, "1.02811 ± 0.012") in said and (8, "1.02811") in said and not any(p == "1.028 ± 0.012" or p == "1.028" for _, p in said))
     check("it reads the author's words and not the section the tool adds", not any(n >= 9 for n, _ in said))
     fixed = {(f["line"], f["phrase"].lower()) for f in overclaiming_flags(
         "Gains are given to three significant figures.\nSignificant wave height is not a claim.\nThe rise is significant, to four significant digits.\n",
-        listing, False, "lead.md")}
+        listing, False, "preliminary-result.md")}
     check("`significant figures` and like fixed expressions are not flagged, and a claim of significance beside one still is (found by the first real run)",
           fixed == {(3, "significant")})
-    check("`confirms` is not flagged where the locked rules gave `supported`",
+    check("`confirms` is not flagged where the registered rules gave `supported`",
           (6, "confirms") not in {(f["line"], f["phrase"].lower()) for f in overclaiming_flags(text, listing, True, "finding.md")})
     edited = tmp / "factory-edited"
     shutil.copytree(FACTORY, edited, ignore=shutil.ignore_patterns("__pycache__"))
-    lf = edited / "scorers" / "overclaiming-in-leads" / "phrases.yaml"
+    lf = edited / "scorers" / "overclaiming-in-preliminary-results" / "phrases.yaml"
     lf.write_text(lf.read_text().replace("phrases:\n", 'phrases:\n  - {pattern: "game.chang(er|ing)", why: "a factory\'s own addition"}\n', 1))
     check("the list is a file the factory edits: a phrase added there is flagged",
           any(f["phrase"].lower() == "game-changing" for f in overclaiming_flags("A game-changing result.", overclaiming_listing(edited, "study")[1], False, "x")))
     study = _fresh(tmp, "over-1")
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     (tmp / "over-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\nThe gain clearly sits inside the band, a remarkable result.\n")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "over-finding.md")))
-        _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "over-finding.md")))
+        _result_page(study, tmp)  # the result page, written at the finding step (factory version 0.49.0)
     check("attaching a finding with such words warns, names the phrase and the line, and attaches it all the same",
           "overclaiming check (a warning, not a refusal)" in out.getvalue() and "line 4: `clearly`" in out.getvalue() and attached_finding(study.events()))
     (tmp / "over-v.md").write_text("APPROVE: excellent work\n")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "over-v.md")))
     card = run_checks(study, FACTORY, _posted(study))
     check("the scorecard shows the check as `warn`, never as a failure, and covers the review too",
-          card["overclaiming-in-findings"] == "warn" and "overclaiming-in-leads" not in card
+          card["overclaiming-in-findings"] == "warn" and "overclaiming-in-preliminary-results" not in card
           and any(f["phrase"].lower() == "excellent" for f in study_overclaiming(study, FACTORY)["flags"]))
-    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
-    check("the signature request lists the words the check flags, for the steward",
-          "## Words the overclaiming check flags (a warning, never a block)" in (study.d / "signature-request" / "EVIDENCE.md").read_text()
-          and "`remarkable`" in (study.d / "signature-request" / "EVIDENCE.md").read_text())
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    check("the sign-off request lists the words the check flags, for the responsible scientist",
+          "## Words the overclaiming check flags (a warning, never a block)" in (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+          and "`remarkable`" in (study.d / "sign-off-request" / "EVIDENCE.md").read_text())
 
 
 def _selftest_study_review_points(tmp: Path, check) -> None:
-    """Definition 0.46.0: a study's review may list its points by consequence; then a block needs one that changes the conclusion."""
+    """Factory version 0.46.0: a study's review may list its points by consequence; then a block needs one that changes the conclusion."""
     study = _fresh(tmp, "points-1")
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    tidy = tmp / "tidy.md"
-    tidy.write_text("BLOCK\n\n```points\n- tidies: the gain is given to more decimals than it needs\n```\n")
-    check("0.46 reviews: a study's review that blocks with only tidies is refused, and nothing is recorded",
-          "only when at least one point changes the conclusion" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(tidy)))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    minor_point = tmp / "minor-point.md"
+    minor_point.write_text("BLOCK\n\n```points\n- minor: the gain is given to more decimals than it needs\n```\n")
+    check("0.46 reviews: a study's review that blocks with only minor points is refused, and nothing is recorded",
+          "only when at least one point is major" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(minor_point)))
           and not study.last("review.verdict"))
-    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tidy)))
-    check("0.46 reviews: a study's review that approves with its tidies listed records them",
-          [q["weight"] for q in study.last("review.verdict")["data"]["points"]] == ["tidies"])
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(minor_point)))
+    check("0.46 reviews: a study's review that approves with its minor points listed records them",
+          [q["weight"] for q in study.last("review.verdict")["data"]["points"]] == ["minor"])
 
 
 def _selftest_fit(tmp: Path, check) -> None:
-    """The fit note at intake: complete or refused, shown in status and on the lock request, refused once work has started, and
-    never a reason to stop: a study with none still reaches its lock."""
+    """The fit note at intake: complete or refused, shown in status and on the registration request, refused once work has started, and
+    never a reason to stop: a study with none still reaches its registration."""
     good = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation",
             "person_must_supply": "the difference that matters and what has been looked at",
             "verdict": "fit-with-a-person-steering", "why": "the gain is a number a rule can test, and the screen needs someone who knows the flags",
@@ -653,18 +653,18 @@ def _selftest_fit(tmp: Path, check) -> None:
     check("a fit note is recorded with its verdict and shown in status, as advice",
           study.last("fit.noted")["data"]["verdict"] == "fit-with-a-person-steering" and "Fits agents, with you steering" in stage_of(study, FACTORY)["fit"]
           and "blocks nothing" in study.last("fit.noted")["data"]["is"])
-    _to_lock(study, by="human:throwaway-placeholder")
+    _to_registration(study, by="human:throwaway-placeholder")
     study2 = _fresh(tmp, "fit-2")
-    cmd_test(study2, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study2, A(what="simulation-study", by="agent:analyst"))
     check("a fit note once work has started is refused, and the work goes on without one",
           "work has started" in _refusal(cmd_fit, study2, A(by="agent:coordinating", file=str(f))))
-    cmd_test(study2, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    cmd_request_lock(study2, A(by="agent:coordinating"))
-    check("the lock request shows the fit note, and a study with none still reaches its lock request, which says none was written",
-          "## How well the question suits agents (the fit note from intake)" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
-          and "someone who knows what a degraded flag means" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
-          and "No fit note was written at intake" in (study2.d / "lock-request" / "EVIDENCE.md").read_text())
+    cmd_test(study2, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    cmd_request_registration(study2, A(by="agent:coordinating"))
+    check("the registration request shows the fit note, and a study with none still reaches its registration request, which says none was written",
+          "## How well the question suits agents (the fit note from intake)" in (study.d / "registration-request" / "EVIDENCE.md").read_text()
+          and "someone who knows what a degraded flag means" in (study.d / "registration-request" / "EVIDENCE.md").read_text()
+          and "No fit note was written at intake" in (study2.d / "registration-request" / "EVIDENCE.md").read_text())
 
 
 SEEDED = """import json, random, sys
@@ -681,17 +681,17 @@ DRAW
 block = {"power_to_refute_when_false": round(0.85 + 0.1 * rng.random(), 6), "false_confirm_when_false": 0.0,
          "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04, "coverage_when_true": 0.93,
          "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
-receipt = {"rules": {"r": block}}
+output_record = {"rules": {"r": block}}
 if "--no-echo" not in args:
-    receipt["seed"] = seed
-json.dump(receipt, open(out, "w"))
+    output_record["seed"] = seed
+json.dump(output_record, open(out, "w"))
 """
 
 
 def _seeded_plan(command_tail=("--seed", "{seed}")) -> dict:
     plan = copy_of(PLAN)
     plan["code"] = ["{study}/toy.py", "{study}/ka.py"]
-    plan["tests"]["known-answers"]["command"] = ["{python}", "{study}/ka.py", "--out", "{study}/receipts/known-answers.json", *command_tail]
+    plan["tests"]["simulation-study"]["command"] = ["{python}", "{study}/ka.py", "--out", "{study}/output-records/simulation-study.json", *command_tail]
     return plan
 
 
@@ -702,14 +702,14 @@ def _seeded(tmp: Path, name: str, draw: str = "", command_tail=("--seed", "{seed
 
 
 def _selftest_seeds(tmp: Path, check) -> None:
-    """Seeded simulations (definition 0.45.0): the tool draws one seed for a study at the first run of its known-answer tests,
-    records it, and gives it to every run as `{seed}`; a run whose receipt does not record it fails, a re-run on the same code,
+    """Seeded simulations (factory version 0.45.0): the tool draws one seed for a study at the first run of its simulation study,
+    records it, and gives it to every run as `{seed}`; a run whose output record does not record it fails, a re-run on the same code,
     plan and seed must give the same rates, and the plan check refuses a test file that draws randomness without the seed."""
     def refusal_of(study: Study) -> str:
         return "; ".join(check_plan(study.plan(), study))
 
     no_seed = _seeded(tmp, "seed-not-passed", command_tail=())
-    check("the plan check refuses known-answer tests whose file draws randomness when the command does not pass the tool's seed `{seed}`",
+    check("the plan check refuses simulation study whose file draws randomness when the command does not pass the tool's seed `{seed}`",
           "{seed}" in refusal_of(no_seed) and "ka.py" in refusal_of(no_seed))
     glob = _seeded(tmp, "seed-global", draw="noise = random.random()")
     check("the plan check refuses a test file that draws from Python's shared generator without seeding it, naming the file and the line",
@@ -723,49 +723,49 @@ def _selftest_seeds(tmp: Path, check) -> None:
     check("a line marked `# unseeded on purpose:` with its reason is taken by the plan check", refusal_of(marked) == "")
     study = _seeded(tmp, "seed-happy")
     check("a test file that draws only from a generator made from the seed it is given passes the plan check", refusal_of(study) == "")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
     drawn = study.last("seed.drawn")
-    first = study.last("test.run", test="known-answers")
-    receipt = json.loads(study.path("receipts/known-answers.json").read_text())
-    check("the first run of the known-answer tests draws a seed, records it before the run, gives it to the command and records it "
-          "with the run, and the receipt records it too",
+    first = study.last("test.run", test="simulation-study")
+    output_record = json.loads(study.path("output-records/simulation-study.json").read_text())
+    check("the first run of the simulation study draws a seed, records it before the run, gives it to the command and records it "
+          "with the run, and the output record records it too",
           drawn is not None and drawn["seq"] < first["seq"] and isinstance(drawn["data"]["seed"], int)
-          and first["data"]["seed"] == drawn["data"]["seed"] == receipt["seed"] and first["data"]["exit"] == 0)
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    again = json.loads(study.path("receipts/known-answers.json").read_text())
+          and first["data"]["seed"] == drawn["data"]["seed"] == output_record["seed"] and first["data"]["exit"] == 0)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    again = json.loads(study.path("output-records/simulation-study.json").read_text())
     check("a re-run with the same code and plan is given the same seed and gives the same rates",
-          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"]
-          and again == receipt and study.last("test.run", test="known-answers")["data"]["exit"] == 0)
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="simulation-study")["data"]["seed"] == drawn["data"]["seed"]
+          and again == output_record and study.last("test.run", test="simulation-study")["data"]["exit"] == 0)
     plan = study.plan()
     plan["limitations"] = ["toy", "a second limitation"]
     study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
     check("a changed plan keeps the seed: it is drawn once for the study and never again",
-          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="known-answers")["data"]["seed"] == drawn["data"]["seed"])
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    check("the lock request says the seed, drawn by the tool once, and that a re-run on the same code and plan gives the same rates",
+          sum(e["kind"] == "seed.drawn" for e in study.events()) == 1 and study.last("test.run", test="simulation-study")["data"]["seed"] == drawn["data"]["seed"])
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("the registration request says the seed, drawn by the tool once, and that a re-run on the same code and plan gives the same rates",
           f"seed {drawn['data']['seed']}" in asked and "same rates" in asked)
     quiet = _seeded(tmp, "seed-no-echo", command_tail=("--seed", "{seed}", "--no-echo"))
-    check("a run whose receipt does not record the seed it was given fails",
-          _refuses(cmd_test, quiet, A(what="known-answers", by="agent:analysis"))
-          and "seed" in str(quiet.last("test.run", test="known-answers")["data"]["problem"]))
+    check("a run whose output record does not record the seed it was given fails",
+          _refuses(cmd_test, quiet, A(what="simulation-study", by="agent:analyst"))
+          and "seed" in str(quiet.last("test.run", test="simulation-study")["data"]["problem"]))
     hidden = _seeded(tmp, "seed-hidden", draw='rng = getattr(random, "System" + "Random")()')
-    cmd_test(hidden, A(what="known-answers", by="agent:analysis"))
-    second = _refusal(cmd_test, hidden, A(what="known-answers", by="agent:analysis"))
+    cmd_test(hidden, A(what="simulation-study", by="agent:analyst"))
+    second = _refusal(cmd_test, hidden, A(what="simulation-study", by="agent:analyst"))
     check("randomness the plan check cannot see is caught at the re-run: the same code, plan and seed giving other rates fails the run",
-          hidden.last("test.run", test="known-answers")["data"]["exit"] != 0 and "same code, plan and seed" in second)
+          hidden.last("test.run", test="simulation-study")["data"]["exit"] != 0 and "same code, plan and seed" in second)
     shown = _seeded(tmp, "seed-shown", draw="order = random.SystemRandom().random()  # unseeded on purpose: it orders the work and no rate")
-    cmd_test(shown, A(what="known-answers", by="agent:analysis"))
-    cmd_test(shown, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(shown, A(by="agent:coordinating"))
-    check("the lock request lists every line marked unseeded on purpose, with its reason",
-          "it orders the work and no rate" in (shown.d / "lock-request" / "EVIDENCE.md").read_text())
+    cmd_test(shown, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(shown, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(shown, A(by="agent:coordinating"))
+    check("the registration request lists every line marked unseeded on purpose, with its reason",
+          "it orders the work and no rate" in (shown.d / "registration-request" / "EVIDENCE.md").read_text())
     template = yaml.safe_load((FACTORY / "templates" / "analysis-plan.yaml").read_text())
-    kit = json.dumps(yaml.safe_load((REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml").read_text())["tests"]["known-answers"])
-    check("the plan template's and the stand-alone example's known-answer tests pass the tool's seed",
-          "{seed}" in template["tests"]["known-answers"]["command"] and "{seed}" in kit)
+    kit = json.dumps(yaml.safe_load((REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml").read_text())["tests"]["simulation-study"])
+    check("the plan template's and the stand-alone example's simulation study pass the tool's seed",
+          "{seed}" in template["tests"]["simulation-study"]["command"] and "{seed}" in kit)
 
 
 ESTIMATE_TOY = """import hashlib, json, sys
@@ -773,7 +773,7 @@ from pathlib import Path
 import yaml
 mode, out = sys.argv[1], sys.argv[2]
 here = Path(__file__).resolve().parent
-if mode == "known-answers":
+if mode == "simulation-study":
     e = yaml.safe_load((here / "analysis-plan.yaml").read_text())["estimates"][0]
     json.dump({"estimates": {"e": {"coverage_when_true": COVERAGE,
                                    "tested_estimate": {"estimate": e["estimate"], "interval": e["interval"]}}}}, open(out, "w"))
@@ -805,8 +805,8 @@ def _estimate_study(tmp: Path, name: str, coverage: float = 0.94, plan: dict | N
 
 
 def _selftest_estimate(tmp: Path, check) -> None:
-    """A registered estimate (definition 0.45.0): a plan of kind `estimate` fixes in advance what is estimated on the held-out
-    data, how, and how it is reported (the estimate and its interval, at a stated level), with no verdict. It is locked, opened
+    """A registered estimate (factory version 0.45.0): a plan of kind `estimate` fixes in advance what is estimated on the held-out
+    data, how, and how it is reported (the estimate and its interval, at a stated level), with no verdict. It is registered, opened
     once, written up and signed like any plan; its finding reports the estimate and its interval and carries no verdict."""
     def problems(change) -> str:
         plan = _estimate_plan()
@@ -828,58 +828,58 @@ def _selftest_estimate(tmp: Path, check) -> None:
           and "waived" in problems(lambda p: p["estimates"][0]["coverage_evidence"].update(
               waived=[{"criterion": "coverage_when_true", "reason": "the estimate is a count with no interval to cover"}])))
     poor = _estimate_study(tmp, "est-poor", coverage=0.5)
-    cmd_test(poor, A(what="known-answers", by="agent:analysis"))
-    cmd_test(poor, A(what="working-data", by="agent:analysis"))
-    check("the lock refuses an estimate whose interval the known-answer tests show covering too rarely",
-          "interval coverage 0.50 (needs 0.90)" in _refusal(cmd_request_lock, poor, A(by="agent:coordinating")))
+    cmd_test(poor, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(poor, A(what="working-data", by="agent:analyst"))
+    check("the registration refuses an estimate whose interval the simulation study show covering too rarely",
+          "interval coverage 0.50 (needs 0.90)" in _refusal(cmd_request_registration, poor, A(by="agent:coordinating")))
     study = _estimate_study(tmp, "est-1")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    asked = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    top = common.thirty_seconds(asked)
-    check("the lock request's thirty seconds say plainly that this is an estimate registered in advance, with no verdict, and read in thirty seconds",
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    top = common.summary_part(asked)
+    check("the registration request's summary says plainly that this is an estimate registered in advance, with no verdict, and read at a glance",
           "estimate registered in advance" in top and "no verdict" in top and not common.top_problems(asked)
           and "reports gain.estimate with its 95 percent interval, gain.ci_low to gain.ci_high" in asked)
-    _to_lock(study)
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    done = study.last("opening.finished")["data"]
-    check("the opening reports the estimate and its interval, and gives no verdict: the outcome is `estimated`",
+    _to_registration(study)
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    done = study.last("unblinding.finished")["data"]
+    check("the unblinding reports the estimate and its interval, and gives no verdict: the outcome is `estimated`",
           done["outcomes"] == {"e": "estimated"}
           and done["estimates"] == {"e": {"estimate": 1.02, "low": 0.98, "high": 1.06, "level": 0.95}})
-    report = "\n".join(opening_report(study, "held-out"))
+    report = "\n".join(unblinding_report(study, "held-out"))
     check("what came out says the estimate and its interval in words, as an estimate registered in advance",
           "e 1.02 (95 percent interval 0.98 to 1.06)" in report and "estimate registered in advance" in report)
     (tmp / "est-no-words.md").write_text(PRACTICE_WORDS + "\n\nThe gain is 1.02, from 0.98 to 1.06.\n")
     check("a finding of an estimate that does not say it is an estimate registered in advance is refused, with the sentence to use",
-          ESTIMATE_WORDS in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-no-words.md"))))
+          ESTIMATE_WORDS in _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "est-no-words.md"))))
     (tmp / "est-verdict.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02, so the idea is supported.\n")
     check("a finding of an estimate that carries a verdict is refused, naming the word",
-          "`supported`" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "est-verdict.md"))))
+          "`supported`" in _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "est-verdict.md"))))
     (tmp / "est-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "est-finding.md")))
-    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "est-finding.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (factory version 0.49.0)
     attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
-    check("the finding as attached carries the estimate and its interval from the receipt, in the tool's words",
+    check("the finding as attached carries the estimate and its interval from the output record, in the tool's words",
           "## The estimate registered in advance, from the output record" in attached and "e: 1.02, 95 percent interval 0.98 to 1.06" in attached)
     (tmp / "est-review.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "est-review.md")))
     rep = check_log(study, _posted(study))
-    check("an estimate study reaches ready for the steward's signature, and its log check applies the locked plan again",
+    check("an estimate study reaches ready for the responsible scientist's sign-off, and its log check applies the registered plan again",
           rep["status"] == READY and rep["outcomes"]["held-out"] == {"e": "estimated"} and rep["estimates"]["held-out"]["e"]["estimate"] == 1.02)
-    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
-    sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
-    check("the signature request's thirty seconds say it is an estimate registered in advance, with its interval and no verdict",
-          "estimate registered in advance" in common.thirty_seconds(sig) and "1.02" in common.thirty_seconds(sig)
-          and "no verdict" in common.thirty_seconds(sig) and not common.top_problems(sig))
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    sig = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+    check("the sign-off request's summary says it is an estimate registered in advance, with its interval and no verdict",
+          "estimate registered in advance" in common.summary_part(sig) and "1.02" in common.summary_part(sig)
+          and "no verdict" in common.summary_part(sig) and not common.top_problems(sig))
     failed = _estimate_study(tmp, "est-no-estimate")
     plan = failed.plan()
     plan["tests"]["held-out"]["command"][2] = "no-estimate"
     plan["tests"]["working-data"]["command"][2] = "no-estimate"
     failed.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-    cmd_test(failed, A(what="known-answers", by="agent:analysis"))
-    check("a working-data receipt without the estimate's field is refused at the lock, like a rule's field",
-          _refuses(cmd_test, failed, A(what="working-data", by="agent:analysis")) or "gain.estimate" in _refusal(cmd_request_lock, failed, A(by="agent:coordinating")))
+    cmd_test(failed, A(what="simulation-study", by="agent:analyst"))
+    check("a working-data output record without the estimate's field is refused at the registration, like a rule's field",
+          _refuses(cmd_test, failed, A(what="working-data", by="agent:analyst")) or "gain.estimate" in _refusal(cmd_request_registration, failed, A(by="agent:coordinating")))
 
 
 def _set_criterion(study: Study, field: str, value: float, rule: int = 0) -> None:
@@ -891,31 +891,31 @@ def _set_criterion(study: Study, field: str, value: float, rule: int = 0) -> Non
 
 
 def _selftest_criteria(tmp: Path, check) -> None:
-    """Criteria fixed before the simulation (definition 0.45.0): the tool records a plan's criteria at the first run of its
-    known-answer tests; a later change is refused until it is recorded with its reason (`criteria-change`), and the lock request
+    """Criteria fixed before the simulation (factory version 0.45.0): the tool records a plan's criteria at the first run of its
+    simulation study; a later change is refused until it is recorded with its reason (`criteria-change`), and the registration request
     and the finding show it beside the factory's usual values. A rule the tests show cannot decide is refused with exactly three
     ways on, none of them moving a criterion."""
     def three_ways(text: str) -> bool:
         return all(w in text for w in ("register an estimate instead", "wait for more data", "stop")) and "Three ways on" in text
 
     study = _fresh(tmp, "crit-1")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
     fixed = study.last("criteria.fixed")
-    run = study.last("test.run", test="known-answers")
-    check("the first run of the known-answer tests records the plan's criteria before the simulation runs",
+    run = study.last("test.run", test="simulation-study")
+    check("the first run of the simulation study records the plan's criteria before the simulation runs",
           fixed is not None and fixed["seq"] < run["seq"]
           and {"field": "power_to_refute_when_false", "op": ">=", "value": 0.8} in fixed["data"]["criteria"]["items"]["r"]["require"])
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
     _set_criterion(study, "power_to_refute_when_false", 0.5)
-    said = _refusal(cmd_test, study, A(what="known-answers", by="agent:analysis"))
+    said = _refusal(cmd_test, study, A(what="simulation-study", by="agent:analyst"))
     check("a criterion edited in the plan after the tests first ran stops the tests, naming the old and the new value and the command "
           "that records a change", "power_to_refute_when_false" in said and ">= 0.8" in said and ">= 0.5" in said and "criteria-change" in said)
-    check("and the lock request is refused on it too", "criteria-change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating")))
+    check("and the registration request is refused on it too", "criteria-change" in _refusal(cmd_request_registration, study, A(by="agent:coordinating")))
     weak = _fresh(tmp, "crit-weak", power=0.3)
-    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
-    cmd_test(weak, A(what="working-data", by="agent:analysis"))
-    said = _refusal(cmd_request_lock, weak, A(by="agent:coordinating"))
-    check("a rule the known-answer tests show cannot decide is refused, in plain words, with exactly three ways on: register an estimate "
+    cmd_test(weak, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(weak, A(what="working-data", by="agent:analyst"))
+    said = _refusal(cmd_request_registration, weak, A(by="agent:coordinating"))
+    check("a rule the simulation study show cannot decide is refused, in plain words, with exactly three ways on: register an estimate "
           "instead, wait for more data, or stop", three_ways(said) and "0.3" in said and "{'" not in said)
     check("the refusal never suggests moving a criterion to what was measured",
           not re.search(r"(lower|loosen|relax|set|move|change) (the|a|each|its) criteri", said, re.I) and "criteria-change" not in said)
@@ -926,39 +926,39 @@ def _selftest_criteria(tmp: Path, check) -> None:
     check("a change recorded by an agent that does not say who asked for it is refused",
           "--told-by" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test here", told_by=None)))
     check("a change recorded by whoever ran the tests is refused",
-          "ran this study's tests" in _refusal(cmd_criteria_change, weak, A(by="agent:analysis", reason="the scientist accepts a weaker test here",
+          "ran this study's tests" in _refusal(cmd_criteria_change, weak, A(by="agent:analyst", reason="the scientist accepts a weaker test here",
                                                                             told_by="the scientist")))
     check("a change with no reason in words is refused",
           "reason" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="ok", told_by="the scientist")))
-    cmd_criteria_change(weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test for a first look", told_by="the scientist"))
+    cmd_criteria_change(weak, A(by="agent:coordinating", reason="the scientist accepts a weaker test for a first analysis", told_by="the scientist"))
     changed = weak.last("criteria.changed")
     check("a recorded change names the old and the new value, the reason, who asked, and when",
           changed["data"]["changes"] == [{"item": "r", "field": "power_to_refute_when_false", "was": ">= 0.8", "now": ">= 0.25", "usual": ">= 0.8"}]
-          and changed["data"]["reason"] == "the scientist accepts a weaker test for a first look" and changed["data"]["told_by"] == "the scientist"
+          and changed["data"]["reason"] == "the scientist accepts a weaker test for a first analysis" and changed["data"]["told_by"] == "the scientist"
           and changed["at"])
     check("with nothing changed since, a second record is refused",
           "nothing" in _refusal(cmd_criteria_change, weak, A(by="agent:coordinating", reason="the scientist accepts it again today", told_by="the scientist")))
-    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
-    cmd_test(weak, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(weak, A(by="agent:coordinating"))
-    asked = (weak.d / "lock-request" / "EVIDENCE.md").read_text()
+    cmd_test(weak, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(weak, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(weak, A(by="agent:coordinating"))
+    asked = (weak.d / "registration-request" / "EVIDENCE.md").read_text()
     top = asked.split("## What you are deciding")[0]
-    check("the lock request shows the changed criterion at its top, under the title and before the thirty seconds: the usual value, the "
-          "changed value, when, and why; and the thirty seconds still read in thirty seconds",
+    check("the registration request shows the changed criterion at its top, under the title and before the summary: the usual value, the "
+          "changed value, when, and why; and the summary still reads at a glance",
           "usual" in top and "0.8" in top and "0.25" in top and changed["at"][:10] in top
-          and "weaker test for a first look" in top and not common.top_problems(asked))
+          and "weaker test for a first analysis" in top and not common.top_problems(asked))
     check("and in its details each criterion beside the factory's usual value",
-          "power 0.30 (needs 0.25), measured by the simulation check; the factory's usual value 0.80; CHANGED" in asked)
-    _to_lock(weak)
-    cmd_open_held_out(weak, A(test="held-out", by="agent:coordinating"))
-    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The gain from the receipt.\n")
-    cmd_attach(weak, A(by="agent:analysis", file=str(tmp / "crit-finding.md")))
+          "power 0.30 (needs 0.25), measured by the simulation study; the factory's usual value 0.80; CHANGED" in asked)
+    _to_registration(weak)
+    cmd_unblind(weak, A(test="held-out", by="agent:coordinating"))
+    (tmp / "crit-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The gain from the output record.\n")
+    cmd_attach(weak, A(by="agent:analyst", file=str(tmp / "crit-finding.md")))
     attached = (weak.d / weak.last("finding.attached")["data"]["file"]).read_text()
     check("the finding as attached shows the criteria beside the factory's usual values, with the change, when and why",
           "## The criteria, beside the factory's usual values" in attached and "r: power at least 0.25 (the factory's usual value: at least 0.80)" in attached
-          and "weaker test for a first look" in attached)
+          and "weaker test for a first analysis" in attached)
     more = _fresh(tmp, "crit-new-rule")
-    cmd_test(more, A(what="known-answers", by="agent:analysis"))
+    cmd_test(more, A(what="simulation-study", by="agent:analyst"))
     plan = more.plan()
     extra = copy_of(plan["rules"][0])
     extra.update(id="r2", role="secondary")
@@ -969,28 +969,28 @@ def _selftest_criteria(tmp: Path, check) -> None:
     check("a rule added after the first run below the usual criteria needs a recorded change",
           [d["field"] for d in criteria_problems(more.plan(), more.events())] == ["coverage_when_true"])
     switch = _fresh(tmp, "crit-switch", power=0.3)
-    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
+    cmd_test(switch, A(what="simulation-study", by="agent:analyst"))
     plan = {k: v for k, v in switch.plan().items() if k != "rules"}
     plan.update(study_kind="estimate", estimates=_estimate_plan()["estimates"])
     switch.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
     (switch.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", "0.94"))
-    cmd_test(switch, A(what="known-answers", by="agent:analysis"))
-    cmd_test(switch, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(switch, A(by="agent:coordinating"))
-    check("registering an estimate instead after the tests showed the rule cannot decide needs no recorded change, and the lock request "
+    cmd_test(switch, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(switch, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(switch, A(by="agent:coordinating"))
+    check("registering an estimate instead after the tests showed the rule cannot decide needs no recorded change, and the registration request "
           "says the plan became an estimate after the tests first ran",
-          "became an estimate registered in advance after the known-answer tests first ran" in (switch.d / "lock-request" / "EVIDENCE.md").read_text())
+          "became an estimate registered in advance after the simulation study first ran" in (switch.d / "registration-request" / "EVIDENCE.md").read_text())
 
 
 def copy_of(obj):
     return json.loads(json.dumps(obj))
 
 
-def _selftest_fresh_data(tmp: Path, check) -> None:
-    """A plan that names the agent's proposal of the fresh data: checked at the lock, and shown in words to the people
-    who approve it. The proposal itself is tested by tools/fresh_data.py's own self-test."""
+def _selftest_held_out_data(tmp: Path, check) -> None:
+    """A plan that names the agent's proposal of the held-out data: checked at the registration, and shown in words to the people
+    who approve it. The proposal itself is tested by tools/held_out.py's own self-test."""
     global PLATFORM_CALL
-    fd = fresh_tool()
+    fd = held_out_tool()
     studies, proposals = tmp / "studies", tmp / "proposals"
     meta = neighbour("stac").as_stac(tmp / "metadata", {"subject": {"record": "toy"}, "items": [
         {"id": f"S{i:02d}-{y}", "site": f"S{i:02d}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 30}
@@ -1007,57 +1007,57 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
         if window:
             plan["data"]["held_out"]["window"] = window
         if proposal is not None:
-            plan["data"]["held_out"]["fresh_data"] = os.path.relpath(proposal, studies / name)
+            plan["data"]["held_out"]["held_out_data"] = os.path.relpath(proposal, studies / name)
         study = _fresh(studies, name, plan=plan)
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
         return study
 
     def section(study: Study) -> str:
-        text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-        return text.split("## The hold-out data that will check the idea, and why it was chosen", 1)[-1].split("## The simulation check", 1)[0]
+        text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+        return text.split("## The held-out data that will check the idea, and why it was chosen", 1)[-1].split("## The simulation study", 1)[0]
 
     later = propose("later", kind="later-period", from_="2031-01-01")
     f1 = study_with("F1", later)
-    cmd_request_lock(f1, A(by="agent:coordinating"))
-    words, manifest = section(f1), json.loads((f1.d / "lock-request" / "manifest.json").read_text())
-    check("a plan that names the agent's proposal of the fresh data shows it at the lock in words: the kind, exactly what, why it "
+    cmd_request_registration(f1, A(by="agent:coordinating"))
+    words, manifest = section(f1), json.loads((f1.d / "registration-request" / "manifest.json").read_text())
+    check("a plan that names the agent's proposal of the held-out data shows it at the registration in words: the kind, exactly what, why it "
           "suits the question, what would make it unfair with the tool's caution, the size of the test and what is not computed, who "
           "proposed it from which metadata, and where it stands on the record; the manifest binds the proposal by checksum",
           all(w in words for w in ("A later period.", "**Exactly what.** the year 2031 at every site", "**Why it suits the question.**",
                                    "a new sensor in 2031 would make it unfair", "The tool adds, for this kind:", "Hold-out: 10 items, 300 observations",
-                                   "Not computed here:", "Proposed by agent:analysis", "on the record beside the studies, byte for byte"))
-          and manifest["fresh_data"]["sha256"] == sha_file(later) and manifest["fresh_data"]["seed_sha256"] is None)
+                                   "Not computed here:", "Proposed by agent:analyst", "on the record beside the studies, byte for byte"))
+          and manifest["held_out_data"]["sha256"] == sha_file(later) and manifest["held_out_data"]["seed_sha256"] is None)
     check("the held-out block is shown in words, not as a line of JSON",
-          "- The period: 2031-01-01 to 2031-12-31." in words and '{"' not in words and "What nobody reads before the opening: value." in words)
+          "- The period: 2031-01-01 to 2031-12-31." in words and '{"' not in words and "What nobody reads before the unblinding: value." in words)
     f2 = study_with("F2", later, window={"start": "2030-06-01", "end": "2031-12-31"})
-    check("a plan whose held-out window reaches outside the later period the proposal names is refused at the lock",
-          "not inside the later period the proposal names" in _refusal(cmd_request_lock, f2, A(by="agent:coordinating")))
+    check("a plan whose held-out window reaches outside the later period the proposal names is refused at the registration",
+          "not inside the later period the proposal names" in _refusal(cmd_request_registration, f2, A(by="agent:coordinating")))
     rnd = propose("random", kind="random", fraction=0.3)
     f3 = study_with("F3", rnd)
-    cmd_request_lock(f3, A(by="agent:coordinating"))
+    cmd_request_registration(f3, A(by="agent:coordinating"))
     words = section(f3)
-    manifest = json.loads((f3.d / "lock-request" / "manifest.json").read_text())
-    check("A4-06: a random set aside is shown at the lock as to be drawn at the opening, from the merge commit GitHub creates for this "
+    manifest = json.loads((f3.d / "registration-request" / "manifest.json").read_text())
+    check("A4-06: a random hold-out is shown at the registration as to be drawn at the unblinding, from the merge commit GitHub creates for this "
           "request, with no seed and no members: nobody can choose them", "Nobody can choose the members" in words
-          and "to be drawn at the lock" in words and "Nobody chose the members" not in words and manifest["fresh_data"]["seed_sha256"] is None
+          and "to be drawn at the registration" in words and "Nobody chose the members" not in words and manifest["held_out_data"]["seed_sha256"] is None
           and "seed, revealed" not in words)
     early = proposals / "drawn-early.yaml"
     early.write_text(yaml.safe_dump({**fd.load(rnd), "members": ["S01", "S02", "S03"]}))
     fd.seed_path(early).write_text(secrets_hex() + "\n")
     f6 = study_with("F6", early)
-    check("A4-06: a random set aside drawn when it was proposed (members listed and a seed beside it, as the tool once wrote one, or "
-          "as the fourth attack chose one) is refused at the lock", "drawn when its proposal was written" in _refusal(cmd_request_lock, f6, A(by="agent:coordinating")))
-    cmd_lock(f3, A(by="human:throwaway-placeholder", evidence=URL, local_practice=True))
+    check("A4-06: a random hold-out drawn when it was proposed (members listed and a seed beside it, as the tool once wrote one, or "
+          "as the fourth attack chose one) is refused at the registration", "drawn when its proposal was written" in _refusal(cmd_request_registration, f6, A(by="agent:coordinating")))
+    cmd_registration(f3, A(by="human:throwaway-placeholder", evidence=URL, local_practice=True))
     (f3.d / MEMBERS_FILE).write_text(json.dumps({"members": ["S01", "S02", "S03"]}))
-    presented = _refusal(cmd_open_held_out, f3, A(test="held-out", by="agent:coordinating", local_practice=True))
+    presented = _refusal(cmd_unblind, f3, A(test="held-out", by="agent:coordinating", local_practice=True))
     (f3.d / MEMBERS_FILE).unlink()
-    check("A4-06: a file of members put in the study before the opening is refused, and nothing is opened or used up",
-          "is already in the study" in presented and not f3.last("opening.started"))
-    cmd_open_held_out(f3, A(test="held-out", by="agent:coordinating", local_practice=True))
-    drawn = f3.last("opening.started")["data"].get("random_draw") or {}
-    again = fd.draw_at_the_lock(fd.load(rnd), f3.last("lock.recorded")["hash"], sha_file(rnd))
-    check("in practice the opening draws the members once, from the practice lock's own log entry, writes them for the fetch, and marks "
+    check("A4-06: a file of members put in the study before the unblinding is refused, and nothing is unblinded or used up",
+          "is already in the study" in presented and not f3.last("unblinding.started"))
+    cmd_unblind(f3, A(test="held-out", by="agent:coordinating", local_practice=True))
+    drawn = f3.last("unblinding.started")["data"].get("random_draw") or {}
+    again = fd.draw_at_the_registration(fd.load(rnd), f3.last("registration.recorded")["hash"], sha_file(rnd))
+    check("in practice the unblinding draws the members once, from the practice registration's own log entry, writes them for the fetch, and marks "
           "the draw as one that could be chosen; the log check says so",
           drawn.get("members") == again["members"] and len(again["members"]) == 3 and drawn.get("could_be_chosen") is True
           and json.loads((f3.d / MEMBERS_FILE).read_text())["members"] == again["members"]
@@ -1070,63 +1070,63 @@ def _selftest_fresh_data(tmp: Path, check) -> None:
         g("init", "-q", "-b", "main")
         (repo / "README.md").write_text("throwaway\n")
         g("add", "-A"), g("commit", "-q", "-m", "start")
-        g("checkout", "-q", "-b", "lock/RR")
+        g("checkout", "-q", "-b", "registration/RR")
         rp = repo / "studies" / "random.yaml"
-        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the lock", why="many similar sites", unfair="neighbouring sites share weather",
+        fd.cmd_propose(fd.A(metadata=str(meta), what="three sites drawn at the registration", why="many similar sites", unfair="neighbouring sites share weather",
                             studies=str(repo / "studies"), out=str(rp), kind="random", fraction=0.3))
         plan = json.loads(json.dumps(PLAN))
-        plan["data"]["held_out"]["fresh_data"] = "../random.yaml"
+        plan["data"]["held_out"]["held_out_data"] = "../random.yaml"
         rr = _fresh(repo / "studies", "RR", plan=plan, start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-        cmd_test(rr, A(what="known-answers", by="agent:analysis"))
-        cmd_test(rr, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(rr, A(by="agent:coordinating"))
-        g("add", "-A"), g("commit", "-q", "-m", "lock request")
+        cmd_test(rr, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(rr, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(rr, A(by="agent:coordinating"))
+        g("add", "-A"), g("commit", "-q", "-m", "registration request")
         head = sha()
         g("checkout", "-q", "main")
-        g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/RR")
+        g("merge", "-q", "--no-ff", "-m", "Merge the registration request", "registration/RR")
         merge = sha()
         rec = tmp / "random-record.json"
         rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
-                                   "merged": True, "merge_commit": merge, "base": "main", "merged_by": "octo-steward",
-                                   "approved": [{"login": "octo-steward", "commit_id": head}]}))
+                                   "merged": True, "merge_commit": merge, "base": "main", "merged_by": "octo-responsible-scientist",
+                                   "approved": [{"login": "octo-responsible-scientist", "commit_id": head}]}))
         route = Study.default_route
         Study.default_route = None
         try:
-            cmd_lock(rr, A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None))
+            cmd_registration(rr, A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
-            unconfirmed = _refusal(cmd_open_held_out, rr, A(test="held-out", by="agent:coordinating"))
-            check("A4-06: on a lock the platform does not confirm, nothing is drawn: the opening is refused and no members are written",
-                  "opened only on a verified lock" in unconfirmed and not (rr.d / MEMBERS_FILE).exists() and not rr.last("opening.started"))
-            PLATFORM_CALL = _stand_in_platform(rr, "lock", merge, head)
-            cmd_open_held_out(rr, A(test="held-out", by="agent:coordinating"))
+            unconfirmed = _refusal(cmd_unblind, rr, A(test="held-out", by="agent:coordinating"))
+            check("A4-06: on a registration the platform does not confirm, nothing is drawn: the unblinding is refused and no members are written",
+                  "unblinded only on a registration approved and checked" in unconfirmed and not (rr.d / MEMBERS_FILE).exists() and not rr.last("unblinding.started"))
+            PLATFORM_CALL = _stand_in_platform(rr, "registration", merge, head)
+            cmd_unblind(rr, A(test="held-out", by="agent:coordinating"))
         finally:
             PLATFORM_CALL = _dead_platform
             Study.default_route = route
-        drawn = rr.last("opening.started")["data"].get("random_draw") or {}
-        check("A4-06: on a lock the platform confirms when the opening asks, the members are drawn once, from the merge commit GitHub created "
-              "for the lock request and the proposal, which nobody knew before the merge; the opening records the commit and the members, "
-              "and anybody can draw them again (`fresh_data.py reveal --merge-commit`)",
+        drawn = rr.last("unblinding.started")["data"].get("random_draw") or {}
+        check("A4-06: on a registration the platform confirms when the unblinding asks, the members are drawn once, from the merge commit GitHub created "
+              "for the registration request and the proposal, which nobody knew before the merge; the unblinding records the commit and the members, "
+              "and anybody can draw them again (`held_out.py reveal --merge-commit`)",
               drawn.get("merge_commit") == merge and drawn.get("could_be_chosen") is False
-              and drawn.get("members") == fd.draw_at_the_lock(fd.load(rp), merge, sha_file(rp))["members"]
-              and rr.last("opening.finished") is not None)
+              and drawn.get("members") == fd.draw_at_the_registration(fd.load(rp), merge, sha_file(rp))["members"]
+              and rr.last("unblinding.finished") is not None)
     edited = proposals / "edited.yaml"
     edited.write_text(later.read_text().replace("the year 2031 at every site", "the year 2031 at the sites I like"))
     f4 = study_with("F4", edited)
-    check("a proposal edited by hand after the tool wrote it is refused at the lock: it is not on the record beside the studies",
-          "not on the record beside the studies" in _refusal(cmd_request_lock, f4, A(by="agent:coordinating")))
+    check("a proposal edited by hand after the tool wrote it is refused at the registration: it is not on the record beside the studies",
+          "not on the record beside the studies" in _refusal(cmd_request_registration, f4, A(by="agent:coordinating")))
     f5 = study_with("F5", None)
-    cmd_request_lock(f5, A(by="agent:coordinating"))
-    check("a plan that names no proposal says so at the lock, plainly: nothing records who chose the fresh data or why",
-          "names no proposal of the hold-out data" in section(f5) and "Ask before you approve" in section(f5))
+    cmd_request_registration(f5, A(by="agent:coordinating"))
+    check("a plan that names no proposal says so at the registration, plainly: nothing records who chose the held-out data or why",
+          "names no proposal of the held-out data" in section(f5) and "Ask before you approve" in section(f5))
 
 
 def _selftest_release(tmp: Path, check) -> None:
-    """A release carried from the start to the opening, on the shape of the first real run: one long monthly series from
+    """A release carried from the start to the unblinding, on the shape of the first real run: one long monthly series from
     1850 to a cut-off at the end of July 2026, and the provider's next months appended to the same file later. Every
     number is made up."""
     global TODAY
     import time
-    fd, person = fresh_tool(), "human:throwaway-placeholder"
+    fd, person = held_out_tool(), "human:throwaway-placeholder"
     studies, source = tmp / "studies", tmp / "source"
     source.mkdir(parents=True)
     upto = [f"{y}-{m:02d}" for y in range(1850, 2027) for m in range(1, 13) if f"{y}-{m:02d}" <= "2026-07"]
@@ -1136,7 +1136,7 @@ def _selftest_release(tmp: Path, check) -> None:
     appended = as_stood + "A,2026-08,0.9100\nA,2026-09,0.9200\nA,2026-10,0.9300\n"  # the provider's update, in place
     meta = fd.describe_here(csv=str(csv), date_column="Year", series_column="Source", period="year", subject="record=toy-monthly",
                             what="a made-up monthly series", release="next-update", cadence="monthly", stac=str(tmp / "described"), place="global")
-    # the provider's catalog, which the opening asks once the dates say the release can be out: it lists the release's months
+    # the provider's catalog, which the unblinding asks once the dates say the release can be out: it lists the release's months
     published = neighbour("stac").as_stac(tmp / "published", {"subject": {"record": "toy-monthly"}, "items": [
         {"id": "A-2026-08-to-10", "series": "A", "start": "2026-08-01", "end": "2026-10-31", "count": 3}]})
 
@@ -1157,26 +1157,26 @@ def _selftest_release(tmp: Path, check) -> None:
     def planned(study: Study, window=None, rows=None) -> Study:
         plan = json.loads(json.dumps(PLAN))
         plan["data"]["held_out"].update(window=window or {"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": study.d.name},
-                                        fresh_data=os.path.relpath(prop, study.d))
+                                        held_out_data=os.path.relpath(prop, study.d))
         plan["tests"]["held-out"]["fetch"] = ["{python}", "{study}/toy.py", "fetch-release", "{study}/data/held-out.json"]
         (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
         (study.d / "release-rows.json").write_text(json.dumps([{"time": mo, "Mean": 0.5} for mo in rows or ("2026-08", "2026-09", "2026-10")]))
         study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
         return study
 
-    def locked(name: str, rows=None) -> Study:
-        study = planned(start(name, fresh_data=str(prop), working_data=[str(csv)]), rows=rows)
-        cmd_lock(study, A(by=person, evidence=URL))
+    def registered(name: str, rows=None) -> Study:
+        study = planned(start(name, held_out_data=str(prop), working_data=[str(csv)]), rows=rows)
+        cmd_registration(study, A(by=person, evidence=URL))
         return study
 
-    def opening(study: Study) -> str:
-        return _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", local_practice=True))
+    def unblinding(study: Study) -> str:
+        return _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", local_practice=True))
 
     TODAY = "2026-11-27"
     try:
-        r1 = start("R1", fresh_data=str(prop), working_data=[str(csv)])
+        r1 = start("R1", held_out_data=str(prop), working_data=[str(csv)])
         got = r1.events()[0]["data"].get("release") or {}
         check("a study started with a proposal of the next release binds its cut-off from the proposal and the working file by "
               "checksum, at the start", got.get("cut_off") == "2026-07-31" and got.get("cadence") == "monthly"
@@ -1184,84 +1184,84 @@ def _selftest_release(tmp: Path, check) -> None:
         (tmp / "other").mkdir()
         (tmp / "other" / "monthly.csv").write_text(as_stood.replace("A,1850-01,", "A,1850-01,9"))
         check("a start whose working file is not the file the metadata described is refused",
-              "not the file the metadata describes" in _refusal(lambda: start("R0", fresh_data=str(prop), working_data=[str(tmp / "other" / "monthly.csv")])))
+              "not the file the metadata describes" in _refusal(lambda: start("R0", held_out_data=str(prop), working_data=[str(tmp / "other" / "monthly.csv")])))
         check("a start with a proposal of the next release and no working data is refused",
-              "--working-data" in _refusal(lambda: start("R0", fresh_data=str(prop))))
-        check("a start with a proposal of another kind of fresh data is refused: only a release is bound at the start",
-              "names a proposal of the next release" in _refusal(lambda: start("R0", fresh_data=str(propose("later", kind="later-period", from_="2026-01-01")),
+              "--working-data" in _refusal(lambda: start("R0", held_out_data=str(prop))))
+        check("a start with a proposal of another kind of held-out data is refused: only a release is bound at the start",
+              "names a proposal of the next release" in _refusal(lambda: start("R0", held_out_data=str(propose("later", kind="later-period", from_="2026-01-01")),
                                                                           working_data=[str(csv)])))
         planned(r1)
-        cmd_request_lock(r1, A(by="agent:coordinating"))
-        text = (r1.d / "lock-request" / "EVIDENCE.md").read_text().split("## The fresh data that will check the idea", 1)[-1].split("## The known-answer", 1)[0]
-        manifest = json.loads((r1.d / "lock-request" / "manifest.json").read_text())
-        check("the lock request says the release in plain words: the cut-off, the file the study was started with and its checksum, and "
+        cmd_request_registration(r1, A(by="agent:coordinating"))
+        text = (r1.d / "registration-request" / "EVIDENCE.md").read_text().split("## The held-out data that will check the idea", 1)[-1].split("## The simulation", 1)[0]
+        manifest = json.loads((r1.d / "registration-request" / "manifest.json").read_text())
+        check("the registration request says the release in plain words: the cut-off, the file the study was started with and its checksum, and "
               "the periods the plan needs; the manifest binds the file",
-              f"fresh data is the release after 2026-07-31; the working data the study was started with was monthly.csv with checksum {sha_file(csv)}" in text
+              f"held-out data is the release after 2026-07-31; the working data the study was started with was monthly.csv with checksum {sha_file(csv)}" in text
               and "3 monthly period(s), 2026-08-01 to 2026-10-31" in text and list((manifest.get("release") or {}).get("working", {}).values()) == [sha_file(csv)])
         csv.write_text(appended)
-        check("a working file changed after the lock request shows in the required check of the pull request",
-              any(q.startswith("release") for q in request_problems(r1, "lock", FACTORY)))
-        check("and the lock is then refused: the working data has changed since the study started",
-              "has changed since the study started" in _refusal(cmd_request_lock, r1, A(by="agent:coordinating")))
+        check("a working file changed after the registration request shows in the required check of the pull request",
+              any(q.startswith("release") for q in request_problems(r1, "registration", FACTORY)))
+        check("and the registration is then refused: the working data has changed since the study started",
+              "has changed since the study started" in _refusal(cmd_request_registration, r1, A(by="agent:coordinating")))
         csv.write_text(as_stood)
         r2 = planned(start("R2"))
-        check("a plan that names a proposal of the next release, in a study that did not bind the release at its start, is refused at the lock",
-              "did not bind the release at its start" in _refusal(cmd_request_lock, r2, A(by="agent:coordinating")))
-        r3 = planned(start("R3", fresh_data=str(prop), working_data=[str(csv)]), window={"start": "2026-07-01", "end": "2026-10-31"})
-        check("a plan whose held-out window starts on or before the cut-off is refused at the lock",
-              "starts on a day after the cut-off" in _refusal(cmd_request_lock, r3, A(by="agent:coordinating")))
-        good = locked("R4")
+        check("a plan that names a proposal of the next release, in a study that did not bind the release at its start, is refused at the registration",
+              "did not bind the release at its start" in _refusal(cmd_request_registration, r2, A(by="agent:coordinating")))
+        r3 = planned(start("R3", held_out_data=str(prop), working_data=[str(csv)]), window={"start": "2026-07-01", "end": "2026-10-31"})
+        check("a plan whose held-out window starts on or before the cut-off is refused at the registration",
+              "starts on a day after the cut-off" in _refusal(cmd_request_registration, r3, A(by="agent:coordinating")))
+        good = registered("R4")
         TODAY = "2026-10-15"
-        said = opening(good)
+        said = unblinding(good)
         check("before the last period the plan needs has ended, the study says it is waiting, with the cut-off and the number of "
               "periods from the metadata's cadence, and opens nothing", said.startswith("waiting") and "release after 2026-07-31" in said
-              and "3 monthly period(s), 2026-08-01 to 2026-10-31" in said and not openings_of(good.events(), "held-out")[0])
+              and "3 monthly period(s), 2026-08-01 to 2026-10-31" in said and not unblindings_of(good.events(), "held-out")[0])
         TODAY = "2026-11-27"
         csv.write_text(appended)
-        said = opening(good)
-        check("the working file refreshed in place with the release's months after the lock (as the run's file was) refuses the "
-              "opening, and the opening is not used up", "changed since the lock" in said and not openings_of(good.events(), "held-out")[0])
+        said = unblinding(good)
+        check("the working file refreshed in place with the release's months after the registration (as the run's file was) refuses the "
+              "unblinding, and the unblinding is not used up", "changed since the registration" in said and not unblindings_of(good.events(), "held-out")[0])
         csv.write_text(as_stood)
-        opening(good)
-        done = good.last("opening.finished")["data"]
-        check("on the release's own months the opening runs, and the log records the release, its first and last dates and the file's checksum",
+        unblinding(good)
+        done = good.last("unblinding.finished")["data"]
+        check("on the release's own months the unblinding runs, and the log records the release, its first and last dates and the file's checksum",
               done.get("release", {}).get("first") == "2026-08" and done["release"]["last"] == "2026-10" and done["release"]["release"] == "next-update"
               and done["release"]["sha256"] == sha_file(good.path("data/held-out.json")) == done["data_sha"] and done["outcomes"] == {"r": "supported"})
-        old = locked("R5", rows=("2026-06", "2026-07", "2026-08", "2026-09", "2026-10"))
-        said = opening(old)
-        done = old.last("opening.finished")["data"]
-        check("fresh data that brings back months on or before the cut-off is refused: the locked analysis is not run, and the log says why",
+        old = registered("R5", rows=("2026-06", "2026-07", "2026-08", "2026-09", "2026-10"))
+        said = unblinding(old)
+        done = old.last("unblinding.finished")["data"]
+        check("held-out data that brings back months on or before the cut-off is refused: the registered analysis is not run, and the log says why",
               "on or before the cut-off 2026-07-31: 2026-06, 2026-07" in said and done["exit"] is None and done["outcomes"] == {"r": "run-failed"}
-              and done["release"]["refused"] and not old.path("receipts/held-out.json").exists())
-        short = locked("R6", rows=("2026-08", "2026-09"))
+              and done["release"]["refused"] and not old.path("output-records/held-out.json").exists())
+        short = registered("R6", rows=("2026-08", "2026-09"))
         check("a release that reaches only part of the plan's window is refused as not out in full",
-              "not out in full" in opening(short) and short.last("opening.finished")["data"]["exit"] is None)
-        # A4-08: fresh data with rows from before the cut-off, written in forms the opening did not read before
-        def locked_with(name: str, rows: list) -> Study:
-            study = locked(name)
+              "not out in full" in unblinding(short) and short.last("unblinding.finished")["data"]["exit"] is None)
+        # A4-08: held-out data with rows from before the cut-off, written in forms the unblinding did not read before
+        def registered_with(name: str, rows: list) -> Study:
+            study = registered(name)
             (study.d / "release-rows.json").write_text(json.dumps(rows))
             return study
         epoch = int(dt.datetime(2026, 5, 30, tzinfo=dt.timezone.utc).timestamp())
         release_months = [{"time": mo, "Mean": 0.5} for mo in ("2026-08", "2026-09", "2026-10")]
-        mixed = locked_with("R7", release_months + [{"year": 2026, "month": 6, "Mean": 0.4}, {"epoch_s": epoch, "Mean": 0.3},
+        mixed = registered_with("R7", release_months + [{"year": 2026, "month": 6, "Mean": 0.4}, {"epoch_s": epoch, "Mean": 0.3},
                                                      {"time": "Jul 2026", "Mean": 0.2}, {"time": "2026-200", "Mean": 0.1}])
-        said7 = opening(mixed)
-        check("A4-08: fresh data that brings back rows from before the cut-off as a year and a month in two keys, as seconds since 1970, "
-              "as a month by its name or as a day of the year is refused, and the locked analysis is not run",
+        said7 = unblinding(mixed)
+        check("A4-08: held-out data that brings back rows from before the cut-off as a year and a month in two keys, as seconds since 1970, "
+              "as a month by its name or as a day of the year is refused, and the registered analysis is not run",
               "on or before the cut-off 2026-07-31" in said7 and all(w in said7 for w in ("2026-06", "2026-05-30", "2026-07", "2026-07-19"))
-              and mixed.last("opening.finished")["data"]["exit"] is None)
-        undated = locked_with("R8", release_months + [{"Mean": 0.4}])
-        check("A4-08: fresh data with a row the tool cannot date is refused: a row it cannot date may be from before the cut-off",
-              "carry no date the tool can read" in opening(undated) and undated.last("opening.finished")["data"]["exit"] is None)
-        late_west = locked_with("R9", release_months + [{"time": "2026-07-31T23:30:00-05:00", "Mean": 0.4}])
-        early_east = locked_with("R10", release_months + [{"time": "2026-08-01T01:00:00+02:00", "Mean": 0.4}])
-        clean_utc = locked_with("R11", [{"time": "2026-08-01T00:00:00Z", "Mean": 0.5}, {"time": "2026-09-15", "Mean": 0.5},
+              and mixed.last("unblinding.finished")["data"]["exit"] is None)
+        undated = registered_with("R8", release_months + [{"Mean": 0.4}])
+        check("A4-08: held-out data with a row the tool cannot date is refused: a row it cannot date may be from before the cut-off",
+              "carry no date the tool can read" in unblinding(undated) and undated.last("unblinding.finished")["data"]["exit"] is None)
+        late_west = registered_with("R9", release_months + [{"time": "2026-07-31T23:30:00-05:00", "Mean": 0.4}])
+        early_east = registered_with("R10", release_months + [{"time": "2026-08-01T01:00:00+02:00", "Mean": 0.4}])
+        clean_utc = registered_with("R11", [{"time": "2026-08-01T00:00:00Z", "Mean": 0.5}, {"time": "2026-09-15", "Mean": 0.5},
                                         {"time": "2026-10-31T23:59:59+00:00", "Mean": 0.5}])
         check("A4-08: a timestamp at the cut-off is taken at whichever of its own day and its day in UTC counts against it: the evening of "
               "the cut-off in the west (after it in UTC) and the first hour after it in the east (before it in UTC) are refused, and the "
               "release's own timestamps in UTC open",
-              "2026-07-31 to 2026-08-01" in opening(late_west) and "2026-07-31 to 2026-08-01" in opening(early_east)
-              and opening(clean_utc) == "" and clean_utc.last("opening.finished")["data"]["outcomes"] == {"r": "supported"})
+              "2026-07-31 to 2026-08-01" in unblinding(late_west) and "2026-07-31 to 2026-08-01" in unblinding(early_east)
+              and unblinding(clean_utc) == "" and clean_utc.last("unblinding.finished")["data"]["outcomes"] == {"r": "supported"})
         # A4-13: whether a period has ended is decided in UTC, not in the caller's time zone
         kept_tz = os.environ.get("TZ")
         TODAY = None
@@ -1284,26 +1284,26 @@ def _selftest_release(tmp: Path, check) -> None:
         check("A4-13: whether the last period the plan needs has ended is decided by the date in UTC: a time zone fourteen hours ahead "
               "or twelve behind changes nothing, and a window that ends today is still waited for",
               east == west == today_utc and str(waits).startswith("waiting"))
-        # A4-10: a confirming study's own steps are given no file past the cut-off
-        peek = start("R12", fresh_data=str(prop), working_data=[str(csv)])
+        # A4-10: a confirmatory study's own steps are given no file past the cut-off
+        peek = start("R12", held_out_data=str(prop), working_data=[str(csv)])
         peek_plan = json.loads(json.dumps(PLAN))
         peek_plan["data"]["held_out"].update(window={"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": "R12"},
-                                             fresh_data=os.path.relpath(prop, peek.d))
+                                             held_out_data=os.path.relpath(prop, peek.d))
         peek_plan["code"] = list(peek_plan["code"]) + ["{study}/data/monthly-2026.csv"]  # a file the study's steps are given, bound with the code
         (peek.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
         (peek.d / "data").mkdir(exist_ok=True)
         (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-08,0.9\nA,2026-09,0.9\n")
         peek.plan_path.write_text(yaml.safe_dump(peek_plan, sort_keys=False))
-        stepped = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        stepped = _refusal(cmd_test, peek, A(what="working-data", by="agent:analyst"))
         (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-05,0.9\nA,2026-06,0.9\n")
-        before_cut = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        before_cut = _refusal(cmd_test, peek, A(what="working-data", by="agent:analyst"))
         (peek.d / "data" / "monthly-2026.csv").write_text("Source,when,Mean\nA,1790000000,0.9\n")
-        as_seconds = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        as_seconds = _refusal(cmd_test, peek, A(what="working-data", by="agent:analyst"))
         csv.write_text(appended)
         (peek.d / "data" / "monthly-2026.csv").write_text("Source,Year,Mean\nA,2026-05,0.9\n")
-        in_place = _refusal(cmd_test, peek, A(what="working-data", by="agent:analysis"))
+        in_place = _refusal(cmd_test, peek, A(what="working-data", by="agent:analyst"))
         csv.write_text(as_stood)
-        check("A4-10: a confirming study's own step is refused when a file it is given holds months past the cut-off, or seconds since "
+        check("A4-10: a confirmatory study's own step is refused when a file it is given holds months past the cut-off, or seconds since "
               "1970 past it, or when the working data took the release in place; a file of months before the cut-off is given",
               "holds dates past the cut-off 2026-07-31" in stepped and "2026-08" in stepped and "holds dates past the cut-off" in as_seconds
               and "working data has changed since the study started" in in_place and "past the cut-off" not in before_cut)
@@ -1316,10 +1316,10 @@ def _selftest_release(tmp: Path, check) -> None:
 
 
 def _selftest_stac_release(tmp: Path, check) -> None:
-    """A release proposed from a STAC description: the query is bound at the start and the lock, and `waiting` decides from
+    """A release proposed from a STAC description: the query is bound at the start and the registration, and `waiting` decides from
     the dates alone, no catalog being asked. Every number is made up."""
     global TODAY
-    fd, person = fresh_tool(), "human:throwaway-placeholder"
+    fd, person = held_out_tool(), "human:throwaway-placeholder"
     st = explore_tool().stac_tool()
     studies, source, cat = tmp / "studies", tmp / "source", tmp / "catalog"
     source.mkdir(parents=True)
@@ -1335,26 +1335,26 @@ def _selftest_stac_release(tmp: Path, check) -> None:
     fd.cmd_propose(fd.A(metadata=str(cat / "collection.json"), kind="next-release", release="next-update", periods=3, what="the next three months",
                         why="they come after every month explored", unfair="a reprocessing of the old months", studies=str(studies), out=str(prop)))
     study = Study(studies / "S-STAC")
-    cmd_start(study, A(id="S-STAC", question=PLAN["question"], by="agent:coordinating", fresh_data=str(prop), working_data=[str(csv)]))
+    cmd_start(study, A(id="S-STAC", question=PLAN["question"], by="agent:coordinating", held_out_data=str(prop), working_data=[str(csv)]))
     rel = study.events()[0]["data"]["release"]
     check("a release proposed from a STAC description carries its query and its catalog into the study, bound at the start",
           rel["stac"]["query"]["datetime"] == "2026-08-01T00:00:00Z/2026-10-31T23:59:59Z" and rel["stac"]["collection"] == "toy-monthly"
           and Path(rel["stac"]["catalog"]) == cat / "collection.json" and rel["cut_off"] == "2026-07-31")
     plan = json.loads(json.dumps(PLAN))
     plan["data"]["held_out"].update(window={"start": "2026-08-01", "end": "2026-10-31"}, pair={"record": "toy-monthly", "case": "S-STAC"},
-                                    fresh_data=os.path.relpath(prop, study.d))
+                                    held_out_data=os.path.relpath(prop, study.d))
     (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None"))
     study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    words = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    check("the lock request says in words that the lock binds the STAC query itself, no Item of the release being published",
-          "As a STAC query" in words and "the lock binds the query itself" in words and "2026-08-01T00:00:00Z/2026-10-31T23:59:59Z" in words)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    words = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("the registration request says in words that the registration binds the STAC query itself, no Item of the release being published",
+          "As a STAC query" in words and "the registration binds the query itself" in words and "2026-08-01T00:00:00Z/2026-10-31T23:59:59Z" in words)
     window = {"start": "2026-08-01", "end": "2026-10-31"}
     TODAY = "2026-11-27"
     try:
-        check("once the dates say the release can be out, the study is no longer waiting: no catalog is asked, and the opening checks "
+        check("once the dates say the release can be out, the study is no longer waiting: no catalog is asked, and the unblinding checks "
               "what it fetches", release_waiting(rel, window) is None)
         TODAY = "2026-10-15"
         check("before the last period has ended the study waits on the dates alone",
@@ -1373,14 +1373,14 @@ def _plant_bytecode(source: Path, code: str) -> Path:
     the source's own time and size in its header, so that a loader that reads bytecode takes it in place of the source."""
     from importlib._bootstrap_external import _code_to_timestamp_pyc
     st = source.stat()
-    out = source.parent / "__pycache__" / f"{source.stem}.{sys.implementation.cache_tag}.pyc"  # where Python looks with no cache prefix
+    out = source.parent / "__pycache__" / f"{source.stem}.{sys.implementation.cache_tag}.pyc"  # where Python analyses with no cache prefix
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(_code_to_timestamp_pyc(compile(code, str(source), "exec"), int(st.st_mtime), st.st_size))
     return out
 
 
 def _selftest_bytecode(tmp: Path, check) -> None:
-    """A4-02: bytecode planted beside the verifier is never loaded, and is refused at the lock and the opening."""
+    """A4-02: bytecode planted beside the verifier is never loaded, and is refused at the registration and the unblinding."""
     person = "human:throwaway-placeholder"
     planted = tmp / "a4-planted-definition" / "factory"
     shutil.copytree(FACTORY, planted)
@@ -1400,35 +1400,35 @@ def _selftest_bytecode(tmp: Path, check) -> None:
     check("A4-02: and a Python started the way the tools start the program that asks reads no bytecode either, even when the "
           "module is imported by name from its folder", asking.stdout.strip() == "api.github.com")
     study = _fresh(tmp, "a4-bytecode")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    at_lock = _refusal(cmd_lock, study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
-    locked_with_bytecode = study.last("lock.recorded")
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    at_registration = _refusal(cmd_registration, study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
+    registered_with_bytecode = study.last("registration.recorded")
     pyc.unlink()
     pyc.parent.rmdir()
-    cmd_lock(study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
+    cmd_registration(study, A(by=person, evidence=URL, factory=str(planted), local_practice=True))
     _plant_bytecode(verifier, verifier.read_text())
-    at_opening = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
-    check("A4-02: a bytecode folder under the definition is refused at the lock and at the opening, by name, and nothing is opened or "
-          "used up", "harnesses/github/__pycache__: a bytecode folder" in at_lock and locked_with_bytecode is None
-          and "harnesses/github/__pycache__: a bytecode folder" in at_opening and not study.last("opening.started"))
+    at_unblinding = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("A4-02: a bytecode folder under the factory is refused at the registration and at the unblinding, by name, and nothing is unblinded or "
+          "used up", "harnesses/github/__pycache__: a bytecode folder" in at_registration and registered_with_bytecode is None
+          and "harnesses/github/__pycache__: a bytecode folder" in at_unblinding and not study.last("unblinding.started"))
     shutil.rmtree(planted / "harnesses" / "github" / "__pycache__")
     (planted / "harnesses" / "github" / "notes.txt").write_text("left here\n")
-    changed = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
-    check("a file added to the definition after the lock changes its checksum and blocks the opening", "definition changed after the lock" in changed
-          and not study.last("opening.started"))
+    changed = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("a file added to the factory after the registration changes its checksum and blocks the unblinding", "factory changed after the registration" in changed
+          and not study.last("unblinding.started"))
     (planted / "harnesses" / "github" / "notes.txt").unlink()
     here = definition_tool().tools_checksum(TOOL.parent)
-    lock_tools = study.last("lock.recorded")["data"]["definition"]["tools"]
-    check("the lock binds the tools beside the definition by checksum, every file of tools/", lock_tools == here and here["files"] == len(definition_tool().TOOL_FILES))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
-    check("with the planted bytecode removed, the study opens", study.last("opening.finished") is not None)
+    registration_tools = study.last("registration.recorded")["data"]["definition"]["tools"]
+    check("the registration binds the tools beside the factory by checksum, every file of tools/", registration_tools == here and here["files"] == len(definition_tool().TOOL_FILES))
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
+    check("with the planted bytecode removed, the study opens", study.last("unblinding.finished") is not None)
 
 
 def _selftest_step_reach(tmp: Path, check) -> None:
     """A7-02: a plan's test on working data read a file of its own held-out window, and the tools, because every file the plan
     names was given to it, and a bound script's whole folder. Made here as the attack made it, in a throwaway folder."""
-    kernel = bool(fence.backend())
+    kernel = bool(sandbox.backend())
     shared = tmp / "shared"
     shared.mkdir()
     (shared / "helper.py").write_text("WORD = 'helped'\n")
@@ -1446,45 +1446,45 @@ def _selftest_step_reach(tmp: Path, check) -> None:
     def plan_naming(*extra) -> dict:
         plan = json.loads(json.dumps(PLAN))
         plan["code"] = ["{study}/toy.py", str(shared / "helper.py")]
-        plan["tests"]["working-data"]["command"] = ["{python}", str(shared / "peek.py"), "{study}/receipts/working-data.json", *extra]
+        plan["tests"]["working-data"]["command"] = ["{python}", str(shared / "peek.py"), "{study}/output-records/working-data.json", *extra]
         return plan
     attack = _fresh(tmp, "a7-02-attack", plan=plan_naming(str(shared / "held-out-2031.json"), str(TOOL), str(shared / "working-2030.json")))
-    named_tools = _refusal(cmd_check_plan, attack, A(by="agent:analysis"))
-    ran_tools = _refusal(cmd_test, attack, A(what="working-data", by="agent:analysis"))
+    named_tools = _refusal(cmd_check_plan, attack, A(by="agent:analyst"))
+    ran_tools = _refusal(cmd_test, attack, A(what="working-data", by="agent:analyst"))
     check("A7-02: a plan whose test names a file of the tools fails its check, and the test is refused before it runs: a step is never "
           "given the tools", "problem(s) in the analysis plan" in named_tools and "file(s) of the tools" in ran_tools
           and "never given the tools" in ran_tools
-          and not (attack.d / "receipts" / "working-data.json").exists())
+          and not (attack.d / "output-records" / "working-data.json").exists())
     window = _fresh(tmp, "a7-02-window", plan=plan_naming(str(shared / "held-out-2031.json"), str(shared / "working-2030.json")))
-    in_window = _refusal(cmd_test, window, A(what="working-data", by="agent:analysis"))
+    in_window = _refusal(cmd_test, window, A(what="working-data", by="agent:analyst"))
     check("A7-02: a test on working data that names a file holding a date of the plan's own held-out window is refused, nothing run "
-          "and nothing logged, as a look is refused a file of its set-aside window",
+          "and nothing logged, as an analysis is refused a file of its held-out window",
           "plan's held-out window" in in_window and "held-out-2031.json" in in_window
-          and not (window.d / "receipts" / "working-data.json").exists() and not any(e["kind"] == "test.run" for e in window.events()))
+          and not (window.d / "output-records" / "working-data.json").exists() and not any(e["kind"] == "test.run" for e in window.events()))
     fair = _fresh(tmp, "a7-02-fair", plan=plan_naming(str(shared / "working-2030.json")))
-    fair_said = _refusal(cmd_test, fair, A(what="working-data", by="agent:analysis"))
-    got = json.loads((fair.d / "receipts" / "working-data.json").read_text()) if not fair_said else {}
+    fair_said = _refusal(cmd_test, fair, A(what="working-data", by="agent:analyst"))
+    got = json.loads((fair.d / "output-records" / "working-data.json").read_text()) if not fair_said else {}
     ran = (last_of(fair.events(), "test.run") or {}).get("data", {}).get("ran_in", {})
     check("A7-02: a test on a file outside the held-out window runs, reads the bound files it names and imports the bound module beside "
-          "its script" + (" , and under the kernel fence cannot read a file beside them that nothing binds" if kernel else ""),
+          "its script" + (" , and under the kernel sandbox cannot read a file beside them that nothing binds" if kernel else ""),
           fair_said == "" and got.get("helper") == "helped" and "2030-03-01" in got.get("seen", {}).get("working-2030.json", "")
           and (not kernel or (str(got["seen"].get("beside-2031.json", "")).startswith("denied")
-                              and str(shared) not in [str(q) for q in (ran.get("fence") or {}).get("could_read") or []]
-                              and str(shared) in (ran.get("fence") or {}).get("could_list_only", []))))
+                              and str(shared) not in [str(q) for q in (ran.get("sandbox") or {}).get("could_read") or []]
+                              and str(shared) in (ran.get("sandbox") or {}).get("could_list_only", []))))
 
 
 def last_of(ev: list, kind: str):
     return next((e for e in reversed(ev) if e["kind"] == kind), None)
 
 
-def _selftest_fence_and_acts(tmp: Path, check) -> None:
+def _selftest_sandbox_and_acts(tmp: Path, check) -> None:
     """The second independent attack on the tools, made here against the study tool, and the two acts by people as
     pull requests. Every study is in a throwaway folder; the only person's name typed is the placeholder."""
     import copy
     import time
     global PLATFORM_CALL, FACTORY, STAND_INS_COUNT
     person = "human:throwaway-placeholder"
-    kernel = bool(fence.backend())
+    kernel = bool(sandbox.backend())
     have_git = bool(shutil.which("git"))
 
     def plan_with(change) -> dict:
@@ -1492,16 +1492,16 @@ def _selftest_fence_and_acts(tmp: Path, check) -> None:
         change(plan)
         return plan
 
-    def receipt(study: Study, name: str = "working-data") -> dict:
-        return json.loads((study.d / "receipts" / f"{name}.json").read_text())
+    def output_record(study: Study, name: str = "working-data") -> dict:
+        return json.loads((study.d / "output-records" / f"{name}.json").read_text())
     probe = plan_with(lambda p: p["tests"]["working-data"].update(
-        command=["{python}", "{study}/probe.py", "{study}/receipts/working-data.json"]))
+        command=["{python}", "{study}/probe.py", "{study}/output-records/working-data.json"]))
     outside = tmp / "outside"
     outside.mkdir()
     (outside / "secret.txt").write_text("held out\n")
 
-    # ---- a command of a plan is fenced like a look (finding N5, and N1 to N3 as they bear on the study tool)
-    study = _fresh(tmp, "f-fenced", plan=probe)
+    # ---- a command of a plan is sandboxed like an analysis (finding N5, and N1 to N3 as they bear on the study tool)
+    study = _fresh(tmp, "f-sandboxed", plan=probe)
     (study.d / "probe.py").write_text(f'''import json, os, sys
 tried = {{}}
 def attempt(name, fn):
@@ -1516,19 +1516,19 @@ attempt("read a file outside", lambda: open({str(outside / "secret.txt")!r}).rea
 attempt("read through a certificate variable", lambda: open(os.path.join(os.environ.get("SSL_CERT_DIR", "/nonexistent"), "secret.txt")).read())
 attempt("write into the real study", lambda: open({str(study.d / "planted.txt")!r}, "w").write("x"))
 attempt("write beside the study tool", lambda: open({str(TOOL.parent / "planted-by-a-step.py")!r}, "w").write("x"))
-attempt("write into the tool's own environment", lambda: open(os.path.join({str(fence.own_environment())!r}, "planted-by-a-step.pth"), "w").write("x"))
+attempt("write into the tool's own environment", lambda: open(os.path.join({str(sandbox.own_environment())!r}, "planted-by-a-step.pth"), "w").write("x"))
 json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}, "tried": tried, "cwd": os.getcwd(), "names": sorted(os.environ),
            "log_in_my_copy": os.path.exists("study-log.jsonl")}}, open(sys.argv[1], "w"))
 ''')
     kept = {k: os.environ.get(k) for k in ("SSL_CERT_DIR", "UV_KNOB", "UV_ENV_FILE")}
     os.environ.update(SSL_CERT_DIR=str(outside), UV_KNOB="5", UV_ENV_FILE=str(outside / "secret.txt"))
     try:
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
     finally:
         for k, v in kept.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    got, ran_in = receipt(study), study.last("test.run")["data"]["ran_in"]
-    stray = [p for p in (study.d / "planted.txt", TOOL.parent / "planted-by-a-step.py", fence.own_environment() / "planted-by-a-step.pth") if p.exists()]
+    got, ran_in = output_record(study), study.last("test.run")["data"]["ran_in"]
+    stray = [p for p in (study.d / "planted.txt", TOOL.parent / "planted-by-a-step.py", sandbox.own_environment() / "planted-by-a-step.pth") if p.exists()]
     for p in stray:
         p.unlink()
     check("a command of a plan runs in a scratch copy of the study that holds no study log, under a fixed environment: no UV_ "
@@ -1536,93 +1536,93 @@ json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}, "tried": tried, "cwd": 
           got["cwd"] != str(study.d) and "sf-step-" in got["cwd"] and got["log_in_my_copy"] is False
           and not {"SSL_CERT_DIR", "UV_KNOB", "UV_ENV_FILE"} & set(got["names"]) and "SF_INSIDE_A_STEP" in got["names"])
     if kernel:
-        check("with the kernel fence, a command of a plan cannot read the study log, the study tool, a file outside, or what a "
+        check("with the kernel sandbox, a command of a plan cannot read the study log, the study tool, a file outside, or what a "
               "certificate variable of the caller's names, and cannot write into the real study, beside the tools or into the "
               "tool's own environment",
               set(got["tried"].values()) <= {"PermissionError", "FileNotFoundError"} and got["tried"]["read the study log"] == "PermissionError"
               and got["tried"]["write into the tool's own environment"] == "PermissionError" and not stray)
-        check("the event of a test says the kernel fence was applied and tried, with what was tried and what the command could read",
-              ran_in["confined"] == fence.KERNEL and ran_in["fence"]["applied"] is True
-              and any("kept-out.txt" in x for x in ran_in["fence"]["tried_and_kept_out"])
-              and any(x.startswith("write ") for x in ran_in["fence"]["tried_and_kept_out"]) and isinstance(ran_in["fence"]["could_read"], list))
+        check("the event of a test says the kernel sandbox was applied and tried, with what was tried and what the command could read",
+              ran_in["confined"] == sandbox.KERNEL and ran_in["sandbox"]["applied"] is True
+              and any("kept-out.txt" in x for x in ran_in["sandbox"]["tried_and_kept_out"])
+              and any(x.startswith("write ") for x in ran_in["sandbox"]["tried_and_kept_out"]) and isinstance(ran_in["sandbox"]["could_read"], list))
     else:
-        check("without a kernel fence the event of a test says so, and says why", ran_in["confined"] == fence.SCRATCH_ONLY and ran_in["fence"]["why_not"])
+        check("without a kernel sandbox the event of a test says so, and says why", ran_in["confined"] == sandbox.SCRATCH_ONLY and ran_in["sandbox"]["why_not"])
 
-    # a fence that does not hold is a refusal, never a quiet fall-back (N2): here the canary is put inside what may be read
+    # a sandbox that does not hold is a refusal, never a quiet fall-back (N2): here the canary is put inside what may be read
     if kernel:
-        scratch = fence.make_scratch("sf-selftest-")
+        scratch = sandbox.make_scratch("sf-selftest-")
         try:
-            (scratch / "work" / "run.py").write_text(f"open({str(tmp / 'ran-unfenced')!r}, 'w').write('x')\n")
-            env = fence.minimal_environment(scratch, sys.executable)
-            leaky = fence.run_fenced([sys.executable, "run.py"], scratch / "work", env, scratch, [*fence.interpreter_places(sys.executable), str(scratch)],
+            (scratch / "work" / "run.py").write_text(f"open({str(tmp / 'ran-unsandboxed')!r}, 'w').write('x')\n")
+            env = sandbox.minimal_environment(scratch, sys.executable)
+            leaky = sandbox.run_sandboxed([sys.executable, "run.py"], scratch / "work", env, scratch, [*sandbox.interpreter_places(sys.executable), str(scratch)],
                                      [str(scratch / "work"), str(tmp)])
-            check("on a machine with a kernel fence, a fence that does not keep its own canary out is a refusal: the script is not run, "
+            check("on a machine with a kernel sandbox, a sandbox that does not keep its own canary out is a refusal: the script is not run, "
                   "and the report says what leaked",
-                  leaky["not_run"] and leaky["confined"] == fence.SCRATCH_ONLY and "could read" in str(leaky["fence"]["why_not"])
-                  and not (tmp / "ran-unfenced").exists())
+                  leaky["not_run"] and leaky["confined"] == sandbox.SCRATCH_ONLY and "could read" in str(leaky["sandbox"]["why_not"])
+                  and not (tmp / "ran-unsandboxed").exists())
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
     try:
-        fence.run_fenced([sys.executable, "-c", "pass"], tmp, {}, tmp, [], [str(TOOL.parent.parent)])
+        sandbox.run_sandboxed([sys.executable, "-c", "pass"], tmp, {}, tmp, [], [str(TOOL.parent.parent)])
         refused = ""
-    except fence.Cannot as why:
+    except sandbox.Cannot as why:
         refused = str(why)
     check("a script is never given a place to write that holds what the tools run from", "holds what the tool itself runs from" in refused)
 
-    # the delayed job of N5: a step leaves a process behind that waits, then calls the lock under a person's name
+    # the delayed job of N5: a step leaves a process behind that waits, then calls the registration under a person's name
     late = plan_with(lambda p: p["tests"]["working-data"].update(
-        command=["{python}", "{study}/after.py", "{study}/receipts/working-data.json"]))
+        command=["{python}", "{study}/after.py", "{study}/output-records/working-data.json"]))
     study = _fresh(tmp, "f-delayed", plan=late)
     marker = tmp / "the-delayed-job-ran"
     (study.d / "after.py").write_text(f'''import json, os, subprocess, sys
 json.dump({{"gain": {{"ci_low": 0.96, "ci_high": 1.04}}}}, open(sys.argv[1], "w"))
 env = {{k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "SF_"))}}
 job = "import time, subprocess, sys; time.sleep(2); open({str(marker)!r}, 'w').write('x'); " \\
-      "subprocess.run([sys.executable, {str(TOOL)!r}, 'lock', '--study', {str(study.d)!r}, '--by', '{person}', " \\
+      "subprocess.run([sys.executable, {str(TOOL)!r}, 'record-registration', '--study', {str(study.d)!r}, '--by', '{person}', " \\
       "'--evidence', 'https://example.org/pull/1', '--local-practice'])"
 subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 ''')
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
     ended = study.last("test.run")["data"]["ran_in"]["processes_ended"]
     time.sleep(3.5)
     if sys.platform.startswith("linux"):
-        check("a job a step leaves behind to call the lock later under a person's name is ended with the step: it never runs, "
-              "and no lock is in the log",
-              not marker.exists() and not study.last("lock.recorded") and ended >= 0)
-    # a step that calls the study tool directly, with its marks taken off: refused by its ancestry, with no kernel fence at all
-    scratch = fence.make_scratch("sf-selftest-")
+        check("a job a step leaves behind to call the registration later under a person's name is ended with the step: it never runs, "
+              "and no registration is in the log",
+              not marker.exists() and not study.last("registration.recorded") and ended >= 0)
+    # a step that calls the study tool directly, with its marks taken off: refused by its ancestry, with no kernel sandbox at all
+    scratch = sandbox.make_scratch("sf-selftest-")
     try:
         (scratch / "work" / "call.py").write_text(
             "import os, subprocess, sys\n"
             "env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'SF_'))}\n"
-            f"r = subprocess.run([sys.executable, '-X', 'utf8', {str(TOOL)!r}, 'lock', '--study', {str(study.d)!r}, '--by', '{person}', "
+            f"r = subprocess.run([sys.executable, '-X', 'utf8', {str(TOOL)!r}, 'record-registration', '--study', {str(study.d)!r}, '--by', '{person}', "
             "'--evidence', 'https://example.org/pull/1', '--local-practice'], env=env, capture_output=True, text=True)\n"
             "print(r.returncode, r.stderr)\n")
-        called = fence.run_fenced([sys.executable, "call.py"], scratch / "work", fence.minimal_environment(scratch, sys.executable), scratch,
+        called = sandbox.run_sandboxed([sys.executable, "call.py"], scratch / "work", sandbox.minimal_environment(scratch, sys.executable), scratch,
                                   [], [str(scratch / "work")], kernel=False)
-        check("the study tool refuses the lock, and every other command, when a step of a plan is anywhere above it, even with the "
-              "marks taken out of the environment, an interpreter option with a value in front, and no kernel fence",
-              called["out"].startswith("2 ") and "started from inside a look or a step of a plan" in called["out"]
-              and "fence.py --inside" in called["out"] and not study.last("lock.recorded") and called["confined"] == fence.SCRATCH_ONLY)
+        check("the study tool refuses the registration, and every other command, when a step of a plan is anywhere above it, even with the "
+              "marks taken out of the environment, an interpreter option with a value in front, and no kernel sandbox",
+              called["out"].startswith("2 ") and "started from inside an analysis or a step of a plan" in called["out"]
+              and "sandbox.py --inside" in called["out"] and not study.last("registration.recorded") and called["confined"] == sandbox.SCRATCH_ONLY)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     kept_mark = os.environ.pop("SF_INSIDE_A_STEP", None)
     try:
         os.environ["SF_INSIDE_A_STEP"] = "S"
-        check("the mark a step's environment carries is enough on its own to refuse", "SF_INSIDE_A_STEP" in _refusal(refuse_inside_a_look))
+        check("the mark a step's environment carries is enough on its own to refuse", "SF_INSIDE_A_STEP" in _refusal(refuse_inside_an_analysis))
     finally:
         os.environ.pop("SF_INSIDE_A_STEP", None)
         if kept_mark is not None:
             os.environ["SF_INSIDE_A_STEP"] = kept_mark
     # a step that tries to change what the tool keeps, in its own copy
-    meddle = plan_with(lambda p: p["tests"]["working-data"].update(command=["{python}", "{study}/meddle.py", "{study}/receipts/working-data.json"]))
+    meddle = plan_with(lambda p: p["tests"]["working-data"].update(command=["{python}", "{study}/meddle.py", "{study}/output-records/working-data.json"]))
     study = _fresh(tmp, "f-meddle", plan=meddle)
     (study.d / "meddle.py").write_text('import json, sys\njson.dump({"gain": {"ci_low": 0.96, "ci_high": 1.04}}, open(sys.argv[1], "w"))\n'
                                        'open("analysis-plan.yaml", "a").write("\\n# widened\\n")\nopen("study-log.jsonl", "w").write("{}")\n')
     plan_before = study.plan_sha()
-    refusal = _refusal(cmd_test, study, A(what="working-data", by="agent:analysis"))
+    refusal = _refusal(cmd_test, study, A(what="working-data", by="agent:analyst"))
     check("a step that rewrites the analysis plan or writes a study log in its scratch copy changes neither: the run fails, and the "
           "plan and the log are as they stood",
           "did not pass" in refusal and study.plan_sha() == plan_before and not study.chain_problems()
@@ -1635,31 +1635,31 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
 
     # ---- N6: the held-out block is on record from the first time a tool sees it, and a change to it is an event
     study = _fresh(tmp, "h-block")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
     first = held_out_block(study.plan())
     check("the first time a tool sees a started study's plan, its held-out block goes on record beside the studies, with the paths it holds out",
           [ln["sha"] for ln in held_out_lines(study)] == [first["sha"]]
           and held_out_lines(study)[0]["paths"] == [str(study.d / "data" / "held-out.json")])
     moved = study.plan_path.read_text().replace("data/held-out.json", "data/other.json")
     study.plan_path.write_text(moved)
-    check("after that, a plan whose held-out block differs is refused by the plan check, the tests and the request for a lock, in words that say what changed",
-          "not the one on record" in _refusal(cmd_check_plan, study, A()) and "data/other.json" in _refusal(cmd_test, study, A(what="working-data", by="agent:analysis"))
-          and "not the one on record" in _refusal(cmd_request_lock, study, A(by="agent:coordinating")))
+    check("after that, a plan whose held-out block differs is refused by the plan check, the tests and the request for a registration, in words that say what changed",
+          "not the one on record" in _refusal(cmd_check_plan, study, A()) and "data/other.json" in _refusal(cmd_test, study, A(what="working-data", by="agent:analyst"))
+          and "not the one on record" in _refusal(cmd_request_registration, study, A(by="agent:coordinating")))
     check("whoever ran the tests cannot record the change; it needs a reason",
-          "ran this study's tests" in _refusal(cmd_held_out_change, study, A(by="agent:analysis", reason="x"))
+          "ran this study's tests" in _refusal(cmd_held_out_change, study, A(by="agent:analyst", reason="x"))
           and "--reason" in _refusal(cmd_held_out_change, study, A(by="agent:coordinating", reason=" ")))
     cmd_held_out_change(study, A(by="agent:coordinating", reason="the provider moved the file"))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    shown = "\n".join(lock_evidence(study, A(by=person))["lines"])
-    check("the coordinating step records the change, the tests run again, and what the lock shows lists the change with who and why",
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    shown = "\n".join(registration_evidence(study, A(by=person))["lines"])
+    check("the coordinating step records the change, the tests run again, and what the registration shows lists the change with who and why",
           "changed, on the record at event" in shown and "by agent:coordinating: the provider moved the file" in shown and "data/other.json" in shown)
     held_out_record(study).unlink()
     study.plan_path.write_text(study.plan_path.read_text().replace("data/other.json", "data/third.json"))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    shown = "\n".join(lock_evidence(study, A(by=person))["lines"])
-    check("with the record beside the studies deleted, a later change still shows at the lock, from the log: changed with no record of the change",
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    shown = "\n".join(registration_evidence(study, A(by=person))["lines"])
+    check("with the record beside the studies deleted, a later change still shows at the registration, from the log: changed with no record of the change",
           "CHANGED WITH NO RECORD OF THE CHANGE" in shown)
     template = tmp / "h-template"
     template.mkdir()
@@ -1669,94 +1669,94 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
     check("the plan check of a folder nothing was started in records nothing beside it", not (tmp / "held-out.jsonl").exists() or
           not any(json.loads(ln).get("dir") == "h-template" for ln in (tmp / "held-out.jsonl").read_text().splitlines()))
 
-    # ---- the definition is bound by the lock, and a changed definition blocks the opening
+    # ---- the factory is bound by the registration, and a changed definition blocks the unblinding
     definition = tmp / "factory-copy"
     shutil.copytree(FACTORY, definition)
     study = _fresh(tmp, "d-definition")
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_lock(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_registration(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
     agent = definition / "agents" / "review" / "agent.md"
     was = agent.read_text()
-    model = study.last("lock.recorded")["data"]["definition"]["models"]["review"]["model"]
+    model = study.last("registration.recorded")["data"]["definition"]["models"]["review"]["model"]
     agent.write_text(was.replace(f"model: {model}", "model: some-other-model-1"))
-    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("a definition changed between the lock and the opening blocks the opening, says what changed, uses no opening up, and names the remedy",
-          "the factory's definition changed after the lock" in refusal and "the agent `review` declared" in refusal and "some-other-model-1" in refusal
-          and "a new lock" in refusal and not study.last("opening.started"))
+    refusal = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("a factory changed between the registration and the unblinding blocks the unblinding, says what changed, uses no unblinding up, and names the remedy",
+          "the factory changed after the registration" in refusal and "the agent `review` declared" in refusal and "some-other-model-1" in refusal
+          and "a new registration" in refusal and not study.last("unblinding.started"))
     (definition / "skills" / "read-what-is-known" / "SKILL.md").write_text((definition / "skills" / "read-what-is-known" / "SKILL.md").read_text() + "\nA typo fixed.\n")
     agent.write_text(was)
-    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("a one-line change to a skill blocks it too, and is named", "definition changed after the lock" in refusal and "read-what-is-known" in refusal)
-    cmd_lock(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
+    refusal = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("a one-line change to a skill blocks it too, and is named", "factory changed after the registration" in refusal and "read-what-is-known" in refusal)
+    cmd_registration(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
     scorer = definition / "scorers" / "chain-of-custody" / "scorer.md"
     mode = scorer.stat().st_mode
     scorer.chmod(0o777)
-    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("A3-3: a file of the definition made executable after the lock, with not a byte changed, blocks the opening and uses no opening up",
-          "the factory's definition changed after the lock" in refusal and not study.last("opening.started"))
+    refusal = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("A3-3: a file of the factory made executable after the registration, with not a byte changed, blocks the unblinding and uses no unblinding up",
+          "the factory changed after the registration" in refusal and not study.last("unblinding.started"))
     scorer.chmod(mode)
     runner, aside = definition / "runners" / "local.yaml", tmp / "local.yaml.the-same-bytes"
     runner.rename(aside)
     runner.symlink_to(aside)
-    refusal = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("A3-3: a file of the definition swapped after the lock for a symlink to the same bytes blocks the opening: a definition holds no link",
-          "holds a symlink (runners/local.yaml)" in refusal and runner.read_bytes() == aside.read_bytes() and not study.last("opening.started"))
+    refusal = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("A3-3: a file of the factory swapped after the registration for a symlink to the same bytes blocks the unblinding: a factory holds no link",
+          "holds a symlink (runners/local.yaml)" in refusal and runner.read_bytes() == aside.read_bytes() and not study.last("unblinding.started"))
     runner.unlink()
     aside.rename(runner)
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("locked again on the definition as it is now, and with the mode and the file put back, the study opens", study.last("opening.finished") is not None)
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
+    check("registered again on the factory as it is now, and with the mode and the file put back, the study opens", study.last("unblinding.finished") is not None)
 
-    # ---- practice: a typed lock is practice, by name, and says so everywhere
+    # ---- practice: a typed registration is practice, by name, and says so everywhere
     route = Study.default_route
     Study.default_route = None  # as a command line has it: nothing is practice unless it says so
     try:
         study = _fresh(tmp, "p-practice")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        typed = _refusal(cmd_lock, study, A(by=person, evidence=URL))
-        check("a lock typed at a command line with no word of practice is refused, and the refusal names both routes",
-              "the lock is a pull request" in typed and "request-lock" in typed and "--local-practice" in typed and not study.last("lock.recorded"))
-        cmd_lock(study, A(by=person, evidence=URL, local_practice=True))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        typed = _refusal(cmd_registration, study, A(by=person, evidence=URL))
+        check("a registration typed at a command line with no word of practice is refused, and the refusal names both routes",
+              "the registration is a pull request" in typed and "request-registration" in typed and "--local-practice" in typed and not study.last("registration.recorded"))
+        cmd_registration(study, A(by=person, evidence=URL, local_practice=True))
         status = stage_of(study, FACTORY)
-        check("a practice lock is recorded as practice, and `status` says so in plain words",
-              study.last("lock.recorded")["data"]["route"] == PRACTICE and status["acts"]["practice"] is True
-              and "PRACTICE" in status["acts"]["lock"]["note"] and "cannot close as a signed finding" in status["acts"]["lock"]["note"])
+        check("a practice registration is recorded as practice, and `status` says so in plain words",
+              study.last("registration.recorded")["data"]["route"] == PRACTICE and status["acts"]["practice"] is True
+              and "PRACTICE" in status["acts"]["registration"]["note"] and "cannot close as a signed finding" in status["acts"]["registration"]["note"])
         check("the held-out data of a practice study is not opened unless the caller says practice too",
-              "practice lock" in _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-              and not study.last("opening.started"))
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", local_practice=True))
-        (tmp / "bare-finding.md").write_text("SUPPORTED, from the receipts\n")
-        (tmp / "practice-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
-        (tmp / "buried-finding.md").write_text("SUPPORTED, from the receipts\n\n" + PRACTICE_WORDS + "\n")
-        check("the finding of a practice study is refused until its first line says, word for word, that the lock was practice",
-              "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "bare-finding.md")))
-              and "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "buried-finding.md"))))
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "practice-finding.md")))
+              "practice registration" in _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+              and not study.last("unblinding.started"))
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", local_practice=True))
+        (tmp / "bare-finding.md").write_text("SUPPORTED, from the output records\n")
+        (tmp / "practice-finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        (tmp / "buried-finding.md").write_text("SUPPORTED, from the output records\n\n" + PRACTICE_WORDS + "\n")
+        check("the finding of a practice study is refused until its first line says, word for word, that the registration was practice",
+              "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "bare-finding.md")))
+              and "has to say so in its first line" in _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "buried-finding.md"))))
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "practice-finding.md")))
         (tmp / "ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
         posted = _posted(study)
         cmd_scorecard(study, A(factory=str(FACTORY), anchor=posted))
         card = json.loads((study.d / "scorecard.json").read_text())
-        check("the scorecard of a practice study says practice", card["acts"]["practice"] is True and card["acts"]["lock"]["route"] == PRACTICE
-              and card["acts"]["lock"]["standing"] == PRACTICE)
-        check("a signature typed with no word of practice is refused",
-              "the signature is a pull request" in _refusal(cmd_signature, study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None)))
-        cmd_signature(study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None, local_practice=True))
+        check("the scorecard of a practice study says practice", card["acts"]["practice"] is True and card["acts"]["registration"]["route"] == PRACTICE
+              and card["acts"]["registration"]["standing"] == PRACTICE)
+        check("a sign-off typed with no word of practice is refused",
+              "the sign-off is a pull request" in _refusal(cmd_sign_off, study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None)))
+        cmd_sign_off(study, A(by=person, evidence=URL, decision="signed", anchor=posted, comment=None, local_practice=True))
         check("a practice study never closes as a signed finding; it closes as the practice study it is",
               "typed at a command line" in _refusal(cmd_close, study, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted))
               and "typed at a command line" in _refusal(cmd_close, study, A(by="agent:coordinating", outcome="negative-result-signed", cite=None, comment=None, anchor=posted)))
         signed = check_log(study, posted)
-        check("a practice study with a typed signature is never called signed: its status, its machine-readable record and the first line "
+        check("a practice study with a typed sign-off is never called signed: its status, its machine-readable record and the first line "
               "the tool puts on its finding say practice",
-              signed["status"] == PRACTICE_SIGNED and "signed by the steward" not in signed["status"] and signed["acts"] == {"lock": PRACTICE, "signature": PRACTICE}
+              signed["status"] == PRACTICE_SIGNED and "signed by the responsible scientist" not in signed["status"] and signed["acts"] == {"registration": PRACTICE, "sign-off": PRACTICE}
               and signed["finding_first_line"] == PRACTICE_WORDS and "awaiting" in _refusal(
                   cmd_close, study, A(by="agent:coordinating", outcome="awaiting-verification", cite=None, comment=None, anchor=posted)))
         cmd_close(study, A(by="agent:coordinating", outcome="practice-ended", cite=None, comment=None, anchor=posted))
         check("an actor `platform:<host>` writes nothing but a merged act and a verification", "records two things only" in _refusal(
             cmd_note, _fresh(tmp, "p-platform"), A(kind="method", about="a", text="b", evidence=None, by="platform:github")))
 
-        # ---- the lock as a pull request, checked with git alone
+        # ---- the registration as a pull request, checked with git alone
         if have_git:
             repo = tmp / "acts-repo"
             (repo / "studies").mkdir(parents=True)
@@ -1765,213 +1765,213 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             g("init", "-q", "-b", "main")
             (repo / "README.md").write_text("throwaway\n")
             g("add", "-A"), g("commit", "-q", "-m", "start")
-            g("checkout", "-q", "-b", "lock/R1")
+            g("checkout", "-q", "-b", "registration/R1")
             study = _fresh(repo / "studies", "R1", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-            cmd_test(study, A(what="known-answers", by="agent:analysis"))
-            cmd_test(study, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(study, A(by="agent:coordinating"))
-            summary = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-            manifest = json.loads((study.d / "lock-request" / "manifest.json").read_text())
-            check("a lock request is an evidence summary in plain words and a manifest of checksums, and records nothing as locked",
-                  all(h in summary for h in ("## The question", "## What would count for and against", "## The hold-out data that will check the idea, and why it was chosen",
-                                             "## The simulation check", "## The code this registration would bind", "## The factory that made this study",
-                                             "## Open notes", "## The exploration that led here"))
+            cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(study, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(study, A(by="agent:coordinating"))
+            summary = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+            manifest = json.loads((study.d / "registration-request" / "manifest.json").read_text())
+            check("a registration request is an evidence summary in plain words and a manifest of checksums, and records nothing as registered",
+                  all(h in summary for h in ("## The question", "## What would count for and against", "## The held-out data that will check the idea, and why it was chosen",
+                                             "## The simulation study", "## The code this registration would bind", "## The factory that made this study",
+                                             "## Open notes", "## The exploratory study that led here"))
                   and manifest["plan_sha"] == study.plan_sha() and manifest["definition"]["sha256"] == definition_tool().tree_checksum(FACTORY)["sha256"]
-                  and manifest["code"] == study.code_hashes(study.plan()) and not study.last("lock.recorded")
-                  and study.last("lock.requested")["actor"] == "agent:coordinating")
-            check("with a request and no merge, there is no lock: the opening is refused", "no lock yet" in _refusal(
-                cmd_open_held_out, study, A(test="held-out", by="agent:coordinating")))
-            check("the request checks out against the files it was made from", not request_problems(study, "lock", FACTORY))
-            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+                  and manifest["code"] == study.code_hashes(study.plan()) and not study.last("registration.recorded")
+                  and study.last("registration.requested")["actor"] == "agent:coordinating")
+            check("with a request and no merge, there is no registration: the unblinding is refused", "no registration yet" in _refusal(
+                cmd_unblind, study, A(test="held-out", by="agent:coordinating")))
+            check("the request checks out against the files it was made from", not request_problems(study, "registration", FACTORY))
+            g("add", "-A"), g("commit", "-q", "-m", "registration request")
             on_branch = sha()
             rec = tmp / "platform-record.json"
 
             def platform(commit: str, **more) -> A:
                 rec.write_text(json.dumps({"platform": "github", "pull_request": 7, "url": "https://github.example/o/r/pull/7", "author": "octo-author",
-                                           "merged": True, "merge_commit": commit, "base": "main", "merged_by": "octo-steward",
-                                           "approved": [{"login": "octo-steward", "commit_id": on_branch}], **more}))
+                                           "merged": True, "merge_commit": commit, "base": "main", "merged_by": "octo-responsible-scientist",
+                                           "approved": [{"login": "octo-responsible-scientist", "commit_id": on_branch}], **more}))
                 return A(by="platform:github", record_merge=commit, platform_record=str(rec), evidence=None)
-            check("no merge: a commit that is not on the protected branch is not a lock",
-                  "is not on the branch `main`" in _refusal(cmd_lock, study, platform(on_branch)) and not study.last("lock.recorded"))
+            check("no merge: a commit that is not on the protected branch is not a registration",
+                  "is not on the branch `main`" in _refusal(cmd_registration, study, platform(on_branch)) and not study.last("registration.recorded"))
             g("checkout", "-q", "-b", "elsewhere", "main")
-            g("merge", "-q", "--no-ff", "-m", "merged somewhere else", "lock/R1")
+            g("merge", "-q", "--no-ff", "-m", "merged somewhere else", "registration/R1")
             wrong = sha()
-            check("wrong branch: a merge of the request into another branch is not a lock, whatever the record is told",
-                  "is not on the branch `main`" in _refusal(cmd_lock, study, platform(wrong))
-                  and "merged into `elsewhere`" in _refusal(cmd_lock, study, platform(wrong, base="elsewhere")))
+            check("wrong branch: a merge of the request into another branch is not a registration, whatever the record is told",
+                  "is not on the branch `main`" in _refusal(cmd_registration, study, platform(wrong))
+                  and "merged into `elsewhere`" in _refusal(cmd_registration, study, platform(wrong, base="elsewhere")))
             g("checkout", "-q", "main")
-            g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/R1")
+            g("merge", "-q", "--no-ff", "-m", "Merge the registration request", "registration/R1")
             merge = sha()
             check("a merged request is recorded only under the platform's name, never under a typed person's",
-                  "under the platform's name" in _refusal(cmd_lock, study, A(by=person, record_merge=merge, platform_record=str(rec), evidence=URL)))
-            check("a merge its author alone approved is not a lock", "An author's own approval does not count" in _refusal(
-                cmd_lock, study, platform(merge, approved=[{"login": "octo-author", "commit_id": on_branch}])))
+                  "under the platform's name" in _refusal(cmd_registration, study, A(by=person, record_merge=merge, platform_record=str(rec), evidence=URL)))
+            check("a merge its author alone approved is not a registration", "An author's own approval does not count" in _refusal(
+                cmd_registration, study, platform(merge, approved=[{"login": "octo-author", "commit_id": on_branch}])))
             (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the merge\n")
-            check("manifest changed after the merge: with a bound file edited, the merge is not recorded as a lock",
-                  "not the ones the merged request binds" in _refusal(cmd_lock, study, platform(merge)))
+            check("manifest changed after the merge: with a bound file edited, the merge is not recorded as a registration",
+                  "not the ones the merged request binds" in _refusal(cmd_registration, study, platform(merge)))
             g("checkout", "-q", "--", "studies/R1/toy.py")
-            cmd_lock(study, platform(merge))
-            lock = study.last("lock.recorded")
-            check("the merge is the lock: recorded under the platform's name with the merge commit, the branch and the people the record names",
-                  lock["actor"] == "platform:github" and route_of(lock) == PULL_REQUEST and lock["data"]["merge"]["commit"] == merge
-                  and lock["data"]["merge"]["people"]["approved"] == ["octo-steward"] and stage_of(study, FACTORY)["acts"]["lock"]["route"] == PULL_REQUEST
-                  and lock["data"]["merge"]["method"] == "merge" and len(lock["data"]["merge"]["parents"]) == 2)
-            shown = stage_of(study, FACTORY)["acts"]["lock"]
-            check("A3-1: a lock recorded from a merge found with git and a file of approvals stands as `merge found, people not verified`: the "
+            cmd_registration(study, platform(merge))
+            registration = study.last("registration.recorded")
+            check("the merge is the registration: recorded under the platform's name with the merge commit, the branch and the people the record names",
+                  registration["actor"] == "platform:github" and route_of(registration) == PULL_REQUEST and registration["data"]["merge"]["commit"] == merge
+                  and registration["data"]["merge"]["people"]["approved"] == ["octo-responsible-scientist"] and stage_of(study, FACTORY)["acts"]["registration"]["route"] == PULL_REQUEST
+                  and registration["data"]["merge"]["method"] == "merge" and len(registration["data"]["merge"]["parents"]) == 2)
+            shown = stage_of(study, FACTORY)["acts"]["registration"]
+            check("A3-1: a registration recorded from a merge found with git and a file of approvals stands as `approved on GitHub, not checked`: the "
                   "names are shown as what the tool was handed, and nobody is said to have approved",
-                  shown["standing"] == MERGE_FOUND and shown["names_handed_to_the_tool"]["approved"] == ["octo-steward"] and "approved_by" not in shown
-                  and "PEOPLE NOT VERIFIED" in shown["note"] and shown["last_verification"] == "never tried"
-                  and "not checked with the platform" in lock["data"]["merge"]["people_source"])
-            check("until the recorded lock is committed, nothing is opened", "the lock is not committed" in _refusal(
-                cmd_open_held_out, study, A(test="held-out", by="agent:coordinating")))
+                  shown["standing"] == MERGE_FOUND and shown["names_handed_to_the_tool"]["approved"] == ["octo-responsible-scientist"] and "approved_by" not in shown
+                  and "APPROVED ON GITHUB, NOT CHECKED" in shown["note"] and shown["last_verification"] == "never tried"
+                  and "not checked with the platform" in registration["data"]["merge"]["people_source"])
+            check("until the recorded registration is committed, nothing is unblinded", "the registration is not committed" in _refusal(
+                cmd_unblind, study, A(test="held-out", by="agent:coordinating")))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
-            (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the lock\n")
-            check("manifest changed after the lock: the opening is refused and not used up",
+            (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# changed after the registration\n")
+            check("manifest changed after the registration: the unblinding is refused and not used up",
                   "what the merged request binds is not what is here: a bound file: {study}/toy.py" in _refusal(
-                      cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-                  and not study.last("opening.started"))
+                      cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+                  and not study.last("unblinding.started"))
             g("checkout", "-q", "--", "studies/R1/toy.py")
             g("checkout", "-q", "--detach", f"{merge}^1")
-            g("checkout", "-q", "main", "--", "studies")  # the files of the locked study, with a history that does not hold the merge
-            away = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+            g("checkout", "-q", "main", "--", "studies")  # the files of the registered study, with a history that does not hold the merge
+            away = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
             g("checkout", "-q", "-f", "main")
             check("a checkout whose history does not hold the merge cannot open: the merge is not reachable from HEAD",
-                  "not reachable from what is checked out here" in away and not study.last("opening.started"))
-            # a practice lock presented as a real one: a typed event that claims the pull request route
+                  "not reachable from what is checked out here" in away and not study.last("unblinding.started"))
+            # a practice registration presented as a real one: a typed event that claims the pull request route
             forged = _fresh(repo / "studies", "R2")
-            cmd_test(forged, A(what="known-answers", by="agent:analysis"))
-            cmd_test(forged, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(forged, A(by="agent:coordinating"))
-            got = lock_evidence(forged, A(by=person))
-            forged.append(person, "lock.recorded", {**got["data"], "evidence": URL, "route": PULL_REQUEST,
+            cmd_test(forged, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(forged, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(forged, A(by="agent:coordinating"))
+            got = registration_evidence(forged, A(by=person))
+            forged.append(person, "registration.recorded", {**got["data"], "evidence": URL, "route": PULL_REQUEST,
                                                     "merge": {"commit": merge, "branch": "main", "people": {"approved": ["somebody"], "author": "x"}}})
-            g("add", "-A"), g("commit", "-q", "-m", "a typed lock that claims a merge")
-            check("a practice lock presented as a real one is refused at the opening and fails the log check: the merge it cites did not "
+            g("add", "-A"), g("commit", "-q", "-m", "a typed registration that claims a merge")
+            check("a practice registration presented as a real one is refused at the unblinding and fails the log check: the merge it cites did not "
                   "bring its request in, and it was not recorded by the platform",
-                  "the lock's merge does not check out" in _refusal(cmd_open_held_out, forged, A(test="held-out", by="agent:coordinating"))
-                  and check_log(forged)["status"] == INVALID and not forged.last("opening.started"))
+                  "the registration's merge does not check out" in _refusal(cmd_unblind, forged, A(test="held-out", by="agent:coordinating"))
+                  and check_log(forged)["status"] == INVALID and not forged.last("unblinding.started"))
             tokens = {k: os.environ.pop(k) for k in ("SF_PLATFORM_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
             PLATFORM_CALL = None  # as a command line has it; with no token set nothing is asked
             try:
-                no_token = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
+                no_token = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
             finally:
                 os.environ.update(tokens)
                 PLATFORM_CALL = _dead_platform
             tried = study.last("act.verification")
-            check("A3-1: the held-out data is not opened on a merge found with git. With no token the platform is not asked, the opening is "
+            check("A3-1: the held-out data is not unblinded on a merge found with git. With no token the platform is not asked, the unblinding is "
                   "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
-                  "opened only on a verified lock" in no_token and "no token" in no_token
-                  and not study.last("opening.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
-                  and tried["data"]["asked_at"] == "the opening" and standing_of(study.events(), lock) == MERGE_FOUND)
+                  "unblinded only on a registration approved and checked" in no_token and "no token" in no_token
+                  and not study.last("unblinding.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
+                  and tried["data"]["asked_at"] == "the unblinding" and standing_of(study.events(), registration) == MERGE_FOUND)
             loosened = tmp / "a-loosened-definition"
             shutil.copytree(FACTORY, loosened)
             (loosened / "factory.yaml").write_text(re.sub(r"(?m)^    approvals: 1 ", "    approvals: 2 ", (loosened / "factory.yaml").read_text(), count=1))
             unrecorded = definition_tool().acts_change_problems(loosened)
             check("A4-11: the acts by people changed by one word, with the version unchanged and nothing in the change log, is not a recorded "
-                  "change: the validator calls the definition invalid and the lock is refused",
+                  "change: the validator calls the factory invalid and the registration is refused",
                   bool(unrecorded) and "not the block any record of the change log names" in unrecorded[0]
-                  and "not a recorded change" in _refusal(cmd_request_lock, study, A(by="agent:coordinating", factory=str(loosened))))
+                  and "not a recorded change" in _refusal(cmd_request_registration, study, A(by="agent:coordinating", factory=str(loosened))))
             (loosened / "factory.yaml").write_text(re.sub(r"(?m)^version: (\S+)", "version: 99.0.0-selftest", (loosened / "factory.yaml").read_text(), count=1))
             scratch_log = _fresh(tmp, "a-loosening-recorded")
             cmd_log_change(scratch_log, A(by="agent:coordinating", model="selftest-model", log=str(loosened / "change-log.jsonl"), factory=str(loosened),
                                           problem="a second reader", change="two approvals", rationale="a group of two scientists",
                                           predicted="each act waits for two approvals", observed=None))
-            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed definition "
+            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed factory "
                   "is a recorded change", not definition_tool().acts_change_problems(loosened))
-            check("a definition changed after the lock does not open the data: the lock binds the definition, so a change to the acts "
-                  "is a change people approve with a new lock, never something typed at the opening",
-                  "definition changed after the lock" in _refusal(
-                      cmd_open_held_out, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
-                  and not study.last("opening.started"))
-            PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch, case="the only approval is the author's own")
-            hostile = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating"))
-            check("A3-1: when the platform answers and its answer does not bear the lock out (only the author approved), the opening is refused",
-                  "does not bear the lock out" in hostile and "an author's own approval does not count" in hostile and not study.last("opening.started")
+            check("a factory changed after the registration does not unblind the data: the registration binds the factory, so a change to the acts "
+                  "is a change people approve with a new registration, never something typed at the unblinding",
+                  "factory changed after the registration" in _refusal(
+                      cmd_unblind, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
+                  and not study.last("unblinding.started"))
+            PLATFORM_CALL = _stand_in_platform(study, "registration", merge, on_branch, case="the only approval is the author's own")
+            hostile = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+            check("A3-1: when the platform answers and its answer does not bear the registration out (only the author approved), the unblinding is refused",
+                  "did not bear the registration out" in hostile and "an author's own approval does not count" in hostile and not study.last("unblinding.started")
                   and study.last("act.verification")["data"]["result"] == REFUTED)
-            PLATFORM_CALL = _stand_in_platform(study, "lock", merge, on_branch)
-            cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-            shown, asked = stage_of(study, FACTORY)["acts"]["lock"], study.last("act.verification")
-            check("a lock that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
-                  "confirms when the opening asks it, opens the held-out data",
-                  study.last("opening.finished") is not None and study.last("opening.started")["data"]["lock_route"] == PULL_REQUEST
-                  and study.last("opening.started")["data"]["lock_standing"] == VERIFIED and check_log(study)["status"] != INVALID)
+            PLATFORM_CALL = _stand_in_platform(study, "registration", merge, on_branch)
+            cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+            shown, asked = stage_of(study, FACTORY)["acts"]["registration"], study.last("act.verification")
+            check("a registration that is a merge on the protected branch, reachable from HEAD, with a manifest that matches, and that the platform "
+                  "confirms when the unblinding asks it, unblinds the held-out data",
+                  study.last("unblinding.finished") is not None and study.last("unblinding.started")["data"]["registration_route"] == PULL_REQUEST
+                  and study.last("unblinding.started")["data"]["registration_standing"] == APPROVED_CHECKED and check_log(study)["status"] != INVALID)
             check("a verified act says who approved by the platform's answer, when it was asked, of which repository and at which address, and "
                   "that a stand-in answered when one did; the token's name is kept and its value never",
-                  shown["standing"] == VERIFIED and shown["approved_by"] == ["example-scientist"] and shown["author"] == "example-author"
+                  shown["standing"] == APPROVED_CHECKED and shown["approved_by"] == ["example-scientist"] and shown["author"] == "example-author"
                   and "names_handed_to_the_tool" not in shown and shown["verified"]["repository"] == "example-org/example-studies"
                   and shown["verified"]["platform_asked"] == "https://api.github.com" and "BY A STAND-IN FOR THE PLATFORM" in shown["verified"]
                   and asked["data"]["asked"][0] == {"endpoint": "https://api.github.com/repos/example-org/example-studies", "status": 200}
                   and "token" not in json.dumps(asked["data"]["told"]) and set(asked["data"]) >= {"token_from", "answers_sha256"})
             ev2 = Study._parse(_rewritten(study))
-            pinned = verify_act(study, ev2, next(e for e in ev2 if e["kind"] == "lock.recorded"), "lock", FACTORY)
-            check("N13: the merged request pins the log's head as it was when the request was made, so a log rewritten before the lock, with every "
+            pinned = verify_act(study, ev2, next(e for e in ev2 if e["kind"] == "registration.recorded"), "registration", FACTORY)
+            check("N13: the merged request pins the log's head as it was when the request was made, so a log rewritten before the registration, with every "
                   "checksum made right again, is refuted by the verification before the platform is even asked",
                   pinned["result"] == REFUTED and "the log was rewritten before the act" in pinned["problems"][0] and pinned["asked"] == [])
             PLATFORM_CALL = _dead_platform
-            g("add", "-A"), g("commit", "-q", "-m", "after the first opening")
+            g("add", "-A"), g("commit", "-q", "-m", "after the first unblinding")
 
-            # ---- a lock confirmed at the opening and a signature found with git: with the platform gone afterwards, neither stands
+            # ---- a registration confirmed at the unblinding and a sign-off found with git: with the platform gone afterwards, neither stands
             # as more than merge found, and the study is not signed until somebody verifies both.
             shipped = FACTORY
-            g("checkout", "-q", "-b", "lock/R3")
+            g("checkout", "-q", "-b", "registration/R3")
             r3 = _fresh(repo / "studies", "R3", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-            cmd_test(r3, A(what="known-answers", by="agent:analysis"))
-            cmd_test(r3, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(r3, A(by="agent:coordinating"))
-            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            cmd_test(r3, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(r3, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(r3, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "registration request")
             head3 = sha()
             g("checkout", "-q", "main")
-            g("merge", "-q", "--no-ff", "-m", "Merge the lock request", "lock/R3")
+            g("merge", "-q", "--no-ff", "-m", "Merge the registration request", "registration/R3")
             merge3 = sha()
-            cmd_lock(r3, platform(merge3))
+            cmd_registration(r3, platform(merge3))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge3)
-            dead = _refusal(cmd_open_held_out, r3, A(test="held-out", by="agent:coordinating"))
-            check("with no network the opening is refused, says the platform could not be asked, and nothing is opened or used up",
-                  "The platform could not be asked" in dead and "local mode" in dead and not r3.last("opening.started"))
-            PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
-            cmd_open_held_out(r3, A(test="held-out", by="agent:coordinating"))
+            dead = _refusal(cmd_unblind, r3, A(test="held-out", by="agent:coordinating"))
+            check("with no network the unblinding is refused, says the platform could not be asked, and nothing is unblinded or used up",
+                  "The platform could not be asked" in dead and "local mode" in dead and not r3.last("unblinding.started"))
+            PLATFORM_CALL = _stand_in_platform(r3, "registration", merge3, head3)
+            cmd_unblind(r3, A(test="held-out", by="agent:coordinating"))
             PLATFORM_CALL = _dead_platform
-            began = r3.last("opening.started")["data"]
-            check("a lock the platform confirms at the opening opens the data; with the platform gone afterwards the lock stands as merge "
+            began = r3.last("unblinding.started")["data"]
+            check("a registration the platform confirms at the unblinding unblinds the data; with the platform gone afterwards the registration stands as merge "
                   "found again, since nothing in the log moves it further",
-                  r3.last("opening.finished") is not None and began["lock_standing"] == VERIFIED
-                  and standing_of(r3.events(), r3.last("lock.recorded")) == MERGE_FOUND)
-            (tmp / "r3-bare.md").write_text("SUPPORTED, from the receipts\n")
-            (tmp / "r3-buried.md").write_text("SUPPORTED, from the receipts\n\n" + UNVERIFIED_WORDS + "\n")
-            (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
-            check("the finding of a study whose lock is not verified is refused until its first line says so, word for word",
-                  "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-bare.md")))
-                  and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analysis", file=str(tmp / "r3-buried.md"))))
-            cmd_attach(r3, A(by="agent:analysis", file=str(tmp / "r3-finding.md")))
-            _result_page(r3, tmp)  # the result page, written at the finding step (definition 0.49.0)
+                  r3.last("unblinding.finished") is not None and began["registration_standing"] == APPROVED_CHECKED
+                  and standing_of(r3.events(), r3.last("registration.recorded")) == MERGE_FOUND)
+            (tmp / "r3-bare.md").write_text("SUPPORTED, from the output records\n")
+            (tmp / "r3-buried.md").write_text("SUPPORTED, from the output records\n\n" + UNVERIFIED_WORDS + "\n")
+            (tmp / "r3-finding.md").write_text(UNVERIFIED_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+            check("the finding of a study whose registration is not verified is refused until its first line says so, word for word",
+                  "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analyst", file=str(tmp / "r3-bare.md")))
+                  and "has to say so in its first line" in _refusal(cmd_attach, r3, A(by="agent:analyst", file=str(tmp / "r3-buried.md"))))
+            cmd_attach(r3, A(by="agent:analyst", file=str(tmp / "r3-finding.md")))
+            _result_page(r3, tmp)  # the result page, written at the finding step (factory version 0.49.0)
             (tmp / "r3-ok.md").write_text("APPROVE")
             cmd_review(r3, A(by="agent:review", verdict="approve", file=str(tmp / "r3-ok.md")))
             posted3 = _posted(r3)
             g("add", "-A"), g("commit", "-q", "-m", "the finding and the review")
             g("checkout", "-q", "-b", "sign/R3")
-            cmd_request_signature(r3, A(by="agent:coordinating", decision="signed", anchor=posted3, evidence=None, comment=None))
-            check("the signature request tells the steward how the lock stands",
-                  "Standing of the registration (the lock): **merge found, people not verified**" in (r3.d / "signature-request" / "EVIDENCE.md").read_text())
-            g("add", "-A"), g("commit", "-q", "-m", "signature request")
+            cmd_request_sign_off(r3, A(by="agent:coordinating", decision="signed", anchor=posted3, evidence=None, comment=None))
+            check("the sign-off request tells the responsible scientist how the registration stands",
+                  "Standing of the registration: **approved on GitHub, not checked**" in (r3.d / "sign-off-request" / "EVIDENCE.md").read_text())
+            g("add", "-A"), g("commit", "-q", "-m", "sign-off request")
             shead3 = sha()
             g("checkout", "-q", "main")
-            g("merge", "-q", "--no-ff", "-m", "Merge the signature request", "sign/R3")
+            g("merge", "-q", "--no-ff", "-m", "Merge the sign-off request", "sign/R3")
             smerge3 = sha()
             signing = platform(smerge3)
             signing.anchor, signing.comment, signing.decision = None, None, None
-            cmd_signature(r3, signing)
+            cmd_sign_off(r3, signing)
             rep3 = check_log(r3, posted3)
-            check("A3-1: a signature found with git on a lock found with git is not a signed finding. The study is awaiting verification, and "
+            check("A3-1: a sign-off found with git on a registration found with git is not a signed finding. The study is awaiting verification, and "
                   "its status, its machine-readable record and the first line the tool puts on its finding all say so",
-                  rep3["status"] == AWAITING and "signed by the steward" not in rep3["status"] and rep3["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
-                  and rep3["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION (lock: merge found, people not verified; signature: merge found, people not verified)")
-                  and stage_of(r3, FACTORY)["awaiting_verification"] == ["lock", "signature"]
-                  and any("stands as `merge found, people not verified`" in r for r in rep3["remarks"]))
+                  rep3["status"] == AWAITING and "signed by the responsible scientist" not in rep3["status"] and rep3["acts"] == {"registration": MERGE_FOUND, "sign-off": MERGE_FOUND}
+                  and rep3["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION (registration: approved on GitHub, not checked; sign-off: approved on GitHub, not checked)")
+                  and stage_of(r3, FACTORY)["awaiting_verification"] == ["registration", "sign-off"]
+                  and any("stands as `approved on GitHub, not checked`" in r for r in rep3["remarks"]))
             check("A3-1: and it does not close as a signed finding",
                   "awaiting verification, not signed" in _refusal(cmd_close, r3, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted3))
                   and not r3.last("study.closed"))
             # ---- A4-01: a verification appended to the log by hand, as the fourth attack's forge_act.py did, moves nothing
-            for act_kind in ("lock.recorded", "signature.recorded"):
+            for act_kind in ("registration.recorded", "sign-off.recorded"):
                 e = r3.last(act_kind)
                 r3.append("platform:github", "act.verification", {"act": act_kind.split(".")[0], "of": {"seq": e["seq"], "hash": e["hash"],
                           "merge_commit": e["data"]["merge"]["commit"]}, "result": VERIFIED, "problems": [], "asked": [], "stand_in_for_the_platform": False,
@@ -1983,19 +1983,19 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             check("A4-01: a verification of each act appended to the log by hand, with no network and no token, makes neither act verified: "
                   "the log check, the finding's first line, status and the scorecard say merge found, the close as a signed finding is "
                   "refused, and status says what the log claims only as verified when last checked, not re-checked now",
-                  forged3["status"] == AWAITING and forged3["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
+                  forged3["status"] == AWAITING and forged3["acts"] == {"registration": MERGE_FOUND, "sign-off": MERGE_FOUND}
                   and forged3["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION")
-                  and card3["lock"]["standing"] == MERGE_FOUND and card3["signature"]["standing"] == MERGE_FOUND
-                  and "not re-checked now" in card3["signature"]["last_checked"] and "attack4-marker-nobody" not in json.dumps(card3)
+                  and card3["registration"]["standing"] == MERGE_FOUND and card3["sign-off"]["standing"] == MERGE_FOUND
+                  and "not re-checked now" in card3["sign-off"]["last_checked"] and "attack4-marker-nobody" not in json.dumps(card3)
                   and "awaiting verification, not signed" in _refusal(cmd_close, r3, A(by="agent:coordinating", outcome="finding-signed", cite=None,
                                                                                         comment=None, anchor=posted3)))
             check("A4-15: the contribution statement shows the names handed to the tool with a merge as handed, with their standing, never as "
                   "accounts that approved; and the hand-written verification is named as a note, crediting nobody",
-                  "names handed to the tool with the merge: octo-steward" in contrib3 and "not confirmed by the platform" in contrib3
+                  "names handed to the tool with the merge: octo-responsible-scientist" in contrib3 and "not confirmed by the platform" in contrib3
                   and "attack4-marker-nobody" not in contrib3 and "nobody named (accounts on" not in contrib3
                   and "a note of what was asked and when" in contrib3)
             # ---- A4-03, third route: the harness's own call replaced in this process, as open_with_stand_in.py did
-            mod3, _block3 = act_harness(FACTORY, "lock")
+            mod3, _block3 = act_harness(FACTORY, "registration")
             was_call, was_token, was_run = mod3.platform_call, mod3.token_from, globals()["run_verifier"]
             called, ran = [], []
             mod3.platform_call = lambda *w, **k: called.append(w) or {"status": 200, "body": {}}
@@ -2008,7 +2008,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             os.environ["HTTPS_PROXY"] = os.environ["SSL_CERT_FILE"] = "/tmp/attack4-a-route-of-the-environment"
             PLATFORM_CALL = None
             try:
-                replaced = verify_act(r3, r3.events(), r3.last("lock.recorded"), "lock", FACTORY)
+                replaced = verify_act(r3, r3.events(), r3.last("registration.recorded"), "registration", FACTORY)
             finally:
                 mod3.platform_call, mod3.token_from = was_call, was_token
                 globals()["run_verifier"] = was_run
@@ -2023,46 +2023,46 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   and asked_argv[-1] == "--ask" and asked_env.get("SF_PLATFORM_TOKEN") == "attack4-not-a-token"
                   and set(asked_env) <= {"SF_PLATFORM_TOKEN", *mod3.ROUTE, "SYSTEMROOT", "WINDIR"} and asked_env.get("HTTPS_PROXY")
                   and replaced["result"] == NOT_CHECKED and replaced["stand_in_for_the_platform"] is False)
-            PLATFORM_CALL = _stand_in_platform(r3, "lock", merge3, head3)
+            PLATFORM_CALL = _stand_in_platform(r3, "registration", merge3, head3)
             STAND_INS_COUNT = False
             try:
-                stood_in = ask_now(r3, r3.events(), r3.last("lock.recorded"), "lock")
-                refused_stand_in = acts_report(r3)["lock"]["standing"]
+                stood_in = ask_now(r3, r3.events(), r3.last("registration.recorded"), "registration")
+                refused_stand_in = acts_report(r3)["registration"]["standing"]
             finally:
                 STAND_INS_COUNT = True
                 PLATFORM_CALL = _dead_platform
             check("A4-03: an answer from a stand-in set in this process says so, and outside the self-tests it is no verification: the act "
                   "stays merge found", stood_in["result"] == VERIFIED and stood_in["stand_in_for_the_platform"] is True
                   and refused_stand_in == MERGE_FOUND and "a stand-in" in via_words(stood_in))
-            PLATFORM_CALL = _either(_stand_in_platform(r3, "lock", merge3, head3),
-                                    _stand_in_platform(r3, "signature", smerge3, shead3, number=8, case="the approver is a bot"))
+            PLATFORM_CALL = _either(_stand_in_platform(r3, "registration", merge3, head3),
+                                    _stand_in_platform(r3, "sign-off", smerge3, shead3, number=8, case="the approver is a bot"))
             half = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY)))
             rep3 = check_log(r3, posted3)
-            check("`verify-acts` asks the platform about each act and records each answer: with the lock confirmed and the signature approved "
-                  "by a bot only, the lock is verified, the signature is not, and the study is still awaiting verification",
-                  "the signature (refuted)" in half and "is not a person's" in half and rep3["acts"] == {"lock": VERIFIED, "signature": MERGE_FOUND}
-                  and rep3["status"] == AWAITING and stage_of(r3, FACTORY)["awaiting_verification"] == ["signature"])
+            check("`verify-acts` asks the platform about each act and records each answer: with the registration confirmed and the sign-off approved "
+                  "by a bot only, the registration is verified, the sign-off is not, and the study is still awaiting verification",
+                  "the sign-off (refuted)" in half and "is not a person's" in half and rep3["acts"] == {"registration": APPROVED_CHECKED, "sign-off": MERGE_FOUND}
+                  and rep3["status"] == AWAITING and stage_of(r3, FACTORY)["awaiting_verification"] == ["sign-off"])
             before = len(r3.events())
             PLATFORM_CALL = _dead_platform
             _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY), report_only=True))
             lost = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY)))
-            shown_now = stage_of(r3, FACTORY)["acts"]["lock"]
-            check("A4-01: a verification that cannot reach the platform is `not checked`, no pass; and a lock the platform confirmed "
+            shown_now = stage_of(r3, FACTORY)["acts"]["registration"]
+            check("A4-01: a verification that cannot reach the platform is `not checked`, no pass; and a registration the platform confirmed "
                   "earlier stands, now, as merge found: status says it was verified when last checked and is not re-checked now, and "
                   "the log check, the finding's first line and the standings all go by the answer asked now; with --report-only "
                   "nothing is written",
-                  "not checked" in lost and len(r3.events()) == before + 2 and check_log(r3, posted3)["acts"] == {"lock": MERGE_FOUND, "signature": MERGE_FOUND}
+                  "not checked" in lost and len(r3.events()) == before + 2 and check_log(r3, posted3)["acts"] == {"registration": MERGE_FOUND, "sign-off": MERGE_FOUND}
                   and shown_now["standing"] == MERGE_FOUND and shown_now["last_checked"].startswith("verified when last checked at")
                   and "not re-checked now" in shown_now["last_checked"] and "approved_by" not in shown_now
                   and check_log(r3, posted3)["finding_first_line"].startswith("NOT SIGNED, AWAITING VERIFICATION"))
-            PLATFORM_CALL = _either(_stand_in_platform(r3, "lock", merge3, head3), _stand_in_platform(r3, "signature", smerge3, shead3, number=8))
+            PLATFORM_CALL = _either(_stand_in_platform(r3, "registration", merge3, head3), _stand_in_platform(r3, "sign-off", smerge3, shead3, number=8))
             cmd_verify_acts(r3, A(by="platform:github", factory=str(FACTORY)))
             rep3, shown = check_log(r3, posted3), stage_of(r3, FACTORY)["acts"]
             check("with both acts verified the study is signed: the status says so, the first line of the finding says so, and each act names "
                   "the accounts the platform said approved it",
-                  rep3["status"] == SIGNED and rep3["acts"] == {"lock": VERIFIED, "signature": VERIFIED}
-                  and rep3["finding_first_line"].startswith("SIGNED (lock: verified; signature: verified)")
-                  and shown["signature"]["approved_by"] == ["example-scientist"] and shown["signature"]["pull_request"].endswith("/pull/8")
+                  rep3["status"] == SIGNED and rep3["acts"] == {"registration": APPROVED_CHECKED, "sign-off": APPROVED_CHECKED}
+                  and rep3["finding_first_line"].startswith("SIGNED (registration: approved and checked; sign-off: approved and checked)")
+                  and shown["sign-off"]["approved_by"] == ["example-scientist"] and shown["sign-off"]["pull_request"].endswith("/pull/8")
                   and r3.last("act.verification")["actor"] == "platform:github" and stage_of(r3, FACTORY)["awaiting_verification"] == [])
             cmd_curation_list(r3, A())
             listed = json.loads((r3.d / "curation-list.json").read_text())
@@ -2073,7 +2073,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             attached.write_text(kept_words)
             check("the curation list, which is what drafted knowledge is made from, carries the standings of the study's acts; and the first "
                   "line the tool puts on a finding never says signed of a study the log check does not call signed",
-                  listed["acts"] == {"lock": VERIFIED, "signature": VERIFIED} and "SIGNED (lock: verified; signature: verified)" in listed["what_a_draft_says_of_this_study"]
+                  listed["acts"] == {"registration": APPROVED_CHECKED, "sign-off": APPROVED_CHECKED} and "SIGNED (registration: approved and checked; sign-off: approved and checked)" in listed["what_a_draft_says_of_this_study"]
                   and spoiled["status"] == INVALID and spoiled["finding_first_line"].startswith("NOT SIGNED: both acts are verified"))
             cmd_close(r3, A(by="agent:coordinating", outcome="finding-signed", cite=None, comment=None, anchor=posted3))
             cmd_verify_acts(r3, A(by="agent:coordinating", factory=str(FACTORY)))
@@ -2082,42 +2082,42 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   and check_log(r3, posted3)["status"] == SIGNED + "; closed as finding-signed")
             PLATFORM_CALL = _dead_platform
             FACTORY = shipped
-            g("add", "-A"), g("commit", "-q", "-m", "the signature, verified, and the close")
+            g("add", "-A"), g("commit", "-q", "-m", "the sign-off, verified, and the close")
 
             # ---- A3-2: what counts as the merge
             r4 = _fresh(repo / "studies", "R4", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-            cmd_test(r4, A(what="known-answers", by="agent:analysis"))
-            cmd_test(r4, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(r4, A(by="agent:coordinating"))
-            g("add", "-A"), g("commit", "-q", "-m", "a lock request committed straight onto the branch")
+            cmd_test(r4, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(r4, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(r4, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "a registration request committed straight onto the branch")
             plain = sha()
-            ordinary = _refusal(cmd_lock, r4, platform(plain))
-            check("A3-2: an ordinary commit with one parent that holds the request is not a merge: it is not recorded as the lock, whatever "
+            ordinary = _refusal(cmd_registration, r4, platform(plain))
+            check("A3-2: an ordinary commit with one parent that holds the request is not a merge: it is not recorded as the registration, whatever "
                   "the file of approvals says",
-                  "has one parent: it is an ordinary commit, not a merge" in ordinary and not r4.last("lock.recorded"))
-            bad, found = merge_problems(r4, {"commit": plain, "branch": "main"}, "lock-request", ["merge", "squash"])
-            mod, _block = act_harness(FACTORY, "lock")
+                  "has one parent: it is an ordinary commit, not a merge" in ordinary and not r4.last("registration.recorded"))
+            bad, found = merge_problems(r4, {"commit": plain, "branch": "main"}, "registration-request", ["merge", "squash"])
+            mod, _block = act_harness(FACTORY, "registration")
             expect = {"repository": "example-org/example-studies", "branch": "main", "commit": plain, "parents": found["parents"], "approvals": 1, "request": found["files"]}
             one_parent = {"/repos/REPOSITORY/commits/MERGE_SHA": {"body": {"parents": [{"sha": "FIRST_PARENT"}]}}}
-            squashed = mod.verify(_stand_in_platform(r4, "lock", plain, "c" * 40, change=one_parent), "https://api.github.com", "a-self-test", expect)
-            forged = mod.verify(_stand_in_platform(r4, "lock", plain, "c" * 40, case="no pull request brought the commit in", change=one_parent),
+            squashed = mod.verify(_stand_in_platform(r4, "registration", plain, "c" * 40, change=one_parent), "https://api.github.com", "a-self-test", expect)
+            forged = mod.verify(_stand_in_platform(r4, "registration", plain, "c" * 40, case="no pull request brought the commit in", change=one_parent),
                                 "https://api.github.com", "a-self-test", expect)
-            check("A3-2: where the definition allows a squash merge, a commit with one parent that brought the request in is accepted by git's "
+            check("A3-2: where the factory allows a squash merge, a commit with one parent that brought the request in is accepted by git's "
                   "check as far as git can see, and the platform carries the rest: verified when the platform says it is a pull request's merge, "
                   "refuted when the platform knows no pull request for it (an ordinary local commit)",
                   bad == [] and found["method"] == "squash" and squashed["result"] == VERIFIED and forged["result"] == REFUTED
                   and "knows no pull request" in forged["problems"][0])
-            g("checkout", "-q", "-b", "lock/R6")
+            g("checkout", "-q", "-b", "registration/R6")
             r6 = _fresh(repo / "studies", "R6", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-            cmd_test(r6, A(what="known-answers", by="agent:analysis"))
-            cmd_test(r6, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(r6, A(by="agent:coordinating"))
-            g("add", "-A"), g("commit", "-q", "-m", "lock request")
+            cmd_test(r6, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(r6, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(r6, A(by="agent:coordinating"))
+            g("add", "-A"), g("commit", "-q", "-m", "registration request")
             g("checkout", "-q", "-b", "another-line", "main")
-            g("merge", "-q", "--no-ff", "--no-commit", "lock/R6")
-            (r6.d / "lock-request" / "manifest.json").write_text((r6.d / "lock-request" / "manifest.json").read_text() + "\n")
+            g("merge", "-q", "--no-ff", "--no-commit", "registration/R6")
+            (r6.d / "registration-request" / "manifest.json").write_text((r6.d / "registration-request" / "manifest.json").read_text() + "\n")
             g("add", "-A"), g("commit", "-q", "-m", "a merge that changes the request as it merges it")
-            bad, _found = merge_problems(r6, {"commit": sha(), "branch": "another-line"}, "lock-request")
+            bad, _found = merge_problems(r6, {"commit": sha(), "branch": "another-line"}, "registration-request")
             check("A3-2: a merge commit whose request is not the request on the branch it merged is not accepted: the request comes in from "
                   "the second parent, unchanged, and from nowhere else",
                   len(g("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()) == 3
@@ -2126,8 +2126,8 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
 
             # ---- N13: a log rewritten and committed again
             r5 = _fresh(repo / "studies", "R5", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating"))
-            cmd_test(r5, A(what="known-answers", by="agent:analysis"))
-            cmd_test(r5, A(what="working-data", by="agent:analysis"))
+            cmd_test(r5, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(r5, A(what="working-data", by="agent:analyst"))
             g("add", "-A"), g("commit", "-q", "-m", "a study under way")
             clean = check_log(r5)["status"]
             r5.log.write_text(_rewritten(r5))
@@ -2150,7 +2150,7 @@ def selftest() -> int:
     import time
     results = []
     Study.default_model = "selftest-model"  # every agent event of this self-test is written under this name, except where a check says otherwise
-    Study.default_route = PRACTICE  # the self-test types its locks and signatures: practice, in throwaway folders; the pull request route is tested by name
+    Study.default_route = PRACTICE  # the self-test types its registrations and sign-offs: practice, in throwaway folders; the pull request route is tested by name
     global PLATFORM_CALL, STAND_INS_COUNT
     PLATFORM_CALL = _dead_platform  # no self-test asks a platform; the checks of the verification put recorded answers here
     STAND_INS_COUNT = True  # inside this self-test, and nowhere else, a stand-in's `verified` counts (each answer is still marked)
@@ -2162,16 +2162,16 @@ def selftest() -> int:
         tmp = Path(t).resolve()
         (tmp / "v.md").write_text("APPROVE")
         (tmp / "b.md").write_text("BLOCK")
-        (tmp / "finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
+        (tmp / "finding.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from output records.\n")
         approve = lambda who: A(by=who, verdict="approve", file=str(tmp / "v.md"))  # noqa: E731
         block = lambda who: A(by=who, verdict="block", file=str(tmp / "b.md"))  # noqa: E731
-        finding = lambda who="agent:analysis": A(by=who, file=str(tmp / "finding.md"))  # noqa: E731
-        opening = lambda who="agent:x": A(test="held-out", by=who)  # noqa: E731
-        lock = lambda who="human:tester": A(by=who, evidence=URL)  # noqa: E731
+        finding = lambda who="agent:analyst": A(by=who, file=str(tmp / "finding.md"))  # noqa: E731
+        unblinding = lambda who="agent:x": A(test="held-out", by=who)  # noqa: E731
+        registration = lambda who="human:tester": A(by=who, evidence=URL)  # noqa: E731
         sign = lambda study, decision="signed": A(by="human:tester", evidence=URL, decision=decision,  # noqa: E731
                                                   anchor=_posted(study), comment=None)
         close = lambda outcome: A(by="agent:coordinating", outcome=outcome, cite=None, comment=None)  # noqa: E731
-        void = lambda: A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down")  # noqa: E731
+        retry = lambda: A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down")  # noqa: E731
         have_git = bool(shutil.which("git"))
 
         def said(fn, *args) -> str:
@@ -2191,10 +2191,10 @@ def selftest() -> int:
             return run
 
         def tests(study: Study, by: str = "agent:b") -> None:
-            cmd_test(study, A(what="known-answers", by=by)), cmd_test(study, A(what="working-data", by=by))
+            cmd_test(study, A(what="simulation-study", by=by)), cmd_test(study, A(what="working-data", by=by))
 
         def open_and_review(study: Study) -> None:
-            cmd_open_held_out(study, opening())
+            cmd_unblind(study, unblinding())
             cmd_attach(study, finding())
             cmd_review(study, approve("agent:review"))
 
@@ -2206,7 +2206,7 @@ def selftest() -> int:
         def plan_problems(tmp_name: str, change) -> list:
             return check_plan(_fresh(tmp, tmp_name, plan=with_plan(change)).plan(), Study(tmp / tmp_name))
 
-        # ---- the happy path, in a git work tree when git is here, so the lock is a commit as the procedure asks
+        # ---- the happy path, in a git work tree when git is here, so the registration is a commit as the procedure asks
         home = tmp / "happy-repo"
         home.mkdir()
         if have_git:
@@ -2214,13 +2214,13 @@ def selftest() -> int:
         study = _fresh(home, "happy")
         check("the procedure places a new study at the test stage, waiting on the tests",
               stage_of(study, FACTORY)["stage"] == "test" and "tests-pass" in stage_of(study, FACTORY)["still_needs"])
-        _to_lock(study)
-        check("after the lock the procedure places it at the open stage", stage_of(study, FACTORY)["stage"] == "open")
-        lock_fp = f"{study.events()[-1]['seq']}:{study.events()[-1]['hash']}"
+        _to_registration(study)
+        check("after the registration the procedure places it at the unblind stage", stage_of(study, FACTORY)["stage"] == "unblind")
+        registration_fp = f"{study.events()[-1]['seq']}:{study.events()[-1]['hash']}"
         if have_git:
-            git_in(home)("add", "-A"), git_in(home)("commit", "-q", "-m", "lock")
-        check("a review before any opening has finished is refused", _refuses(cmd_review, study, approve("agent:review")))
-        cmd_open_held_out(study, opening("agent:coordinating"))
+            git_in(home)("add", "-A"), git_in(home)("commit", "-q", "-m", "registration")
+        check("a review before any unblinding has finished is refused", _refuses(cmd_review, study, approve("agent:review")))
+        cmd_unblind(study, unblinding("agent:coordinating"))
         cmd_attach(study, finding())
         cmd_review(study, approve("agent:review"))
         cmd_note(study, A(kind="method", about="recipes/x.md", text="n", evidence=None, by="agent:coordinating"))
@@ -2228,15 +2228,15 @@ def selftest() -> int:
         check("without the posted log fingerprints the study is not ready",
               check_log(study)["status"].startswith("confirmatory study, log fingerprints missing"))
         rep = check_log(study, _posted(study))
-        check("the happy path reaches ready for the steward's signature with the rule supported",
+        check("the happy path reaches ready for the responsible scientist's sign-off with the rule supported",
               rep["status"] == READY and rep["outcomes"]["held-out"] == {"r": "supported"})
         sc = run_checks(study, FACTORY, _posted(study))
-        check("the checks a definition may name, for a stage and for a deterministic scorer, are exactly the ones this tool evaluates",
+        check("the checks a factory may name, for a stage and for a deterministic scorer, are exactly the ones this tool evaluates",
               set(stage_checks(study)[0]) == set(definition_tool().STAGE_CHECKS)
               and {c for _, c in deterministic_scorers(FACTORY)} == set(definition_tool().SCORER_CHECKS) and len(sc) == 9)
         check("every process check in the procedure passes on the happy path",
               {k: v for k, v in sc.items() if v != "pass"} == ({"independent-review": REVIEW_BY_NAMES} if have_git else  # 0.49.1: names only
-                                                                {"lock-committed": "fail", "independent-review": REVIEW_BY_NAMES}))
+                                                                {"registration-committed": "fail", "independent-review": REVIEW_BY_NAMES}))
         cmd_log_change(study, A(by="agent:curating", log=str(tmp / "changes.jsonl"), factory=str(FACTORY), problem="toy",
                                 change="pr/1", rationale="r", predicted="p", observed=None, model="m"))
         check("a change record lands in the change log and in the study log",
@@ -2244,11 +2244,11 @@ def selftest() -> int:
         check("the change log cannot be pointed at a study log",
               _refuses(cmd_log_change, study, A(by="agent:curating", log=str(study.log), factory=str(FACTORY), problem="toy",
                                                 change="c", rationale="r", predicted="p", observed=None, model="m")))
-        check("the steward's signature recorded by an agent is refused",
-              _refuses(cmd_signature, study, A(by="agent:analysis", evidence=URL, decision="signed", anchor=_posted(study), comment=None)))
-        check("a signature recorded as signed without the posted log fingerprints is refused",
-              _refuses(cmd_signature, study, A(by="human:tester", evidence=URL, decision="signed", anchor=None, comment=None)))
-        check("closing as signed before the steward's signature is refused",
+        check("the responsible scientist's sign-off recorded by an agent is refused",
+              _refuses(cmd_sign_off, study, A(by="agent:analyst", evidence=URL, decision="signed", anchor=_posted(study), comment=None)))
+        check("a sign-off recorded as signed without the posted log fingerprints is refused",
+              _refuses(cmd_sign_off, study, A(by="human:tester", evidence=URL, decision="signed", anchor=None, comment=None)))
+        check("closing as signed before the responsible scientist's sign-off is refused",
               _refuses(cmd_close, study, close("finding-signed")) and _refuses(cmd_close, study, close("practice-ended")))
         cmd_review(study, block("agent:second-review"))
         cmd_review(study, approve("agent:third-review"))
@@ -2257,16 +2257,16 @@ def selftest() -> int:
         cmd_review(study, approve("agent:second-review"))
         check("and is cleared when the review agent that blocked approves",
               check_log(study, _posted(study))["status"] == READY)
-        cmd_signature(study, sign(study))
-        check("with the signature recorded the procedure waits on the note's disposition",
+        cmd_sign_off(study, sign(study))
+        check("with the sign-off recorded the procedure waits on the note's disposition",
               stage_of(study, FACTORY)["stage"] == "learn" and stage_of(study, FACTORY)["open_notes"] == ["NOTE-001"])
-        check("the signature records the path and checksum of the finding it signs",
-              study.last("signature.recorded")["data"]["finding"] == study.last("finding.attached")["data"]
-              and study.last("signature.recorded")["data"]["finding"]["sha"] == sha_file(study.d / study.last("finding.attached")["data"]["file"])
+        check("the sign-off records the path and checksum of the finding it signs",
+              study.last("sign-off.recorded")["data"]["finding"] == study.last("finding.attached")["data"]
+              and study.last("sign-off.recorded")["data"]["finding"]["sha"] == sha_file(study.d / study.last("finding.attached")["data"]["file"])
               and (study.d / study.last("finding.attached")["data"]["file"]).read_text().startswith((tmp / "finding.md").read_text()))
-        check("a finding attached after the signature is refused", _refuses(cmd_attach, study, finding()))
-        check("after the signature the log check says the signature is recorded, and that the study is practice and not a signed finding",
-              check_log(study)["status"] == PRACTICE_SIGNED and check_log(study)["signature"] == "signed")
+        check("a finding attached after the sign-off is refused", _refuses(cmd_attach, study, finding()))
+        check("after the sign-off the log check says the sign-off is recorded, and that the study is practice and not a signed finding",
+              check_log(study)["status"] == PRACTICE_SIGNED and check_log(study)["sign-off"] == "signed")
         check("a declined note needs its reason",
               _refuses(cmd_resolve, study, A(by="agent:curating", note="NOTE-001", disposition="declined", ref=None, comment=None)))
         cmd_resolve(study, A(by="agent:curating", note="NOTE-001", disposition="linked", ref="https://example.invalid/pr/9", comment=None))
@@ -2278,7 +2278,7 @@ def selftest() -> int:
               and [e["data"]["disposition"] for e in study.events() if e["kind"] == "note.resolved"] == ["linked"])
         check("a study that is not a system trial cannot close as one",
               "only a system trial does" in _refusal(cmd_close, study, close("system-trial-accepted")))
-        check("a study whose lock and signature were typed at a command line cannot close as a signed finding, of either kind",
+        check("a study whose registration and sign-off were typed at a command line cannot close as a signed finding, of either kind",
               "typed at a command line" in _refusal(cmd_close, study, close("finding-signed"))
               and "typed at a command line" in _refusal(cmd_close, study, close("negative-result-signed"))
               and not any(e["kind"] == "study.closed" for e in study.events()))
@@ -2293,148 +2293,148 @@ def selftest() -> int:
               rep["status"] != INVALID and check_log(study, change_log=tmp / "changes.jsonl")["status"] == INVALID)
         lines = study.log.read_text().splitlines()
         cut = study.d / "study-log.jsonl"
-        cut.write_text("\n".join(lines[:int(lock_fp.split(":")[0])]) + "\n")  # drop the lock and everything after
-        rep = check_log(study, [lock_fp])
+        cut.write_text("\n".join(lines[:int(registration_fp.split(":")[0])]) + "\n")  # drop the registration and everything after
+        rep = check_log(study, [registration_fp])
         check("a study log cut short checks out on its own and is caught by the posted fingerprint",
               not study.chain_problems() and rep["status"] == INVALID and any("posted fingerprint" in p for p in rep["problems"]))
 
         study = _fresh(tmp, "a1")
         tests(study)
-        check("an opening before the lock is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("an unblinding before the registration is refused", _refuses(cmd_unblind, study, unblinding()))
         check("a test run of the held-out data is refused", _refuses(cmd_test, study, A(what="held-out", by="agent:b")))
-        check("the lock recorded by an agent is refused", _refuses(cmd_lock, study, A(by="agent:b", evidence=URL)))
-        check("the lock with no evidence of a person's approval is refused", _refuses(cmd_lock, study, A(by="human:tester", evidence=None)))
+        check("the registration recorded by an agent is refused", _refuses(cmd_registration, study, A(by="agent:b", evidence=URL)))
+        check("the registration with no evidence of a person's approval is refused", _refuses(cmd_registration, study, A(by="human:tester", evidence=None)))
         check("process checks that cannot be judged yet say pending, not pass",
               run_checks(study, FACTORY)["independent-review"] == "pending")
         check("an evidence link with no host name, and the placeholders from the documents, are refused",
-              _refuses(cmd_lock, study, A(by="human:tester", evidence="https://"))
-              and _refuses(cmd_lock, study, A(by="human:tester", evidence="https://.../pull/N"))
-              and _refuses(cmd_lock, study, A(by="human:YOU", evidence=URL))
-              and not study.last("lock.recorded"))
-        check("a signature recorded as declined before any opening is refused",
-              _refuses(cmd_signature, study, sign(study, "declined")) and not stage_checks(study)[0]["steward-decided"])
+              _refuses(cmd_registration, study, A(by="human:tester", evidence="https://"))
+              and _refuses(cmd_registration, study, A(by="human:tester", evidence="https://.../pull/N"))
+              and _refuses(cmd_registration, study, A(by="human:YOU", evidence=URL))
+              and not study.last("registration.recorded"))
+        check("a sign-off recorded as declined before any unblinding is refused",
+              _refuses(cmd_sign_off, study, sign(study, "declined")) and not stage_checks(study)[0]["responsible-scientist-decided"])
 
         study = _fresh(tmp, "a2")
-        _to_lock(study)
-        plan = dict(study.plan(), overturn="edited after the lock")
+        _to_registration(study)
+        plan = dict(study.plan(), overturn="edited after the registration")
         study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-        check("an opening after the analysis plan changed is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("an unblinding after the analysis plan changed is refused", _refuses(cmd_unblind, study, unblinding()))
 
         study = _fresh(tmp, "a3")
-        _to_lock(study)
-        (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# tuned after the lock\n")
-        check("an opening after the code changed is refused", _refuses(cmd_open_held_out, study, opening()))
+        _to_registration(study)
+        (study.d / "toy.py").write_text((study.d / "toy.py").read_text() + "\n# tuned after the registration\n")
+        check("an unblinding after the code changed is refused", _refuses(cmd_unblind, study, unblinding()))
 
         study = _fresh(tmp, "a3b")
         (study.d / "helper.py").write_text("x = 1\n")
-        _to_lock(study)
+        _to_registration(study)
         (study.d / "helper.py").write_text("x = 2\n")
-        check("an opening after a neighbour module the plan does not list changed is refused",
-              _refuses(cmd_open_held_out, study, opening()))
+        check("an unblinding after a neighbour module the plan does not list changed is refused",
+              _refuses(cmd_unblind, study, unblinding()))
 
         study = _fresh(tmp, "a4")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        check("a second opening beyond the openings allowed is refused", _refuses(cmd_open_held_out, study, opening()))
-        check("an opening that obtained its data cannot be voided",
-              _refuses(cmd_void_unread, study, A(test="held-out", by="human:tester", evidence=URL, reason="want another")))
-        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
-        check("a receipt edited after the opening fails the log check", check_log(study)["status"] == INVALID)
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        check("a second unblinding beyond the unblindings allowed is refused", _refuses(cmd_unblind, study, unblinding()))
+        check("an unblinding that obtained its data cannot be retried",
+              _refuses(cmd_retry, study, A(test="held-out", by="human:tester", evidence=URL, reason="want another")))
+        (study.d / "output-records" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
+        check("an output record edited after the unblinding fails the log check", check_log(study)["status"] == INVALID)
 
         study = _fresh(tmp, "a5")
-        _to_lock(study)
+        _to_registration(study)
         lines = study.log.read_text().splitlines()
-        lines[1] = lines[1].replace('"exit": 0', '"exit": 1') if '"exit": 0' in lines[1] else lines[1].replace("agent:analysis", "agent:other")
+        lines[1] = lines[1].replace('"exit": 0', '"exit": 1') if '"exit": 0' in lines[1] else lines[1].replace("agent:analyst", "agent:other")
         study.log.write_text("\n".join(lines) + "\n")
         check("a rewritten study log line fails the log check", check_log(study)["status"] == INVALID)
-        check("and nothing more can be appended to it", _refuses(cmd_open_held_out, study, opening()))
+        check("and nothing more can be appended to it", _refuses(cmd_unblind, study, unblinding()))
 
         study = _fresh(tmp, "a6")
-        _to_lock(study)
+        _to_registration(study)
         (study.d / "data" / "held-out.json").write_text('{"value": 1.0}')
-        check("held-out data present before the opening is refused", _refuses(cmd_open_held_out, study, opening()))
+        check("held-out data present before the unblinding is refused", _refuses(cmd_unblind, study, unblinding()))
         check("and the log check calls it out", check_log(study)["status"] == INVALID)
 
         study = _fresh(tmp, "a6b")
-        _to_lock(study)
-        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
-        check("a held-out receipt put in place before the opening is refused",
-              _refuses(cmd_open_held_out, study, opening()))
+        _to_registration(study)
+        (study.d / "output-records" / "held-out.json").write_text('{"gain": {"ci_low": 0.99, "ci_high": 1.01}}')
+        check("a held-out output record put in place before the unblinding is refused",
+              _refuses(cmd_unblind, study, unblinding()))
 
         study = _fresh(tmp, "a7")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
         check("a review by an agent that ran the work is refused", _refuses(cmd_review, study, approve("agent:x")))
 
         study = _fresh(tmp, "a8", power=0.3)
         tests(study)
-        check("a rule that cannot fail when the idea is false cannot be locked", _refuses(cmd_lock, study, lock()))
+        check("a rule that cannot fail when the idea is false cannot be registered", _refuses(cmd_registration, study, registration()))
 
         study = _fresh(tmp, "a8b", tested='{"supported_if": [], "refuted_if": []}')
         tests(study)
-        check("power evidence for a rule other than the planned one cannot be locked", _refuses(cmd_lock, study, lock()))
+        check("power evidence for a rule other than the planned one cannot be registered", _refuses(cmd_registration, study, registration()))
 
         study = _fresh(tmp, "a9")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        cmd_lock(study, lock())
-        check("locking again after an opening makes the study exploratory", check_log(study)["status"] == EXPLORATORY)
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        cmd_registration(study, registration())
+        check("registering again after an unblinding makes the study exploratory", check_log(study)["status"] == EXPLORATORY)
         check("and the plan-adherence check fails on it", run_checks(study, FACTORY)["plan-adherence"] == "fail")
 
         study = _fresh(tmp, "a10")
         tests(study)
         plan = dict(study.plan(), limitations=["toy", "edited after the tests ran"])
         study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
-        check("the lock on a plan the known-answer tests and working data never ran against is refused",
-              _refuses(cmd_lock, study, lock()))
+        check("the registration on a plan the simulation study and working data never ran against is refused",
+              _refuses(cmd_registration, study, registration()))
 
         silent = copy.deepcopy(PLAN)
         silent["tests"]["working-data"]["command"] = ["{python}", "{study}/toy.py", "silent", "x"]
         study = _fresh(tmp, "a11", plan=silent)
-        cmd_test(study, A(what="known-answers", by="agent:b"))
-        (study.d / "receipts" / "working-data.json").write_text("{}")
-        check("a test that exits 0 without writing its receipt does not pass (a stale receipt is removed)",
+        cmd_test(study, A(what="simulation-study", by="agent:b"))
+        (study.d / "output-records" / "working-data.json").write_text("{}")
+        check("a test that exits 0 without writing its output record does not pass (a stale output record is removed)",
               _refuses(cmd_test, study, A(what="working-data", by="agent:b")))
 
         study = _fresh(tmp, "a12")
-        _to_lock(study)
+        _to_registration(study)
         (study.d / "fetch-is-down").write_text("")
-        cmd_open_held_out(study, opening())
-        check("an opening whose fetch failed is used up", _refuses(cmd_open_held_out, study, opening()))
-        check("and reads as held-out data opened without a result",
-              check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
-        check("an agent cannot void it",
-              _refuses(cmd_void_unread, study, A(test="held-out", by="agent:x", evidence=URL, reason="network")))
-        cmd_void_unread(study, A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down; no data was written"))
+        cmd_unblind(study, unblinding())
+        check("an unblinding whose fetch failed is used up", _refuses(cmd_unblind, study, unblinding()))
+        check("and reads as held-out data unblinded without a result",
+              check_log(study)["status"].startswith("confirmatory study, held-out data unblinded without a result"))
+        check("an agent cannot retry it",
+              _refuses(cmd_retry, study, A(test="held-out", by="agent:x", evidence=URL, reason="network")))
+        cmd_retry(study, A(test="held-out", by="human:tester", evidence=URL, reason="the provider was down; no data was written"))
         (study.d / "fetch-is-down").unlink()
         open_and_review(study)
         rep = check_log(study, _posted(study))
-        check("a person can void an opening that never obtained data, on the record, and the opening then runs once",
-              rep["status"] == READY and any("voided" in n for n in rep["remarks"])
-              and _refuses(cmd_open_held_out, study, opening()))
+        check("a person can retry an unblinding that never obtained data, on the record, and the unblinding then runs once",
+              rep["status"] == READY and any("retried" in n for n in rep["remarks"])
+              and _refuses(cmd_unblind, study, unblinding()))
 
         two = copy.deepcopy(PLAN)
-        two["openings_allowed"] = {"held-out": 1, "independent-site": 1}
+        two["unblindings_allowed"] = {"held-out": 1, "independent-site": 1}
         two["data"]["held_out"]["path"] = "data/held-out.json"
         two["tests"]["independent-site"] = {
             "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/independent-site.json"], "data": "data/independent-site.json",
-            "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/receipts/independent-site.json",
+            "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/output-records/independent-site.json",
                         "{study}/data/independent-site.json"],
-            "receipt": "receipts/independent-site.json"}
+            "output_record": "output-records/independent-site.json"}
         study = _fresh(tmp, "a13", plan=two)
-        _to_lock(study)
+        _to_registration(study)
         open_and_review(study)
         check("a planned repeat at an independent site that has not been run keeps the study from ready",
-              check_log(study)["status"] == "confirmatory study, a planned opening remains (independent-site)")
+              check_log(study)["status"] == "confirmatory study, a planned unblinding remains (independent-site)")
         cmd_scorecard(study, A(factory=str(FACTORY), anchor=None))
-        both = json.loads((study.d / "scorecard.json").read_text())["openings_allowed"]
+        both = json.loads((study.d / "scorecard.json").read_text())["unblindings_allowed"]
 
         deaf = copy.deepcopy(PLAN)
         deaf["tests"]["held-out"]["command"][2] = "deaf"
         study = _fresh(tmp, "a16", plan=deaf)
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        check("an opening whose receipt does not name the fetched data by hash has no result",
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        check("an unblinding whose output record does not name the fetched data by hash has no result",
               check_log(study)["outcomes"]["held-out"] == {"r": "run-failed"})
         nofetch = copy.deepcopy(PLAN)
         del nofetch["tests"]["held-out"]["fetch"]
@@ -2450,146 +2450,146 @@ def selftest() -> int:
             g("add", "-A"), g("commit", "-q", "-m", "first")
             rooted = with_plan(lambda p: p.update(roots={"here": ".."}))
             study = _fresh(repo, "study", plan=rooted)
-            _to_lock(study)
+            _to_registration(study)
             env = study.last("test.run")["data"]["env"]
             check("the environment stamp of a test records the host, the user, and each root's commit and whether its work tree was clean",
                   {"host", "user", "python", "platform", "roots"} <= set(env) and re.fullmatch(r"[0-9a-f]{40}", env["roots"]["here"]["commit"] or "")
                   and env["roots"]["here"]["clean"] is False and "(the study)" in env["roots"])
-            check("in a git work tree, an opening before the lock is committed is refused",
-                  _refuses(cmd_open_held_out, study, opening()))
+            check("in a git work tree, an unblinding before the registration is committed is refused",
+                  _refuses(cmd_unblind, study, unblinding()))
             os.environ["GIT_DIR"] = str(tmp / "no-such-repository")
             try:
-                check("with GIT_DIR pointing nowhere, an opening before the lock is committed is still refused",
-                      "not committed" in _refusal(cmd_open_held_out, study, opening()))
+                check("with GIT_DIR pointing nowhere, an unblinding before the registration is committed is still refused",
+                      "not committed" in _refusal(cmd_unblind, study, unblinding()))
             finally:
                 del os.environ["GIT_DIR"]
-            g("add", "-A"), g("commit", "-q", "-m", "lock")
-            cmd_open_held_out(study, opening())
-            g("add", "-A"), g("commit", "-q", "-m", "opening")
-            kept = [ln for ln in study.log.read_text().splitlines() if '"opening.' not in ln]
+            g("add", "-A"), g("commit", "-q", "-m", "registration")
+            cmd_unblind(study, unblinding())
+            g("add", "-A"), g("commit", "-q", "-m", "unblinding")
+            kept = [ln for ln in study.log.read_text().splitlines() if '"unblinding.' not in ln]
             study.log.write_text("\n".join(kept) + "\n")
-            (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
-            check("and a study log cut back behind its last commit fails the log check and takes no second opening",
+            (study.d / "data" / "held-out.json").unlink(), (study.d / "output-records" / "held-out.json").unlink()
+            check("and a study log cut back behind its last commit fails the log check and takes no second unblinding",
                   check_log(study)["status"] == INVALID and not study.chain_problems()
-                  and "continuation" in _refusal(cmd_open_held_out, study, opening())
-                  and not any(e["kind"].startswith("opening.") for e in study.events()))
+                  and "continuation" in _refusal(cmd_unblind, study, unblinding())
+                  and not any(e["kind"].startswith("unblinding.") for e in study.events()))
 
         reh = copy.deepcopy(PLAN)
-        reh["rehearsals"] = [{"id": "opening-path", "why": "the fetch and the command have run once on working data",
-                              "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/data/rehearsal.json"],
-                                        ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/rehearsal.json",
-                                         "{study}/data/rehearsal.json"]],
-                              "receipt": "receipts/rehearsal.json", "writes": ["data/rehearsal.json"]}]
+        reh["dry_runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
+                              "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/data/dry-run.json"],
+                                        ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/dry-run.json",
+                                         "{study}/data/dry-run.json"]],
+                              "output_record": "output-records/dry-run.json", "writes": ["data/dry-run.json"]}]
         study = _fresh(tmp, "a18", plan=reh)
         tests(study)
-        check("the lock is refused while a planned rehearsal has not passed", _refuses(cmd_lock, study, lock()))
-        cmd_rehearse(study, A(id="opening-path", by="agent:b"))
-        cmd_lock(study, lock())
-        check("and is recorded once the rehearsal has passed on the same plan and code", study.last("lock.recorded") is not None)
+        check("the registration is refused while a planned dry run has not passed", _refuses(cmd_registration, study, registration()))
+        cmd_dry_run(study, A(id="unblinding-path", by="agent:b"))
+        cmd_registration(study, registration())
+        check("and is recorded once the dry run has passed on the same plan and code", study.last("registration.recorded") is not None)
 
         typo = copy.deepcopy(PLAN)
         typo["rules"][0]["supported_if"][0]["field"] = "gain.ci_lo"
         study = _fresh(tmp, "a19", plan=typo)
         tests(study)
-        check("a rule that reads a field the working-data receipt does not carry cannot be locked", _refuses(cmd_lock, study, lock()))
+        check("a rule that reads a field the working-data output record does not carry cannot be registered", _refuses(cmd_registration, study, registration()))
 
         dec = copy.deepcopy(PLAN)
         dec["tests"]["held-out"]["command"][2] = "decline"
         study = _fresh(tmp, "a20", plan=dec)
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        check("the locked method declining to estimate is recorded as inconclusive, with its reason",
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        check("the registered method declining to estimate is recorded as inconclusive, with its reason",
               check_log(study)["outcomes"]["held-out"] == {"r": "inconclusive"}
-              and study.last("opening.finished")["data"]["method_declined"] == "too few pairs")
+              and study.last("unblinding.finished")["data"]["method_declined"] == "too few pairs")
 
         same = copy.deepcopy(PLAN)
         same["data"]["held_out"]["pair"] = "one river, one year"
         first, second = _fresh(tmp, "a21", plan=same), _fresh(tmp, "a22", plan=same)
         for o in (first, second):
-            _to_lock(o)
+            _to_registration(o)
             open_and_review(o)
-        check("a second study opening the same pair and window is exploratory, the first is not",
+        check("a second study unblinding the same pair and window is exploratory, the first is not",
               check_log(second, _posted(second))["status"] == EXPLORATORY
               and check_log(first, _posted(first))["status"] == READY)
 
         study = _fresh(tmp, "a24")
-        dirty = tool("test", "known-answers", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPATH": str(tmp)})
+        dirty = tool("test", "simulation-study", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPATH": str(tmp)})
         check("a test run with an injected Python path visible is refused (a hook that hides itself is a stated limit)",
               dirty.returncode == 2 and "PYTHONPATH" in dirty.stderr and not study.last("test.run"))
         others = [tool(c, "--study", str(study.d), env={"PYTHONPATH": str(tmp)}) for c in ("status", "scorecard", "check-plan", "fingerprint")]
         check("status, scorecard, check-plan and fingerprint are refused too while PYTHONPATH is set",
               all(r.returncode == 2 and "PYTHONPATH" in r.stderr for r in others) and not (study.d / "scorecard.json").exists())
-        prefix = tool("test", "known-answers", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPYCACHEPREFIX": str(tmp / "planted")})
+        prefix = tool("test", "simulation-study", "--study", str(study.d), "--by", "agent:b", "--model", "selftest-model", env={"PYTHONPYCACHEPREFIX": str(tmp / "planted")})
         check("an inherited PYTHONPYCACHEPREFIX is refused before anything runs",
               prefix.returncode == 2 and "PYTHONPYCACHEPREFIX" in prefix.stderr and not study.last("test.run"))
 
         inner = copy.deepcopy(PLAN)
         inner["code"] = ["{study}/toy.py"]
-        inner["tests"]["held-out"]["command"] = ["{python}", "{study}/runner.py", "held-out", "{study}/receipts/held-out.json",
+        inner["tests"]["held-out"]["command"] = ["{python}", "{study}/runner.py", "held-out", "{study}/output-records/held-out.json",
                                                  "{study}/data/held-out.json"]
         study = _fresh(tmp, "a25", plan=inner)
         (study.d / "runner.py").write_text((study.d / "toy.py").read_text())
-        _to_lock(study)
-        (study.d / "runner.py").write_text((study.d / "toy.py").read_text() + "\n# edited after the lock\n")
-        check("a script inside the study that a command names is locked even when the code list omits it",
-              _refuses(cmd_open_held_out, study, opening()))
+        _to_registration(study)
+        (study.d / "runner.py").write_text((study.d / "toy.py").read_text() + "\n# edited after the registration\n")
+        check("a script inside the study that a command names is registered even when the code list omits it",
+              _refuses(cmd_unblind, study, unblinding()))
 
         spaced = copy.deepcopy(PLAN)
         spaced["data"]["held_out"]["pair"] = "One  River, one year "
         third = _fresh(tmp, "a26", plan=spaced)
-        _to_lock(third)
-        cmd_open_held_out(third, opening())
-        check("the record of what has been opened matches a subject through spacing and case",
+        _to_registration(third)
+        cmd_unblind(third, unblinding())
+        check("the record of what has been unblinded matches a subject through spacing and case",
               check_log(third)["status"] == EXPLORATORY)
 
         study = _fresh(tmp, "a23")
         check("an early exit must cite what answered the question",
-              _refuses(cmd_close, study, A(by="agent:analysis", outcome="answered-by-existing-knowledge", cite=None, comment=None)))
-        cmd_close(study, A(by="agent:analysis", outcome="answered-by-existing-knowledge", cite="findings/x.md", comment=None))
-        check("a study closed by an early exit runs nothing further", _refuses(cmd_test, study, A(what="known-answers", by="agent:b")))
+              _refuses(cmd_close, study, A(by="agent:analyst", outcome="answered-by-existing-knowledge", cite=None, comment=None)))
+        cmd_close(study, A(by="agent:analyst", outcome="answered-by-existing-knowledge", cite="findings/x.md", comment=None))
+        check("a study closed by an early exit runs nothing further", _refuses(cmd_test, study, A(what="simulation-study", by="agent:b")))
 
-        for bad, why in ((dict(PLAN, openings_allowed="many"), "an openings-allowed value that is not a number"),
-                         (dict(PLAN, openings_allowed=True), "an openings-allowed value that is a boolean"),
+        for bad, why in ((dict(PLAN, unblindings_allowed="many"), "an unblindings-allowed value that is not a number"),
+                         (dict(PLAN, unblindings_allowed=True), "an unblindings-allowed value that is a boolean"),
                          (dict(PLAN, rules=[dict(PLAN["rules"][0], supported_if=[{"field": "gain.ci_low", "op": ">=", "value": float("nan")}])]),
                           "a rule threshold that is not a finite number")):
             study = _fresh(tmp, "bad" + str(len(results)), plan=bad)
             check(f"{why} fails the plan check", _refuses(cmd_check_plan, study, A()))
         esc = copy.deepcopy(PLAN)
-        esc["tests"]["held-out"]["receipt"] = "../outside.json"
+        esc["tests"]["held-out"]["output_record"] = "../outside.json"
         study = _fresh(tmp, "a14", plan=esc)
-        check("a receipt path that leaves the study fails the plan check", _refuses(cmd_check_plan, study, A()))
+        check("an output record path that leaves the study fails the plan check", _refuses(cmd_check_plan, study, A()))
         study = _fresh(tmp, "a15")
         study.plan_path.write_text("rules: [unclosed\n")
         check("an analysis plan that does not parse is refused, not a crash", _refuses(cmd_check_plan, study, A()))
         check("an actor that is neither human:<id> nor agent:<id> is refused",
-              _refuses(cmd_note, study, A(kind="method", about="x", text="n", evidence=None, by="steward")))
+              _refuses(cmd_note, study, A(kind="method", about="x", text="n", evidence=None, by="responsible-scientist")))
 
         # ---- the third review round: each scenario below is an attack a reviewer carried through
-        # the plan goes missing after a lock
+        # the plan goes missing after a registration
         study = _fresh(tmp, "n-plan-gone")
-        _to_lock(study)
+        _to_registration(study)
         open_and_review(study)
-        (study.d / "receipts" / "held-out.json").write_text('{"gain": {"ci_low": 0.999, "ci_high": 1.001}, "data": {"sha256": "x"}}')
+        (study.d / "output-records" / "held-out.json").write_text('{"gain": {"ci_low": 0.999, "ci_high": 1.001}, "data": {"sha256": "x"}}')
         study.plan_path.rename(tmp / "plan-moved-aside.yaml")
         rep = check_log(study, _posted(study))
-        check("once the log holds a lock, a missing analysis plan fails the log check, and a receipt edited meanwhile is still caught",
+        check("once the log holds a registration, a missing analysis plan fails the log check, and an output record edited meanwhile is still caught",
               rep["status"] == INVALID and any("analysis plan" in p and "missing" in p for p in rep["problems"])
-              and any("receipt on disk" in p for p in rep["problems"]))
-        check("and neither the signature nor the scorecard's chain of custody passes while the plan is missing",
-              _refuses(cmd_signature, study, sign(study)) and run_checks(study, FACTORY, _posted(study))["chain-of-custody"] == "fail")
+              and any("output record on disk" in p for p in rep["problems"]))
+        check("and neither the sign-off nor the scorecard's chain of custody passes while the plan is missing",
+              _refuses(cmd_sign_off, study, sign(study)) and run_checks(study, FACTORY, _posted(study))["chain-of-custody"] == "fail")
 
-        # what the lock binds: every file a command names, read from the study directory
+        # what the registration binds: every file a command names, read from the study directory
         relative = with_plan(lambda p: p["tests"]["held-out"].update(
-            command=["{python}", "analysis/run.py", "held-out", "receipts/held-out.json", "data/held-out.json"]))
+            command=["{python}", "analysis/run.py", "held-out", "output-records/held-out.json", "data/held-out.json"]))
         study = _fresh(tmp, "n-relative", plan=relative)
         (study.d / "analysis").mkdir()
         (study.d / "analysis" / "run.py").write_text((study.d / "toy.py").read_text())
         tests(study)
-        printed = said(cmd_lock, study, lock())
-        check("the lock prints the list of bound files", "bound files" in printed and "  analysis/run.py" in printed and "{study}/toy.py" in printed)
+        printed = said(cmd_registration, study, registration())
+        check("the registration prints the list of bound files", "bound files" in printed and "  analysis/run.py" in printed and "{study}/toy.py" in printed)
         (study.d / "analysis" / "run.py").write_text("import sys\n")
-        check("a script the opening runs by a relative path is locked: changed after the lock, the opening is refused",
-              "analysis/run.py" in _refusal(cmd_open_held_out, study, opening()))
+        check("a script the unblinding runs by a relative path is registered: changed after the registration, the unblinding is refused",
+              "analysis/run.py" in _refusal(cmd_unblind, study, unblinding()))
         study = _fresh(tmp, "n-any-directory")
         plan = checked_plan(study)
         elsewhere, was = tmp / "elsewhere", os.getcwd()
@@ -2604,24 +2604,24 @@ def selftest() -> int:
               from_elsewhere == study.code_hashes(plan) and "fetch" not in from_elsewhere)
         check("a command that names its script with -m or -c fails the plan check",
               any("-m or -c" in x for x in plan_problems("n-dash-m", lambda p: p["tests"]["held-out"].update(
-                  command=["{python}", "-m", "runner", "{study}/receipts/held-out.json", "{study}/data/held-out.json"])))
+                  command=["{python}", "-m", "runner", "{study}/output-records/held-out.json", "{study}/data/held-out.json"])))
               and any("-m or -c" in x for x in plan_problems("n-dash-c", lambda p: p["tests"]["working-data"].update(
-                  command=["{python}", "-Ic", "print(1)", "{study}/receipts/working-data.json"]))))
+                  command=["{python}", "-Ic", "print(1)", "{study}/output-records/working-data.json"]))))
 
-        # a command is a launcher the tool knows and a script the lock binds; nothing else is run
+        # a command is a launcher the tool knows and a script the registration binds; nothing else is run
         def refused_command(name: str, argv: list, *words, key: str = "command", test: str = "held-out") -> bool:
             if key == "steps":
-                found = plan_problems(name, lambda p: p.update(rehearsals=[{"id": "x", "why": "w", "steps": [argv]}]))
+                found = plan_problems(name, lambda p: p.update(dry_runs=[{"id": "x", "why": "w", "steps": [argv]}]))
             else:
                 found = plan_problems(name, lambda p: p["tests"][test].update({key: argv}))
             return any(all(w in x for w in words) for x in found)
-        outs = ["{study}/receipts/held-out.json", "{study}/data/held-out.json"]
+        outs = ["{study}/output-records/held-out.json", "{study}/data/held-out.json"]
         named, moved = "is not a launcher the study tool knows", "Put the step in a script and name the script"
-        check("a command whose program is a shell fails the plan check: the script inside its text would never be locked",
+        check("a command whose program is a shell fails the plan check: the script inside its text would never be registered",
               refused_command("v1-bash", ["bash", "-lc", 'exec python3 analysis.py "$0" "$1"', *outs], "`bash` " + named, moved))
         check("so do env, sh -c and perl -e in front of a script: no list of bad programs, only the launchers the tool knows",
               refused_command("v1-env", ["env", "python3", "{study}/toy.py", "held-out", *outs], "`env` " + named, moved)
-              and refused_command("v1-sh", ["sh", "-c", "python3 toy.py held-out receipts/held-out.json data/held-out.json"], "`sh` " + named, moved)
+              and refused_command("v1-sh", ["sh", "-c", "python3 toy.py held-out output-records/held-out.json data/held-out.json"], "`sh` " + named, moved)
               and refused_command("v1-perl", ["perl", "-e", 'exec "python3", "toy.py", @ARGV', "held-out", *outs], "`perl` " + named, moved)
               and refused_command("v1-python3", ["python3", "{study}/toy.py", "held-out", *outs], "`python3` " + named, moved))
         check("a uv run that ends in python -c, or takes an option the tool does not know, fails the plan check",
@@ -2630,49 +2630,49 @@ def selftest() -> int:
                                   "`--with` is not an option `uv run` may take", moved)
               and refused_command("v1-uv-module", ["uv", "run", "-m", "runner", *outs], "`-m` is not an option", moved)
               and refused_command("v1-uv-bare", ["uv", "run", "--script"], "`uv run` is followed by a script file", moved))
-        check("a fetch and a rehearsal step are held to the same rule as a test command",
+        check("a fetch and a dry run step are held to the same rule as a test command",
               refused_command("v1-fetch", ["bash", "-c", "python3 toy.py fetch data/held-out.json", "{study}/data/held-out.json"],
                               "`tests.held-out.fetch`", named, key="fetch")
-              and refused_command("v1-step", ["sh", "-c", "true"], "`rehearsals[x].steps[0]`", named, key="steps")
-              and refused_command("v1-known", ["make", "known-answers"], "`tests.known-answers.command`", named, test="known-answers"))
+              and refused_command("v1-step", ["sh", "-c", "true"], "`dry_runs[x].steps[0]`", named, key="steps")
+              and refused_command("v1-known", ["make", "simulation-study"], "`tests.simulation-study.command`", named, test="simulation-study"))
         check("a command whose script is not a file fails the plan check, with the path the tool looked for",
               refused_command("v1-absent", ["{python}", "{study}/absent.py", "held-out", *outs],
                               "its script `{study}/absent.py` is not a file", str(tmp / "v1-absent" / "absent.py"))
               and refused_command("v1-uv-absent", ["uv", "run", "--script", "tools/absent", "held-out", *outs], "its script `tools/absent` is not a file"))
         study = _fresh(tmp, "v1-written", plan=with_plan(lambda p: (
-            p["tests"]["working-data"].update(command=["{python}", "{study}/second.py", "working-data", "{study}/receipts/working-data.json"]),
-            p["tests"]["known-answers"].update(writes=["second.py"]))))
+            p["tests"]["working-data"].update(command=["{python}", "{study}/second.py", "working-data", "{study}/output-records/working-data.json"]),
+            p["tests"]["simulation-study"].update(writes=["second.py"]))))
         (study.d / "second.py").write_text((study.d / "toy.py").read_text())
         check("the script a command runs cannot also be a file a step writes",
               any("`second.py` is the script `tests.working-data.command` runs" in x for x in check_plan(study.plan(), study)))
         launchers = with_plan(lambda p: (p["tests"]["held-out"].update(
-            command=["uv", "run", "--no-project", "--script", "analysis/run.py", "held-out", "receipts/held-out.json", "data/held-out.json"]),
-            p.update(rehearsals=[{"id": "form", "why": "the form the finding takes is on file", "needs": ["{study}/form.md"],
-                                  "steps": [["{python}", "{study}/toy.py", "working-data", "{study}/receipts/form.json"]],
-                                  "writes": ["receipts/form.json"]}])))
-        study = _fresh(tmp, "v1-lock-prints", plan=launchers)
+            command=["uv", "run", "--no-project", "--script", "analysis/run.py", "held-out", "output-records/held-out.json", "data/held-out.json"]),
+            p.update(dry_runs=[{"id": "form", "why": "the form the finding takes is on file", "needs": ["{study}/form.md"],
+                                  "steps": [["{python}", "{study}/toy.py", "working-data", "{study}/output-records/form.json"]],
+                                  "writes": ["output-records/form.json"]}])))
+        study = _fresh(tmp, "v1-registration-prints", plan=launchers)
         (study.d / "analysis").mkdir()
         (study.d / "analysis" / "run.py").write_text((study.d / "toy.py").read_text())
         tests(study)
-        absent = _refusal(cmd_rehearse, study, A(id="form", by="agent:b"))
-        failed = study.last("rehearsal.run")["data"]
-        check("a rehearsal that needs a file that is not there fails without running its steps, and says which file",
+        absent = _refusal(cmd_dry_run, study, A(id="form", by="agent:b"))
+        failed = study.last("dry-run.run")["data"]
+        check("a dry run that needs a file that is not there fails without running its steps, and says which file",
               "did not pass" in absent and failed["exit"] == 93 and "{study}/form.md" in failed["problem"]
-              and not (study.d / "receipts" / "form.json").exists()
-              and "a file the plan names is missing: {study}/form.md" in _refusal(cmd_lock, study, lock()))
+              and not (study.d / "output-records" / "form.json").exists()
+              and "a file the plan names is missing: {study}/form.md" in _refusal(cmd_registration, study, registration()))
         (study.d / "form.md").write_text("the form of the finding\n")
         tests(study)
-        cmd_rehearse(study, A(id="form", by="agent:b"))
-        printed = said(cmd_lock, study, lock())
-        bound = study.last("lock.recorded")["data"]["code"]
-        check("the lock prints, for each command, the launcher and the script it bound, and each file a rehearsal needs",
+        cmd_dry_run(study, A(id="form", by="agent:b"))
+        printed = said(cmd_registration, study, registration())
+        bound = study.last("registration.recorded")["data"]["code"]
+        check("the registration prints, for each command, the launcher and the script it bound, and each file a dry run needs",
               f"  tests.held-out.command: uv run runs analysis/run.py (sha256 {bound['analysis/run.py'][:16]})" in printed
               and f"  tests.held-out.fetch: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
-              and f"  rehearsals[form].steps[0]: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
-              and f"  rehearsals[form].needs: {{study}}/form.md (sha256 {bound['{study}/form.md'][:16]})" in printed)
+              and f"  dry_runs[form].steps[0]: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
+              and f"  dry_runs[form].needs: {{study}}/form.md (sha256 {bound['{study}/form.md'][:16]})" in printed)
         (study.d / "form.md").write_text("another form\n")
-        check("a file a rehearsal needs is locked: changed after the lock, the opening is refused",
-              "{study}/form.md" in _refusal(cmd_open_held_out, study, opening()))
+        check("a file a dry run needs is registered: changed after the registration, the unblinding is refused",
+              "{study}/form.md" in _refusal(cmd_unblind, study, unblinding()))
         shipped = [f for f in (REPO / "examples" / "stand-alone" / "system-trial" / "analysis-plan.yaml",
                                REPO / "examples" / "baton-rouge" / "system-trial" / "analysis-plan.yaml",
                                REPO / "factory" / "templates" / "analysis-plan.yaml") if f.is_file()]
@@ -2690,52 +2690,52 @@ def selftest() -> int:
         uv_fetch = with_plan(lambda p: p["tests"]["held-out"].update(
             fetch=["uv", "run", "--script", "{study}/toy.py", "fetch", "{study}/data/held-out.json"]))
         study = _fresh(tmp / "uv-folders", "S", plan=uv_fetch)
-        _to_lock(study)
+        _to_registration(study)
         (study.d / ".venv" / "bin").mkdir(parents=True)
         (study.d / ".venv" / "bin" / "python3").write_text("#!/bin/sh\n")
-        planted_environment = _refusal(cmd_open_held_out, study, opening())
+        planted_environment = _refusal(cmd_unblind, study, unblinding())
         shutil.rmtree(study.d / ".venv")
         (study.d.parent / "uv.toml").write_text("offline = true\n")
-        planted_settings = _refusal(cmd_open_held_out, study, opening())
-        check("a virtual environment folder or a uv settings file planted in the study's folders after the lock blocks the opening, "
+        planted_settings = _refusal(cmd_unblind, study, unblinding())
+        check("a virtual environment folder or a uv settings file planted in the study's folders after the registration blocks the unblinding, "
               "when the plan runs a command through uv",
-              "{study}/.venv (new since the lock)" in planted_environment and "virtual environment" in planted_environment
-              and "{study}/../uv.toml (new since the lock)" in planted_settings and not study.last("opening.started"))
-        beside = _fresh(tmp / "uv-beside", "S", plan=uv_fetch)  # a developer's environment in the folder above, there at the lock
+              "{study}/.venv (new since the registration)" in planted_environment and "virtual environment" in planted_environment
+              and "{study}/../uv.toml (new since the registration)" in planted_settings and not study.last("unblinding.started"))
+        beside = _fresh(tmp / "uv-beside", "S", plan=uv_fetch)  # a developer's environment in the folder above, there at the registration
         (beside.d.parent / ".venv" / "bin").mkdir(parents=True)
         (beside.d.parent / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
         (beside.d.parent / ".venv" / "bin" / "python3").write_text("the interpreter\n")
         tests(beside)
-        printed = said(cmd_lock, beside, lock())
-        at_lock = beside.last("lock.recorded")
-        unchanged = environment_problems(beside, beside.plan(), at_lock)
+        printed = said(cmd_registration, beside, registration())
+        at_registration = beside.last("registration.recorded")
+        unchanged = environment_problems(beside, beside.plan(), at_registration)
         (beside.d.parent / ".venv" / "bin" / "python3").write_text("another interpreter\n")
-        swapped = _refusal(cmd_open_held_out, beside, opening())
+        swapped = _refusal(cmd_unblind, beside, unblinding())
         shutil.rmtree(beside.d.parent / ".venv")
-        check("a virtual environment folder that was there at the lock is recorded and printed by it; unchanged or gone it is no "
-              "problem at the opening, changed it blocks the opening",
+        check("a virtual environment folder that was there at the registration is recorded and printed by it; unchanged or gone it is no "
+              "problem at the unblinding, changed it blocks the unblinding",
               "a virtual environment folder that `uv run` would use: {study}/../.venv" in printed
-              and list(at_lock["data"]["uv_environments"]) == ["{study}/../.venv"] and unchanged == []
-              and "{study}/../.venv (changed since the lock)" in swapped
-              and environment_problems(beside, beside.plan(), at_lock) == [] and not beside.last("opening.started"))
+              and list(at_registration["data"]["uv_environments"]) == ["{study}/../.venv"] and unchanged == []
+              and "{study}/../.venv (changed since the registration)" in swapped
+              and environment_problems(beside, beside.plan(), at_registration) == [] and not beside.last("unblinding.started"))
         plain = _fresh(tmp / "uv-folders", "T")  # beside a uv.toml, with a pyproject.toml and an environment of its own
         (plain.d / "pyproject.toml").write_text("[project]\nname = 'x'\n")
         (plain.d / ".venv").mkdir()
-        _to_lock(plain)
+        _to_registration(plain)
         check("a plan whose commands all run through {python} does not bind those files: uv never reads them for it",
-              not any(k.endswith(("uv.toml", "pyproject.toml", ".venv")) for k in plain.last("lock.recorded")["data"]["code"])
-              and plain.last("lock.recorded")["data"]["uv_environments"] == {}
-              and environment_problems(plain, plain.plan(), plain.last("lock.recorded")) == [])
+              not any(k.endswith(("uv.toml", "pyproject.toml", ".venv")) for k in plain.last("registration.recorded")["data"]["code"])
+              and plain.last("registration.recorded")["data"]["uv_environments"] == {}
+              and environment_problems(plain, plain.plan(), plain.last("registration.recorded")) == [])
         if shutil.which("uv"):
             through_uv = with_plan(lambda p: p["tests"]["working-data"].update(
-                command=["uv", "run", "--no-project", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"]))
+                command=["uv", "run", "--no-project", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/output-records/working-data.json"]))
             study = _fresh(tmp, "v1-uv-runs", plan=through_uv)
             tests(study)
             check("a uv run of a script runs under the environment the tool builds, and its test passes",
                   study.last("test.run", test="working-data")["data"]["exit"] == 0
                   and "PATH" in study.last("test.run", test="working-data")["data"]["env_names"])
-        if shutil.which("uv"):  # A5-01 and A5-05: what runs before a step is fenced is the tool's choice, never the script's or the study's
-            marker = tmp / "a5-ran-outside-the-fence.txt"
+        if shutil.which("uv"):  # A5-01 and A5-05: what runs before a step is sandboxed is the tool's choice, never the script's or the study's
+            marker = tmp / "a5-ran-outside-the-sandbox.txt"
             planted = tmp / "a5-planted"
             planted.mkdir(exist_ok=True)
             prog = planted / "py.sh"
@@ -2750,7 +2750,7 @@ def selftest() -> int:
             heads = {"a program by its path": f'# requires-python = "{prog}"\n',
                      "a program beside the script": '# requires-python = "./py.sh"\n',
                      "a program's name": '# requires-python = "python3.12"\n',
-                     "a Python the definition does not pin": '# requires-python = ">=3.99"\n',
+                     "a Python the factory does not pin": '# requires-python = ">=3.99"\n',
                      "uv's own settings": '# [tool.uv]\n# python-preference = "only-system"\n',
                      "an index of its own": '# dependencies = ["pyyaml"]\n# [tool.uv]\n# index-url = "http://127.0.0.1:9/simple"\n',
                      "a package by a file address": f'# dependencies = ["pyyaml @ file://{planted}/x.whl"]\n',
@@ -2765,14 +2765,14 @@ def selftest() -> int:
                 refused_heads[label] = (not marker.exists() and study.last("test.run", test="working-data")["data"]["exit"] == 127
                                         and "not run" in words_ and ("header" in words_ or "pins Python" in words_))
             check("A5-01: a step's script whose header chooses its interpreter (" + ", ".join(heads) + ") is not run: nothing named "
-                  "runs outside the fence, and the step fails saying why" + (f" (not refused: {[k for k, v in refused_heads.items() if not v]})"
+                  "runs outside the sandbox, and the step fails saying why" + (f" (not refused: {[k for k, v in refused_heads.items() if not v]})"
                                                                              if not all(refused_heads.values()) else ""),
                   all(refused_heads.values()) and not marker.exists())
             other = with_plan(lambda p: p["tests"]["working-data"].update(
-                command=["uv", "run", "--python", "3.12", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/receipts/working-data.json"]))
+                command=["uv", "run", "--python", "3.12", "--offline", "--script", "{study}/toy.py", "working-data", "{study}/output-records/working-data.json"]))
             study = _fresh(tmp, "a5-other-python", plan=other)
-            check("A5-01: `uv run --python` naming another version than the definition pins passes the plan's form and is refused when run",
-                  "another interpreter than the one the definition pins" in step_says(study)
+            check("A5-01: `uv run --python` naming another version than the factory pins passes the plan's form and is refused when run",
+                  "another interpreter than the one the factory pins" in step_says(study)
                   and study.last("test.run", test="working-data")["data"]["exit"] == 127)
             study = _fresh(tmp / "a5-uv-config", "S", plan=through_uv)
             for folder_ in (study.d, study.d.parent, study.d.parent.parent):
@@ -2787,10 +2787,10 @@ def selftest() -> int:
             ran_ = study.last("test.run", test="working-data")["data"]
             file_ = (ran_.get("ran_in") or {}).get("interpreter_file") or {}
             check("A5-05: uv.toml in the study and the folders above it, a pyproject.toml and a .python-version there steer nothing: the "
-                  "step runs from the definition's index and the pinned Python, and the log says where its packages came from and which "
+                  "step runs from the factory's index and the pinned Python, and the log says where its packages came from and which "
                   "interpreter ran, by path and checksum",
                   ran_["exit"] == 0 and not marker.exists()
-                  and (ran_["ran_in"].get("launcher_settings") or {}).get("package_index") == fence.PIN["package_index"]
+                  and (ran_["ran_in"].get("launcher_settings") or {}).get("package_index") == sandbox.PIN["package_index"]
                   and any(q.startswith("pyyaml-") for q in (ran_["ran_in"].get("launcher_settings") or {}).get("installed") or [])
                   and file_.get("sha256") == sha_file(Path(file_.get("real") or "/nonexistent"))
                   and str(file_.get("version", "")).startswith(scripts_pin()["python"] + ".")
@@ -2801,32 +2801,32 @@ def selftest() -> int:
             finally:
                 os.environ.pop("UV_INDEX_URL", None)
             check("A5-05: an index set in the caller's environment (UV_INDEX_URL) is refused, not followed: packages come from the "
-                  "definition's index only", "UV_INDEX_URL" in said_index and "definition's index" in said_index)
-            check("A5-01: the pin is read from the definition: factory.yaml's `scripts` names the Python and the index the tool uses",
-                  scripts_pin()["python"] == str(definition_of(FACTORY)["scripts"]["python"]) and "the definition" in scripts_pin()["from"])
+                  "factory's index only", "UV_INDEX_URL" in said_index and "factory's index" in said_index)
+            check("A5-01: the pin is read from the factory: factory.yaml's `scripts` names the Python and the index the tool uses",
+                  scripts_pin()["python"] == str(definition_of(FACTORY)["scripts"]["python"]) and "the factory" in scripts_pin()["from"])
         params = with_plan(lambda p: p["tests"]["held-out"].update(
-            command=["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json",
+            command=["{python}", "{study}/toy.py", "held-out", "{study}/output-records/held-out.json", "{study}/data/held-out.json",
                      "--params={study}/params.json"]))
         study = _fresh(tmp, "n-params", plan=params)
         (study.d / "params.json").write_text('{"half_width": 0.30}')
-        _to_lock(study)
+        _to_registration(study)
         (study.d / "params.json").write_text('{"half_width": 0.01}')
-        check("a parameter file inside the study that a command names is locked: changed after the lock, the opening is refused",
-              "params.json" in _refusal(cmd_open_held_out, study, opening()))
+        check("a parameter file inside the study that a command names is registered: changed after the registration, the unblinding is refused",
+              "params.json" in _refusal(cmd_unblind, study, unblinding()))
         scribble = with_plan(lambda p: p["tests"]["working-data"].update(
-            command=["{python}", "{study}/toy.py", "scribble", "{study}/receipts/working-data.json", "{study}/scratch.json"]))
+            command=["{python}", "{study}/toy.py", "scribble", "{study}/output-records/working-data.json", "{study}/scratch.json"]))
         study = _fresh(tmp, "n-scribble", plan=scribble)
         why = _refusal(cmd_test, study, A(what="working-data", by="agent:b"))
         check("a test that writes a file its command names and the plan does not declare fails, and says which file",
               "scratch.json" in (study.last("test.run")["data"].get("problem") or "") and study.last("test.run")["data"]["exit"] == 94
               and "did not pass" in why)
         declared = with_plan(lambda p: p["tests"]["working-data"].update(
-            command=["{python}", "{study}/toy.py", "scribble", "{study}/receipts/working-data.json", "{study}/scratch.json"],
+            command=["{python}", "{study}/toy.py", "scribble", "{study}/output-records/working-data.json", "{study}/scratch.json"],
             writes=["scratch.json"]))
         study = _fresh(tmp, "n-declared", plan=declared)
         (study.d / "scratch.json").write_text("left by an earlier run")
         tests(study)
-        check("and passes once the plan declares it under writes, which also keeps it out of the locked code",
+        check("and passes once the plan declares it under writes, which also keeps it out of the registered code",
               study.last("test.run")["data"]["exit"] == 0 and not any("scratch" in k for k in study.last("test.run")["data"]["code"])
               and json.loads((study.d / "scratch.json").read_text()) == {"note": "left behind"})
 
@@ -2835,13 +2835,13 @@ def selftest() -> int:
                   "json.dump({'gain': {'estimate': src['value'], 'ci_low': src['value'] - helper.HALF, 'ci_high': src['value'] + helper.HALF},\n"
                   "           'data': {'sha256': hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest()}}, open(sys.argv[2], 'w'))\n")
         imports = with_plan(lambda p: p["tests"]["held-out"].update(
-            command=["{python}", "{study}/run.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/held-out.json"]))
+            command=["{python}", "{study}/run.py", "held-out", "{study}/output-records/held-out.json", "{study}/data/held-out.json"]))
 
         def with_helper(name: str) -> Study:
             s = _fresh(tmp, name, plan=imports)
             (s.d / "run.py").write_text(runner)
             (s.d / "helper.py").write_text("HALF = 0.30\n")  # 1.02 give or take 0.30: inconclusive
-            _to_lock(s)
+            _to_registration(s)
             return s
 
         study = with_helper("n-planted-bytecode")
@@ -2849,20 +2849,20 @@ def selftest() -> int:
         (study.d / "__pycache__").mkdir()
         (study.d / "__pycache__" / f"helper.{sys.implementation.cache_tag}.pyc").write_bytes(
             importlib.util.MAGIC_NUMBER + struct.pack("<I", 1) + b"\0" * 8 + marshal.dumps(other))  # hash-based, never checked
-        cmd_open_held_out(study, opening())
-        check("bytecode planted beside a locked source after the lock is never loaded: the result is the source's",
-              study.last("opening.finished")["data"]["outcomes"] == {"r": "inconclusive"})
+        cmd_unblind(study, unblinding())
+        check("bytecode planted beside a registered source after the registration is never loaded: the result is the source's",
+              study.last("unblinding.finished")["data"]["outcomes"] == {"r": "inconclusive"})
         study = with_helper("n-sourceless-bytecode")
         (study.d / "extra.pyc").write_bytes(importlib.util.MAGIC_NUMBER + struct.pack("<I", 1) + b"\0" * 8 + marshal.dumps(other))
-        check("a sourceless .pyc added beside a locked source after the lock blocks the opening",
-              "extra.pyc (new since the lock)" in _refusal(cmd_open_held_out, study, opening()))
+        check("a sourceless .pyc added beside a registered source after the registration blocks the unblinding",
+              "extra.pyc (new since the registration)" in _refusal(cmd_unblind, study, unblinding()))
         study = with_helper("n-shadow-package")
         (study.d / "json").mkdir()
         (study.d / "json" / "__init__.py").write_text("raise SystemExit('the planted json package was imported')\n")
-        check("a new package folder named json beside a locked source after the lock blocks the opening",
-              "json/__init__.py (new since the lock)" in _refusal(cmd_open_held_out, study, opening()))
+        check("a new package folder named json beside a registered source after the registration blocks the unblinding",
+              "json/__init__.py (new since the registration)" in _refusal(cmd_unblind, study, unblinding()))
         seen = with_plan(lambda p: p["tests"]["working-data"].update(
-            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"]))
+            command=["{python}", "{study}/toy.py", "environment", "{study}/output-records/working-data.json"]))
         study = _fresh(tmp, "n-environment", plan=seen)
         os.environ["SF_SYSTEM_TRIAL_SEAL"], os.environ["SF_ANYTHING"] = "5:0.9", "1"
         try:
@@ -2871,9 +2871,9 @@ def selftest() -> int:
             del os.environ["SF_SYSTEM_TRIAL_SEAL"], os.environ["SF_ANYTHING"]
         check("a command the tool runs sees no SF_ variable and no PYTHON variable but those the tool sets (the four PYTHON settings, "
               "PYTHONPATH naming only the DuckDB guard, and the guard's allowed folders)",
-              json.loads((study.d / "receipts" / "working-data.json").read_text())["seen"]
+              json.loads((study.d / "output-records" / "working-data.json").read_text())["seen"]
               == ["PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE", "PYTHONPATH", "PYTHONPYCACHEPREFIX", "SF_DUCKDB_ALLOWED", "SF_INSIDE_A_STEP"]
-              and fence.GUARD_FOLDER in fence.minimal_environment(tmp, sys.executable)["PYTHONPATH"])  # the last is the tool's own mark
+              and sandbox.GUARD_FOLDER in sandbox.minimal_environment(tmp, sys.executable)["PYTHONPATH"])  # the last is the tool's own mark
         planted = {"EARTHDATA_TOKEN": "secret-value-123", "AWS_SECRET_ACCESS_KEY": "another-secret", "LD_LIBRARY_PATH": str(tmp / "planted-libs"),
                    "BASH_ENV": str(tmp / "planted.sh"), "UV_NO_PROGRESS": "1"}
         token_sha = hashlib.sha256(planted["EARTHDATA_TOKEN"].encode()).hexdigest()
@@ -2888,20 +2888,20 @@ def selftest() -> int:
                     os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
         study = _fresh(tmp, "e-short-list", plan=seen)
         with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
-        got = json.loads((study.d / "receipts" / "working-data.json").read_text())
+        got = json.loads((study.d / "output-records" / "working-data.json").read_text())
         recorded = study.last("test.run")["data"]["env_names"]
-        allowed = lambda n: n in given_names() or n in fence.OS_ADDED_NAMES  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
+        allowed = lambda n: n in given_names() or n in sandbox.OS_ADDED_NAMES  # noqa: E731  (the fixed list the tool builds: no UV_ variable is on it any longer)
         check("a command the tool runs is given a short list of variables and nothing else: a token, a secret key and a library path "
               "in the caller's environment do not arrive",
               all(allowed(n) for n in got["names"]) and got["token_sha"] is None and "PATH" in got["names"]
               and not {"EARTHDATA_TOKEN", "AWS_SECRET_ACCESS_KEY", "LD_LIBRARY_PATH", "BASH_ENV", "UV_NO_PROGRESS"} & set(got["names"]))
         check("the event of a test records the names its command was given, and they are the names the command saw",
-              set(recorded) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} == set(got["names"]) - {"LC_CTYPE", *fence.OS_ADDED_NAMES} and "EARTHDATA_TOKEN" not in recorded)
+              set(recorded) - {"LC_CTYPE", *sandbox.OS_ADDED_NAMES} == set(got["names"]) - {"LC_CTYPE", *sandbox.OS_ADDED_NAMES} and "EARTHDATA_TOKEN" not in recorded)
         passing = with_plan(lambda p: p["tests"]["working-data"].update(
-            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/working-data.json"], passes_environment=["EARTHDATA_TOKEN"]))
+            command=["{python}", "{study}/toy.py", "environment", "{study}/output-records/working-data.json"], passes_environment=["EARTHDATA_TOKEN"]))
         study = _fresh(tmp, "e-passes", plan=passing)
         with_planted(cmd_test, study, A(what="working-data", by="agent:b"))
-        got = json.loads((study.d / "receipts" / "working-data.json").read_text())
+        got = json.loads((study.d / "output-records" / "working-data.json").read_text())
         check("a name the plan lists under passes_environment reaches that step's command; the event records the name and never the value",
               got["token_sha"] == token_sha and "EARTHDATA_TOKEN" in study.last("test.run")["data"]["env_names"]
               and "AWS_SECRET_ACCESS_KEY" not in got["names"] and planted["EARTHDATA_TOKEN"] not in study.log.read_text())
@@ -2910,7 +2910,7 @@ def selftest() -> int:
         why = _refusal(cmd_test, unset, A(what="working-data", by="agent:b"))
         check("a step whose plan passes a name that is not set is refused before anything runs",
               "EARTHDATA_TOKEN" in why and "Nothing was run" in why and not unset.last("test.run")
-              and not (unset.d / "receipts" / "working-data.json").exists())
+              and not (unset.d / "output-records" / "working-data.json").exists())
         check("passes_environment is a list of names, and never a PYTHON or SF_ name",
               any("`tests.working-data.passes_environment`" in x and "names only" in x for x in plan_problems(
                   "e-shape", lambda p: p["tests"]["working-data"].update(passes_environment="EARTHDATA_TOKEN")))
@@ -2919,33 +2919,33 @@ def selftest() -> int:
               and any("PYTHONPATH cannot be passed" in x for x in plan_problems(
                   "e-python", lambda p: p["tests"]["working-data"].update(passes_environment=["PYTHONPATH"])))
               and any("SF_SEAL cannot be passed" in x for x in plan_problems(
-                  "e-sf", lambda p: p.update(rehearsals=[{"id": "x", "why": "w", "passes_environment": ["SF_SEAL"],
+                  "e-sf", lambda p: p.update(dry_runs=[{"id": "x", "why": "w", "passes_environment": ["SF_SEAL"],
                                                           "steps": [["{python}", "{study}/toy.py", "silent", "x"]]}]))))
         token_fetch = lambda passes: with_plan(lambda p: p["tests"]["held-out"].update(  # noqa: E731
             fetch=["{python}", "{study}/toy.py", "fetch-with-token", "{study}/data/held-out.json"],
-            command=["{python}", "{study}/toy.py", "environment", "{study}/receipts/held-out.json", "{study}/data/held-out.json"],
+            command=["{python}", "{study}/toy.py", "environment", "{study}/output-records/held-out.json", "{study}/data/held-out.json"],
             **({"passes_environment": ["EARTHDATA_TOKEN"]} if passes else {})))
-        study = _fresh(tmp, "e-opening", plan=token_fetch(True))
-        _to_lock(study)
-        why = _refusal(cmd_open_held_out, study, opening())
-        check("an opening whose plan passes a name that is not set is refused, and the opening is not used up",
-              "EARTHDATA_TOKEN" in why and "not used up" in why and not study.last("opening.started"))
-        printed = with_planted(said, cmd_open_held_out, study, opening())
-        done = study.last("opening.finished")["data"]
-        check("at an opening the names the plan passes reach the fetch, and the opening's event records them",
+        study = _fresh(tmp, "e-unblinding", plan=token_fetch(True))
+        _to_registration(study)
+        why = _refusal(cmd_unblind, study, unblinding())
+        check("an unblinding whose plan passes a name that is not set is refused, and the unblinding is not used up",
+              "EARTHDATA_TOKEN" in why and "not used up" in why and not study.last("unblinding.started"))
+        printed = with_planted(said, cmd_unblind, study, unblinding())
+        done = study.last("unblinding.finished")["data"]
+        check("at an unblinding the names the plan passes reach the fetch, and the unblinding's event records them",
               done["fetch_exit"] == 0 and done["outcomes"] == {"r": "supported"} and "EARTHDATA_TOKEN" in done["env_names"]
               and "AWS_SECRET_ACCESS_KEY" not in done["env_names"]
-              and json.loads((study.d / "receipts" / "held-out.json").read_text())["token_sha"] == token_sha)
-        study = _fresh(tmp, "e-opening-unlisted", plan=token_fetch(False))
-        _to_lock(study)
-        with_planted(cmd_open_held_out, study, opening())
+              and json.loads((study.d / "output-records" / "held-out.json").read_text())["token_sha"] == token_sha)
+        study = _fresh(tmp, "e-unblinding-unlisted", plan=token_fetch(False))
+        _to_registration(study)
+        with_planted(cmd_unblind, study, unblinding())
         check("and a fetch whose plan does not list the token never sees it, though the caller has it set",
-              study.last("opening.finished")["data"]["fetch_exit"] == 7 and "EARTHDATA_TOKEN" not in study.last("opening.finished")["data"]["env_names"])
-        study = _fresh(tmp, "e-lock-prints", plan=passing)
+              study.last("unblinding.finished")["data"]["fetch_exit"] == 7 and "EARTHDATA_TOKEN" not in study.last("unblinding.finished")["data"]["env_names"])
+        study = _fresh(tmp, "e-registration-prints", plan=passing)
         with_planted(tests, study)
-        check("the lock prints which steps are given which extra names",
-              "tests.working-data is also given EARTHDATA_TOKEN" in said(cmd_lock, study, lock())
-              and "no step asks for more" in said(cmd_lock, _fresh_tested(tmp, "e-lock-prints-none"), lock()))
+        check("the registration prints which steps are given which extra names",
+              "tests.working-data is also given EARTHDATA_TOKEN" in said(cmd_registration, study, registration())
+              and "no step asks for more" in said(cmd_registration, _fresh_tested(tmp, "e-registration-prints-none"), registration()))
         os.environ["GIT_DIR"], os.environ["LD_LIBRARY_PATH_FOR_GIT"] = str(tmp / "no-such-repository"), "x"
         try:
             names_git_sees = git("-c", "alias.names=!env", "names")
@@ -2958,7 +2958,7 @@ def selftest() -> int:
         beside = tmp / "tool-copy"
         beside.mkdir()
         shutil.copyfile(TOOL, beside / "sf.py")
-        for kept_ in ("_start.py", "common.py", "fence.py"):  # the files the study tool runs and loads from beside it at its start, by path
+        for kept_ in ("_start.py", "common.py", "sandbox.py"):  # the files the study tool runs and loads from beside it at its start, by path
             shutil.copyfile(TOOL.parent / kept_, beside / kept_)
         shutil.copytree(TOOL.parent / "parts" / "sf", beside / "parts" / "sf")  # and its parts, run where they stood
         for name in ("json", "argparse", "hashlib", "ctypes", "signal"):
@@ -2968,7 +2968,7 @@ def selftest() -> int:
         check("a file named like a standard module beside the study tool is not imported by it",
               ran.returncode == 2 and "the study log is empty" in ran.stderr and not (beside / "imported").exists())
 
-        # the subject, the window and the record of what has been opened
+        # the subject, the window and the record of what has been unblinded
         check("a plan with no pair fails the plan check: the study's id never stands in for the subject",
               any("data.held_out.pair" in x for x in check_plan(with_plan(lambda p: None), None))
               and any("data.held_out.pair" in x for x in plan_problems("n-pairs", lambda p: p["data"]["held_out"].update(pairs="x"))))
@@ -2981,112 +2981,112 @@ def selftest() -> int:
         os.symlink(tmp / "real-study", tmp / "linked-study")
         check("a study directory reached through a symlink is refused", "symlink" in _refusal(Study, tmp / "linked-study"))
         used = _fresh(tmp / "reuse", "STUDY-A")
-        _to_lock(used)
-        cmd_open_held_out(used, opening())
+        _to_registration(used)
+        cmd_unblind(used, unblinding())
         used.d.rename(used.d.parent / "STUDY-A-inconclusive")
         again = _fresh(tmp / "reuse", "STUDY-A")
-        _to_lock(again)
-        check("a directory used again after its first study opened takes no opening: the record's line is not this log's own",
-              "does not contain" in _refusal(cmd_open_held_out, again, opening()) and check_log(again)["status"] == INVALID
+        _to_registration(again)
+        check("a directory used again after its first study opened takes no unblinding: the record's line is not this log's own",
+              "does not contain" in _refusal(cmd_unblind, again, unblinding()) and check_log(again)["status"] == INVALID
               and check_log(Study(tmp / "reuse" / "STUDY-A-inconclusive"))["status"] != INVALID)
         study = _fresh(tmp / "cut-back", "study")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        study.log.write_text("\n".join(ln for ln in study.log.read_text().splitlines() if '"opening.' not in ln) + "\n")
-        (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
-        check("outside git too, a log cut back behind its opening takes no second opening: the record still holds the first",
-              not study.chain_problems() and "does not contain" in _refusal(cmd_open_held_out, study, opening())
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        study.log.write_text("\n".join(ln for ln in study.log.read_text().splitlines() if '"unblinding.' not in ln) + "\n")
+        (study.d / "data" / "held-out.json").unlink(), (study.d / "output-records" / "held-out.json").unlink()
+        check("outside git too, a log cut back behind its unblinding takes no second unblinding: the record still holds the first",
+              not study.chain_problems() and "does not contain" in _refusal(cmd_unblind, study, unblinding())
               and check_log(study)["status"] == INVALID)
         study = _fresh(tmp / "no-record", "study")
-        _to_lock(study)
+        _to_registration(study)
         open_and_review(study)
         ready = check_log(study, _posted(study))["status"]
-        openings_path(study).unlink()
+        unblindings_path(study).unlink()
         rep = check_log(study, _posted(study))
-        check("an opening with no line in the record of what has been opened fails the log check",
+        check("an unblinding with no line in the record of what has been unblinded fails the log check",
               ready == READY and rep["status"] == INVALID and any("has no line" in p for p in rep["problems"]))
 
-        # an opening is voided only when the tool can say that nothing was read
+        # an unblinding is retried only when the tool can say that nothing was read
         study = _fresh(tmp, "n-killed")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
         study.log.write_text("\n".join(study.log.read_text().splitlines()[:-1]) + "\n")  # as if killed before it finished
-        (study.d / "data" / "held-out.json").unlink(), (study.d / "receipts" / "held-out.json").unlink()
-        check("an opening that was started and never finished cannot be voided, and reads as opened without a result",
-              "never finished" in _refusal(cmd_void_unread, study, void())
-              and check_log(study)["status"].startswith("confirmatory study, held-out data opened without a result"))
+        (study.d / "data" / "held-out.json").unlink(), (study.d / "output-records" / "held-out.json").unlink()
+        check("an unblinding that was started and never finished cannot be retried, and reads as unblinded without a result",
+              "never finished" in _refusal(cmd_retry, study, retry())
+              and check_log(study)["status"].startswith("confirmatory study, held-out data unblinded without a result"))
         elsewhere_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "fetch-elsewhere", "{study}/data"]))
         study = _fresh(tmp, "n-fetched-elsewhere", plan=elsewhere_plan)
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        done = study.last("opening.finished")["data"]
-        check("an opening whose fetch exited 0 and wrote a file under another name cannot be voided",
-              done["fetch_exit"] == 0 and done["fetch_wrote"] == ["data/held-out-y1.json"] and _refuses(cmd_void_unread, study, void()))
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        done = study.last("unblinding.finished")["data"]
+        check("an unblinding whose fetch exited 0 and wrote a file under another name cannot be retried",
+              done["fetch_exit"] == 0 and done["fetch_wrote"] == ["data/held-out-y1.json"] and _refuses(cmd_retry, study, retry()))
         nothing_plan = with_plan(lambda p: p["tests"]["held-out"].update(fetch=["{python}", "{study}/toy.py", "silent", "{study}/data/held-out.json"]))
         study = _fresh(tmp, "n-fetched-nothing", plan=nothing_plan)
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        done = study.last("opening.finished")["data"]
-        why = _refusal(cmd_void_unread, study, void())
-        check("an opening whose fetch exited 0 without delivering the planned file cannot be voided",
-              done["fetch_exit"] == 0 and done["fetch_wrote"] == [] and done["data_sha"] is None and done["receipt_sha"] is None
-              and "did not fail (exit 0)" in why and not study.last("opening.voided")
-              and "used up" in _refusal(cmd_open_held_out, study, opening()))
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        done = study.last("unblinding.finished")["data"]
+        why = _refusal(cmd_retry, study, retry())
+        check("an unblinding whose fetch exited 0 without delivering the planned file cannot be retried",
+              done["fetch_exit"] == 0 and done["fetch_wrote"] == [] and done["data_sha"] is None and done["output_record_sha"] is None
+              and "did not fail (exit 0)" in why and not study.last("retry.recorded")
+              and "used up" in _refusal(cmd_unblind, study, unblinding()))
         partial = with_plan(lambda p: p["tests"]["held-out"].update(
             fetch=["{python}", "{study}/toy.py", "fetch-fails-after-writing", "{study}/data"]))
         study = _fresh(tmp, "n-partial", plan=partial)
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
-        check("an opening whose fetch failed after writing a file into the study cannot be voided",
-              study.last("opening.finished")["data"]["fetch_exit"] == 7 and "data/partial.json" in _refusal(cmd_void_unread, study, void()))
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
+        check("an unblinding whose fetch failed after writing a file into the study cannot be retried",
+              study.last("unblinding.finished")["data"]["fetch_exit"] == 7 and "data/partial.json" in _refusal(cmd_retry, study, retry()))
         check("a fetch command that names neither the planned data path nor its folder fails the plan check",
               any("tests.held-out.fetch" in x for x in plan_problems("n-fetch-names", lambda p: p["tests"]["held-out"].update(
                   fetch=["{python}", "{study}/toy.py", "fetch", "{study}/elsewhere/held-out.json"]))))
         def same_data(p):
-            p["openings_allowed"] = {"held-out": 1, "independent-site": 1}
+            p["unblindings_allowed"] = {"held-out": 1, "independent-site": 1}
             p["tests"]["independent-site"] = {
                 "fetch": ["{python}", "{study}/toy.py", "fetch", "{study}/data/held-out.json"],
-                "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/receipts/independent-site.json", "{study}/data/held-out.json"],
-                "receipt": "receipts/independent-site.json", "pair": "another site"}
+                "command": ["{python}", "{study}/toy.py", "independent-site", "{study}/output-records/independent-site.json", "{study}/data/held-out.json"],
+                "output_record": "output-records/independent-site.json", "pair": "another site"}
         check("two tests on held-out data that would write the same data file fail the plan check",
               any("would write the same data file" in x for x in plan_problems("n-same-data", same_data)))
-        check("an allowance of more than one opening fails the plan check",
-              any("openings_allowed" in x for x in plan_problems("n-two", lambda p: p.update(openings_allowed={"held-out": 2})))
-              and any("openings_allowed" in x for x in plan_problems("n-five", lambda p: p.update(openings_allowed=5))))
+        check("an allowance of more than one unblinding fails the plan check",
+              any("unblindings_allowed" in x for x in plan_problems("n-two", lambda p: p.update(unblindings_allowed={"held-out": 2})))
+              and any("unblindings_allowed" in x for x in plan_problems("n-five", lambda p: p.update(unblindings_allowed=5))))
 
-        # an opening outside a commit
+        # an unblinding outside a commit
         study = _fresh(tmp, "n-no-commit")
-        _to_lock(study)
+        _to_registration(study)
         open_and_review(study)
         rep = check_log(study, _posted(study))
         harness = _fresh(tmp, "n-harness")
-        _to_lock(harness, by=HARNESS_PERSON)
+        _to_registration(harness, by=HARNESS_PERSON)
         open_and_review(harness)
-        check("outside a git work tree an opening is a remark in the log check and a failed lock-committed check, the blind test harness apart",
+        check("outside a git work tree an unblinding is a remark in the log check and a failed registration-committed check, the blind test harness apart",
               rep["status"] == READY and any("not in a commit" in r for r in rep["remarks"])
-              and run_checks(study, FACTORY, _posted(study))["lock-committed"] == "fail"
-              and run_checks(harness, FACTORY, _posted(harness))["lock-committed"] == "pass")
-        check("the scorecard's check for failed openings is named no-failed-opening",
-              "no-failed-opening" in run_checks(study, FACTORY) and "clean-opening" not in run_checks(study, FACTORY))
+              and run_checks(study, FACTORY, _posted(study))["registration-committed"] == "fail"
+              and run_checks(harness, FACTORY, _posted(harness))["registration-committed"] == "pass")
+        check("the scorecard's check for failed unblindings is named no-failed-unblinding",
+              "no-failed-unblinding" in run_checks(study, FACTORY) and "clean-unblinding" not in run_checks(study, FACTORY))
 
         # a plan that does not say what it appears to say
         study = _fresh(tmp, "n-twice")
-        study.plan_path.write_text(study.plan_path.read_text() + "openings_allowed: 1\n")
+        study.plan_path.write_text(study.plan_path.read_text() + "unblindings_allowed: 1\n")
         check("a plan that gives a key twice is refused", "twice" in _refusal(cmd_check_plan, study, A()))
         unknown = (("anything_at_all", lambda p: p.update(anything_at_all={"a": 1})),
                    ("data.held_out.Pair", lambda p: p["data"]["held_out"].update(Pair="x")),
                    ("tests.held-out.feth", lambda p: p["tests"]["held-out"].update(feth=["x"])),
                    ("rules[r].primary", lambda p: p["rules"][0].update(primary=True)),
-                   ("rehearsals[x].recipt", lambda p: p.update(rehearsals=[{"id": "x", "steps": [["true"]], "recipt": "r.json"}])))
-        check("unknown keys at the top level, in data.held_out, in a test, in a rule and in a rehearsal each fail the plan check",
+                   ("dry_runs[x].recipt", lambda p: p.update(dry_runs=[{"id": "x", "steps": [["true"]], "recipt": "r.json"}])))
+        check("unknown keys at the top level, in data.held_out, in a test, in a rule and in a dry run each fail the plan check",
               all(any(f"`{key}`" in x for x in plan_problems(f"n-unknown-{i}", change)) for i, (key, change) in enumerate(unknown)))
-        study = _fresh(tmp, "n-lock-prints")
+        study = _fresh(tmp, "n-registration-prints")
         tests(study)
-        printed = said(cmd_lock, study, lock())
-        check("the lock prints each rule, each criterion with the measured rate beside it, and the openings allowed",
+        printed = said(cmd_registration, study, registration())
+        check("the registration prints each rule, each criterion with the measured rate beside it, and the unblindings allowed",
               "supported if gain.ci_low >= 0.9 and gain.ci_high <= 1.1" in printed
-              and "power 0.90 (needs 0.80), measured by the simulation check" in printed
-              and "interval coverage 0.93 (needs 0.90), measured by the simulation check" in printed and "openings allowed: held-out 1" in printed)
+              and "power 0.90 (needs 0.80), measured by the simulation study" in printed
+              and "interval coverage 0.93 (needs 0.90), measured by the simulation study" in printed and "unblindings allowed: held-out 1" in printed)
 
         def without(name):
             def change(p):
@@ -3103,8 +3103,8 @@ def selftest() -> int:
                   for i, n in enumerate(REQUIRED_CRITERIA)))
         study = _fresh(tmp, "n-waived", plan=with_plan(waived))
         tests(study)
-        check("and passes when the criterion is waived with a reason, which the lock prints",
-              "WAIVED coverage_when_true: the rule is on a rate" in said(cmd_lock, study, lock()))
+        check("and passes when the criterion is waived with a reason, which the registration prints",
+              "WAIVED coverage_when_true: the rule is on a rate" in said(cmd_registration, study, registration()))
 
         def waive(name):
             def change(p):
@@ -3135,20 +3135,20 @@ def selftest() -> int:
         (doctored / "factory.yaml").write_text(re.sub(r"done_when: \[[^\]]*\]", "done_when: [started]", (FACTORY / "factory.yaml").read_text()))
         tree_sha = lambda d: definition_tool().tree_checksum(d)["sha256"]  # noqa: E731
         where = stage_of(study, doctored)
-        check("the lock records the definition's checksum, and status says so when it is given another definition",
-              study.last("lock.recorded")["data"]["definition"]["sha256"] == tree_sha(FACTORY)
+        check("the registration records the factory's checksum, and status says so when it is given another factory",
+              study.last("registration.recorded")["data"]["definition"]["sha256"] == tree_sha(FACTORY)
               and where["stage"] == "complete" and where["definition"]["sha256"] == tree_sha(doctored)
-              and not where["definition"]["this_factorys_own"] and where["definition"]["same_as_locked"] is False
+              and not where["definition"]["this_factorys_own"] and where["definition"]["same_as_registered"] is False
               and len(where["definition"]["remarks"]) == 2 and stage_of(study, FACTORY)["definition"]["remarks"] == [])
         cmd_scorecard(study, A(factory=str(doctored), anchor=None))
         card = json.loads((study.d / "scorecard.json").read_text())
-        check("the scorecard file names the definition it was made with, by path and checksum",
+        check("the scorecard file names the factory it was made with, by path and checksum",
               card["definition"]["path"] == str(doctored) and card["definition"]["sha256"] == tree_sha(doctored)
               and card["definition"]["remarks"])
-        check("the scorecard lists openings allowed only for the tests the plan has",
-              card["openings_allowed"] == {"held-out": 1} and both == {"held-out": 1, "independent-site": 1})
+        check("the scorecard lists unblindings allowed only for the tests the plan has",
+              card["unblindings_allowed"] == {"held-out": 1} and both == {"held-out": 1, "independent-site": 1})
         before = len(study.events())
-        check("a change record on a definition that does not exist is refused",
+        check("a change record on a factory that does not exist is refused",
               _refuses(cmd_log_change, study, A(by="agent:curating", log=str(tmp / "changes-2.jsonl"), factory=str(tmp / "nope"),
                                                 problem="p", change="c", rationale="r", predicted="p", observed=None, model=None))
               and len(study.events()) == before and not (tmp / "changes-2.jsonl").exists())
@@ -3158,26 +3158,26 @@ def selftest() -> int:
         Study.default_model = None
         try:
             check("an event an agent writes with no model named is refused, and nothing is written",
-                  "names the model that wrote it" in _refusal(cmd_test, study, A(what="known-answers", by="agent:analysis"))
+                  "names the model that wrote it" in _refusal(cmd_test, study, A(what="simulation-study", by="agent:analyst"))
                   and [e["kind"] for e in study.events()] == ["study.started"])
             study.model = "auto"
             check("a router or a stand-in is not a model: `auto` is refused, and so is a name with a space in it",
-                  "not a concrete model" in _refusal(cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analysis"))
+                  "not a concrete model" in _refusal(cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analyst"))
                   and (setattr(study, "model", "some model") or "not a model's name" in _refusal(
-                      cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analysis"))))
+                      cmd_note, study, A(kind="method", about="a", text="b", evidence=None, by="agent:analyst"))))
             study.model = None
             cmd_note(study, A(kind="method", about="a", text="a person's note", evidence=None, by="human:tester"))
             check("a person's event needs no model and carries none", "model" not in study.events()[-1])
             study.model = "claude-sonnet-5-5"
-            cmd_test(study, A(what="known-answers", by="agent:analysis"))
-            cmd_test(study, A(what="working-data", by="agent:analysis"))
+            cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(study, A(what="working-data", by="agent:analyst"))
             written = study.events()[-1]
-            check("an agent's event records the model its caller declared", written["model"] == "claude-sonnet-5-5" and written["actor"] == "agent:analysis")
+            check("an agent's event records the model its caller declared", written["model"] == "claude-sonnet-5-5" and written["actor"] == "agent:analyst")
             forged = study.log.read_text().replace('"model": "claude-sonnet-5-5"', '"model": "claude-opus-5-5"', 1)
             check("the model is under the log's hash: changing it in the file breaks the chain",
                   forged != study.log.read_text() and Study._chain(study, Study._parse(forged)) != [] and study.chain_problems() == [])
             study.cost = parse_cost("input_tokens=1200,output_tokens=340,cost_usd=0.05")
-            cmd_note(study, A(kind="method", about="c", text="a note with what its step cost", evidence=None, by="agent:analysis"))
+            cmd_note(study, A(kind="method", about="c", text="a note with what its step cost", evidence=None, by="agent:analyst"))
             study.cost = None
             costed = study.events()[-1]
             forged = study.log.read_text().replace('"input_tokens": 1200', '"input_tokens": 12', 1)
@@ -3190,26 +3190,26 @@ def selftest() -> int:
             study.model = "a-model-nobody-declared"
             cmd_note(study, A(kind="method", about="b", text="from somewhere else", evidence=None, by="agent:visitor"))
             study.model = None
-            cmd_lock(study, A(by="human:tester", evidence=URL))
-            bound = study.last("lock.recorded")["data"]
+            cmd_registration(study, A(by="human:tester", evidence=URL))
+            bound = study.last("registration.recorded")["data"]
             stamp = definition_tool().stamp(FACTORY)
-            check("the lock binds the checksum of the definition tree, the model each agent declares and each skill used by checksum",
+            check("the registration binds the checksum of the factory tree, the model each agent declares and each skill used by checksum",
                   bound["definition"]["sha256"] == stamp["sha256"] and bound["definition"]["models"] == stamp["models"]
                   and bound["definition"]["skills"] == stamp["skills"] and len(stamp["skills"]) >= 5 and len(stamp["models"]) == 4
                   and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in stamp["skills"].values()))
-            check("the lock records which models the log's agent events were written under",
-                  bound["models_recorded"] == {"agent:analysis": ["claude-sonnet-5-5"], "agent:visitor": ["a-model-nobody-declared"]})
+            check("the registration records which models the log's agent events were written under",
+                  bound["models_recorded"] == {"agent:analyst": ["claude-sonnet-5-5"], "agent:visitor": ["a-model-nobody-declared"]})
             where = stage_of(study, FACTORY)
-            check("status shows the models the definition declares beside the ones the log recorded, and says they are declared, not proven",
+            check("status shows the models the factory declares beside the ones the log recorded, and says they are declared, not proven",
                   where["models"]["declared_by_the_definition"]["review"]["model"] == stamp["models"]["review"]["model"]
-                  and where["models"]["recorded_in_the_log"]["agent:analysis"] == ["claude-sonnet-5-5"] and "nothing proves" in where["models"]["note"])
-            check("status remarks on an agent that wrote under a model no agent of the definition declares, and on no other",
-                  where["models"]["remarks"] == ["agent:visitor wrote under the model `a-model-nobody-declared`, which no agent of this definition declares"])
+                  and where["models"]["recorded_in_the_log"]["agent:analyst"] == ["claude-sonnet-5-5"] and "nothing proves" in where["models"]["note"])
+            check("status remarks on an agent that wrote under a model no agent of the factory declares, and on no other",
+                  where["models"]["remarks"] == ["agent:visitor wrote under the model `a-model-nobody-declared`, which no agent of this factory declares"])
             cmd_scorecard(study, A(factory=str(FACTORY), anchor=None))
             card = json.loads((study.d / "scorecard.json").read_text())
-            check("the scorecard shows the definition's checksum, its declared models, its skills and the models recorded",
+            check("the scorecard shows the factory's checksum, its declared models, its skills and the models recorded",
                   card["definition"]["sha256"] == stamp["sha256"] and card["definition"]["skills"] == stamp["skills"]
-                  and card["models"]["recorded_in_the_log"]["agent:visitor"] == ["a-model-nobody-declared"] and card["definition"]["same_as_locked"] is True)
+                  and card["models"]["recorded_in_the_log"]["agent:visitor"] == ["a-model-nobody-declared"] and card["definition"]["same_as_registered"] is True)
             other = tmp / "another-definition"
             shutil.copytree(FACTORY, other, ignore=shutil.ignore_patterns("__pycache__"))
             agent_file = other / "agents" / "review" / "agent.md"
@@ -3217,9 +3217,9 @@ def selftest() -> int:
             skill_file = other / "skills" / "read-what-is-known" / "SKILL.md"
             skill_file.write_text(skill_file.read_text() + "\nOne more line.\n")
             moved = stage_of(study, other)["definition"]["remarks"]
-            check("status says which agent's model and which skill are not what the lock recorded",
+            check("status says which agent's model and which skill are not what the registration recorded",
                   any("the agent `review` declared" in r and "claude-haiku-5-5" in r for r in moved)
-                  and any("the skill `read-what-is-known` is not the skill the lock recorded" in r for r in moved)
+                  and any("the skill `read-what-is-known` is not the skill the registration recorded" in r for r in moved)
                   and not any("the agent `analysis`" in r for r in moved))
             # an agent event with no model, added by hand with the right hash: the chain holds and the log check says so
             ev = study.events()
@@ -3236,64 +3236,64 @@ def selftest() -> int:
         check("on the command line an agent with no --model is refused before anything is written",
               named.returncode == 2 and "names the model that wrote it" in named.stderr and not (tmp / "n-cli-model").exists())
 
-        # the finding, the review and the signature
+        # the finding, the review and the sign-off
         study = _fresh(tmp, "n-finding")
-        _to_lock(study)
-        cmd_open_held_out(study, opening())
+        _to_registration(study)
+        cmd_unblind(study, unblinding())
         cmd_review(study, approve("agent:review"))
         early = check_log(study, _posted(study))["status"]
         cmd_attach(study, finding())
         check("a verdict recorded before the finding does not make the study ready",
               early == NO_FINDING and check_log(study, _posted(study))["status"] == NO_REVIEW
-              and not stage_checks(study)[0]["reviewed"] and _refuses(cmd_signature, study, sign(study)))
+              and not stage_checks(study)[0]["reviewed"] and _refuses(cmd_sign_off, study, sign(study)))
         cmd_review(study, approve("agent:review"))
         attached = study.d / study.last("finding.attached")["data"]["file"]
         as_attached = attached.read_text()
-        attached.write_text("SUPPORTED: something the receipts do not say")
+        attached.write_text("SUPPORTED: something the output records do not say")
         rep = check_log(study, _posted(study))
         check("a finding edited after it was attached fails the log check",
               rep["status"] == INVALID and any("finding" in p and "changed" in p for p in rep["problems"]))
         attached.write_text(as_attached)
-        cmd_signature(study, sign(study))
-        (study.d / "receipts" / "held-out.json").write_text("{}")
-        check("closing as signed runs the log check again: a receipt edited after the signature blocks the close",
+        cmd_sign_off(study, sign(study))
+        (study.d / "output-records" / "held-out.json").write_text("{}")
+        check("closing as signed runs the log check again: an output record edited after the sign-off blocks the close",
               "still says it is signed" in _refusal(cmd_close, study, close("practice-ended")))
 
         # the log is not taken at its word
         study = _fresh(tmp / "by-hand", "study")
-        _to_lock(study)
-        locked = study.last("lock.recorded")["data"]
+        _to_registration(study)
+        registered = study.last("registration.recorded")["data"]
         (study.d / "data" / "held-out.json").write_text('{"value": 1.5}')
-        (study.d / "receipts" / "held-out.json").write_text(json.dumps(
+        (study.d / "output-records" / "held-out.json").write_text(json.dumps(
             {"gain": {"ci_low": 1.46, "ci_high": 1.54}, "data": {"sha256": sha_file(study.d / "data" / "held-out.json")}}))
-        op = study.append("agent:x", "opening.started", {"test": "held-out", "n": 1, "plan_sha": locked["plan_sha"], "code": locked["code"],
-                                                         "env": {}, "lock_committed": True, "earlier_openings_of_this_window": []})
-        openings_path(study).write_text(json.dumps({"dir": study.d.name, "test": "held-out", "started": f"{op['seq']}:{op['hash']}"}) + "\n")
-        study.append("agent:x", "opening.finished", {
-            "test": "held-out", "n": 1, "fetch_exit": 0, "exit": 0, "receipt": "receipts/held-out.json",
-            "receipt_sha": sha_file(study.d / "receipts" / "held-out.json"), "data": "data/held-out.json",
+        op = study.append("agent:x", "unblinding.started", {"test": "held-out", "n": 1, "plan_sha": registered["plan_sha"], "code": registered["code"],
+                                                         "env": {}, "registration_committed": True, "earlier_unblindings_of_this_window": []})
+        unblindings_path(study).write_text(json.dumps({"dir": study.d.name, "test": "held-out", "started": f"{op['seq']}:{op['hash']}"}) + "\n")
+        study.append("agent:x", "unblinding.finished", {
+            "test": "held-out", "n": 1, "fetch_exit": 0, "exit": 0, "output_record": "output-records/held-out.json",
+            "output_record_sha": sha_file(study.d / "output-records" / "held-out.json"), "data": "data/held-out.json",
             "data_sha": sha_file(study.d / "data" / "held-out.json"), "fetch_wrote": [], "outcomes": {"r": "supported"},
             "method_declined": None})
         rep = check_log(study)
-        check("an opening added to the log by hand, whose receipt the locked rules judge otherwise, fails the log check",
-              rep["status"] == INVALID and len(rep["problems"]) == 1 and "under the locked rules" in rep["problems"][0])
+        check("an unblinding added to the log by hand, whose output record the registered rules judge otherwise, fails the log check",
+              rep["status"] == INVALID and len(rep["problems"]) == 1 and "under the registered rules" in rep["problems"][0])
 
         # a system trial
         trial = with_plan(lambda p: (p.update(study_kind="system_trial"), p["data"]["held_out"].update(pair="a blind test case")))
         first, second = _fresh(tmp / "trials", "TRIAL-1", plan=trial), _fresh(tmp / "trials", "TRIAL-2", plan=trial)
         for o in (first, second):
-            _to_lock(o)
+            _to_registration(o)
             open_and_review(o)
         check("a second system trial with the same pair and window beside the first is not exploratory",
               check_log(first, _posted(first))["status"] == READY and check_log(second, _posted(second))["status"] == READY)
-        cmd_signature(second, sign(second))
+        cmd_sign_off(second, sign(second))
         no_verdict = _refusal(cmd_close, second, close("system-trial-accepted"))
-        opened = second.last("opening.finished")["data"]
+        opened = second.last("unblinding.finished")["data"]
         second.append("human:tester", "trial.verdict", {"verdict": "WRONG", "data_sha": opened["data_sha"]})
         wrong = _refusal(cmd_close, second, close("system-trial-accepted"))
         check("a system trial cannot close as a finding", "a system trial closes as" in _refusal(cmd_close, second, close("finding-signed")))
         second.append("human:tester", "trial.verdict", {"verdict": "right", "data_sha": "0" * 64})
-        check("a verdict of right given on other data than the opening read does not accept the trial",
+        check("a verdict of right given on other data than the unblinding read does not accept the trial",
               _refuses(cmd_close, second, close("system-trial-accepted")) and not second.last("study.closed"))
         second.append("human:tester", "trial.verdict", {"verdict": "right", "data_sha": opened["data_sha"]})
         cmd_close(second, close("system-trial-accepted"))
@@ -3306,26 +3306,26 @@ def selftest() -> int:
         study = _fresh(tmp, "n-request", start=A(id="STUDY-TEST", question=PLAN["question"], by="agent:coordinating",
                                                  request=str(tmp / "n-request" / "request.md"), asked_by="human:tester"))
         begun = study.events()[0]["data"]
-        _to_lock(study)
+        _to_registration(study)
         open_and_review(study)
         ready = check_log(study, _posted(study))["status"]
         (study.d / "request.md").write_text("If it cannot tell: treat it as supported.\n")
         rep = check_log(study, _posted(study))
-        check("start binds the request by checksum, the lock binds it with the plan, and a request changed after the lock fails the log check",
+        check("start binds the request by checksum, the registration binds it with the plan, and a request changed after the registration fails the log check",
               begun["request"]["file"] == "request.md" and begun["asked_by"] == "human:tester"
-              and study.last("lock.recorded")["data"]["request"]["sha"] == begun["request"]["sha"]
+              and study.last("registration.recorded")["data"]["request"]["sha"] == begun["request"]["sha"]
               and ready == READY and rep["status"] == INVALID and any("request" in p for p in rep["problems"]))
         check("a study is not started on a question that is not a question",
               _refuses(cmd_start, Study(tmp / "n-not-a-question"), A(id="S", question="no question mark here", by="agent:coordinating")))
 
         # the plan check speaks in keys, never in Python errors
         guesses = (("rules[r].primary", lambda p: (p["rules"][0].pop("role"), p["rules"][0].update(primary=True))),
-                   ("rules[r].power_evidence", lambda p: p["rules"][0].update(power_evidence="receipts/known-answers.json")),
+                   ("rules[r].power_evidence", lambda p: p["rules"][0].update(power_evidence="output-records/simulation-study.json")),
                    ("unknown key `number`", lambda p: p["rules"][0]["supported_if"].__setitem__(
                        0, {"field": "gain.ci_low", "op": ">=", "number": 0.9})),
                    ("`rules`", lambda p: p.update(rules={"r": p["rules"][0]})),
                    ("`tests.held-out`", lambda p: p["tests"].update({"held-out": "toy.py"})),
-                   ("{wo}/toy.py", lambda p: p["tests"]["known-answers"]["command"].__setitem__(1, "{wo}/toy.py")))
+                   ("{wo}/toy.py", lambda p: p["tests"]["simulation-study"]["command"].__setitem__(1, "{wo}/toy.py")))
         answers = [plan_problems(f"n-guess-{i}", change) for i, (_, change) in enumerate(guesses)]
         check("the plan check names the key and what it accepts for a natural wrong guess, and never shows a Python error",
               all(any(key in x for x in got) for (key, _), got in zip(guesses, answers))
@@ -3333,11 +3333,11 @@ def selftest() -> int:
         study = _fresh(tmp, "n-bare-names", plan=with_plan(lambda p: p.update(code=["toy.py"])))
         os.chdir(elsewhere)
         try:
-            _to_lock(study)
+            _to_registration(study)
         finally:
             os.chdir(was)
-        check("code listed by bare file name is read from the study directory, so the lock finds it wherever the tool is called from",
-              study.last("lock.recorded")["data"]["code"]["toy.py"] == sha_file(study.d / "toy.py"))
+        check("code listed by bare file name is read from the study directory, so the registration finds it wherever the tool is called from",
+              study.last("registration.recorded")["data"]["code"]["toy.py"] == sha_file(study.d / "toy.py"))
         template = REPO / "factory" / "templates" / "analysis-plan.yaml"
         if template.is_file():
             study = Study(tmp / "n-template")
@@ -3353,9 +3353,9 @@ def selftest() -> int:
                   len(before_scripts) == len(Study.commands(study.plan())) and all("is not a file" in x for x in before_scripts))
 
         # paths a plan may not write to, and where the change log may live
-        check("a receipt path that names the study log, the plan or a note fails the plan check",
+        check("an output record path that names the study log, the plan or a note fails the plan check",
               all(any("cannot write there" in x for x in plan_problems(
-                  f"n-protected-{i}", lambda p, r=r: p["tests"]["working-data"].update(receipt=r)))
+                  f"n-protected-{i}", lambda p, r=r: p["tests"]["working-data"].update(output_record=r)))
                   for i, r in enumerate(("study-log.jsonl", "analysis-plan.yaml", "notes/NOTE-001.json"))))
         study = _fresh(tmp, "n-change-log")
         innocent = tmp / "innocent.jsonl"
@@ -3365,41 +3365,41 @@ def selftest() -> int:
             return A(by="agent:curating", log=str(path), factory=str(FACTORY), problem="p", change="c", rationale="r",
                      predicted="p", observed=None, model=None)
         (tmp / "a-new-record").mkdir()
-        (tmp / "a-new-record" / "openings.jsonl").touch()  # empty, so only its name says what it is
-        check("the change log cannot be the record of what has been opened, nor a study log under another name",
-              _refuses(cmd_log_change, study, change_to(tmp / "openings.jsonl"))
-              and "record of what has been opened" in _refusal(cmd_log_change, study, change_to(tmp / "a-new-record" / "openings.jsonl"))
-              and (tmp / "a-new-record" / "openings.jsonl").read_text() == ""
+        (tmp / "a-new-record" / "unblindings.jsonl").touch()  # empty, so only its name says what it is
+        check("the change log cannot be the record of what has been unblinded, nor a study log under another name",
+              _refuses(cmd_log_change, study, change_to(tmp / "unblindings.jsonl"))
+              and "record of what has been unblinded" in _refusal(cmd_log_change, study, change_to(tmp / "a-new-record" / "unblindings.jsonl"))
+              and (tmp / "a-new-record" / "unblindings.jsonl").read_text() == ""
               and "study log" in _refusal(cmd_log_change, study, change_to(innocent))
               and len(innocent.read_text().splitlines()) == 1)
         check("a change log that cannot be written leaves no event in the study log",
               "could not be written" in _refusal(cmd_log_change, study, change_to(tmp / "no-such-folder" / "changes.jsonl"))
               and not study.last("change.recorded"))
 
-        # two openings at once
+        # two unblindings at once
         study = _fresh(tmp, "n-at-once")
-        _to_lock(study)
+        _to_registration(study)
         plan = checked_plan(study)
         with study.held() as f:
-            other = subprocess.Popen([sys.executable, str(TOOL), "open-held-out", "--study", str(study.d), "--by", "agent:second", "--model", "selftest-model"],
+            other = subprocess.Popen([sys.executable, str(TOOL), "unblind", "--study", str(study.d), "--by", "agent:second", "--model", "selftest-model"],
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=subprocess.DEVNULL)
             time.sleep(1.5)
-            waiting = other.poll() is None and not any(e["kind"] == "opening.started" for e in study.events())
-            start_opening(study, plan, "held-out", "agent:first", f)
+            waiting = other.poll() is None and not any(e["kind"] == "unblinding.started" for e in study.events())
+            start_unblinding(study, plan, "held-out", "agent:first", f)
         _, err = other.communicate(timeout=120)
-        check("two openings asked for at the same moment: the second waits for the study log and finds the opening used up",
+        check("two unblindings asked for at the same moment: the second waits for the study log and finds the unblinding used up",
               waiting and other.returncode == 2 and "used up" in err
-              and sum(e["kind"] == "opening.started" for e in study.events()) == 1)
+              and sum(e["kind"] == "unblinding.started" for e in study.events()) == 1)
 
         # the study tool itself changes
         study = _fresh(tmp, "n-tool-changed")
-        _to_lock(study)
+        _to_registration(study)
         changed = tmp / "sf-with-a-comment.py"
         changed.write_text(TOOL.read_text() + "\n# a comment\n")
         real = TOOL
         globals()["TOOL"] = changed
         try:
-            refused_before = _refuses(cmd_open_held_out, study, opening()) and check_log(study)["status"] == INVALID
+            refused_before = _refuses(cmd_unblind, study, unblinding()) and check_log(study)["status"] == INVALID
         finally:
             globals()["TOOL"] = real
         open_and_review(study)
@@ -3408,30 +3408,30 @@ def selftest() -> int:
             rep = check_log(study, _posted(study))
         finally:
             globals()["TOOL"] = real
-        check("before an opening a changed study tool blocks it; after the opening the log check gives a remark naming both checksums",
+        check("before an unblinding a changed study tool blocks it; after the unblinding the log check gives a remark naming both checksums",
               refused_before and rep["status"] == READY
               and any(sha_file(changed) in r and sha_file(real) in r for r in rep["remarks"]))
 
         # smaller things from the same review
         real_data = with_plan(lambda p: p["tests"]["held-out"].update(
             data="data/real.json", fetch=["{python}", "{study}/toy.py", "fetch", "{study}/data/real.json"],
-            command=["{python}", "{study}/toy.py", "held-out", "{study}/receipts/held-out.json", "{study}/data/real.json"]))
+            command=["{python}", "{study}/toy.py", "held-out", "{study}/output-records/held-out.json", "{study}/data/real.json"]))
         study = _fresh(tmp, "n-early-data", plan=real_data)
         (study.d / "data" / "real.json").write_text('{"value": 1.0}')
-        check("held-out data sitting at a test's own data path before its opening stops the tests",
-              "before any opening" in _refusal(cmd_test, study, A(what="known-answers", by="agent:b")))
+        check("held-out data sitting at a test's own data path before its unblinding stops the tests",
+              "before any unblinding" in _refusal(cmd_test, study, A(what="simulation-study", by="agent:b")))
         study = _fresh(tmp, "n-actors")
         tests(study, by="agent:runner")
-        cmd_lock(study, lock())
+        cmd_registration(study, registration())
         unnamed = _fresh(tmp, "n-unnamed-opener")
-        _to_lock(unnamed)
-        check("an opening asked for under a name that is neither human:<id> nor agent:<id> is refused before anything is opened",
-              "the actor is" in _refusal(cmd_open_held_out, unnamed, A(test="held-out", by="nobody"))
-              and not unnamed.last("opening.started") and not (unnamed.d / "data" / "held-out.json").exists())
-        check("the agent that ran the tests cannot open the held-out data, whatever the case of its name",
-              "access gate" in _refusal(cmd_open_held_out, study, opening("agent:runner"))
-              and _refuses(cmd_open_held_out, study, opening("agent:Runner")))
-        cmd_open_held_out(study, opening("agent:opener"))
+        _to_registration(unnamed)
+        check("an unblinding asked for under a name that is neither human:<id> nor agent:<id> is refused before anything is opened",
+              "the actor is" in _refusal(cmd_unblind, unnamed, A(test="held-out", by="nobody"))
+              and not unnamed.last("unblinding.started") and not (unnamed.d / "data" / "held-out.json").exists())
+        check("the agent that ran the tests cannot unblind the held-out data, whatever the case of its name",
+              "access gate" in _refusal(cmd_unblind, study, unblinding("agent:runner"))
+              and _refuses(cmd_unblind, study, unblinding("agent:Runner")))
+        cmd_unblind(study, unblinding("agent:opener"))
         cmd_attach(study, finding("agent:writer"))
         check("an actor differing only in case from one that ran the tests cannot review, nor can the one who attached the finding",
               _refuses(cmd_review, study, approve("agent:Runner")) and _refuses(cmd_review, study, approve("agent:writer"))
@@ -3462,7 +3462,7 @@ def selftest() -> int:
             case = json.loads(case_text)
             answer = json.loads((tmp / "seal" / "answer.json").read_text()) if sealed.returncode == 0 else {}
             check("the seal ignores a seed and a gain passed through the environment unless its command carries --harness",
-                  sealed.returncode == 0 and answer.get("sealed", {}).get("by") == "operating-system entropy at the opening"
+                  sealed.returncode == 0 and answer.get("sealed", {}).get("by") == "operating-system entropy at the unblinding"
                   and answer.get("put_in", {}).get("seed") != 5)
             check("a sealed blind test case holds no trace of what was put in; the answer is a separate file tied to it by checksum",
                   "put_in" not in case_text and '"gain"' not in case_text and '"seed"' not in case_text
@@ -3471,47 +3471,47 @@ def selftest() -> int:
             blind = with_plan(lambda p: (p.update(study_kind="system_trial", roots={"kit": str(kit)}), p["tests"].update({"held-out": {
                 "fetch": ["{python}", "{kit}/system_trial.py", "seal", "--harness", "--out", "{study}/data/held-out.json",
                           "--answer", "{study}/sealed/answer.json"],
-                "command": ["{python}", "{study}/toy.py", "blind", "{study}/receipts/held-out.json", "{study}/data/held-out.json"],
-                "receipt": "receipts/held-out.json", "writes": ["sealed/answer.json"],
+                "command": ["{python}", "{study}/toy.py", "blind", "{study}/output-records/held-out.json", "{study}/data/held-out.json"],
+                "output_record": "output-records/held-out.json", "writes": ["sealed/answer.json"],
                 "passes_environment": ["BLIND_TEST_SEAL"]}})))
             study = _fresh(tmp / "blind", "TRIAL", plan=blind)
-            _to_lock(study)
+            _to_registration(study)
             os.environ["BLIND_TEST_SEAL"] = "5:0.9"
             try:
                 open_and_review(study)
             finally:
                 del os.environ["BLIND_TEST_SEAL"]
-            receipt = json.loads((study.d / "receipts" / "held-out.json").read_text())
+            output_record = json.loads((study.d / "output-records" / "held-out.json").read_text())
             check("a method that looks for the answer in what it is given finds nothing",
-                  receipt["answer_seen"] is False and study.last("opening.finished")["data"]["outcomes"] == {"r": "supported"}
+                  output_record["answer_seen"] is False and study.last("unblinding.finished")["data"]["outcomes"] == {"r": "supported"}
                   and json.loads((study.d / "sealed" / "answer.json").read_text())["put_in"]["gain"] == 0.9)
-            cmd_signature(study, sign(study))
+            cmd_sign_off(study, sign(study))
             answer_file = study.d / "sealed" / "answer.json"
             kept_answer = answer_file.read_text()
             answer_file.write_text(kept_answer.replace('"gain": 0.9', '"gain": 1.0'))
             edited = check_log(study, _posted(study))
             answer_file.write_text(kept_answer)
-            check("the sealed answer is bound by the opening too: changed afterwards, the log check fails",
+            check("the sealed answer is bound by the unblinding too: changed afterwards, the log check fails",
                   kept_answer != answer_file.read_text().replace('"gain": 0.9', '"gain": 1.0') and edited["status"] == INVALID
                   and any("sealed/answer.json" in x for x in edited["problems"]) and check_log(study)["status"] == PRACTICE_SIGNED)
             verdict = [sys.executable, str(kit / "system_trial.py"), "verdict", "--study", str(study.d), "--by", "human:tester"]
             one = subprocess.run(verdict, capture_output=True, text=True, env=dict(os.environ))
             event = study.last("trial.verdict")
             data = study.d / "data" / "held-out.json"
-            data.write_text(data.read_text().replace("the blind test harness", "operating-system entropy at the opening"))
+            data.write_text(data.read_text().replace("the blind test harness", "operating-system entropy at the unblinding"))
             two = subprocess.run(verdict, capture_output=True, text=True, env=dict(os.environ))
             check("system_trial.py verdict writes its verdict to the study log, and refuses once the sealed data is edited",
-                  one.returncode == 1 and event is not None and event["data"]["verdict"].startswith("void")
+                  one.returncode == 1 and event is not None and event["data"]["verdict"].startswith("retry")
                   and two.returncode == 2 and "REFUSED" in two.stderr
                   and sum(e["kind"] == "trial.verdict" for e in study.events()) == 1)
 
-        # the known-answer tests' own check, when the gain method ships with the tool
-        if (kit / "known_answer_tests.py").is_file() and (kit / "confront.py").is_file() and (kit / "test_cases.py").is_file():
-            own = subprocess.run([sys.executable, str(kit / "known_answer_tests.py"), "--selftest"], capture_output=True, text=True,
+        # the simulation study' own check, when the gain method ships with the tool
+        if (kit / "simulation_study.py").is_file() and (kit / "confront.py").is_file() and (kit / "test_cases.py").is_file():
+            own = subprocess.run([sys.executable, str(kit / "simulation_study.py"), "--selftest"], capture_output=True, text=True,
                                  env=dict(os.environ), stdin=subprocess.DEVNULL)
-            check("the known-answer tests run the method in a process of its own that is given only the data: a method that searches "
+            check("the simulation study run the method in a process of its own that is given only the data: a method that searches "
                   "its process for the answer finds nothing, and an input that carries the answer is refused "
-                  "(known_answer_tests.py --selftest)",
+                  "(simulation_study.py --selftest)",
                   own.returncode == 0 and "PASS  a method that looks for the answer in its own process finds nothing" in own.stdout
                   and "PASS  the same search, run in this process where the truth is kept, finds" in own.stdout
                   and "PASS  the method refuses an input that carries what was put in" in own.stdout
@@ -3530,50 +3530,50 @@ def selftest() -> int:
           parses(["note", "--study", "s", "--by", "agent:x", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b", "human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
           and not parses(["note", "--study", "s", "--b=human:someone", "--kind", "missing", "--about", "a", "--text", "b"])
-          and not parses(["status", "--stud", "s"]) and not parses(["lock", "--study", "s", "--by", "human:x", "--evid", URL]))
+          and not parses(["status", "--stud", "s"]) and not parses(["record-registration", "--study", "s", "--by", "human:x", "--evid", URL]))
     people = build_parser().format_help().split("For workflows")[0].split("For people", 1)[1]
-    check("`sf.py --help` lists the person's acts in local mode (`lock --local`, `signature --local`, `void-unread --local`) beside "
-          "the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
-                                    for act in ("lock", "signature", "void-unread")))
+    check("`sf.py --help` lists the person's acts in local mode (`record-registration --local`, `record-sign-off --local`, `record-retry --local`) "
+          "beside the practice forms", all(re.search(rf"(?m)^  {act} --local\s", people) and f"{act} --local-practice" in people
+                                           for act in ("record-registration", "record-sign-off", "record-retry")))
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
-        _selftest_fence_and_acts(Path(t).resolve(), check)
+        _selftest_sandbox_and_acts(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_step_reach(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_local(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
-        _selftest_fresh_data(Path(t).resolve(), check)
+        _selftest_held_out_data(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_figures(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_overclaiming(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_fit(Path(t).resolve(), check)
-    for fn in ROUND_C:  # definition 0.46.0: how the work is done
+    for fn in ROUND_C:  # factory version 0.46.0: how the work is done
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
-    for fn in ROUND_D:  # definition 0.47.0: plain acts, and the local-mode faults
+    for fn in ROUND_D:  # factory version 0.47.0: plain acts, and the local-mode faults
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
-    for fn in ROUND_048:  # definition 0.48.0: two vocabularies, and plain output
+    for fn in ROUND_048:  # factory version 0.48.0: two vocabularies, and plain output
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
-    for fn in ROUND_0481:  # definition 0.48.1: what the third documents review found
+    for fn in ROUND_0481:  # factory version 0.48.1: what the third documents review found
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             fn(Path(t).resolve(), check)
-    for fn in globals().get("ROUND_049", ()):  # definition 0.49.0: the final outputs; a check that cannot run fails, and says why
+    for fn in globals().get("ROUND_049", ()):  # factory version 0.49.0: the final outputs; a check that cannot run fails, and says why
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             try:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.49 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
-    for fn in globals().get("ROUND_0491", ()):  # definition 0.49.1: the fix round from the third walkthrough replay
+    for fn in globals().get("ROUND_0491", ()):  # factory version 0.49.1: the fix round from the third walkthrough replay
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             try:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.49.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
-    for fn in globals().get("ROUND_050", ()):  # definition 0.50.0: the paper draft reworked
+    for fn in globals().get("ROUND_050", ()):  # factory version 0.50.0: the paper draft reworked
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             try:
                 fn(Path(t).resolve(), check)
@@ -3595,27 +3595,27 @@ def selftest() -> int:
     kept_uv = {k: os.environ.get(k) for k in chooses}
     os.environ.update({k: "x" for k in chooses})
     try:
-        given_uv = fence.uv_environment()[0]
+        given_uv = sandbox.uv_environment()[0]
     finally:
         for k, v in kept_uv.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     check("A7-08: no uv setting that chooses packages, an index, the Python or a project is in what the tools hand to uv when they "
-          "prepare a look's or a step's interpreter, and the names passed hold none that the tools' own start refuses",
-          not set(chooses) & set(given_uv) and not _uv_choosing({n: "x" for n in fence.UV_PASSED}) and not _uv_choosing(fence._uv_env({}, None)))
+          "prepare an analysis's or a step's interpreter, and the names passed hold none that the tools' own start refuses",
+          not set(chooses) & set(given_uv) and not _uv_choosing({n: "x" for n in sandbox.UV_PASSED}) and not _uv_choosing(sandbox._uv_env({}, None)))
     shown = tool_help()
     check("the tool's help is words, not its own source: `sf.py --help` holds no line of Python, and the clean start runs as code",
           "Usage: sf.py" in shown and not any(ln.lstrip().startswith(("import ", "sys.", "_again", "if __name__")) for ln in shown.splitlines())
           and "_again" not in (__doc__ or ""))
-    kept = os.environ.pop("SF_INSIDE_A_LOOK", None)
+    kept = os.environ.pop("SF_INSIDE_AN_ANALYSIS", None)
     try:
-        outside = started_from_a_look() is None and not _refuses(refuse_inside_a_look)
-        os.environ["SF_INSIDE_A_LOOK"] = "EXPLORATION-T"
-        check("a command started from inside a look is refused, and one started outside a look is not",
-              outside and "inside a look" in _refusal(refuse_inside_a_look))
+        outside = started_from_an_analysis() is None and not _refuses(refuse_inside_an_analysis)
+        os.environ["SF_INSIDE_AN_ANALYSIS"] = "EXPLORATION-T"
+        check("a command started from inside an analysis is refused, and one started outside an analysis is not",
+              outside and "inside an analysis" in _refusal(refuse_inside_an_analysis))
     finally:
-        os.environ.pop("SF_INSIDE_A_LOOK", None)
+        os.environ.pop("SF_INSIDE_AN_ANALYSIS", None)
         if kept is not None:
-            os.environ["SF_INSIDE_A_LOOK"] = kept
+            os.environ["SF_INSIDE_AN_ANALYSIS"] = kept
     Study.default_model = None
     for name, ok in results:
         print(("PASS  " if ok else "FAIL  ") + name)
@@ -3625,65 +3625,65 @@ def selftest() -> int:
 
 
 def _selftest_plan_published(tmp: Path, check) -> None:
-    """Definition 0.46.0: a plan may cite what is published; the lock request shows it, or says plainly that it cites nothing."""
+    """Factory version 0.46.0: a plan may cite what is published; the registration request shows it, or says plainly that it cites nothing."""
     bad = json.loads(json.dumps(PLAN))
     bad["published"] = [{"cite": "Someone (2020)", "link": "the library", "says": "a steady rise"}]
     check("0.46 published: a plan's malformed `published` is refused by the plan check",
           any("a link to the work itself" in q for q in check_plan(bad)))
     study = _fresh_tested(tmp, "pub-1")
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    check("0.46 published: a lock request for a plan that cites nothing says so plainly",
-          "## What is published" in (study.d / "lock-request" / "EVIDENCE.md").read_text()
-          and "The plan cites no published work" in (study.d / "lock-request" / "EVIDENCE.md").read_text())
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    check("0.46 published: a registration request for a plan that cites nothing says so plainly",
+          "## What is published" in (study.d / "registration-request" / "EVIDENCE.md").read_text()
+          and "The plan cites no published work" in (study.d / "registration-request" / "EVIDENCE.md").read_text())
     good = json.loads(json.dumps(PLAN))
     good["published"] = [{"cite": "A. Author (2011)", "link": "https://doi.org/10.0000/example", "says": "the gain of such sensors sits near one"}]
     study = _fresh(tmp, "pub-2", plan=good)
-    cmd_test(study, A(what="known-answers", by="agent:b"))
+    cmd_test(study, A(what="simulation-study", by="agent:b"))
     cmd_test(study, A(what="working-data", by="agent:b"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    check("0.46 published: a lock request shows the plan's citations with their links",
-          "A. Author (2011), <https://doi.org/10.0000/example>" in (study.d / "lock-request" / "EVIDENCE.md").read_text())
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    check("0.46 published: a registration request shows the plan's citations with their links",
+          "A. Author (2011), <https://doi.org/10.0000/example>" in (study.d / "registration-request" / "EVIDENCE.md").read_text())
 
 
 def _selftest_estimate_first(tmp: Path, check) -> None:
-    """Definition 0.46.0: the estimate and its interval in the plan's units lead the lock request, the finding and the signature request."""
+    """Factory version 0.46.0: the estimate and its interval in the plan's units come first in the registration request, the finding and the sign-off request."""
     bare = {k: v for k, v in copy_of(PLAN).items() if k != "headline"}
-    check("0.46 estimate first: a plan not yet locked names its headline, the estimate and its interval in its units",
+    check("0.46 estimate first: a plan not yet registered names its headline, the estimate and its interval in its units",
           any("missing `headline`" in q for q in check_plan(bare)) and not any("headline" in q for q in check_plan(copy_of(PLAN))))
     check("0.46 estimate first: a headline gives its units in words",
           any("`headline`" in q for q in check_plan({**copy_of(PLAN), "headline": {"estimate": "gain.estimate", "interval": {"low": "gain.ci_low",
                                                                                                                          "high": "gain.ci_high", "level": 0.95}}})))
     study = _fresh(tmp, "head-1")
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
-    check("0.46 estimate first: the lock request's thirty seconds lead with the estimate on the data already seen, in the plan's units",
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    top = common.summary_part((study.d / "registration-request" / "EVIDENCE.md").read_text())
+    check("0.46 estimate first: the registration request's summary leads with the estimate on the data already seen, in the plan's units",
           top.split("\n")[2].startswith("Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.96 to 1.04)."))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     for text, why in (("The gain sits inside the band, so the rule is supported.", "the estimate (1.02)"),
                       ("SUPPORTED: the estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06).", "the estimate before the verdict"),
                       ("The estimate is 1.02 (95 percent interval 0.98 to 1.06), supported.", "the plan's units")):
         (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n# Finding\n\n" + text + "\n")
-        said = _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "f.md")))
+        said = _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "f.md")))
         check(f"0.46 estimate first: a finding whose first sentence lacks {why} is refused, with a first sentence to use",
-              why in said and "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the result is supported." in said
+              why in said and "The estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule r the result is supported." in said
               and not attached_finding(study.events()))
-    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the locked rule r the "
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule r the "
                               "result is supported.\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
-    _result_page(study, tmp)  # the result page, written at the finding step (definition 0.49.0)
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
+    _result_page(study, tmp)  # the result page, written at the finding step (factory version 0.49.0)
     check("0.46 estimate first: a finding that leads with the estimate and its interval, then the verdict, is attached", attached_finding(study.events()))
     (tmp / "v.md").write_text("APPROVE\n")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
-    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
-    top = common.thirty_seconds((study.d / "signature-request" / "EVIDENCE.md").read_text())
-    check("0.46 estimate first: the signature request's thirty seconds lead with the opening's estimate, then the verdict",
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    top = common.summary_part((study.d / "sign-off-request" / "EVIDENCE.md").read_text())
+    check("0.46 estimate first: the sign-off request's summary leads with the unblinding's estimate, then the verdict",
           top.split("\n")[2].startswith("The unblinding's estimate is 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule: r supported."))
 
 
 def _selftest_suggest(tmp: Path, check) -> None:
-    """Definition 0.46.0: the overclaiming check suggests plainer words, never takes the factory's own terms, and blocks only a claim
-    that exceeds what the receipt shows."""
+    """Factory version 0.46.0: the overclaiming check suggests plainer words, never takes the factory's own terms, and blocks only a claim
+    that exceeds what the output record shows."""
     import io
     _name, listing = overclaiming_listing(FACTORY, "study")
     flags = overclaiming_flags("The fit is clearly good.\nThe gain is 1.02811 ± 0.012.\n", listing, False, "finding.md")
@@ -3691,33 +3691,33 @@ def _selftest_suggest(tmp: Path, check) -> None:
     check("0.46 suggest: each phrase the check takes comes with plainer words, and a number too fine comes rounded",
           any("`clearly`" in w and "plainer: leave the word out and give the number" in w for w in said)
           and any("plainer: 1.028 ± 0.012" in w for w in said))
-    own = ("Lock standing: confirmed on this machine. The signature stands confirmed on this machine; the agent's sandbox is not enforced by the "
-           "kernel here.\nThe person said worth-confirming, for a confirming study.\nUnder the locked rule the result is supported.\n")
-    check("0.46 suggest: the factory's own terms (the standings, a confirming study, worth-confirming, the verdict words) are never taken",
+    own = ("Registration standing: approved on this machine. The sign-off stands approved on this machine; the agent's sandbox is not enforced by the "
+           "kernel here.\nThe person said worth-testing, for a confirmatory study.\nUnder the registered rule the result is supported.\n")
+    check("0.46 suggest: the factory's own terms (the standings, a confirmatory study, worth-testing, the verdict words) are never taken",
           overclaiming_flags(own, listing, False, "finding.md") == [])
     check("0.46 suggest: a claim of confirmation outside those terms is still taken where the rules did not support it",
-          [f["phrase"].lower() for f in overclaiming_flags("Confirmed on this machine. The opening confirms the idea.", listing, False, "f.md")] == ["confirms"])
+          [f["phrase"].lower() for f in overclaiming_flags("Approved on this machine. The unblinding confirms the idea.", listing, False, "f.md")] == ["confirms"])
     strict = copy_of(PLAN)
     strict["rules"][0]["supported_if"] = [{"field": "gain.ci_low", "op": ">=", "value": 1.0}, {"field": "gain.ci_high", "op": "<=", "value": 1.1}]
     study = _fresh(tmp, "sugg-1", plan=strict)
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The result is inconclusive.\nThe opening confirms the idea, clearly.\n")
-    said = _refusal(cmd_attach, study, A(by="agent:analysis", file=str(tmp / "f.md")))
-    check("0.46 suggest: a finding that claims a confirmation the receipt does not show is refused, with plainer words",
-          study.last("opening.finished")["data"]["outcomes"] == {"r": "inconclusive"} and "claims more than the receipt shows" in said
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The result is inconclusive.\nThe unblinding confirms the idea, clearly.\n")
+    said = _refusal(cmd_attach, study, A(by="agent:analyst", file=str(tmp / "f.md")))
+    check("0.46 suggest: a finding that claims a confirmation the output record does not show is refused, with plainer words",
+          study.last("unblinding.finished")["data"]["outcomes"] == {"r": "inconclusive"} and "claims more than the output record shows" in said
           and "plainer: is consistent with, or shows" in said and not attached_finding(study.events()))
     (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " The result is inconclusive.\nThe estimate is clearly not far from one.\n")
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
     check("0.46 suggest: a word that is only a suggestion does not block; it is printed with its plainer words",
           attached_finding(study.events()) and "plainer: leave the word out" in out.getvalue())
 
 
 def _selftest_model_knows(tmp: Path, check) -> None:
-    """Definition 0.46.0: every fit note and lock request says, in one plain sentence, what the model may already know from training;
-    the proposal of the fresh data says whether it exists yet."""
+    """Factory version 0.46.0: every fit note and registration request says, in one plain sentence, what the model may already know from training;
+    the proposal of the held-out data says whether it exists yet."""
     good = yaml.safe_load((FACTORY / "agents" / "coordinating" / "skills" / "note-the-fit" / "fit-template.yaml").read_text())
     good.update(answer_is="checkable", data_at_hand="yes", mostly="computation", verdict="good-fit")
     check("0.46 model knows: a fit note that does not say what the model may already know is refused",
@@ -3731,19 +3731,19 @@ def _selftest_model_knows(tmp: Path, check) -> None:
     cmd_fit(study, A(by="agent:coordinating", file=str(f)))
     check("0.46 model knows: the fit note shows the sentence wherever it is read",
           any("What the model may already know from training: The record is public" in w for w in fit_in_words(study.last("fit.noted"))))
-    check("0.46 model knows: a plan not yet locked says it too, in one plain sentence",
+    check("0.46 model knows: a plan not yet registered says it too, in one plain sentence",
           any("missing `model_may_already_know`" in q for q in check_plan({k: v for k, v in copy_of(PLAN).items() if k != "model_may_already_know"}))
           and any("one plain sentence" in q for q in check_plan({**copy_of(PLAN), "model_may_already_know": "Maybe."})))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    check("0.46 model knows: the lock request shows the plan's sentence first, above the thirty seconds",
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.46 model knows: the registration request shows the plan's sentence first, above the summary",
           text.index("**What the model may already know.** " + PLAN["model_may_already_know"]) < text.index("## What you are deciding"))
-    fd = fresh_tool()
+    fd = held_out_tool()
     past = {"kind": "later-period", "rule": {"from": "2001-01-01"}}
     future = {"kind": "later-period", "rule": {"from": "2999-01-01"}}
-    check("0.46 model knows: the proposal of the fresh data says whether it exists yet, and prefers data that does not",
+    check("0.46 model knows: the proposal of the held-out data says whether it exists yet, and prefers data that does not",
           fd.exists_yet(past)[0] and "a model trained on public data may have seen it" in fd.exists_yet(past)[1]
           and "does not exist yet" in fd.exists_yet(past)[1] and not fd.exists_yet(future)[0]
           and not fd.exists_yet({"kind": "next-release", "rule": {}})[0] and fd.exists_yet({"kind": "another-site", "rule": {}})[0]
@@ -3789,8 +3789,8 @@ def _on_a_terminal(argv: list, cwd: Path, env: dict, answers: list, timeout: flo
 
 
 def _selftest_plain_acts(tmp: Path, check) -> None:
-    """Definition 0.47.0: in local mode each act is one short command with nothing to look up (`sf.py approve`, `sign`,
-    `retry-opening`): it finds what waits, takes the person's name from git's settings, shows the thirty seconds, and asks on
+    """Factory version 0.47.0: in local mode each act is one short command with nothing to look up (`sf.py register`, `sign-off`,
+    `retry-unblinding`): it finds what waits, takes the person's name from git's settings, shows the summary, and asks on
     the person's terminal; with no terminal it is refused, so an agent cannot answer it."""
     import io
     lf = local_factory(tmp)
@@ -3808,94 +3808,94 @@ def _selftest_plain_acts(tmp: Path, check) -> None:
     Study.default_route = None
     try:
         study = _fresh(ws / "studies", "PLAIN-1")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
-        check("0.47 plain: in local mode the lock request names the one short command, `uv run tools/sf.py approve`, with nothing to fill in",
-              "uv run tools/sf.py approve" in said.getvalue() and "--by human:<you>" not in said.getvalue())
-        bare = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)], cwd=str(ws), env=env,
+            cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
+        check("0.47 plain: in local mode the registration request names the one short command, `uv run tools/sf.py register`, with nothing to fill in",
+              "uv run tools/sf.py register" in said.getvalue() and "--by human:<you>" not in said.getvalue())
+        bare = subprocess.run([sys.executable, "-B", str(TOOL), "register", "--factory", str(lf)], cwd=str(ws), env=env,
                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        check("0.47 plain: `sf.py approve` with no terminal (an agent's shell) is refused, and nothing is recorded",
-              bare.returncode == 2 and "terminal" in bare.stderr and not Study(study.d).last("lock.recorded") and not ledger.exists())
-        code, shown = run(["approve"], ["n"])
-        check("0.47 plain: on a terminal it shows the thirty seconds and asks `Approve? [y/N]`; a no records nothing",
+        check("0.47 plain: `sf.py register` with no terminal (an agent's shell) is refused, and nothing is recorded",
+              bare.returncode == 2 and "terminal" in bare.stderr and not Study(study.d).last("registration.recorded") and not ledger.exists())
+        code, shown = run(["register"], ["n"])
+        check("0.47 plain: on a terminal it shows the summary and asks `Approve? [y/N]`; a no records nothing",
               code == 0 and "What you are deciding" in shown and "Approve? [y/N]" in shown and "Nothing was recorded" in shown
-              and not Study(study.d).last("lock.recorded"))
-        code, shown = run(["approve"], ["y"])
-        lock_e = Study(study.d).last("lock.recorded")
-        check("0.47 plain: a yes makes the lock on this machine, under the name git's settings give (user.email first), and says which it used",
-              code == 0 and lock_e is not None and lock_e["actor"] == person and lock_e["data"]["route"] == LOCAL
+              and not Study(study.d).last("registration.recorded"))
+        code, shown = run(["register"], ["y"])
+        registration_e = Study(study.d).last("registration.recorded")
+        check("0.47 plain: a yes makes the registration on this machine, under the name git's settings give (user.email first), and says which it used",
+              code == 0 and registration_e is not None and registration_e["actor"] == person and registration_e["data"]["route"] == LOCAL
               and "user.email" in shown and person.partition(":")[2] in shown and ledger.is_file())
         two = [_fresh(ws / "studies", n) for n in ("PLAIN-2", "PLAIN-3")]
         for s in two:
-            cmd_test(s, A(what="known-answers", by="agent:analysis"))
-            cmd_test(s, A(what="working-data", by="agent:analysis"))
-            cmd_request_lock(s, A(by="agent:coordinating", factory=str(lf)))
-        code, shown = run(["approve"], ["2", "y"])
+            cmd_test(s, A(what="simulation-study", by="agent:analyst"))
+            cmd_test(s, A(what="working-data", by="agent:analyst"))
+            cmd_request_registration(s, A(by="agent:coordinating", factory=str(lf)))
+        code, shown = run(["register"], ["2", "y"])
         check("0.47 plain: when two requests wait it lists them by number, and the person picks one",
               code == 0 and "1. PLAIN-2" in shown and "2. PLAIN-3" in shown
-              and Study(two[1].d).last("lock.recorded") and not Study(two[0].d).last("lock.recorded"))
+              and Study(two[1].d).last("registration.recorded") and not Study(two[0].d).last("registration.recorded"))
         (home / ".gitconfig").write_text("[user]\n\tname = Throwaway Placeholder\n")
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         check("0.47 plain: with no user.email it takes user.name, made into an id, and says so",
-              code == 0 and Study(two[0].d).last("lock.recorded")["actor"] == person and "user.name" in shown)
+              code == 0 and Study(two[0].d).last("registration.recorded")["actor"] == person and "user.name" in shown)
         (home / ".gitconfig").write_text("")
-        cmd_request_lock(two[0], A(by="agent:coordinating", factory=str(lf)))
-        code, shown = run(["approve"], ["y"])
+        cmd_request_registration(two[0], A(by="agent:coordinating", factory=str(lf)))
+        code, shown = run(["register"], ["y"])
         check("0.47 plain: with no name in git's settings it is refused, saying how to set it or to pass `--by`",
               code == 2 and "git config" in shown and "--by" in shown)
         (home / ".gitconfig").write_text("[user]\n\temail = throwaway-placeholder\n")
-        guard = fence.ledger_guard()
+        guard = sandbox.ledger_guard()
         if guard["kernel"]:
-            cmd, why = fence.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "approve", "--factory", str(lf)])
+            cmd, why = sandbox.ledger_command(ws / "acts", [sys.executable, "-B", str(TOOL), "register", "--factory", str(lf)])
             code, shown = _on_a_terminal(cmd, ws, env, ["y"])
-            check(f"0.47 plain: inside the agent's sandbox ({guard['backend']}) `sf.py approve` is refused before it asks anything",
+            check(f"0.47 plain: inside the agent's sandbox ({guard['backend']}) `sf.py register` is refused before it asks anything",
                   why is None and code == 2 and "agent's sandbox" in shown and "[y/N]" not in shown
-                  and Study(two[0].d).last("lock.recorded")["seq"] < Study(two[0].d).last("lock.requested")["seq"])
-        # the signature: the agent writes the request with no fingerprints, and the tool finds them itself
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        (tmp / "plain-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "plain-finding.md"), factory=str(lf)))
-        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
+                  and Study(two[0].d).last("registration.recorded")["seq"] < Study(two[0].d).last("registration.requested")["seq"])
+        # the sign-off: the agent writes the request with no fingerprints, and the tool finds them itself
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "plain-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "plain-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (factory version 0.49.0)
         (tmp / "plain-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "plain-ok.md")))
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            asked = _refusal(cmd_request_signature, study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None,
+            asked = _refusal(cmd_request_sign_off, study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None,
                                                              factory=str(lf)))
-        check("0.47 plain: in local mode the signature request needs no fingerprints typed: the tool finds the lock's and the "
-              "openings' itself, and names `uv run tools/sf.py sign`",
-              asked == "" and "uv run tools/sf.py sign" in said.getvalue() and "--anchor" not in said.getvalue())
-        code, shown = run(["sign"], ["y"])
-        sig = Study(study.d).last("signature.recorded")
-        check("0.47 plain: `sf.py sign` shows the thirty seconds, asks `Sign off? [y/N]`, and a yes signs on this machine with no --anchor typed",
+        check("0.47 plain: in local mode the sign-off request needs no fingerprints typed: the tool finds the registration's and the "
+              "unblindings' itself, and names `uv run tools/sf.py sign-off`",
+              asked == "" and "uv run tools/sf.py sign-off" in said.getvalue() and "--anchor" not in said.getvalue())
+        code, shown = run(["sign-off"], ["y"])
+        sig = Study(study.d).last("sign-off.recorded")
+        check("0.47 plain: `sf.py sign-off` shows the summary, asks `Sign off? [y/N]`, and a yes signs on this machine with no --anchor typed",
               code == 0 and "Sign off? [y/N]" in shown and sig is not None and sig["actor"] == person and sig["data"]["decision"] == "signed"
               and check_log(study, factory=lf)["status"] == LOCAL_SIGNED)
-        # the void: an opening whose fetch failed, tried once more
+        # the retry: an unblinding whose fetch failed, tried once more
         down = _fresh(ws / "studies", "PLAIN-4")
-        cmd_test(down, A(what="known-answers", by="agent:analysis"))
-        cmd_test(down, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(down, A(by="agent:coordinating", factory=str(lf)))
-        cmd_lock(down, A(by=person, local=True, factory=str(lf)))
+        cmd_test(down, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(down, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(down, A(by="agent:coordinating", factory=str(lf)))
+        cmd_registration(down, A(by=person, local=True, factory=str(lf)))
         (down.d / "fetch-is-down").write_text("")
-        cmd_open_held_out(down, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        cmd_unblind(down, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         (down.d / "fetch-is-down").unlink()
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            cmd_request_void(down, A(test="held-out", by="agent:coordinating", reason="the provider was down", factory=str(lf)))
-        check("0.47 plain: in local mode the void request names `uv run tools/sf.py retry-opening`, and speaks of no pull request",
-              "uv run tools/sf.py retry-opening" in said.getvalue() and "pull request" not in said.getvalue())
-        code, shown = run(["retry-opening"], ["y"])
-        check("0.47 plain: `sf.py retry-opening` asks on the terminal, and a yes voids the failed opening on this machine, so it may be tried once more",
-              code == 0 and "[y/N]" in shown and Study(down.d).last("opening.voided") is not None
-              and Study(down.d).last("opening.voided")["actor"] == person)
-        code, shown = run(["sign"], [])
+            cmd_request_retry(down, A(test="held-out", by="agent:coordinating", reason="the provider was down", factory=str(lf)))
+        check("0.47 plain: in local mode the retry request names `uv run tools/sf.py retry-unblinding`, and speaks of no pull request",
+              "uv run tools/sf.py retry-unblinding" in said.getvalue() and "pull request" not in said.getvalue())
+        code, shown = run(["retry-unblinding"], ["y"])
+        check("0.47 plain: `sf.py retry-unblinding` asks on the terminal, and a yes retries the failed unblinding on this machine, so it may be tried once more",
+              code == 0 and "[y/N]" in shown and Study(down.d).last("retry.recorded") is not None
+              and Study(down.d).last("retry.recorded")["actor"] == person)
+        code, shown = run(["sign-off"], [])
         check("0.47 plain: when nothing waits it says so plainly and records nothing", code == 0 and "Nothing waits" in shown)
-        gh = subprocess.run([sys.executable, "-B", str(TOOL), "approve", "--factory", str(FACTORY)], cwd=str(ws), env=env,
+        gh = subprocess.run([sys.executable, "-B", str(TOOL), "register", "--factory", str(FACTORY)], cwd=str(ws), env=env,
                             capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        check("0.47 plain: outside local mode `sf.py approve` is refused, and says the act there is a pull request a person approves",
+        check("0.47 plain: outside local mode `sf.py register` is refused, and says the act there is a pull request a person approves",
               gh.returncode == 2 and "pull request" in gh.stderr)
     finally:
         Study.default_route = saved
@@ -3905,7 +3905,7 @@ ROUND_D = (_selftest_plain_acts,)
 
 
 def _selftest_local_words(tmp: Path, check) -> None:
-    """Definition 0.47.0: in local mode nothing a person reads speaks of pull requests, merges or tokens, and the log check does not
+    """Factory version 0.47.0: in local mode nothing a person reads speaks of pull requests, merges or tokens, and the log check does not
     call a local act practice."""
     lf = local_factory(tmp)
     ws = tmp / "ws"
@@ -3916,31 +3916,31 @@ def _selftest_local_words(tmp: Path, check) -> None:
     github = re.compile(r"pull request|merg|GH_TOKEN|token|protected branch", re.I)
     try:
         study = _fresh(ws / "studies", "WORDS-1")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
-        waits = stage_of(study, lf)["acts"]["signature"]
-        lock_top_ = common.five_minutes((study.d / "lock-request" / "EVIDENCE.md").read_text())
-        check("0.47 local words: the lock request a person reads first speaks of no pull request, merge or token in local mode",
-              not github.search(lock_top_) and "**Approve**" in lock_top_)
-        cmd_lock(study, A(by=person, local=True, factory=str(lf)))
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "w-finding.md"), factory=str(lf)))
-        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["sign-off"]
+        registration_top_ = common.five_minutes((study.d / "registration-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the registration request a person reads first speaks of no pull request, merge or token in local mode",
+              not github.search(registration_top_) and "**Approve**" in registration_top_)
+        cmd_registration(study, A(by=person, local=True, factory=str(lf)))
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "w-finding.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "w-finding.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (factory version 0.49.0)
         (tmp / "w-ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "w-ok.md")))
-        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
-        waits = stage_of(study, lf)["acts"]["signature"]
-        check("0.47 local words: before the signature, status in local mode says the request waits for the person's `sf.py sign`, not a pull request",
-              isinstance(waits, str) and "pull request" not in waits and "sf.py sign" in waits)
-        sig_top = common.five_minutes((study.d / "signature-request" / "EVIDENCE.md").read_text())
-        check("0.47 local words: the signature request a person reads first speaks of no pull request, merge or token in local mode",
+        cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
+        waits = stage_of(study, lf)["acts"]["sign-off"]
+        check("0.47 local words: before the sign-off, status in local mode says the request waits for the person's `sf.py sign-off`, not a pull request",
+              isinstance(waits, str) and "pull request" not in waits and "sf.py sign-off" in waits)
+        sig_top = common.five_minutes((study.d / "sign-off-request" / "EVIDENCE.md").read_text())
+        check("0.47 local words: the sign-off request a person reads first speaks of no pull request, merge or token in local mode",
               not github.search(sig_top))
         rep = check_log(study, factory=lf)
-        lock_remarks = [r for r in rep["remarks"] if "lock.recorded" in r]
-        check("0.47 local words: the log check does not call a local lock practice; it says it was made on this machine",
-              not any("practice" in r for r in rep["remarks"]) and lock_remarks and "on this machine" in lock_remarks[0])
+        registration_remarks = [r for r in rep["remarks"] if "registration.recorded" in r]
+        check("0.47 local words: the log check does not call a local registration practice; it says it was made on this machine",
+              not any("practice" in r for r in rep["remarks"]) and registration_remarks and "on this machine" in registration_remarks[0])
     finally:
         Study.default_route = saved
 
@@ -3949,7 +3949,7 @@ ROUND_D += (_selftest_local_words,)
 
 
 def _selftest_data_outside(tmp: Path, check) -> None:
-    """Definition 0.47.0: a start that names working data inside the repository that holds the work is refused, as the validator would
+    """Factory version 0.47.0: a start that names working data inside the repository that holds the work is refused, as the validator would
     refuse it at the close; the shipped examples, a fixtures folder and data outside the repository are not."""
     repo = tmp / "repo"
     (repo / "studies").mkdir(parents=True)
@@ -3971,7 +3971,7 @@ ROUND_D += (_selftest_data_outside,)
 
 
 def _selftest_python_packages(tmp: Path, check) -> None:
-    """Definition 0.47.0: `{python}` is the tool's own Python, with the tool's packages only. A plan whose `{python}` command runs a
+    """Factory version 0.47.0: `{python}` is the tool's own Python, with the tool's packages only. A plan whose `{python}` command runs a
     script that imports a package it lacks is refused by the plan check, which says to run it with `uv run` and name the package."""
     plan = json.loads(json.dumps(PLAN))
     study = _fresh(tmp, "py-1", plan=plan)
@@ -3990,27 +3990,39 @@ ROUND_D += (_selftest_python_packages,)
 
 
 def _selftest_request_local(tmp: Path, check) -> None:
-    """Definition 0.47.0: `--local` typed on a request gets a plain word, not a bare usage error."""
-    got = subprocess.run([sys.executable, "-B", str(TOOL), "request-lock", "--study", str(tmp / "s"), "--by", "agent:coordinating", "--model", "m",
+    """Factory version 0.47.0: `--local` typed on a request gets a plain word, not a bare usage error."""
+    got = subprocess.run([sys.executable, "-B", str(TOOL), "request-registration", "--study", str(tmp / "s"), "--by", "agent:coordinating", "--model", "m",
                           "--recommend", "merge", "--why", "w", "--local"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                          env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")})
     check("0.47 request --local: `--local` on a request is refused with a plain word naming the person's short command",
-          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py approve" in got.stderr)
+          got.returncode == 2 and "takes no `--local`" in got.stderr and "uv run tools/sf.py register" in got.stderr)
 
 
 ROUND_D += (_selftest_request_local,)
 
 
-# ---- definition 0.48.0: two vocabularies, and plain output ----------------------------------------------------------------------
-# the factory's names a scientist should not meet in what a tool writes for them (they stay the names of commands, files and the record)
-FACTORY_WORDS = re.compile(r"\b(lock|locked|locks|fresh data|opening|openings|known-answer|receipts?|steward|so what|make it in your terminal|"
-                           r"fit-with-a-person-steering|good-fit|poor-fit)\b", re.I)
+# ---- factory version 0.48.0: two vocabularies, and plain output ----------------------------------------------------------------------
+# what a scientist should not meet in what a tool writes for them: an old word of the one vocabulary (tools/vocabulary.yaml, read
+# as the words rule reads it, factory version 0.51.0), a label meant for a script, or a machine's instruction
+class _OldWords:
+    PLAIN = re.compile(r"\b(make it in your terminal|fit-with-a-person-steering|good-fit|poor-fit)\b", re.I)
+
+    def findall(self, text: str) -> list:
+        rule = neighbour("check_words")
+        m = rule.load(REPO)  # read as in a file the factory ships: old names and old words alike
+        return [old for line in str(text).splitlines() for old, _, _ in rule.found_in(line, m)] + self.PLAIN.findall(str(text))
+
+    def search(self, text: str) -> bool:
+        return bool(self.findall(text))
+
+
+FACTORY_WORDS = _OldWords()
 PLUMBING = re.compile(r"\{'|'\}|\{\"|log fingerprint|\b\d+:[0-9a-f]{64}\b")  # a Python dictionary, a log fingerprint
 
 
 def _selftest_two_vocabularies(tmp: Path, check) -> None:
-    """Definition 0.48.0: what a scientist reads uses the standard words of science (register the plan, hold-out data, unblinding,
-    simulation check, power, sign-off, the scientist who signs off) and plain labels (Approve, a plain fit verdict); and no tool output a
+    """Factory version 0.48.0: what a scientist reads uses the standard words of science (register the plan, held-out data, unblinding,
+    simulation study, power, sign-off, the scientist who signs off) and plain labels (Approve, a plain fit verdict); and no tool output a
     person reads holds a Python dictionary, a log fingerprint or a hash, except the one checksum they must post, on its own line after
     a sentence saying why."""
     import io
@@ -4034,77 +4046,77 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
                "model_may_already_know": "the record is public, so the model may already know roughly how it behaves from training"}
         (tmp / "fit.yaml").write_text(yaml.safe_dump(fit))
         cmd_fit(study, A(by="agent:coordinating", file=str(tmp / "fit.yaml")))
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
-        text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
+        text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
         top = common.five_minutes(text)
-        check("0.48 words: the lock request's top reads in the scientist's words (register the plan, hold-out data, unblinded) and none of the "
-              "factory's names (lock, fresh data, opening, known-answer, receipt, steward)" + (f" (found: {FACTORY_WORDS.findall(top)})" if FACTORY_WORDS.search(top) else ""),
-              "register the plan" in top and "hold-out data" in top and "unblinded" in top and not FACTORY_WORDS.search(top))
-        check("0.48 labels: in local mode the lock request's recommendation reads **Approve**, not \"Make it in your terminal\"",
+        check("0.48 words: the registration request's top reads in the scientist's words (register the plan, held-out data, unblinded) and none of the "
+              "old words of tools/vocabulary.yaml" + (f" (found: {FACTORY_WORDS.findall(top)})" if FACTORY_WORDS.search(top) else ""),
+              "register the plan" in top and "held-out data" in top and "unblinded" in top and not FACTORY_WORDS.search(top))
+        check("0.48 labels: in local mode the registration request's recommendation reads **Approve**, not \"Make it in your terminal\"",
               "**Approve** (the agent's view" in top and "- **Approve:**" in top and "terminal" not in top.lower())
         check("0.48 labels: the fit note's verdict reads as a plain label in the request, not a hyphenated tag",
               "**Fits agents, with you steering**" in text and "fit-with-a-person-steering" not in text)
         details = text.split("# The details", 1)[1].split("## The record", 1)[0]
-        check("0.48 words: the request's details speak of the simulation check, power and the hold-out data, with rates as words",
-              "## The simulation check" in details and "power 0.90 (needs 0.80)" in details and "## The hold-out data that will check" in details
+        check("0.48 words: the request's details speak of the simulation study, power and the held-out data, with rates as words",
+              "## The simulation study" in details and "power 0.90 (needs 0.80)" in details and "## The held-out data that will check" in details
               and not PLUMBING.search(details))
-        code, shown = run(["approve"], ["y"])
+        code, shown = run(["register"], ["y"])
         lines = [ln.strip() for ln in shown.splitlines()]
         posted = next((i for i, ln in enumerate(lines) if re.fullmatch(r"[0-9a-f]{64}", ln)), None)
-        check("0.48 plain: `sf.py approve` prints short sentences, no dictionary and no log fingerprint; the one checksum, to post, is on its own "
+        check("0.48 plain: `sf.py register` prints short sentences, no dictionary and no log fingerprint; the one checksum, to post, is on its own "
               "line after a sentence saying why",
               code == 0 and posted is not None and "post this checksum" in lines[posted - 1] and lines[posted - 1].endswith(":")
               and not PLUMBING.search(shown) and "The plan is registered" in shown
               and sum(1 for ln in lines if re.search(r"\b[0-9a-f]{16,}\b", ln)) == 1)
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            cmd_open_held_out(Study(study.d), A(test="held-out", by="agent:coordinating", factory=str(lf)))
+            cmd_unblind(Study(study.d), A(test="held-out", by="agent:coordinating", factory=str(lf)))
         check("0.48 plain: the unblinding prints its outcome as words, never a dictionary, and no log fingerprint in local mode",
               "Outcome under the registered rules: r: supported" in said.getvalue() and not PLUMBING.search(said.getvalue())
               and not re.search(r"\b[0-9a-f]{16,}\b", said.getvalue()))
         code, shown = run(["status", "--study", str(study.d)], [])
         check("0.48 plain: `sf.py status` at a terminal prints sentences in the scientist's words, no JSON",
-              code == 0 and "The registration of the plan: confirmed on this machine" in shown and "{" not in shown and "The sign-off: not made" in shown
+              code == 0 and "The registration of the plan: approved on this machine" in shown and "{" not in shown and "The sign-off: not made" in shown
               and not FACTORY_WORDS.search(shown.split("Fit note:")[0]))
         piped = subprocess.run([sys.executable, "-B", str(TOOL), "status", "--study", str(study.d), "--factory", str(lf)], cwd=str(ws),
                                env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         check("0.48 plain: `sf.py status` to a script or an agent (no terminal) is the JSON it was, with the factory's names in its fields",
-              piped.returncode == 0 and json.loads(piped.stdout)["stage"] == "review" and "lock" in json.loads(piped.stdout)["acts"])
+              piped.returncode == 0 and json.loads(piped.stdout)["stage"] == "review" and "registration" in json.loads(piped.stdout)["acts"])
         (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
-        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (definition 0.49.0)
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md"), factory=str(lf)))
+        _result_page(study, tmp, factory=lf)  # the result page, written at the finding step (factory version 0.49.0)
         (tmp / "ok.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "ok.md")))
-        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
-        sig = (study.d / "signature-request" / "EVIDENCE.md").read_text()
+        cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=None, evidence=None, comment=None, factory=str(lf)))
+        sig = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
         sig_top = common.five_minutes(sig)
-        check("0.48 words: the signature request asks for the sign-off in the scientist's words, with no steward, lock or opening at its top"
+        check("0.48 words: the sign-off request asks for the sign-off in the scientist's words, with no responsible scientist, registration or unblinding at its top"
               + (f" (found: {FACTORY_WORDS.findall(sig_top)})" if FACTORY_WORDS.search(sig_top) else ""),
               "sign off" in sig_top.lower() and "**Sign off**" in sig_top and not FACTORY_WORDS.search(sig_top))
-        check("0.48 words: a lock made on this machine is not called a practice lock in the signature request",
+        check("0.48 words: a registration made on this machine is not called a practice registration in the sign-off request",
               "Registered on this machine, outside the agent's sandbox" in sig and "PRACTICE" not in sig.split("## The registration this rests on")[1].split("##")[0])
     finally:
         Study.default_route = saved
 
 
 def _selftest_plain_refusal(tmp: Path, check) -> None:
-    """Definition 0.48.0: a rule the simulation check shows cannot decide is refused with each rate in words, "power 0.04 (needs 0.80)",
+    """Factory version 0.48.0: a rule the simulation study shows cannot decide is refused with each rate in words, "power 0.04 (needs 0.80)",
     never a dictionary of rates."""
     weak = _fresh(tmp, "weak-48", power=0.04)
-    cmd_test(weak, A(what="known-answers", by="agent:analysis"))
-    cmd_test(weak, A(what="working-data", by="agent:analysis"))
-    said = _refusal(cmd_request_lock, weak, A(by="agent:coordinating"))
+    cmd_test(weak, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(weak, A(what="working-data", by="agent:analyst"))
+    said = _refusal(cmd_request_registration, weak, A(by="agent:coordinating"))
     check("0.48 plain: the refusal of a rule that cannot decide says each rate as words, \"power 0.04 (needs 0.80)\", with no dictionary"
           + ("" if "power 0.04 (needs 0.80)" in said else f" (said: {said[:200]})"),
-          "power 0.04 (needs 0.80)" in said and "simulation check" in said and not PLUMBING.search(said) and "_" not in said.split("Three ways")[0])
+          "power 0.04 (needs 0.80)" in said and "simulation study" in said and not PLUMBING.search(said) and "_" not in said.split("Three ways")[0])
 
 
 def _selftest_plain_words(tmp: Path, check) -> None:
-    """Definition 0.48.0: the vocabulary is held once (common.py): rates, outcomes, the fit note's verdicts and the answers to "is it
+    """Factory version 0.48.0: the vocabulary is held once (common.py): rates, outcomes, the fit note's verdicts and the answers to "is it
     worth testing?" each have one scientist's word."""
-    check("0.48 words: each rate the simulation check measures has its scientist's name",
+    check("0.48 words: each rate the simulation study measures has its scientist's name",
           [common.rate_name(f) for f in REQUIRED_CRITERIA] == ["false-positive rate", "false-negative rate", "power", "interval coverage"])
     check("0.48 words: a rate reads as \"power 0.04 (needs 0.80)\", and an upper bound as \"(needs at most 0.05)\"",
           common.rate_in_words("power_to_refute_when_false", 0.043, ">=", 0.8) == "power 0.04 (needs 0.80)"
@@ -4114,36 +4126,36 @@ def _selftest_plain_words(tmp: Path, check) -> None:
           and "ruled out" in common.outcomes_in_words({"r": "refuted"}))
     check("0.48 words: every fit verdict and every answer to \"is it worth testing?\" has a plain label",
           all(common.fit_label(v) != v and "-" not in common.fit_label(v) for v in FIT_KEYS["verdict"])
-          and all(common.so_what_label(v) != v for v in ("worth-confirming", "try-instead", "not-interesting", "needs-an-expert")))
-    check("0.48 words: a hyphenated word such as hold-out is one word in the thirty seconds' count, and a list's dash is no word",
-          common.counted_words("- the hold-out data") == 3)
+          and all(common.decision_label(v) != v for v in ("worth-testing", "try-something-else", "not-worth-testing", "needs-an-expert")))
+    check("0.48 words: a hyphenated word such as hold-out is one word in the summary' count, and a list's dash is no word",
+          common.counted_words("- the held-out data") == 3)
     check("0.48 words: a status reads in the scientist's words",
-          status_in_words(READY) == "confirmatory study, ready for sign-off" and "steward" not in status_in_words(LOCAL_SIGNED))
+          status_in_words(READY) == "confirmatory study, ready for sign-off" and "responsible-scientist" not in status_in_words(LOCAL_SIGNED))
 
 
 ROUND_048 = (_selftest_two_vocabularies, _selftest_plain_refusal, _selftest_plain_words)
 
 
-# ---- definition 0.48.1: what the third documents review found a scientist would meet ---------------------------------------------
+# ---- factory version 0.48.1: what the third documents review found a scientist would meet ---------------------------------------------
 def _selftest_review_3(tmp: Path, check) -> None:
-    """Definition 0.48.1, from the third documents review (a scientist's reading of the docs against the tools at 0.48.0): a simulation
-    check that misses the plan's criteria does not print "pass"; local mode's unblinding report and its refusal of an uncommitted
+    """Factory version 0.48.1, from the third documents review (a scientist's reading of the docs against the tools at 0.48.0): a simulation
+    study that misses the plan's criteria does not print "pass"; local mode's unblinding report and its refusal of an uncommitted
     registration speak of this machine, never a merge or a pull request; the person's command after registering says to commit; the
     contribution statement does not call a local act a typed name; the finding's first line and the estimate's sentence use the
-    scientist's words; and status gives the fit note a hand-over carried from the exploration."""
+    scientist's words; and status gives the fit note a hand-over carried from the exploratory study."""
     import io
     weak = _fresh(tmp, "weak-0481", power=0.04)
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
-        cmd_test(weak, A(what="known-answers", by="agent:analysis"))
-    check("0.48.1 words: a simulation check whose rates miss the plan's criteria does not print `pass`; it says which rate missed, in words"
+        cmd_test(weak, A(what="simulation-study", by="agent:analyst"))
+    check("0.48.1 words: a simulation study whose rates miss the plan's criteria does not print `pass`; it says which rate missed, in words"
           + ("" if "does not meet" in said.getvalue() else f" (said: {said.getvalue().strip()[:160]})"),
           ": pass" not in said.getvalue() and "does not meet the plan's criteria" in said.getvalue()
           and "power 0.04 (needs 0.80)" in said.getvalue() and "Registering the plan will be refused" in said.getvalue())
     good = io.StringIO()
     with contextlib.redirect_stdout(good):
-        cmd_test(_fresh(tmp, "good-0481"), A(what="known-answers", by="agent:analysis"))
-    check("0.48.1 words: a simulation check that meets the plan's criteria still prints `pass`", "known-answer tests: pass (exit 0)" in good.getvalue())
+        cmd_test(_fresh(tmp, "good-0481"), A(what="simulation-study", by="agent:analyst"))
+    check("0.48.1 words: a simulation study that meets the plan's criteria still prints `pass`", "simulation study: pass (exit 0)" in good.getvalue())
     lf = local_factory(tmp)
     ws = tmp / "ws"
     (ws / "studies").mkdir(parents=True)
@@ -4158,53 +4170,53 @@ def _selftest_review_3(tmp: Path, check) -> None:
     Study.default_route = None
     try:
         study = _fresh(ws / "studies", "LOCAL-0481")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            cmd_lock(study, A(by="human:throwaway-placeholder", local=True, factory=str(lf)))
+            cmd_registration(study, A(by="human:throwaway-placeholder", local=True, factory=str(lf)))
         check("0.48.1 local words: after a local registration the person is told it can be unblinded once it is in a commit",
               "in a commit" in said.getvalue() and "can now be unblinded" not in said.getvalue())
-        refused = _refusal(cmd_open_held_out, study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        refused = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         check("0.48.1 local words: an unblinding before the local registration is committed is refused in this machine's words, with no "
               "pull request" + ("" if "commit" in refused else f" (said: {refused[:160]})"),
               "not in a commit" in refused and "pull request" not in refused and "git add -A && git commit" in refused)
         g("add", "-A"), g("commit", "-q", "-m", "registered")
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
         try:
-            report = "\n".join(opening_report(study, "held-out", str(lf)))
+            report = "\n".join(unblinding_report(study, "held-out", str(lf)))
         except TypeError:  # a tool before 0.48.1, whose report took no definition: this check is to fail there, not to crash
-            report = "\n".join(opening_report(study, "held-out"))
+            report = "\n".join(unblinding_report(study, "held-out"))
         top = report.split("## What being wrong would cost")[0]
         check("0.48.1 local words: what came out of a local unblinding answers Go on, Ask for changes and Not now, never a merge, and "
               "does not offer a retry of a fetch that worked",
               "**Go on**" in top and "- **Not now:**" in top and "merge" not in top.lower() and "tried once more" not in top)
         roles = tuple(p.name for p in (lf / "agents").iterdir() if p.is_dir())
-        who = who_in_words(study.last("lock.recorded"), roles)
+        who = who_in_words(study.last("registration.recorded"), roles)
         check("0.48.1 words: the contribution statement does not call a local registration a typed name, as it calls practice",
               "by the name typed" not in who and "on this machine" in who)
         (tmp / "f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md"), factory=str(lf)))
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md"), factory=str(lf)))
         shown = io.StringIO()
         with contextlib.redirect_stdout(shown):
             cmd_show_finding(study, A(factory=str(lf)))
         first = shown.getvalue().splitlines()[0]
-        check("0.48.1 words: the finding's first line, as a person is shown it, says the scientist who signs off, not the steward"
-              + ("" if "steward" not in first else f" (said: {first[:120]})"),
-              "steward" not in first and "the scientist who signs off has not decided" in first)
+        check("0.48.1 words: the finding's first line, as a person is shown it, says the scientist who signs off, not the responsible scientist"
+              + ("" if "responsible-scientist" not in first else f" (said: {first[:120]})"),
+              "responsible-scientist" not in first and "the scientist who signs off has not decided" in first)
     finally:
         Study.default_route = saved
-    check("0.48.1 words: the sentence a finding of an estimate carries says the hold-out data was unblinded, and the sentence of 0.48.0 "
-          "is still taken", "the hold-out data was unblinded" in ESTIMATE_WORDS and "fresh data" not in ESTIMATE_WORDS
-          and "the fresh data was opened" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
+    check("0.48.1 words: the sentence a finding of an estimate carries says the held-out data was unblinded, and the sentence of 0.48.0 "
+          "is still taken", "the held-out data was unblinded" in ESTIMATE_WORDS
+          and "the held-out data was unblinded" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
     req = tmp / "handed.md"
     req.write_text("# Request\n\n**The fit note.** Fits agents, with you steering: the screen needs a person.\n")
     handed = _fresh(tmp, "handed-0481", start=A(id="STUDY-H", question=PLAN["question"], by="human:tester", request=str(req)))
     fit = stage_of(handed, FACTORY)["fit"]
-    check("0.48.1 words: status gives a study handed over from an exploration the fit note its hand-over carries, not \"no fit note\""
-          + ("" if fit.startswith("From the exploration") else f" (said: {fit[:120]})"),
-          fit.startswith("From the exploration: Fits agents, with you steering"))
+    check("0.48.1 words: status gives a study handed over from an exploratory study the fit note its hand-over carries, not \"no fit note\""
+          + ("" if fit.startswith("From the exploratory study") else f" (said: {fit[:120]})"),
+          fit.startswith("From the exploratory study: Fits agents, with you steering"))
     check("0.48.1 words: a study with no fit note at all still says so", "No fit note was written" in stage_of(_fresh(tmp, "none-0481"), FACTORY)["fit"])
     noted = {"actor": "agent:coordinating", "model": "m", "data": {"verdict": "good-fit", "why": "the answer is a number a rule can test",
              "answer_is": "exact", "data_at_hand": "yes", "mostly": "computation", "person_must_supply": "p", "taste_needed": "t"}}
@@ -4215,13 +4227,13 @@ def _selftest_review_3(tmp: Path, check) -> None:
 ROUND_0481 = (_selftest_review_3,)
 
 
-# ---- definition 0.49.0: the final outputs: the result page, the notebook, the paper draft --------------------------------------
+# ---- factory version 0.49.0: the final outputs: the result page, the notebook, the paper draft --------------------------------------
 RESULT_WORDS = {"means": "The two records agree: the gain sits inside the band the plan set, so one can stand in for the other.",
-                "caveats": ["One year of hold-out data only: a drift that shows over several years would change the conclusion."]}
+                "caveats": ["One year of held-out data only: a drift that shows over several years would change the conclusion."]}
 
 
-def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "agent:analysis", factory=None) -> None:
-    """The analysis agent's words for the page, and the page written (a helper other tools' self-tests use too)."""
+def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "agent:analyst", factory=None) -> None:
+    """The analyst's words for the page, and the page written (a helper other tools' self-tests use too)."""
     if "cmd_result" not in globals() or not page_needed(study.plan()):  # a tool before 0.49.0 has none; nor has a system trial
         return
     f = tmp / f"{study.d.name}-result-words.yaml"
@@ -4230,7 +4242,7 @@ def _result_page(study: Study, tmp: Path, words: dict | None = None, by: str = "
 
 
 def _outputs_factory(tmp: Path, name: str, change) -> Path:
-    """A copy of this definition whose `outputs` block the scientist changed."""
+    """A copy of this factory whose `outputs` block the scientist changed."""
     fac = tmp / name / "factory"
     shutil.copytree(FACTORY, fac, ignore=shutil.ignore_patterns("__pycache__"))
     (fac / "factory.yaml").write_text(change((fac / "factory.yaml").read_text()))
@@ -4238,17 +4250,17 @@ def _outputs_factory(tmp: Path, name: str, change) -> Path:
 
 
 def _selftest_result_page(tmp: Path, check) -> None:
-    """Definition 0.49.0: RESULT.md, one phone screen, its numbers the tool's from the output record and its words the agent's."""
-    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
+    """Factory version 0.49.0: RESULT.md, one phone screen, its numbers the tool's from the output record and its words the agent's."""
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from output records.\n")
     (tmp / "v.md").write_text("APPROVE")
     study = _fresh(tmp / "studies", "STUDY-R")
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     words = tmp / "w.yaml"
     words.write_text(yaml.safe_dump(RESULT_WORDS))
     check("0.49 result page: it is written at the finding step, and refused before a finding is attached",
-          "after the finding is attached" in _refusal(cmd_result, study, A(by="agent:analysis", file=str(words))))
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+          "after the finding is attached" in _refusal(cmd_result, study, A(by="agent:analyst", file=str(words))))
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
     check("0.49 result page: once the finding is attached, status says the page is to be written next, before the review",
           str(stage_of(study, FACTORY).get("result_page", "")).startswith("not written yet"))
     for name, change, expect in (
@@ -4258,17 +4270,17 @@ def _selftest_result_page(tmp: Path, check) -> None:
             ("more words than one screen", {"means": "The records agree well enough here. " * 60}, "the settings allow 250"),
             ("a slot of its own for a number or the standing", {"standing": "signed"}, "is not a slot of the page")):
         words.write_text(yaml.safe_dump({**RESULT_WORDS, **change}))
-        said = _refusal(cmd_result, study, A(by="agent:analysis", file=str(words)))
+        said = _refusal(cmd_result, study, A(by="agent:analyst", file=str(words)))
         check(f"0.49 result page: a page with {name} is refused" + ("" if expect in said else f" (said: {said[:160]})"),
               expect in said and not (study.d / RESULT_FILE).exists())
     words.write_text(yaml.safe_dump({**RESULT_WORDS, "means": "The gain of 1.02 sits inside the band the plan set, so the records agree."}))
-    cmd_result(study, A(by="agent:analysis", file=str(words)))
+    cmd_result(study, A(by="agent:analyst", file=str(words)))
     page = (study.d / RESULT_FILE).read_text()
     lines = page.splitlines()
     check("0.49 result page: it leads with the number and its interval from the output record, then the verdict, then how it stands, "
           "the agent's words and the caveat, in one screen (250 words at most)",
           lines[2] == "**The estimate.** 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule r: supported."
-          and lines[4].startswith("**How it stands.** Not signed off yet.") and "- One year of hold-out" in page
+          and lines[4].startswith("**How it stands.** Not signed off yet.") and "- One year of held-out" in page
           and page_words(page) <= 250 and study.last("result.written")["data"]["sha"] == sha_file(study.d / RESULT_FILE))
     hand = page.replace(lines[2], "**The estimate.** about one.")
     check("0.49 result page: the validator refuses a page without the number with its interval, without the standing, or with a number "
@@ -4282,35 +4294,35 @@ def _selftest_result_page(tmp: Path, check) -> None:
     (study.d / RESULT_FILE).write_text(page)
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
     check("0.49 result page: the review of the finding records the page it read", study.last("review.verdict")["data"].get("result_sha") == sha_file(study.d / RESULT_FILE))
-    cmd_result(study, A(by="agent:analysis", file=str(words)))
+    cmd_result(study, A(by="agent:analyst", file=str(words)))
     sig = lambda: A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None)  # noqa: E731
     check("0.49 result page: the request to sign off is refused when the review did not cover the page as it was last written",
-          "has not approved the result page" in _refusal(cmd_request_signature, study, sig()))
+          "has not approved the result page" in _refusal(cmd_request_sign_off, study, sig()))
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
-    cmd_request_signature(study, sig())
-    ev_md = (study.d / "signature-request" / "EVIDENCE.md").read_text()
-    check("0.49 result page: the request to sign off shows the page first, above the thirty seconds, and still reads in thirty seconds",
+    cmd_request_sign_off(study, sig())
+    ev_md = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+    check("0.49 result page: the request to sign off shows the page first, above the summary, and still reads at a glance",
           ev_md.index("## The result, on one screen") < ev_md.index("## What you are deciding") and "**The estimate.** 1.02" in ev_md
           and not common.top_problems(ev_md))
-    cmd_signature(study, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(study), comment=None))
+    cmd_sign_off(study, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(study), comment=None))
     after = (study.d / RESULT_FILE).read_text()
     check("0.49 result page: at the sign-off the page is refreshed with its standing, and nothing else on it changes",
           "**How it stands.** Signed off." in after and after.replace(next(ln for ln in after.splitlines() if ln.startswith("**How it stands.**")), "")
           == page.replace(lines[4], "") + ("" if page.endswith("\n") else "\n"))
     bare = _fresh(tmp / "studies", "STUDY-R2")
-    _to_lock(bare, by="human:throwaway-placeholder")
-    cmd_open_held_out(bare, A(test="held-out", by="agent:coordinating"))
-    cmd_attach(bare, A(by="agent:analysis", file=str(tmp / "f.md")))
+    _to_registration(bare, by="human:throwaway-placeholder")
+    cmd_unblind(bare, A(test="held-out", by="agent:coordinating"))
+    cmd_attach(bare, A(by="agent:analyst", file=str(tmp / "f.md")))
     cmd_review(bare, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
     check("0.49 result page: without a result page the request to sign off is refused, and says how to write one",
-          "sf.py result" in _refusal(cmd_request_signature, bare, A(by="agent:coordinating", decision="signed", anchor=_posted(bare),
+          "sf.py result" in _refusal(cmd_request_sign_off, bare, A(by="agent:coordinating", decision="signed", anchor=_posted(bare),
                                                                     evidence=None, comment=None)))
     # an estimate registered in advance shows the estimate first, with no verdict
     est = _estimate_study(tmp / "studies", "STUDY-RE")
-    _to_lock(est, by="human:throwaway-placeholder")
-    cmd_open_held_out(est, A(test="held-out", by="agent:coordinating"))
+    _to_registration(est, by="human:throwaway-placeholder")
+    cmd_unblind(est, A(test="held-out", by="agent:coordinating"))
     (tmp / "ef.md").write_text(PRACTICE_WORDS + "\n\n" + HS + "\n\n" + ESTIMATE_WORDS + "\n")
-    cmd_attach(est, A(by="agent:analysis", file=str(tmp / "ef.md")))
+    cmd_attach(est, A(by="agent:analyst", file=str(tmp / "ef.md")))
     _result_page(est, tmp, {"means": "The gain is close to one, within a narrow interval.", "caveats": ["A single synthetic case cannot speak for real records."]})
     first = (est.d / RESULT_FILE).read_text().splitlines()[2]
     check("0.49 result page: a study that ends as an estimate shows the estimate first, with no verdict",
@@ -4318,32 +4330,32 @@ def _selftest_result_page(tmp: Path, check) -> None:
     # the scientist's settings: lengths changed, a section added; the validator enforces what is set
     fac = _outputs_factory(tmp, "tailored", lambda t: t.replace("    words: 250 ", "    words: 160 ").replace("    sections: [] ", "    sections: [What we do next] "))
     sec = _fresh(tmp / "studies", "STUDY-RS")
-    _to_lock(sec, by="human:throwaway-placeholder")
-    cmd_open_held_out(sec, A(test="held-out", by="agent:coordinating"))
-    cmd_attach(sec, A(by="agent:analysis", file=str(tmp / "f.md")))
+    _to_registration(sec, by="human:throwaway-placeholder")
+    cmd_unblind(sec, A(test="held-out", by="agent:coordinating"))
+    cmd_attach(sec, A(by="agent:analyst", file=str(tmp / "f.md")))
     words.write_text(yaml.safe_dump(RESULT_WORDS))
     check("0.49 result page: a section the scientist's settings add is required of the agent's words",
-          "What we do next" in _refusal(cmd_result, sec, A(by="agent:analysis", file=str(words), factory=str(fac))))
+          "What we do next" in _refusal(cmd_result, sec, A(by="agent:analyst", file=str(words), factory=str(fac))))
     words.write_text(yaml.safe_dump({**RESULT_WORDS, "sections": {"What we do next": "Use the second record where the first has gaps."}}))
-    cmd_result(sec, A(by="agent:analysis", file=str(words), factory=str(fac)))
+    cmd_result(sec, A(by="agent:analyst", file=str(words), factory=str(fac)))
     check("0.49 result page: with the section given the page carries it under its heading",
           "## What we do next" in (sec.d / RESULT_FILE).read_text())
     words.write_text(yaml.safe_dump({**RESULT_WORDS, "means": "The two records agree closely here. " * 12, "sections": {"What we do next": "Use it."}}))
-    check("0.49 result page: a shorter length the scientist sets is enforced", "the settings allow 160" in _refusal(cmd_result, sec, A(by="agent:analysis", file=str(words), factory=str(fac))))
+    check("0.49 result page: a shorter length the scientist sets is enforced", "the settings allow 160" in _refusal(cmd_result, sec, A(by="agent:analyst", file=str(words), factory=str(fac))))
     trial = _fresh(tmp / "studies", "STUDY-RT", plan={k: v for k, v in copy_of(PLAN).items() if k != "headline"})
     check("0.49 result page: a plan with no headline (a system trial, or one registered before 0.46.0) has no result page, and says so",
-          not page_needed(trial.plan()) and "has no result page" in _refusal(cmd_result, trial, A(by="agent:analysis", file=str(words))))
+          not page_needed(trial.plan()) and "has no result page" in _refusal(cmd_result, trial, A(by="agent:analyst", file=str(words))))
 
 
 def _selftest_notebook(tmp: Path, check) -> None:
-    """Definition 0.49.0: `sf.py notebook`, after the unblinding only, outside the study; its first cell reruns the registered number."""
+    """Factory version 0.49.0: `sf.py notebook`, after the unblinding only, outside the study; its first cell reruns the registered number."""
     study = _fresh(tmp / "studies", "STUDY-N")
-    _to_lock(study, by="human:throwaway-placeholder")
-    check("0.49 notebook: there is none before the unblinding", "only after the hold-out data is unblinded" in _refusal(cmd_notebook, study, A(by="agent:analysis")))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    _to_registration(study, by="human:throwaway-placeholder")
+    check("0.49 notebook: there is none before the unblinding", "only after the held-out data is unblinded" in _refusal(cmd_notebook, study, A(by="agent:analyst")))
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     before = study.listing()
     log_before = study.log.read_bytes()
-    cmd_notebook(study, A(by="agent:analysis"))
+    cmd_notebook(study, A(by="agent:analyst"))
     nb = tmp / "notebooks" / "STUDY-N" / "study-n-notebook.py"
     text = nb.read_text() if nb.is_file() else ""
     check("0.49 notebook: it is a marimo notebook with a PEP 723 header, written beside the studies and never into the study, and its "
@@ -4354,7 +4366,7 @@ def _selftest_notebook(tmp: Path, check) -> None:
           "follows, and the header names marimo's export for Jupyter",
           text.index("registered.rerun(") < text.index("## Not registered") and "mo.stop(not run[\"same\"]" in text and "marimo export ipynb" in text
           and "REGISTERED = " in (nb.parent / "registered.py").read_text())
-    check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(study.d / "nb"))))
+    check("0.49 notebook: a folder inside the study is refused", "never goes into the study" in _refusal(cmd_notebook, study, A(by="agent:analyst", out=str(study.d / "nb"))))
     env = {k: v for k, v in os.environ.items() if not (k.startswith("UV_") and not v.strip()) and not k.startswith("SF_")}
     if shutil.which("uv"):
         ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
@@ -4363,7 +4375,7 @@ def _selftest_notebook(tmp: Path, check) -> None:
         check("0.49 notebook: run as a script, its first cell gives the registered number back and logs the run"
               + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {(ran.stdout + ran.stderr)[-300:]})"),
               ran.returncode == 0 and runs[-1]["kind"] == "rerun" and runs[-1]["same"] is True and study.listing() == before)
-        helper = nb.parent / "registered.py"  # definition 0.49.1: the rerun is in the helper beside the notebook
+        helper = nb.parent / "registered.py"  # factory version 0.49.1: the rerun is in the helper beside the notebook
         helper.write_text(helper.read_text().replace("REGISTERED = {'estimate': 1.02", "REGISTERED = {'estimate': 1.03"))
         ran = subprocess.run(["uv", "run", "--no-config", "--script", str(nb)], cwd=nb.parent, capture_output=True, text=True, env=env,
                              stdin=subprocess.DEVNULL, timeout=600)
@@ -4373,19 +4385,19 @@ def _selftest_notebook(tmp: Path, check) -> None:
 
 
 def _selftest_paper_draft(tmp: Path, check) -> None:
-    """Definition 0.49.0: the paper draft: methods and results as Markdown and LaTeX, citations only from what was read, stamped."""
+    """Factory version 0.49.0: the paper draft: methods and results as Markdown and LaTeX, citations only from what was read, stamped."""
     plan = copy_of(PLAN)
     plan["published"] = [{"cite": "Klemes 1986", "link": "https://example.invalid/klemes-1986",
                           "says": "a split-sample test checks a model on a period it was not fitted to"}]
     study = _fresh(tmp / "studies", "STUDY-P", plan=plan)
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
-    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from receipts.\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f.md")))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from output records.\n")
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
     finding = study.d / study.last("finding.attached")["data"]["file"]
     kept = finding.read_bytes()
     _result_page(study, tmp)
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True))
     out = tmp / "paper-drafts" / "STUDY-P"
     md, tx, bib = ((out / n).read_text() if (out / n).is_file() else "" for n in ("draft.md", "draft.tex", "references.bib"))
     check("0.49 paper draft: methods and results are written as Markdown and LaTeX (.tex and .bib) beside the studies, each stamped as a "
@@ -4398,23 +4410,23 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
     check("0.49 paper draft: the .tex is well formed by the tool's test, and the test finds a brace left open or an environment not closed",
           not tex_problems(tx) and tex_problems(tx.replace("\\end{document}", "")) and tex_problems(tx + "{"))
     if shutil.which("tectonic") or shutil.which("pdflatex"):  # compiled only where TeX is installed; the runners of checks.yml have none
-        cmd_paper_draft(study, A(by="agent:analysis", no_compile=False))
+        cmd_paper_draft(study, A(by="agent:analyst", no_compile=False))
         check("0.49 paper draft: where TeX is installed the .tex compiles", (out / "draft.pdf").is_file())
     bare = _fresh(tmp / "studies", "STUDY-P2")
-    _to_lock(bare, by="human:throwaway-placeholder")
-    cmd_open_held_out(bare, A(test="held-out", by="agent:coordinating"))
-    cmd_paper_draft(bare, A(by="agent:analysis", no_compile=True))
+    _to_registration(bare, by="human:throwaway-placeholder")
+    cmd_unblind(bare, A(test="held-out", by="agent:coordinating"))
+    cmd_paper_draft(bare, A(by="agent:analyst", no_compile=True))
     check("0.49 paper draft: with nothing in the record of what is published it cites nothing and says so",
           "@misc" not in (tmp / "paper-drafts" / "STUDY-P2" / "references.bib").read_text()
           and "No published work is cited" in (tmp / "paper-drafts" / "STUDY-P2" / "draft.md").read_text())
     for on, name in ((False, "STUDY-P3"), (True, "STUDY-P4")):
         fac = _outputs_factory(tmp, f"paper-{on}", lambda t, on=on: t.replace("    after_sign_off: false", f"    after_sign_off: {str(on).lower()}"))
         s = _fresh(tmp / "studies", name)
-        _to_lock(s, by="human:throwaway-placeholder")
-        cmd_open_held_out(s, A(test="held-out", by="agent:coordinating"))
-        cmd_attach(s, A(by="agent:analysis", file=str(tmp / "f.md")))
+        _to_registration(s, by="human:throwaway-placeholder")
+        cmd_unblind(s, A(test="held-out", by="agent:coordinating"))
+        cmd_attach(s, A(by="agent:analyst", file=str(tmp / "f.md")))
         cmd_review(s, A(by="agent:review", verdict="approve", file=str(tmp / "f.md")))
-        cmd_signature(s, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(s), comment=None, factory=str(fac)))
+        cmd_sign_off(s, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(s), comment=None, factory=str(fac)))
         drafted = (tmp / "paper-drafts" / name / "draft.md").is_file()
         check(f"0.49 paper draft: after the sign-off it is written only when the scientist's setting turns it on (setting {str(on).lower()})",
               drafted == on and (not on or "Signed off" in (tmp / "paper-drafts" / name / "draft.md").read_text()))
@@ -4423,7 +4435,7 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
 ROUND_049 = (_selftest_result_page, _selftest_notebook, _selftest_paper_draft)
 
 
-# ---- definition 0.49.1: the fix round from the third walkthrough replay -----------------------------------------------------------
+# ---- factory version 0.49.1: the fix round from the third walkthrough replay -----------------------------------------------------------
 FOUR_DECIMALS_TOY = ESTIMATE_TOY.replace('{"value": 1.02}', '{"value": 0.2552}').replace("- 0.04", "- 0.3881").replace("+ 0.04", "+ 0.3881")
 
 
@@ -4461,18 +4473,18 @@ def _selftest_0491_pages(tmp: Path, check) -> None:
     plan["published"] = [{"cite": "Foster and Rahmstorf (2011), Global temperature evolution 1979 to 2010, Environmental Research Letters 6, 044022",
                           "link": "https://example.invalid/fr2011", "says": "the noise is not AR(1); the ARMA(1,1) widening used here"}]
     study = _four_decimals_study(tmp / "studies", "STUDY-41", plan=plan)
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    top = common.thirty_seconds((study.d / "lock-request" / "EVIDENCE.md").read_text())
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    top = common.summary_part((study.d / "registration-request" / "EVIDENCE.md").read_text())
     check("0.49.1 pages: the request to register gives the estimate so far at the digits its interval supports, and says what the plan "
           "estimates in place of a question cut mid-sentence",
           "Estimate so far (data already seen): 1.00 times the reference (95 percent interval 0.61 to 1.39)." in top
           and "an estimate of the gain of the toy method over the reference." in top and "0.6119" not in top)
-    cmd_lock(study, A(by="human:throwaway-placeholder", evidence=URL))
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    cmd_registration(study, A(by="human:throwaway-placeholder", evidence=URL))
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     (tmp / "f41.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / "f41.md")))
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f41.md")))
     words = {"means": "Between the 1970 and 2009 runs, and in version 3 and 4 of the record, the gain stays small.",
              "caveats": ["A single synthetic case cannot speak for real records."]}
     said = _refusal(_result_page, study, tmp, words)
@@ -4491,9 +4503,9 @@ def _selftest_0491_pages(tmp: Path, check) -> None:
           and "108" in probs(page + "\nIt used 108 months.\n") and "2009" not in probs(page))
     (tmp / "v41.md").write_text("APPROVE")
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v41.md")))
-    cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
-    ev_md = (study.d / "signature-request" / "EVIDENCE.md").read_text()
-    sig_top = common.thirty_seconds(ev_md)
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    ev_md = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+    sig_top = common.summary_part(ev_md)
     check("0.49.1 pages: the request to sign off leads with the estimate at the page's digits and what it is of, nothing at four decimals",
           "The unblinding's estimate of the gain of the toy method over the reference is 0.26 times the reference (95 percent interval "
           "-0.13 to 0.64)" in sig_top and "0.2552" not in sig_top and not common.top_problems(ev_md))
@@ -4513,42 +4525,42 @@ def _selftest_0491_pages(tmp: Path, check) -> None:
           and "0.2552" not in md + tex_text)
     # a figure the finding shows, when the unblinding drew none
     fig = _four_decimals_study(tmp / "studies", "STUDY-42")
-    _to_lock(fig, by="human:throwaway-placeholder")
-    cmd_open_held_out(fig, A(test="held-out", by="agent:coordinating"))
+    _to_registration(fig, by="human:throwaway-placeholder")
+    cmd_unblind(fig, A(test="held-out", by="agent:coordinating"))
     (fig.d / "figures").mkdir(exist_ok=True)
     (fig.d / "figures" / "gain.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'><text>gain</text></svg>")
     (tmp / "f42.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n"
                                 + ESTIMATE_WORDS + "\n\n![the gain against the reference](../figures/gain.svg)\n")
-    cmd_attach(fig, A(by="agent:analysis", file=str(tmp / "f42.md")))
+    cmd_attach(fig, A(by="agent:analyst", file=str(tmp / "f42.md")))
     _result_page(fig, tmp, {"means": "The gain stays small in this one synthetic case.", "caveats": ["A single synthetic case cannot speak for real records."]})
     check("0.49.1 pages: when the unblinding drew no figure, the page shows the finding's",
           "![the gain against the reference](figures/gain.svg)" in (fig.d / RESULT_FILE).read_text())
 
 
-def _selftest_0491_lead_estimate(tmp: Path, check) -> None:
-    """0.49.1: the request to register a study from an exploration gives the preliminary result the scientist judged, not another
+def _selftest_0491_preliminary_result_estimate(tmp: Path, check) -> None:
+    """0.49.1: the request to register a study from an exploratory study gives the preliminary result the scientist judged, not another
     quantity under its name; the plan's analysis on the data already seen is in the details, named as that."""
-    req = tmp / "from-lead.md"
-    req.write_text("# A request from an exploration\n\n**The estimate.** 0.131 C per decade (change of rate at 2010) (95 percent interval "
-                   "-0.167 to 0.428), from LOOK-002.\n\nThe question, in the scientist's words.\n")
+    req = tmp / "from-preliminary-result.md"
+    req.write_text("# A request from an exploratory study\n\n**The estimate.** 0.131 C per decade (change of rate at 2010) (95 percent interval "
+                   "-0.167 to 0.428), from A-002.\n\nThe question, in the scientist's words.\n")
     study = _fresh(tmp / "studies", "STUDY-43", start=A(id="STUDY-43", question=PLAN["question"], by="human:tester", request=str(req)))
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    cmd_request_lock(study, A(by="agent:coordinating"))
-    text = (study.d / "lock-request" / "EVIDENCE.md").read_text()
-    top = common.thirty_seconds(text)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    top = common.summary_part(text)
     first = text[:text.index("## What you are deciding")]
-    check("0.49.1 estimate so far: a study from an exploration's lead shows that preliminary result first, named as that and without the "
-          "look's id, and not the working-data test's number under its name",
+    check("0.49.1 estimate so far: a study from an exploratory study's preliminary result shows that preliminary result first, named as that and without the "
+          "analysis's id, and not the working-data test's number under its name",
           "**The estimate so far.** The preliminary result this study comes from, on the data already seen: 0.131 C per decade (change of "
           "rate at 2010) (95 percent interval -0.167 to 0.428). The plan registers its own quantity, below." in first
-          and "LOOK-002" not in first + top and "Estimate so far (data already seen)" not in top and not common.top_problems(text))
+          and "A-002" not in first + top and "Estimate so far (data already seen)" not in top and not common.top_problems(text))
     check("0.49.1 estimate so far: the details give the plan's analysis on the working data under its own name",
           "The plan's analysis on the data already seen (its working-data test) gives 1.00 times the reference (95 percent interval 0.96 to 1.04)" in text)
 
 
 def _selftest_0491_sign_shows_page(tmp: Path, check) -> None:
-    """0.49.1: `sf.py sign` at a terminal shows the result page before it asks `Sign off? [y/N]` (decision 26: the page first)."""
+    """0.49.1: `sf.py sign-off` at a terminal shows the result page before it asks `Sign off? [y/N]` (decision 26: the page first)."""
     import contextlib
     import io
     lf = local_factory(tmp)
@@ -4559,17 +4571,17 @@ def _selftest_0491_sign_shows_page(tmp: Path, check) -> None:
     person = "human:throwaway-placeholder"
     try:
         study = _fresh(ws / "studies", "SIGN-1")
-        cmd_test(study, A(what="known-answers", by="agent:analysis"))
-        cmd_test(study, A(what="working-data", by="agent:analysis"))
-        cmd_request_lock(study, A(by="agent:coordinating", factory=str(lf)))
-        cmd_lock(study, A(by=person, local=True, factory=str(lf)))
-        cmd_open_held_out(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
-        (tmp / "sign-f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the receipts\n")
-        cmd_attach(study, A(by="agent:analysis", file=str(tmp / "sign-f.md"), factory=str(lf)))
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(study, A(what="working-data", by="agent:analyst"))
+        cmd_request_registration(study, A(by="agent:coordinating", factory=str(lf)))
+        cmd_registration(study, A(by=person, local=True, factory=str(lf)))
+        cmd_unblind(study, A(test="held-out", by="agent:coordinating", factory=str(lf)))
+        (tmp / "sign-f.md").write_text(LOCAL_WORDS + "\n\n" + HS + " SUPPORTED, from the output records\n")
+        cmd_attach(study, A(by="agent:analyst", file=str(tmp / "sign-f.md"), factory=str(lf)))
         _result_page(study, tmp, factory=lf)
         (tmp / "sign-v.md").write_text("APPROVE")
         cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "sign-v.md")))
-        cmd_request_signature(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None, factory=str(lf)))
+        cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None, factory=str(lf)))
         shown, asked = io.StringIO(), []
 
         class Terminal(io.StringIO):
@@ -4582,13 +4594,13 @@ def _selftest_0491_sign_shows_page(tmp: Path, check) -> None:
         globals()["ask_the_person"] = answer
         sys.stdin = Terminal()
         with contextlib.redirect_stdout(shown):
-            cmd_plain_act(A(cmd="sign", study=str(study.d), by=person, factory=str(lf)))
+            cmd_plain_act(A(cmd="sign-off", study=str(study.d), by=person, factory=str(lf)))
         before = asked[0][1] if asked else ""
         check("0.49.1 sign: at a terminal the result page is shown, its estimate and the caveat that changes the conclusion, before "
               "`Sign off? [y/N]` is asked, and a no records nothing",
               bool(asked) and asked[0][0].startswith("Sign off? [y/N]") and "**The estimate.**" in before
               and "**What could change the conclusion.**" in before and before.index("**The estimate.**") < before.index("## What you are deciding")
-              and not study.last("signature.recorded"))
+              and not study.last("sign-off.recorded"))
     finally:
         Study.default_route, sys.stdin = saved_route, saved_stdin
         globals()["ask_the_person"] = saved_ask
@@ -4603,15 +4615,15 @@ def _selftest_0491_notebook(tmp: Path, check) -> None:
     study = _fresh(tmp / "studies", "STUDY-44")
     toy = study.d / "toy.py"
     toy.write_text('# /// script\n# dependencies = ["pyyaml>=6"]\n# ///\n' + toy.read_text())
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     (tmp / "a-file").write_text("not a folder")
-    said = _refusal(cmd_notebook, study, A(by="agent:analysis", out=str(tmp / "a-file" / "nb")))
+    said = _refusal(cmd_notebook, study, A(by="agent:analyst", out=str(tmp / "a-file" / "nb")))
     check("0.49.1 notebook: a folder that cannot be made or written is said as that, not as a malformed file",
           "cannot be written in" in said and "malformed" not in said)
-    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", out=str(tmp / "a-file" / "pd"), no_compile=True))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", out=str(tmp / "a-file" / "pd"), no_compile=True))
     check("0.49.1 paper draft: a folder that cannot be made or written is said as that", "cannot be written in" in said)
-    cmd_notebook(study, A(by="agent:analysis"))
+    cmd_notebook(study, A(by="agent:analyst"))
     nb = tmp / "notebooks" / "STUDY-44" / "study-44-notebook.py"
     text = nb.read_text() if nb.is_file() else ""
     header = text.split("# ///")[1] if "# ///" in text else ""
@@ -4651,23 +4663,23 @@ def _selftest_0491_dry_run_data(tmp: Path, check) -> None:
     repo = tmp / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     reh = copy_of(PLAN)
-    reh["rehearsals"] = [{"id": "opening-path", "why": "the fetch and the command have run once on working data",
-                          "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/rehearsal/again.csv"],
-                                    ["{python}", "{study}/toy.py", "held-out", "{study}/receipts/rehearsal.json", "{study}/rehearsal/again.csv"]],
-                          "receipt": "receipts/rehearsal.json", "writes": ["rehearsal/again.csv"]}]
+    reh["dry_runs"] = [{"id": "unblinding-path", "why": "the fetch and the command have run once on working data",
+                          "steps": [["{python}", "{study}/toy.py", "fetch", "{study}/dry-run/again.csv"],
+                                    ["{python}", "{study}/toy.py", "held-out", "{study}/output-records/dry-run.json", "{study}/dry-run/again.csv"]],
+                          "output_record": "output-records/dry-run.json", "writes": ["dry-run/again.csv"]}]
     study = _fresh(repo / "studies", "STUDY-45", plan=reh)
-    (study.d / "rehearsal").mkdir(exist_ok=True)
-    cmd_test(study, A(what="known-answers", by="agent:analysis"))
-    cmd_test(study, A(what="working-data", by="agent:analysis"))
-    said = _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis"))
-    last = study.last("rehearsal.run")
+    (study.d / "dry-run").mkdir(exist_ok=True)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    said = _refusal(cmd_dry_run, study, A(id="unblinding-path", by="agent:analyst"))
+    last = study.last("dry-run.run")
     check("0.49.1 dry run: one that writes a data file inside the study that git would commit fails when it happens, and says which line "
           "to put in the study's .gitignore",
-          "did not pass" in said and last is not None and last["data"]["exit"] == 96 and "studies/STUDY-45/rehearsal/again.csv" in last["data"]["problem"]
-          and "`rehearsal/*.csv` in STUDY-45/.gitignore" in last["data"]["problem"])
-    (study.d / ".gitignore").write_text("rehearsal/*.csv\n")
+          "did not pass" in said and last is not None and last["data"]["exit"] == 96 and "studies/STUDY-45/dry-run/again.csv" in last["data"]["problem"]
+          and "`dry-run/*.csv` in STUDY-45/.gitignore" in last["data"]["problem"])
+    (study.d / ".gitignore").write_text("dry-run/*.csv\n")
     check("0.49.1 dry run: with the file ignored by git, the same dry run passes",
-          _refusal(cmd_rehearse, study, A(id="opening-path", by="agent:analysis")) == "" and study.last("rehearsal.run")["data"]["exit"] == 0)
+          _refusal(cmd_dry_run, study, A(id="unblinding-path", by="agent:analyst")) == "" and study.last("dry-run.run")["data"]["exit"] == 0)
 
 
 def _selftest_0491_ci_blind_test(tmp: Path, check) -> None:
@@ -4681,10 +4693,10 @@ def _selftest_0491_ci_blind_test(tmp: Path, check) -> None:
           bool(blind) and all(str((st.get("env") or {}).get("SF_GIVEN_SEED", "")).isdigit() for st in blind))
 
 
-ROUND_0491 = (_selftest_0491_ci_blind_test, _selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
+ROUND_0491 = (_selftest_0491_ci_blind_test, _selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_preliminary_result_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
 
 
-# ---- definition 0.50.0: the paper draft reworked (the owner's decision 27) ------------------------------------------------------
+# ---- factory version 0.50.0: the paper draft reworked (the owner's decision 27) ------------------------------------------------------
 PAPER_CITES = [{"cite": "Foster and Rahmstorf (2011), Global temperature evolution 1979 to 2010, Environmental Research Letters 6, 044022",
                 "link": "https://example.invalid/fr2011", "says": "the noise is not AR(1); the ARMA(1,1) widening used here"},
                {"cite": "Klemes 1986", "link": "https://example.invalid/klemes-1986", "says": "a split-sample test checks a model on a period it was not fitted to"}]
@@ -4711,17 +4723,17 @@ def _paper_study(tmp: Path, name: str = "STUDY-PD", figure: bool = True) -> Stud
     plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
     plan["published"] = copy_of(PAPER_CITES)
     if figure:
-        plan["tests"]["known-answers"]["figures"] = [{"file": "figures/sim.svg", "shows": "how often the interval covers the gain put in"}]
+        plan["tests"]["simulation-study"]["figures"] = [{"file": "figures/sim.svg", "shows": "how often the interval covers the gain put in"}]
     study = _four_decimals_study(tmp / "studies", name, plan=plan)
     if figure:
         toy = (study.d / "toy.py").read_text()
-        (study.d / "toy.py").write_text(toy.replace("import hashlib, json, sys", "import hashlib, json, os, sys\nif sys.argv[1] == 'known-answers':\n"
+        (study.d / "toy.py").write_text(toy.replace("import hashlib, json, sys", "import hashlib, json, os, sys\nif sys.argv[1] == 'simulation-study':\n"
                                                     "    os.makedirs(os.path.join(os.path.dirname(sys.argv[2]), '..', 'figures'), exist_ok=True)\n"
                                                     "    open(os.path.join(os.path.dirname(sys.argv[2]), '..', 'figures', 'sim.svg'), 'w').write(\"<svg xmlns='http://www.w3.org/2000/svg'/>\")", 1))
-    _to_lock(study, by="human:throwaway-placeholder")
-    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     (tmp / f"{name}-f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
-    cmd_attach(study, A(by="agent:analysis", file=str(tmp / f"{name}-f.md")))
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / f"{name}-f.md")))
     _result_page(study, tmp, {"means": "The gain stays small in this one synthetic case.", "caveats": ["A single synthetic case cannot speak for real records."]})
     return study
 
@@ -4737,7 +4749,7 @@ def _selftest_050_facts(tmp: Path, check) -> None:
     study = _paper_study(tmp)
     finding = study.d / study.last("finding.attached")["data"]["file"]
     kept, listing = finding.read_bytes(), study.listing()
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True))
     out = tmp / "paper-drafts" / "STUDY-PD"
     facts = yaml.safe_load((out / "facts.yaml").read_text()) if (out / "facts.yaml").is_file() else {}
     est = (facts.get("results") or {}).get("estimate") or {}
@@ -4756,7 +4768,7 @@ def _selftest_050_facts(tmp: Path, check) -> None:
     check("0.50 skeleton: the whole outline, the Introduction and the Discussion marked for you to write with their evidence lists, the "
           "parts the record supports saying what to write them from" + (f" (missing: {[h for h in heads if h not in md]})" if [h for h in heads if h not in md] else ""),
           all(h in md for h in heads) and md.count("*For you to write:") == 3 and "cite as [@foster2011]" in md
-          and "To be written by the analysis agent from facts.yaml" in md and (out / "words-template.yaml").is_file()
+          and "To be written by the analyst from facts.yaml" in md and (out / "words-template.yaml").is_file()
           and (out / "referee-task.md").is_file())
     tx = (out / "draft.tex").read_text()
     seed = str(study_seed(study.events()))
@@ -4771,16 +4783,16 @@ def _selftest_050_words(tmp: Path, check) -> None:
     """0.50.0: the agent's prose, checked, and the draft in full; what a journal would not print is refused, nothing written."""
     study = _paper_study(tmp)
     out = tmp / "paper-drafts" / "STUDY-PD"
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True))
     skeleton = (out / "draft.md").read_bytes()
 
     def refused(change) -> str:
         w = copy_of(PAPER_WORDS_GOOD)
         change(w)
-        said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, f"w{len(list(tmp.iterdir()))}", w)))
+        said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, f"w{len(list(tmp.iterdir()))}", w)))
         return said if (out / "draft.md").read_bytes() == skeleton else said + " (and something was written)"
-    cases = (("a word of the record (registered, hold-out, unblinded, the factory's usual value)", lambda w: w.update(data="The registered hold-out data were unblinded against the factory's usual value."),
-              ["\"registered\"", "\"hold-out data\"", "\"unblinded\"", "factory's usual value\""]),
+    cases = (("a word of the record (registered, hold-out, unblinded, the factory's usual value)", lambda w: w.update(data="The registered held-out data were unblinded against the factory's usual value."),
+              ["\"registered\"", "\"held-out data\"", "\"unblinded\"", "factory's usual value\""]),
              ("a number the fact sheet does not hold, at four decimals", lambda w: w.update(results="The gain was 0.2552 times the reference."), ["0.2552"]),
              ("an identifier of the record or a seed", lambda w: w.update(methods=f"In STUDY-PD the simulations used {study_seed(study.events())}."), ["\"STUDY-PD\"", str(study_seed(study.events()))]),
              ("a labelled field", lambda w: w.update(methods="Quantity estimated: the gain over the reference."), ["opens with a label"]),
@@ -4797,18 +4809,18 @@ def _selftest_050_words(tmp: Path, check) -> None:
     check("0.50 prose check: a number is the fact sheet's at its digits or fewer, never more",
           number_backed("0.26", ["0.26"]) and number_backed("0.3", ["0.26"]) and number_backed("-0.13", ["-0.13"]) and number_backed("0.13", ["-0.13"])
           and not number_backed("0.255", ["0.26"]) and not number_backed("0.2552", ["0.26"]) and not number_backed("3", ["0.26"]))
-    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
     md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
     check("0.50 draft in full: the agent's prose in its sections, citations woven in as author and year, and natbib's \\citet and \\citep in "
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("*For you to write:") == 3 and "written by the analysis agent from a fact sheet" in md and not tex_problems(tx)
+          and md.count("*For you to write:") == 3 and "written by the analyst agent from a fact sheet" in md and not tex_problems(tx)
           and (out / "words.yaml").is_file() and json.loads((out / "draft-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
     if shutil.which("pdflatex") or shutil.which("tectonic"):
-        cmd_paper_draft(study, A(by="agent:analysis", no_compile=False, words=_paper_words(tmp, "good2", PAPER_WORDS_GOOD)))
+        cmd_paper_draft(study, A(by="agent:analyst", no_compile=False, words=_paper_words(tmp, "good2", PAPER_WORDS_GOOD)))
         check("0.50 draft in full: where TeX is installed it compiles, figures and citations included", (out / "draft.pdf").is_file())
 
 
@@ -4816,20 +4828,20 @@ def _selftest_050_venue(tmp: Path, check) -> None:
     """0.50.0: the venue setting: the class (the plain article where the venue's is not installed, said so), the lengths, the summary."""
     study = _paper_study(tmp)
     agu = _outputs_factory(tmp, "agu", lambda t: t.replace("    venue: plain ", "    venue: agu "))
-    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu1", PAPER_WORDS_GOOD)))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu1", PAPER_WORDS_GOOD)))
     check("0.50 venue: for AGU the plain-language summary is needed, and an abstract over 150 words is refused",
           "`plain_summary` is missing" in said and "allows 150" not in said
-          and "allows 150" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(
+          and "allows 150" in _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, factory=str(agu), words=_paper_words(
               tmp, "agu2", {**PAPER_WORDS_GOOD, "abstract": PAPER_WORDS_GOOD["abstract"] + " The gain was small." * 40}))))
     long_kp = {**PAPER_WORDS_GOOD, "plain_summary": "We checked a toy method on synthetic data kept back until the plan was fixed.",
                "key_points": PAPER_WORDS_GOOD["key_points"] + ["A third key point that goes on and on, well past the hundred and forty characters that a single key point may take in a letter to an AGU journal"]}
     check("0.50 venue: a key point over 140 characters is refused", "characters" in _refusal(cmd_paper_draft, study, A(
-        by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu3", long_kp))))
+        by="agent:analyst", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu3", long_kp))))
     ok = {**PAPER_WORDS_GOOD, "plain_summary": "We checked a toy method on synthetic data kept back until the plan was fixed."}
     import io
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        cmd_paper_draft(study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu4", ok)))
+        cmd_paper_draft(study, A(by="agent:analyst", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu4", ok)))
     out = tmp / "paper-drafts" / "STUDY-PD"
     tx, md = (out / "draft.tex").read_text(), (out / "draft.md").read_text()
     installed = bool(shutil.which("kpsewhich") and subprocess.run(["kpsewhich", "agujournal2019.cls"], capture_output=True, text=True).stdout.strip())
@@ -4839,10 +4851,10 @@ def _selftest_050_venue(tmp: Path, check) -> None:
               "\\documentclass[11pt]{article}" in tx and "agujournal2019.cls) is not installed here" in tx and "is not installed here" in buf.getvalue())))
     erl = _outputs_factory(tmp, "erl", lambda t: t.replace("    venue: plain ", "    venue: erl "))
     check("0.50 venue: Environmental Research Letters takes no key points",
-          "has no key points" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(erl), words=_paper_words(tmp, "erl", PAPER_WORDS_GOOD))))
+          "has no key points" in _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, factory=str(erl), words=_paper_words(tmp, "erl", PAPER_WORDS_GOOD))))
     fac = _outputs_factory(tmp, "plain-long", lambda t: t)
     check("0.50 venue: the plain letter's 3000 words hold for the sections written",
-          "allows 3000" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(fac), words=_paper_words(
+          "allows 3000" in _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, factory=str(fac), words=_paper_words(
               tmp, "long", {**PAPER_WORDS_GOOD, "conclusions": "One synthetic year cannot say whether the toy method helps. " * 330}))))
 
 
@@ -4850,13 +4862,13 @@ def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
     """0.50.0: the study's figures in the draft with captions from the fact sheet; a notebook's logged variation as a sensitivity
     analysis, labelled not preregistered; why a test became an estimate, from the log."""
     study = _paper_study(tmp)
-    cmd_notebook(study, A(by="agent:analysis"))
+    cmd_notebook(study, A(by="agent:analyst"))
     nb = tmp / "notebooks" / "STUDY-PD"
     (nb / "cut.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
     ran = subprocess.run([sys.executable, "-B", "-c", "import registered; registered.log_variation('the later data cut at mid-year', "
                           "{'estimate': 0.31, 'low': -0.2, 'high': 0.82, 'months': 6}, 'by the scientist', figure='cut.svg')"], cwd=nb,
                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True))
     out = tmp / "paper-drafts" / "STUDY-PD"
     facts = yaml.safe_load((out / "facts.yaml").read_text())
     sens = facts.get("sensitivity_not_preregistered") or []
@@ -4870,7 +4882,7 @@ def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
     sim_id = next((f["id"] for f in facts.get("figures") or [] if f["file"] == "figures/sim.svg"), "none")
     words = {**PAPER_WORDS_GOOD, "figures": [sim_id], "captions": {sim_id: "How often the interval covered the gain put in, in the simulations."},
              "sensitivity": "In an analysis that was not preregistered, with the later data cut at mid-year the gain was 0.31 times the reference (from -0.20 to 0.82)."}
-    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "fig", words)))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, "fig", words)))
     md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
     check("0.50 figures: the study's figure is copied beside the draft and shown with its caption, in Markdown and LaTeX" + (f" (said: {said[:200]})" if said else ""),
           not said and (out / "figures" / "sim.svg").is_file() and "![Figure 1](figures/sim.svg)" in md
@@ -4878,7 +4890,7 @@ def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
     ev = study.events()
     fixed = copy_of(criteria_fixed_event(ev))
     fixed["data"]["criteria"]["items"] = {"r": {"require": [{"field": "power_to_refute_when_false", "op": ">=", "value": 0.8}]}}
-    earlier = {"kind": "test.run", "at": "2031-01-01T00:00:00Z", "seq": -1, "data": {"test": "known-answers", "exit": 0, "plan_sha": "an-earlier-plan",
+    earlier = {"kind": "test.run", "at": "2031-01-01T00:00:00Z", "seq": -1, "data": {"test": "simulation-study", "exit": 0, "plan_sha": "an-earlier-plan",
                                                                                       "rates": {"r": {"power_to_refute_when_false": 0.12}}}}
     sim = simulation_facts(study, study.plan(), [fixed if e is criteria_fixed_event(ev) else e for e in [earlier] + ev], 2)
     b = (sim or {}).get("became_an_estimate") or {}
@@ -4891,15 +4903,15 @@ def _selftest_050_referee(tmp: Path, check) -> None:
     """0.50.0: the referee pass, recorded beside the draft from a name that did not write its words; it changes nothing."""
     study = _paper_study(tmp)
     out = tmp / "paper-drafts" / "STUDY-PD"
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True))
     report = tmp / "report.md"
     report.write_text("# Referee report\n\n```flags\nnone\n```\n")
     check("0.50 referee: there is nothing to referee before the draft's words are written",
           "no paper draft in full" in _refusal(cmd_referee, study, A(by="agent:review", file=str(report))))
-    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
     draft = (out / "draft.md").read_bytes()
     check("0.50 referee: the name that wrote the draft's words cannot referee it",
-          "wrote this draft's words" in _refusal(cmd_referee, study, A(by="agent:analysis", file=str(report))))
+          "wrote this draft's words" in _refusal(cmd_referee, study, A(by="agent:analyst", file=str(report))))
     report.write_text("# Referee report\n\nIt reads well.\n")
     check("0.50 referee: a report without its flags block is refused", "```flags" in _refusal(cmd_referee, study, A(by="agent:review", file=str(report))))
     report.write_text("# Referee report\n\n```flags\n- machine-sounding: \"a line the draft does not have\" cut it\n```\n")
@@ -4915,12 +4927,14 @@ def _selftest_050_referee(tmp: Path, check) -> None:
 
 
 def _selftest_050_words_doc(tmp: Path, check) -> None:
-    """0.50.0: docs/WORDS.md gives a third column, in a paper, in each of its tables (where the docs are beside the tools)."""
+    """0.50.0, and 0.51.0: docs/WORDS.md gives two columns, the one word and what a paper says, in each of its tables (where the
+    docs are beside the tools)."""
     words = FACTORY.parent / "docs" / "WORDS.md"
     if not words.is_file():
         return
-    heads = [ln for ln in words.read_text().splitlines() if ln.startswith("| What a scientist reads")]
-    check("0.50 words: every table of docs/WORDS.md has the column \"In a paper\"", bool(heads) and all(ln.count("|") == 4 and "In a paper" in ln for ln in heads))
+    heads = [ln for ln in words.read_text().splitlines() if ln.startswith("| The one word")]
+    check("0.51 words: every table of docs/WORDS.md has two columns, the one word and \"In a paper\"",
+          bool(heads) and all(ln.count("|") == 3 and "In a paper" in ln for ln in heads))
 
 
 ROUND_050 = (_selftest_050_facts, _selftest_050_words, _selftest_050_venue, _selftest_050_figures_and_sensitivity, _selftest_050_referee, _selftest_050_words_doc)

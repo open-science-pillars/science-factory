@@ -3,7 +3,7 @@
 # person makes the GitHub App it needs, once, and why. A first version of it ran on GitHub in one study repository and
 # opened a pull request as the App's bot.
 #
-# An agent writes a request (`sf.py request-lock`, `sf.py request-signature`, `sf.py request-void`) and pushes it
+# An agent writes a request (`sf.py request-registration`, `sf.py request-sign-off`, `sf.py request-retry`) and pushes it
 # to a branch agent/...; each of those commands prints the exact commands. This workflow then opens the pull request with
 # an installation token of the repository's own GitHub App, so the platform names the App's bot as the author. GitHub
 # never counts an author's approval; a person who approves a pull request the bot opened is not its author, so their

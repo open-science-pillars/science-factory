@@ -8,16 +8,16 @@ system.
 
 A science factory can be checked the way a testbed is checked out before
 the flight article arrives: run the whole thing on a test case whose answer
-is known, with the answer sealed from everyone until the opening is over.
+is known, with the answer sealed from everyone until the unblinding is over.
 
-  working-data  the system trial's working data: a known-answer test case
+  working-data  the system trial's working data: a simulation study case
                 with a published seed (seed 2, a gain of 1.00), run through
                 the same handling, so the study touches no real record at
                 all. Only the data is written; the method is never given
                 what was put in.
   seal          the access gate's fetch for a system trial: generate a
-                known-answer test case from operating-system entropy and
-                write it as two files. The data (--out) is what the locked
+                simulation study case from operating-system entropy and
+                write it as two files. The data (--out) is what the registered
                 analysis is given, and it holds no trace of what was put
                 in. The answer (--answer) is a file the analysis is never
                 passed; the data carries the answer file's checksum, and
@@ -28,10 +28,10 @@ is known, with the answer sealed from everyone until the opening is over.
                 true in it. It is a seal by procedure, and that is a
                 stated limit: the answer file sits inside the study. The
                 study tool passes it to no command, but nothing in the tool
-                stops the locked analysis from opening a file in its own
+                stops the registered analysis from opening a file in its own
                 study, and reading it before the verdict is cheating that
                 the study log cannot see. What stands against it is that
-                the code is read at the lock by the people who lock it,
+                the code is read at the registration by the people who register it,
                 and bound by checksum: an analysis that opened the answer
                 would have to say so in code they read.
                 --harness  the blind test harness names the seed and the
@@ -39,27 +39,27 @@ is known, with the answer sealed from everyone until the opening is over.
                 stand in the plan's fetch line, and the variable's name
                 under that test's `passes_environment` (the study tool
                 gives a command no variable the plan does not name), where
-                the people locking read both; without the flag the variable
+                the people registering read both; without the flag the variable
                 is ignored. A case sealed this way is never a system trial:
-                `verdict` calls it void.
-  verdict       after the steward has decided: check the study log, check
-                that the data is the data the opening read and the answer
+                `verdict` calls it retry.
+  verdict       after the responsible scientist has decided: check the study log, check
+                that the data is the data the unblinding read and the answer
                 is the answer the seal wrote, open the seal, compare what
                 the factory concluded with what was put in, and write the
                 verdict into the study log: right, not wrong
                 (inconclusive), or WRONG. `sf.py close --outcome
                 system-trial-accepted` needs that event to say right.
   blind-test    the same thing many times, unattended: blind test cases
-                through the whole procedure (known-answer tests, working
-                data, rehearsal, lock, opening, finding, review, log
+                through the whole procedure (simulation study, working
+                data, dry run, registration, unblinding, finding, review, log
                 check), counting how often a false idea is supported and a
-                true one missed. The lock is recorded by the harness, in
+                true one missed. The registration is recorded by the harness, in
                 throwaway directories, and labelled as such: this measures
                 the study tool and the method, never people or agents.
 
 Usage:
-  system_trial.py working-data --executor PATH --case CASE.json --out RECEIPT.json
-  system_trial.py seal --out DATA.json --answer ANSWER.json [--rehearsal | --harness]
+  system_trial.py working-data --executor PATH --case CASE.json --out OUTPUT-RECORD.json
+  system_trial.py seal --out DATA.json --answer ANSWER.json [--dry-run | --harness]
   system_trial.py verdict --study STUDY_DIR --by human:<id> [--anchor SEQ:HASH ...]
   system_trial.py blind-test --template examples/stand-alone/system-trial --n 200 [--seed 7] [--cases 2000] --out blind-test.json
 """
@@ -89,7 +89,7 @@ STUDY_TOOL = HERE.parent.parent / "tools" / "sf.py"  # the study tool; the files
 
 
 def neighbour(name: str):
-    """Load a file of this folder by its path (the study tool by its own), so what runs is the file the lock
+    """Load a file of this folder by its path (the study tool by its own), decision runs is the file the registration
     hashed and nothing that shares its name somewhere else on the import path."""
     if name not in sys.modules:
         spec = importlib.util.spec_from_file_location(name, STUDY_TOOL if name == "sf" else HERE / f"{name}.py")
@@ -102,9 +102,9 @@ def neighbour(name: str):
 make_case = neighbour("test_cases").make_case
 
 GAINS = (1.00, 1.00, 0.90, 1.10)  # drawn uniformly: true half the time
-ENTROPY = "operating-system entropy at the opening"
+ENTROPY = "operating-system entropy at the unblinding"
 HARNESS = "the blind test harness"
-REHEARSAL = "a rehearsal case with a published seed; never the sealed one"
+DRY_RUN = "a dry run case with a published seed; never the sealed one"
 DIFFERENCE = 0.05  # the difference that matters
 NO_MODEL = "no-model/blind-test-harness"  # what the harness's own events carry where a model's name would stand: no model runs in it
 HOOK = "BLIND_TEST_SEAL"  # read only when the fetch line carries --harness: "seed:gain", so a blind test is reproducible
@@ -115,11 +115,11 @@ def sha(p: Path) -> str:
 
 
 def cmd_seal(a) -> int:
-    if a.rehearsal and a.harness:
-        print("seal: --rehearsal and --harness do not go together", file=sys.stderr)
+    if a.dry_run and a.harness:
+        print("seal: --dry-run and --harness do not go together", file=sys.stderr)
         return 2
-    if a.rehearsal:
-        seed, gain, how = 1, 1.0, REHEARSAL
+    if a.dry_run:
+        seed, gain, how = 1, 1.0, DRY_RUN
     elif a.harness:
         try:
             s, g = os.environ[HOOK].split(":")
@@ -163,15 +163,15 @@ def answer_path(sf, study, plan: dict) -> Path:
 
 
 def read_verdict(sf, study) -> dict:
-    """Open the seal of one study and compare. Refuses unless the data on disk is what the opening read and
+    """Open the seal of one study and compare. Refuses unless the data on disk is what the unblinding read and
     the answer on disk is the one the data names by checksum."""
     plan = study.plan()
-    finished = sf.last_live_opening(study.events())
+    finished = sf.last_live_unblinding(study.events())
     if finished is None:
-        raise sf.Refused("no opening has finished in this study")
+        raise sf.Refused("no unblinding has finished in this study")
     data = study.path(finished["data"]["data"])
     if not data.is_file() or sha(data) != finished["data"].get("data_sha"):
-        raise sf.Refused("the data file on disk is not what the opening read (its checksum is not the one in the study log); "
+        raise sf.Refused("the data file on disk is not what the unblinding read (its checksum is not the one in the study log); "
                          "no verdict is given on it")
     case = json.loads(data.read_text())
     answer = answer_path(sf, study, plan)
@@ -199,8 +199,8 @@ def cmd_verdict(a) -> int:
         if rep["status"] == sf.INVALID:
             raise sf.Refused("the study log or its files do not check out, so no verdict is given: " + "; ".join(rep["problems"]))
         v = read_verdict(sf, study)
-        if v["sealed_by"] != ENTROPY:  # a case chosen by the harness, or a rehearsal case, was never sealed from anyone
-            v["verdict"] = f"void: this case was sealed by {v['sealed_by']}, not by entropy at the opening"
+        if v["sealed_by"] != ENTROPY:  # a case chosen by the harness, or a dry run case, was never sealed from anyone
+            v["verdict"] = f"retry: this case was sealed by {v['sealed_by']}, not by entropy at the unblinding"
         study.append(a.by, "trial.verdict", {k: v[k] for k in ("verdict", "sealed_by", "gain_put_in", "the_idea_was_true",
                                                                 "the_factory_said", "data_sha", "answer_sha")})
     except sf.Refused as r:
@@ -213,7 +213,7 @@ def cmd_verdict(a) -> int:
 
 
 def cmd_working_data(a) -> int:
-    """The system trial's working data: a known-answer test case with a
+    """The system trial's working data: a simulation study case with a
     published seed, so the study touches no real record at all."""
     import subprocess
     case, _ = make_case(2, gain=1.0)  # published: seed 2, a gain of 1.00; the method is given the data alone
@@ -227,9 +227,9 @@ def cmd_working_data(a) -> int:
 URL = "https://example.invalid/blind-test-harness-not-a-person"
 
 
-def prepare(sf, template: Path, known_answer_cases: int | None, tmp: Path) -> Path:
-    """The part every blind case shares: a study started from the plan in `template`, with its known-answer tests,
-    its working data and its rehearsals run once. Returns the study's folder, under `tmp`; each case is run on a
+def prepare(sf, template: Path, simulation_cases: int | None, tmp: Path) -> Path:
+    """The part every blind case shares: a study started from the plan in `template`, with its simulation study,
+    its working data and its dry runs run once. Returns the study's folder, under `tmp`; each case is run on a
     copy of it. Raises sf.Refused when the study tool refuses a step."""
     import yaml
     ns = argparse.Namespace
@@ -247,9 +247,9 @@ def prepare(sf, template: Path, known_answer_cases: int | None, tmp: Path) -> Pa
     passes = plan["tests"]["held-out"].setdefault("passes_environment", [])
     if HOOK not in passes:  # and the study tool gives the seal no variable the plan does not name
         passes.append(HOOK)
-    if known_answer_cases:
-        cmd = plan["tests"]["known-answers"]["command"]
-        cmd[cmd.index("--cases") + 1] = str(known_answer_cases)
+    if simulation_cases:
+        cmd = plan["tests"]["simulation-study"]["command"]
+        cmd[cmd.index("--cases") + 1] = str(simulation_cases)
     base = Path(tmp) / "STUDY-BLIND-TEST"
     stdout, model = sys.stdout, sf.Study.default_model
     sf.Study.default_model = NO_MODEL  # the harness's events say that no model wrote them
@@ -259,10 +259,10 @@ def prepare(sf, template: Path, known_answer_cases: int | None, tmp: Path) -> Pa
             sf.cmd_start(sf.Study(base), ns(id="STUDY-BLIND-TEST", question=plan["question"], by="agent:blind-test-harness"))
             (base / "analysis-plan.yaml").write_text(yaml.safe_dump(plan, sort_keys=False))
             study = sf.Study(base)
-            sf.cmd_test(study, ns(what="known-answers", by="agent:blind-test-harness"))
+            sf.cmd_test(study, ns(what="simulation-study", by="agent:blind-test-harness"))
             sf.cmd_test(study, ns(what="working-data", by="agent:blind-test-harness"))
-            for reh in plan.get("rehearsals") or []:
-                sf.cmd_rehearse(study, ns(id=reh["id"], by="agent:blind-test-harness"))
+            for reh in plan.get("dry_runs") or []:
+                sf.cmd_dry_run(study, ns(id=reh["id"], by="agent:blind-test-harness"))
         finally:
             sys.stdout = stdout
             sf.Study.default_model = model
@@ -270,10 +270,10 @@ def prepare(sf, template: Path, known_answer_cases: int | None, tmp: Path) -> Pa
 
 
 def run_prepared(sf, base: Path, cases: list, tmp: Path, factory: Path | None = None) -> list:
-    """Each case on a copy of a prepared study: the lock (recorded by the harness and labelled as such), the
-    opening on a case sealed with the given seed and gain, a finding, a review, the log check, and the seal
-    opened. `cases` is a list of (seed, gain put in). `factory` is the definition the runs are made under: the
-    lock records its checksum and its deterministic scorers are evaluated on each run; None is the study tool's
+    """Each case on a copy of a prepared study: the registration (recorded by the harness and labelled as such), the
+    unblinding on a case sealed with the given seed and gain, a finding, a review, the log check, and the seal
+    opened. `cases` is a list of (seed, gain put in). `factory` is the factory the runs are made under: the
+    registration records its checksum and its deterministic scorers are evaluated on each run; None is the study tool's
     own. Returns one record for each case, in order."""
     ns = argparse.Namespace
     tmp = Path(tmp)
@@ -292,22 +292,22 @@ def run_prepared(sf, base: Path, cases: list, tmp: Path, factory: Path | None = 
                 one = tmp / f"run-{i:04d}" / "STUDY-BLIND-TEST"
                 shutil.copytree(base, one)
                 study = sf.Study(one)
-                # the harness types its own lock, which is practice by name: no pull request exists in a throwaway folder
-                sf.cmd_lock(study, ns(by=sf.HARNESS_PERSON, evidence=URL, factory=definition, local_practice=True))
+                # the harness types its own registration, which is practice by name: no pull request exists in a throwaway folder
+                sf.cmd_registration(study, ns(by=sf.HARNESS_PERSON, evidence=URL, factory=definition, local_practice=True))
                 os.environ[HOOK] = f"{seed}:{gain}"
                 try:
-                    sf.cmd_open_held_out(study, ns(test="held-out", by="agent:blind-test-access-gate", factory=definition, local_practice=True))
+                    sf.cmd_unblind(study, ns(test="held-out", by="agent:blind-test-access-gate", factory=definition, local_practice=True))
                 finally:
                     os.environ.pop(HOOK, None)
                 sf.cmd_attach(study, ns(by="agent:blind-test-harness", file=str(tmp / "finding.md")))
                 sf.cmd_review(study, ns(by="agent:blind-test-review", verdict="approve", file=str(tmp / "verdict.md")))
-                posted = [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("lock.recorded", "opening.finished")]
+                posted = [f"{e['seq']}:{e['hash']}" for e in study.events() if e["kind"] in ("registration.recorded", "unblinding.finished")]
                 status = sf.check_log(study, posted)["status"]
                 v = read_verdict(sf, study)
-                lock = study.last("lock.recorded")["data"]
+                registration = study.last("registration.recorded")["data"]
                 out.append({"seed": seed, "gain_put_in": gain, "the_idea_was_true": v["the_idea_was_true"], "the_factory_said": v["the_factory_said"],
-                            "verdict": v["verdict"], "ready_for_signature": status == sf.READY,
-                            "definition_sha256": lock["definition"]["sha256"],
+                            "verdict": v["verdict"], "ready_for_sign_off": status == sf.READY,
+                            "definition_sha256": registration["definition"]["sha256"],
                             "process_checks": sf.run_checks(study, Path(definition) if definition else sf.FACTORY, posted)})
                 shutil.rmtree(one.parent, ignore_errors=True)  # a run is read and then gone: nothing of it is kept
         finally:
@@ -316,12 +316,12 @@ def run_prepared(sf, base: Path, cases: list, tmp: Path, factory: Path | None = 
     return out
 
 
-def run_cases(sf, template: Path, cases: list, known_answer_cases: int | None = None, factory: Path | None = None) -> list:
+def run_cases(sf, template: Path, cases: list, simulation_cases: int | None = None, factory: Path | None = None) -> list:
     """Blind cases through the whole confirming procedure, unattended, in throwaway folders. This is what
     `blind-test` runs."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp).resolve()
-        base = prepare(sf, template, known_answer_cases, tmp / "base")
+        base = prepare(sf, template, simulation_cases, tmp / "base")
         return run_prepared(sf, base, cases, tmp, factory)
 
 
@@ -336,10 +336,10 @@ def cmd_blind_test(a) -> int:
     tally = {}
     for r in runs:
         t = tally.setdefault(str(r["gain_put_in"]), {"cases": 0, "supported": 0, "refuted": 0, "inconclusive": 0,
-                                                    "ready_for_signature": 0, "wrong": 0})
+                                                    "ready_for_sign_off": 0, "wrong": 0})
         t["cases"] += 1
         t[r["the_factory_said"]] += 1
-        t["ready_for_signature"] += r["ready_for_signature"]
+        t["ready_for_sign_off"] += r["ready_for_sign_off"]
         t["wrong"] += r["verdict"] == "WRONG"
     true = tally.get("1.0", {"cases": 0, "supported": 0})
     false = [t for g, t in tally.items() if g != "1.0"]
@@ -352,7 +352,7 @@ def cmd_blind_test(a) -> int:
            "false_support_rate": round(sum(t["supported"] for t in false) / n_false, 4) if n_false else None,
            "missed_true_rate": round(1 - true["supported"] / true["cases"], 4) if true["cases"] else None,
            "wrong_verdicts": sum(t["wrong"] for t in tally.values()),
-           "every_run_ready_for_signature": all(t["ready_for_signature"] == t["cases"] for t in tally.values())}
+           "every_run_ready_for_sign_off": all(t["ready_for_sign_off"] == t["cases"] for t in tally.values())}
     text = json.dumps(out, indent=1)
     if a.out:
         a.out.write_text(text)
@@ -364,9 +364,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("seal", allow_abbrev=False)
-    s.add_argument("--out", type=Path, required=True, help="the data: what the locked analysis is given")
+    s.add_argument("--out", type=Path, required=True, help="the data: what the registered analysis is given")
     s.add_argument("--answer", type=Path, required=True, help="what was put in: a file the analysis is never passed")
-    s.add_argument("--rehearsal", action="store_true", help="a published case (seed 1, a gain of 1.00), for the rehearsal")
+    s.add_argument("--dry-run", action="store_true", help="a published case (seed 1, a gain of 1.00), for the dry run")
     s.add_argument("--harness", action="store_true", help=f"take the seed and the gain from {HOOK}; the blind test harness only")
     v = sub.add_parser("verdict", allow_abbrev=False)
     v.add_argument("--study", type=Path, required=True)
@@ -381,7 +381,7 @@ def main() -> int:
     b.add_argument("--template", type=Path, required=True)
     b.add_argument("--n", type=int, default=200)
     b.add_argument("--seed", type=int, default=7)
-    b.add_argument("--cases", type=int, help="override the known-answer case count (smaller is faster and noisier)")
+    b.add_argument("--cases", type=int, help="override the simulation case count (smaller is faster and noisier)")
     b.add_argument("--out", type=Path)
     a = ap.parse_args()
     return {"seal": cmd_seal, "verdict": cmd_verdict, "working-data": cmd_working_data, "blind-test": cmd_blind_test}[a.cmd](a)

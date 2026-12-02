@@ -15,14 +15,14 @@ the command line that gives it. It runs no language model.
 
 Read (write nothing):
   briefing         at the start of a conversation: what waits on this person, each
-                   with its request's thirty-second summary, to walk them through
+                   with its request's summary, to walk them through
   waiting          what waits on a person, across the workspaces (waiting.py); given a
                    person or the hub, the hub's combined list, filtered by that person's
                    GitHub login (hub.py waiting, reading what hub.py gather last wrote)
-  status           where a study or an exploration stands (sf.py status, explore.py status)
-  lead             the latest lead of an exploration: its summary block, its
+  status           where a study or an exploratory study stands (sf.py status, explore.py status)
+  preliminary result             the latest preliminary result of an exploratory study: its summary block, its
                    reviews and their verdicts, and its standing
-  figure           a figure, by the look or step that drew it and its checksum,
+  figure           a figure, by the analysis or step that drew it and its checksum,
                    as a picture the client can show, with its caption; a
                    notebook's exported page as an HTML resource
   report           what a workspace did (report.py), Markdown or JSON
@@ -32,14 +32,14 @@ Read (write nothing):
   factory_summary  each workspace's definition: version, checksum, validity (check_factory.py)
 Intake (write only where a tool of this package writes, and never over a file):
   submit_request      a request from factory/templates/request.md, in the person's words
-  propose_fresh_data  fresh_data.py describe or propose, from metadata only
-  start_exploration   explore.py start, with a declared set aside and working data
+  propose_held_out_data  held_out.py describe or propose, from metadata only
+  start_exploration   explore.py start, with a declared held out and working data
 
-Never a person's act. No tool records or prepares the so what, the lock,
-the signature, a verification, a promotion, a change to the definition or
-an opening of fresh data, and none acts as a `human:` or `platform:` actor;
-none runs a look, a script or any other command. Where a person must act,
-status and lead return waiting.py's exact next step and the GitHub page to
+Never a person's act. No tool records or prepares the decision, the registration,
+the sign-off, a verification, a promotion, a change to the factory or
+an unblinding of held-out data, and none acts as a `human:` or `platform:` actor;
+none runs an analysis, a script or any other command. Where a person must act,
+status and preliminary result return waiting.py's exact next step and the GitHub page to
 open. The commands the server can run are the list ALLOW below, checked
 before every run; the server opens no file outside its roots (the
 workspaces, the wiki, the hub's hub.yaml, and this package's tools/ and
@@ -84,7 +84,7 @@ import stat  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path, PurePosixPath  # noqa: E402
 
-sys.dont_write_bytecode = True  # the server loads wiki_server.py and fence.py from beside it and leaves no bytecode folder
+sys.dont_write_bytecode = True  # the server loads wiki_server.py and sandbox.py from beside it and leaves no bytecode folder
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parent
@@ -100,7 +100,7 @@ PASSED_ON = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "T
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 DRAWINGS = {".svg": "image/svg+xml", ".pdf": "application/pdf", ".html": "text/html"}  # .html: a notebook's exported page
 MOST_BYTES = 10 * 1024 * 1024
-NOT_A_FINDING = "nothing here is a finding unless a study's status says signed; a lead is never a finding"
+NOT_A_FINDING = "nothing here is a finding unless a study's status says signed; a preliminary result is never a finding"
 
 # Every command this server can run: (tool file in tools/, its command or None), the options it may be given as
 # --name=value, the flags it may be given bare, and how many positional words (each an absolute path). Nothing else is
@@ -115,25 +115,25 @@ ALLOW = {
     ("sf.py", "contribution"): {"options": {"--study", "--factory"}, "flags": {"--print-only"}, "required_flags": {"--print-only"}, "reads": True},
     ("explore.py", "status"): {"options": {"--exploration"}, "reads": True},
     ("explore.py", "contribution"): {"options": {"--exploration"}, "flags": {"--print-only"}, "required_flags": {"--print-only"}, "reads": True},
-    ("fresh_data.py", "describe"): {"options": {"--csv", "--date-column", "--series-column", "--period", "--subject", "--what", "--release",
+    ("held_out.py", "describe"): {"options": {"--csv", "--date-column", "--series-column", "--period", "--subject", "--what", "--release",
                                                 "--cadence", "--stac", "--lat-column", "--lon-column", "--place", "--collection",
                                                 "--license"}, "flags": {"--ndjson"}},
-    ("fresh_data.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
+    ("held_out.py", "propose"): {"options": {"--metadata", "--kind", "--from", "--until", "--sites", "--regions", "--records", "--release", "--periods",
                                                "--fraction", "--draw-over", "--what", "--why", "--unfair", "--by", "--model", "--out", "--studies",
                                                "--drop-properties", "--bbox"}},
     ("hub.py", "waiting"): {"options": {"--hub", "--person"}, "flags": {"--json"}},
     ("explore.py", "start"): {"options": {"--exploration", "--by", "--model", "--id", "--question", "--request", "--subject", "--boundary-from",
-                                          "--set-aside-path", "--fresh-data", "--working", "--working-data", "--working-window",
+                                          "--held-out-data-path", "--held-out-data", "--working", "--working-data", "--working-window",
                                           "--studies"}},
 }
-# What no entry may ever name: the acts by people, their verification, an opening, a promotion, a change to the
+# What no entry may ever name: the acts by people, their verification, an unblinding, a promotion, a change to the
 # definition, anything that runs a script, and every option that types a person's act or records the platform's.
-FORBIDDEN_COMMANDS = {"lock", "signature", "so-what", "told-the-agent", "verify-acts", "open-held-out", "void-unread", "promote", "log-change",
-                      "look", "recheck", "test", "rehearse", "review", "lead", "end", "hand-over", "resolve", "close", "attach", "reveal",
-                      "request-lock", "request-signature", "request-void", "held-out-change", "reviewer", "ask-so-what", "correct", "fit", "note", "choice",
+FORBIDDEN_COMMANDS = {"record-registration", "record-sign-off", "register", "sign-off", "retry-unblinding", "decision", "told-the-agent", "verify-acts", "unblind", "record-retry", "promote", "log-change",
+                      "run", "recheck", "test", "dry-run", "review", "preliminary-result", "end", "hand-over", "resolve", "close", "attach", "reveal",
+                      "request-registration", "request-sign-off", "request-retry", "held-out-change", "reviewer", "ask-decision", "correct", "fit", "note", "choice",
                       "known", "read", "selftest", "update", "pin", "record", "init", "index"}
 FORBIDDEN_OPTIONS = {"--local-practice", "--record-merge", "--platform-record", "--record-comment", "--author-permission", "--evidence",
-                     "--nothing-set-aside", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html"}
+                     "--nothing-held-out", "--seed-file", "--merge-commit", "--asked-by", "--cost", "--summary", "--html"}
 
 
 class Refusal(Exception):
@@ -208,7 +208,7 @@ def run_tool(argv: list, cwd: Path) -> dict:
 
 
 def audience_of(w) -> str:
-    """One scientist or a group, for the words the briefing uses (common.audience): the definition's `home.audience`, or the
+    """One scientist or a group, for the words the briefing uses (common.audience): the factory's `home.audience`, or the
     workspace's CODEOWNERS or hub.yaml."""
     import yaml
     try:
@@ -219,7 +219,7 @@ def audience_of(w) -> str:
 
 
 class Workspace:
-    """A folder the server reaches. Its own definition (factory/) is used when it has one."""
+    """A folder the server reaches. Its own factory (factory/) is used when it has one."""
 
     def __init__(self, folder: Path):
         self.root = Path(folder).resolve()
@@ -288,7 +288,7 @@ def _source_module(name: str, path: Path):
     return mod
 
 
-common = _source_module("factory_server_common", HERE / "common.py")  # what the tools share: the code of a tree, the words inside a look
+common = _source_module("factory_server_common", HERE / "common.py")  # what the tools share: the code of a tree, the words inside an analysis
 
 
 # ---------------------------------------------------------------- the tools' schemas
@@ -302,7 +302,7 @@ def _list(desc: str) -> dict:
 
 
 WS = _s("the workspace by its folder's name, as factory_summary lists it; may be left out when the server reaches one")
-WORK = _s("the study or exploration: studies/NAME, explorations/NAME, or NAME alone")
+WORK = _s("the study or exploratory study: studies/NAME, explorations/NAME, or NAME alone")
 BY = _s("the agent that asks, as agent:<id>; recorded as the tools require. A human: or platform: name is refused")
 MODEL = _s("the model the agent runs as, said truthfully; recorded, and proven by nothing")
 REQUEST_FIELDS = {
@@ -326,30 +326,30 @@ TOOLS = [
           {"workspace": WS, "format": {"type": "string", "enum": ["text", "json"], "description": "plain words (default) or JSON"},
            "person": _s("a GitHub login: the hub's combined list, only what waits on that person"),
            "hub": _s("the hub by its folder's name (the server's --hub): its combined list")}),
-    _tool("briefing", "At the start of a conversation: what waits on this person, each with its thirty-second summary (what they are "
+    _tool("briefing", "At the start of a conversation: what waits on this person, each with its summary (what they are "
           "deciding, the agent's recommendation as its view, what each answer leads to, what being wrong would cost), the GitHub page to "
           "open, and the agent's next step where an agent acts first, so Claude can walk them through it. From tools/waiting.py; read-only.",
           {"workspace": WS}),
-    _tool("status", "Where a study or an exploration stands, as sf.py status or explore.py status says, with what waits on a person for it "
+    _tool("status", "Where a study or an exploratory study stands, as sf.py status or explore.py status says, with what waits on a person for it "
           "and the standing of its acts. Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
-    _tool("lead", "The latest lead of an exploration: its summary block, its reviews and their verdicts (and whether each reviewed the lead "
-          "as it stands), its stage and so what, and what a person must do next. A lead is never a finding. Read-only.",
+    _tool("preliminary_result", "The latest preliminary result of an exploratory study: its summary block, its reviews and their verdicts (and whether each reviewed the preliminary result "
+          "as it stands), its stage and decision, and what a person must do next. A preliminary result is never a finding. Read-only.",
           {"workspace": WS, "path": WORK}, ["path"]),
-    _tool("figure", "A figure a look or a step kept, as a picture with its caption, given the look (LOOK-003, or a study's test or rehearsal) "
+    _tool("figure", "A figure an analysis or a step kept, as a picture with its caption, given the analysis (A-003, or a study's test or dry run) "
           "and its sha256 (12 characters or more). With neither, the list of figures. Read-only.",
-          {"workspace": WS, "path": WORK, "look": _s("the look or step that drew it"), "sha256": _s("the figure's checksum, or its first 12 or more characters")},
+          {"workspace": WS, "path": WORK, "analysis": _s("the analysis or step that drew it"), "sha256": _s("the figure's checksum, or its first 12 or more characters")},
           ["path"]),
-    _tool("report", "What a workspace's studies and explorations did, by stage, outcome, time and model (tools/report.py). It ranks nothing "
+    _tool("report", "What a workspace's studies and exploratory studies did, by stage, outcome, time and model (tools/report.py). It ranks nothing "
           "by findings supported. Read-only.", {"workspace": WS, "format": {"type": "string", "enum": ["markdown", "json"]}}),
-    _tool("fit_note", "The fit note written at intake for a study or exploration (how well it suits agents, a verdict, what it needs from a "
+    _tool("fit_note", "The fit note written at intake for a study or exploratory study (how well it suits agents, a verdict, what it needs from a "
           "person), or that none was written. Advice; it blocks nothing. Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
-    _tool("contribution", "Who did each step of a study or exploration, from its logs, as a paragraph for a paper, and what the logs cannot "
+    _tool("contribution", "Who did each step of a study or exploratory study, from its logs, as a paragraph for a paper, and what the logs cannot "
           "show (contribution --print-only: no file is written). Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
     _tool("knowledge", "Search the wiki (give query) or read a page (give page, and a section if you like), as the wiki server does: each page "
           "with who signed it, or NOT SIGNED. Read-only.",
           {"query": _s("the question or words to search by"), "limit": {"type": "integer", "description": "how many pages at most (default 8)"},
            "page": _s("a page's path below the wiki, as search returns it"), "section": _s("a heading of the page")}),
-    _tool("factory_summary", "Each workspace's factory: which definition it uses, its version and checksum, and whether it is valid "
+    _tool("factory_summary", "Each workspace's factory: which factory it uses, its version and checksum, and whether it is valid "
           "(tools/check_factory.py). Read-only.", {"workspace": WS}),
     _tool("submit_request", "Write a request, in the person's own words, from factory/templates/request.md into requests/NAME.md of a "
           "workspace. Refuses to write over a file. It starts nothing.",
@@ -357,16 +357,16 @@ TOOLS = [
            **{k: _s(f"the person's words for: {v}") for k, v in REQUEST_FIELDS.items() if k != "what_i_will_do"},
            **{k: _s(f"the person's words for: What I will do with each answer, {v}") for k, v in LIST_FIELDS.items()}},
           ["name", "what_i_want_to_know", "by", "model"]),
-    _tool("propose_fresh_data", "From metadata only: describe a CSV file by its date column as a STAC Collection and Items (step "
-          "describe; give stac, a new folder), or propose the fresh data that will check an idea from a STAC description (step propose: "
-          "the next release, a later period, another site, or a random set aside, drawn at the lock). Wraps tools/fresh_data.py; never "
-          "opens fresh data.",
+    _tool("propose_held_out_data", "From metadata only: describe a CSV file by its date column as a STAC Collection and Items (step "
+          "describe; give stac, a new folder), or propose the held-out data that will check an idea from a STAC description (step propose: "
+          "the next release, a later period, another site, or a random hold-out, drawn at the registration). Wraps tools/held_out.py; never "
+          "unblinds held-out data.",
           {"workspace": WS, "step": {"type": "string", "enum": ["describe", "propose"]}, "by": BY, "model": MODEL,
            "csv": _s("describe: the data file below the workspace; only its date and series columns are read"),
            "date_column": _s("describe"), "series_column": _s("describe"), "period": _s("describe: year or month"),
            "subject": _s("describe: key=value,key=value"), "cadence": _s("describe: the release's cadence"),
            "metadata": _s("propose: the STAC description below the workspace (its collection.json)"),
-           "kind": _s("propose: one of the kinds of tools/fresh_data.py (next-release, later-period, contrasting-conditions, another-site, "
+           "kind": _s("propose: one of the kinds of tools/held_out.py (next-release, later-period, contrasting-conditions, another-site, "
                        "another-record, forecasts-scored-later, random)"), "from": _s("propose, a period's first day: YYYY-MM-DD"),
            "until": _s("propose, the end of that period"), "sites": _s("propose, another-site"), "regions": _s("propose, another-site"),
            "records": _s("propose, another-record: the series or release names, separated by commas"),
@@ -380,17 +380,17 @@ TOOLS = [
            "ndjson": {"type": "boolean", "description": "describe, stac: the Items as one NDJSON file"},
            "drop_properties": _s("propose, STAC: fields left unread, by name"), "bbox": _s("propose, STAC: west,south,east,north")},
           ["step", "what"]),
-    _tool("start_exploration", "Start an exploration (tools/explore.py start): the data set aside first, exactly as its proposal of the fresh "
-          "data says, and the working data the looks may be given. It runs no look.",
-          {"workspace": WS, "id": _s("the exploration's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
+    _tool("start_exploration", "Start an exploratory study (tools/explore.py start): the data held out first, exactly as its proposal of the held-out "
+          "data says, and the working data the analyses may be given. It runs no analysis.",
+          {"workspace": WS, "id": _s("the exploratory study's id; it goes in explorations/ID"), "question": _s("one sentence ending in a question mark"),
            "request": _s("the request file below the workspace, such as requests/NAME.md"),
-           "fresh_data": _s("the proposal (propose_fresh_data) this start sets aside, below the workspace: its kind, window, sites or release, "
-                            "cut-off, subject and reason are what is set aside"),
+           "held_out_data": _s("the proposal (propose_held_out_data) this start holds out, below the workspace: its kind, window, sites or release, "
+                            "cut-off, subject and reason are what is held out"),
            "subject": _s("key=value,key=value, the proposal's own (it is checked against it)"),
-           "set_aside_path": _list("where set-aside data would land, below the workspace"), "working": _s("what will be explored, in words"),
+           "held_out_data_path": _list("where held-out data would land, below the workspace"), "working": _s("what will be explored, in words"),
            "working_data": _list("files or folders below the workspace that hold the data to explore"), "working_window": _s("START:END"),
            "boundary_from": _list("wiki pages the boundary was read from, as knowledge returns them"), "by": BY, "model": MODEL},
-          ["id", "question", "request", "fresh_data", "working", "working_data", "by", "model"]),
+          ["id", "question", "request", "held_out_data", "working", "working_data", "by", "model"]),
 ]
 TOOL_NAMES = [t["name"] for t in TOOLS]
 
@@ -427,21 +427,21 @@ class Server:
         raise Refusal(f"no workspace named {str(name)[:40]!r}; this server reaches " + ", ".join(w.name for w in self.workspaces))
 
     def work(self, ws: Workspace, path) -> tuple:
-        """(kind, folder, path from the workspace) of a study or exploration, refused unless it is one."""
+        """(kind, folder, path from the workspace) of a study or exploratory study, refused unless it is one."""
         text = str(path or "").strip().rstrip("/")
         parts = PurePosixPath(text).parts if text else ()
         if len(parts) == 1:
             found = [k for k in ("studies", "explorations") if NAME.fullmatch(parts[0]) and (ws.root / k / parts[0]).is_dir()]
             if len(found) != 1:
-                raise Refusal(f"{text[:40]!r} is not one study or exploration of {ws.name}; give studies/NAME or explorations/NAME")
+                raise Refusal(f"{text[:40]!r} is not one study or exploratory study of {ws.name}; give studies/NAME or explorations/NAME")
             parts = (found[0], parts[0])
         if len(parts) != 2 or parts[0] not in ("studies", "explorations") or not NAME.fullmatch(parts[1]):
             raise Refusal(f"{text[:60]!r} is not studies/NAME or explorations/NAME")
         rel = f"{parts[0]}/{parts[1]}"
-        d = inside(ws.root, rel, "the study or exploration")
+        d = inside(ws.root, rel, "the study or exploratory study")
         log = d / ("study-log.jsonl" if parts[0] == "studies" else "exploration-log.jsonl")
         if not d.is_dir() or log.is_symlink() or not log.is_file():
-            raise Refusal(f"{rel} is not a study or exploration of {ws.name} (no log there)")
+            raise Refusal(f"{rel} is not a study or exploratory study of {ws.name} (no log there)")
         return ("study" if parts[0] == "studies" else "exploration"), d, rel
 
     def events(self, ws: Workspace, rel: str, kind: str) -> list:
@@ -493,8 +493,8 @@ class Server:
                              "makes a person's act."}
 
     def t_briefing(self, a):
-        """What waits on a person, each item with the thirty-second part of its request: the waiting list, read, trimmed to what a
-        person acts on or is about to be asked (so what wanted, requests to approve, acts to verify), and nothing that is an act."""
+        """What waits on a person, each item with the summary of its request: the waiting list, read, trimmed to what a
+        person acts on or is about to be asked (decision wanted, requests to approve, acts to verify), and nothing that is an act."""
         chosen = [self.ws(a)] if a.get("workspace") else self.workspaces
         runs, items, audiences = [], [], {}
         for w in chosen:
@@ -503,26 +503,25 @@ class Server:
             one = audiences.setdefault(w.root.name, audience_of(w)) == "one-scientist"
             for g in groups:
                 for i in g["items"]:
-                    if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-verified")):
-                        quiet = one and not i["what"].endswith("-not-verified")  # one scientist: no standing unless something does not check out
+                    if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-checked")):
+                        quiet = one and not i["what"].endswith("-not-checked")  # one scientist: no standing unless something does not check out
                         items.append({"workspace": w.root.name, "path": g["path"], "what": i["what"], "wanted": i["wanted"], "since": i["since"],
-                                      "who": i["who"], "thirty_seconds": (i.get("details") or {}).get("summary"),
+                                      "who": i["who"], "summary_part": (i.get("details") or {}).get("summary"),
                                       "open": i["next_step"].get("open"), "next_step": i["next_step"]["do"],
                                       **({} if quiet else {"standing": i.get("standing")})})
         items.sort(key=lambda i: (i["since"] is None, str(i["since"])))
         lone = bool(audiences) and set(audiences.values()) == {"one-scientist"}
         return runs, {"composed": True, "answer": {
-            "how_to_use": "Start the conversation here. For each item, read its thirty-second summary to the person in plain words, offer the "
+            "how_to_use": "Start the conversation here. For each item, read its summary to the person in plain words, offer the "
                           "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to where they act: the pull "
-                          "request to approve, or, for a so what or a draft, telling you their answer, which you record in their words. Never "
-                          "approve, merge or decide for them. Speak the scientist's words (docs/WORDS.md): register the plan, hold-out data, "
-                          "unblinding, preliminary result, is it worth testing?, simulation check, power, output record, sign-off and the scientist "
-                          "who signs off; the factory's names (the lock, the opening, a lead, the so what, a receipt, the steward) are the "
-                          "commands' and the record's. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
+                          "request to approve, or, for a decision or a draft, telling you their answer, which you record in their words. Never "
+                          "approve, merge or decide for them. Speak the scientist's words (docs/WORDS.md): register the plan, held-out data, "
+                          "unblinding, preliminary result, is it worth testing?, simulation study, power, output record, sign-off and the responsible "
+                          "scientist who signs off, the same words the commands and the record use. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
                           "act and say nothing about standings, unless an item says something does not check out; then say its standing in "
                           "the tool's words." if lone else "Say each standing in the tool's words."),
             "audience": audiences, "waiting_on_a_person": items, "count": len(items),
-            "says": "nothing here is a decision: what unblinds or uses up hold-out data or signs off a finding is a person's approval; a steer "
+            "says": "nothing here is a decision: what unblinds or uses up held-out data or signs off a finding is a person's approval; a steer "
                     "is the person's word to the agent, recorded as told"}}
 
     def t_status(self, a):
@@ -534,11 +533,11 @@ class Server:
         return [r], {"standings": (w or {}).get("standings", {}).get("words"), "where_a_person_acts": [i for g in groups for i in g["items"]],
                      "same_as_also": wr["command"], "says": NOT_A_FINDING}
 
-    def t_lead(self, a):
+    def t_preliminary_result(self, a):
         ws = self.ws(a)
         kind, d, rel = self.work(ws, a.get("path"))
         if kind != "exploration":
-            raise Refusal("a lead belongs to an exploration; a study has a plan and, after its opening, a finding (use status)")
+            raise Refusal("a preliminary result belongs to an exploratory study; a study has a plan and, after its unblinding, a finding (use status)")
         r = run_tool(["explore.py", "status", f"--exploration={d}"], ws.root)
         wr, w, groups = self.waiting_for(ws, rel)
         try:
@@ -546,22 +545,22 @@ class Server:
         except ValueError:
             return [r], {}
         out = {"exploration": rel, "stage": st.get("stage"), "who": st.get("who"), "does": st.get("does")}
-        sha = st.get("lead_json_sha256")
+        sha = st.get("preliminary_result_json_sha256")
         if not sha:
-            out["lead"] = "no lead has been recorded in this exploration"
+            out["preliminary-result"] = "no preliminary result has been recorded in this exploratory study"
         else:
-            lead_json = read_bytes(ws.root, f"{rel}/lead.json", "the lead")
-            md = read_bytes(ws.root, f"{rel}/lead.md", "the lead's page").decode("utf-8", "replace")
+            preliminary_result_json = read_bytes(ws.root, f"{rel}/preliminary-result.json", "the preliminary result")
+            md = read_bytes(ws.root, f"{rel}/preliminary-result.md", "the preliminary result's page").decode("utf-8", "replace")
             first = next((ln for ln in md.splitlines() if ln.startswith("**Exploring.**")), "")
             short, on = [], False
-            for ln in md.splitlines():  # the block between "## In short" and the line that says the rest is the lead in full
+            for ln in md.splitlines():  # the block between "## In short" and the line that says the rest is the preliminary result in full
                 if on and (ln.startswith("## ") or ln.startswith("The rest of this page")):
                     break
                 if on:
                     short.append(ln)
                 on = on or ln.strip() == "## In short"
             try:
-                version = json.loads(lead_json).get("version")
+                version = json.loads(preliminary_result_json).get("version")
             except ValueError:
                 version = None
             ev = self.events(ws, rel, kind)
@@ -580,35 +579,35 @@ class Server:
                         pass
                     text = kept if kept is not None else "the review file is missing or not the one recorded"
                 reviews.append({"review": Path(str(v.get("file") or "")).stem, "by": e.get("actor"), "model_as_declared": e.get("model"),
-                                "verdict": v.get("verdict"), "of_lead_version": v.get("of_lead_version"),
-                                "of_the_lead_as_it_stands": v.get("of_lead_json_sha") == sha, "text": text})
-            out.update({"lead": {"version": version, "lead_json_sha256": sha,
-                                 "file_is_the_one_recorded": hashlib.sha256(lead_json).hexdigest() == sha,
-                                 "first_line": first, "summary": "\n".join(short).strip(), "page": f"{rel}/lead.md"},
-                        "reviews": reviews, "so_what": st.get("so_what"), "so_whats": st.get("so_whats", []),
+                                "verdict": v.get("verdict"), "of_preliminary_result_version": v.get("of_preliminary_result_version"),
+                                "of_the_preliminary_result_as_it_stands": v.get("of_preliminary_result_json_sha") == sha, "text": text})
+            out.update({"preliminary-result": {"version": version, "preliminary_result_json_sha256": sha,
+                                 "file_is_the_one_recorded": hashlib.sha256(preliminary_result_json).hexdigest() == sha,
+                                 "first_line": first, "summary": "\n".join(short).strip(), "page": f"{rel}/preliminary-result.md"},
+                        "reviews": reviews, "decision": st.get("decision"), "decisions_of": st.get("decisions_of", []),
                         "overclaiming": st.get("overclaiming", [])})
         out.update({"standings": (w or {}).get("standings", {}).get("words"), "where_a_person_acts": [i for g in groups for i in g["items"]],
-                    "says": "a lead is never a finding: it is tested on nothing until a confirming study opens the data set aside"})
+                    "says": "a preliminary result is never a finding: it is tested on nothing until a confirmatory study unblinds the data held out"})
         return [r, wr], {"answer": out, "composed": True}
 
     def figures(self, ws: Workspace, rel: str, kind: str) -> list:
         figs = []
         for e in self.events(ws, rel, kind):
             d = e["data"]
-            if kind == "exploration" and e.get("kind") == "look.run":
+            if kind == "exploration" and e.get("kind") == "analysis.run":
                 for f in d.get("figures") or []:
                     if isinstance(f, dict):
-                        figs.append({"look": d.get("id"), "file": f.get("file"), "sha256": f.get("sha256"),
+                        figs.append({"analysis": d.get("id"), "file": f.get("file"), "sha256": f.get("sha256"),
                                      "caption": " ".join(str(d.get("why") or "").split())[:300]})
             elif kind == "study" and e.get("kind") == "study.started":
                 for f in d.get("exploration_figures") or []:
                     if isinstance(f, dict):
-                        figs.append({"look": f.get("look"), "file": f.get("file"), "sha256": f.get("sha256"), "caption": f.get("caption"),
-                                     "drawn_by": f"the exploration's {f.get('look')}"})
+                        figs.append({"analysis": f.get("analysis"), "file": f.get("file"), "sha256": f.get("sha256"), "caption": f.get("caption"),
+                                     "drawn_by": f"the exploratory study's {f.get('analysis')}"})
             elif kind == "study" and isinstance(d.get("figures"), list):
                 for f in d["figures"]:
                     if isinstance(f, dict) and f.get("sha256"):
-                        figs.append({"look": d.get("id") or d.get("test"), "file": f.get("file"), "sha256": f.get("sha256"),
+                        figs.append({"analysis": d.get("id") or d.get("test"), "file": f.get("file"), "sha256": f.get("sha256"),
                                      "caption": f.get("shows"), "drawn_by": e.get("kind")})
         return figs
 
@@ -616,21 +615,21 @@ class Server:
         ws = self.ws(a)
         kind, d, rel = self.work(ws, a.get("path"))
         figs = self.figures(ws, rel, kind)
-        look, want = a.get("look"), str(a.get("sha256") or "").lower()
-        if not look and not want:
-            return [], {"answer": {"figures": figs, "say": "give look and sha256 to see one" if figs else "no figure was kept here"}, "composed": True}
+        analysis, want = a.get("analysis"), str(a.get("sha256") or "").lower()
+        if not analysis and not want:
+            return [], {"answer": {"figures": figs, "say": "give analysis and sha256 to see one" if figs else "no figure was kept here"}, "composed": True}
         if not re.fullmatch(r"[0-9a-f]{12,64}", want):
             raise Refusal("sha256 is the figure's checksum, or its first 12 or more characters, as the list gives it")
-        hit = [f for f in figs if f["look"] == look and str(f["sha256"]).startswith(want)]
+        hit = [f for f in figs if f["analysis"] == analysis and str(f["sha256"]).startswith(want)]
         if len(hit) != 1:
-            raise Refusal(f"no figure of {look} with that checksum in {rel}; the figures kept here: "
-                          + ("; ".join(f"{f['look']} {str(f['sha256'])[:12]}" for f in figs) or "none"))
+            raise Refusal(f"no figure of {analysis} with that checksum in {rel}; the figures kept here: "
+                          + ("; ".join(f"{f['analysis']} {str(f['sha256'])[:12]}" for f in figs) or "none"))
         f = hit[0]
         data = read_bytes(ws.root, f"{rel}/{f['file']}", "the figure")
         if hashlib.sha256(data).hexdigest() != f["sha256"]:
             raise Refusal(f"{f['file']} is not the picture that was kept (its checksum differs); nothing is shown")
         ext = Path(str(f["file"])).suffix.lower()
-        words = (f"Figure from {f['look']} of {rel} (sha256 {f['sha256'][:12]}, checked now): {f['caption']}. Look at it yourself: "
+        words = (f"Figure from {f['analysis']} of {rel} (sha256 {f['sha256'][:12]}, checked now): {f['caption']}. Look at it yourself: "
                  "a caption says what the step meant to draw, not what the picture shows.")
         if ext in PICTURES:
             shown = {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": PICTURES[ext]}
@@ -638,7 +637,7 @@ class Server:
             if ext == ".html":
                 words += (" It is an interactive notebook page: open it in a browser; it loads marimo's page code from a public site, and "
                           "the outputs are inside the file. It is a second run of the notebook, as marimo draws its page: it may show what the "
-                          "look never printed, so nothing on it is quotable.")
+                          "analysis never printed, so nothing on it is quotable.")
             shown = {"type": "resource", "resource": {"uri": f"factory://{ws.name}/{rel}/{f['file']}", "mimeType": DRAWINGS[ext],
                                                       "text": data.decode("utf-8", "replace")}}
         elif ext == ".pdf":
@@ -707,7 +706,7 @@ class Server:
                         "validity": last.removeprefix("check-factory: "), "problems": [ln for ln in v["stdout"].splitlines()
                                                                                        if ln.startswith("check-factory: ") and ln != last
                                                                                        and "cannot check" not in ln]})
-        return runs, {"answer": {"factories": out, "tools": f"every command runs from {HERE}, this server's own tools, never a workspace's; a definition is validated against them"},
+        return runs, {"answer": {"factories": out, "tools": f"every command runs from {HERE}, this server's own tools, never a workspace's; a factory is validated against them"},
                       "composed": True}
 
     # -- the intake tools
@@ -755,14 +754,14 @@ class Server:
         when = common.now()
         text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).rstrip() + (
             f"\n\n*Written at {when} by tools/factory_server.py from the template, in the words a person gave {by} (model {model}, as "
-            "declared). Nothing is started: a study or an exploration binds this file by checksum when it starts.*\n")
+            "declared). Nothing is started: a study or an exploratory study binds this file by checksum when it starts.*\n")
         rel = f"requests/{name}.md"
         write_new(ws.root, rel, text, "the request")
         return [], {"answer": {"written": rel, "workspace": ws.name, "sha256": hashlib.sha256(text.encode()).hexdigest(),
                                "next": "start_exploration with request " + rel + ", or a study by sf.py start --request (an agent's step)",
                                "text": text}, "composed": True}
 
-    def t_propose_fresh_data(self, a):
+    def t_propose_held_out_data(self, a):
         ws = self.ws(a)
         step = a.get("step")
         out = str(a.get("out") or "")
@@ -781,7 +780,7 @@ class Server:
             for k in ("csv", "date_column", "subject"):
                 if not a.get(k):
                     raise Refusal(f"describe needs {k}")
-            argv = ["fresh_data.py", "describe", f"--csv={inside(ws.root, a['csv'], 'csv')}", f"--date-column={a['date_column']}",
+            argv = ["held_out.py", "describe", f"--csv={inside(ws.root, a['csv'], 'csv')}", f"--date-column={a['date_column']}",
                     f"--subject={a['subject']}", f"--what={a['what']}"]
             argv += [f"--stac={inside(ws.root, a['stac'], 'stac')}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("series_column", "period", "release", "cadence", "lat_column", "lon_column",
@@ -792,7 +791,7 @@ class Server:
             for k in ("metadata", "kind", "why", "unfair"):
                 if not a.get(k):
                     raise Refusal(f"propose needs {k}")
-            argv = ["fresh_data.py", "propose", f"--metadata={inside(ws.root, a['metadata'], 'metadata')}", f"--kind={a['kind']}",
+            argv = ["held_out.py", "propose", f"--metadata={inside(ws.root, a['metadata'], 'metadata')}", f"--kind={a['kind']}",
                     f"--what={a['what']}", f"--why={a['why']}", f"--unfair={a['unfair']}", f"--by={by}", f"--model={model}",
                     f"--out={inside(ws.root, out, 'out')}", f"--studies={ws.root / 'studies'}"]
             argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("from", "until", "sites", "regions", "records", "release", "periods", "fraction", "draw_over",
@@ -800,7 +799,7 @@ class Server:
         else:
             raise Refusal("step is describe or propose")
         return [run_tool(argv, ws.root)], {"says": "from metadata only: the tool reads one STAC description (or, to describe, one CSV file's "
-                                                   "date, series and position columns) and opens no fresh data"}
+                                                   "date, series and position columns) and opens no held-out data"}
 
     def t_start_exploration(self, a):
         ws = self.ws(a)
@@ -808,22 +807,22 @@ class Server:
         xid = str(a.get("id") or "")
         if not NAME.fullmatch(xid):
             raise Refusal("id is letters, digits, - and _")
-        x = inside(ws.root, f"explorations/{xid}", "the exploration")
+        x = inside(ws.root, f"explorations/{xid}", "the exploratory study")
         if (x / "exploration-log.jsonl").exists() or (x.exists() and not x.is_dir()):
-            raise Refusal(f"explorations/{xid} is already started: an exploration is started once")
-        if not a.get("fresh_data"):
-            raise Refusal("an exploration started here sets aside a proposal of the fresh data (fresh_data, from propose_fresh_data) "
+            raise Refusal(f"explorations/{xid} is already started: an exploratory study is started once")
+        if not a.get("held_out_data"):
+            raise Refusal("an exploratory study started here holds out a proposal of the held-out data (held_out_data, from propose_held_out_data) "
                           "before anything is looked at")
         working = a.get("working_data") or []
         if not working:
-            raise Refusal("working_data names the data the looks may be given")
+            raise Refusal("working_data names the data the analyses may be given")
         argv = ["explore.py", "start", f"--exploration={x}", f"--by={by}", f"--model={model}", f"--id={xid}", f"--question={a['question']}",
                 f"--request={inside(ws.root, a['request'], 'request')}", f"--working={a['working']}", f"--studies={ws.root / 'studies'}"]
         if a.get("subject"):
             argv.append(f"--subject={a['subject']}")
         argv += [f"--working-data={inside(ws.root, p, 'working_data')}" for p in working]
-        argv += [f"--set-aside-path={inside(ws.root, p, 'set_aside_path')}" for p in a.get("set_aside_path") or []]
-        argv.append(f"--fresh-data={inside(ws.root, a['fresh_data'], 'fresh_data')}")
+        argv += [f"--held-out-data-path={inside(ws.root, p, 'held_out_data_path')}" for p in a.get("held_out_data_path") or []]
+        argv.append(f"--held-out-data={inside(ws.root, a['held_out_data'], 'held_out_data')}")
         for page in a.get("boundary_from") or []:
             if self.wiki is None:
                 raise Refusal("boundary_from names wiki pages, and this server was started without a wiki")
@@ -832,8 +831,8 @@ class Server:
                 raise Refusal(f"no such page in the wiki: {page}")
             argv.append(f"--boundary-from={f}")
         argv += [f"--{k.replace('_', '-')}={a[k]}" for k in ("working_window",) if a.get(k) not in (None, "")]
-        return [run_tool(argv, ws.root)], {"says": "started: from here the tool refuses a look that names what was set aside. The looks, the "
-                                                   "lead and its review are the agents' work through the tools; the so what is a person's, on GitHub"}
+        return [run_tool(argv, ws.root)], {"says": "started: from here the tool refuses an analysis that names what was held out. The analyses, the "
+                                                   "preliminary result and its review are the agents' work through the tools; the decision is a person's, on GitHub"}
 
     # -- the protocol
     def call(self, name: str, args: dict) -> dict:
@@ -882,10 +881,10 @@ class Server:
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "science-factory", "version": "0.1.0"},
                       "instructions": "Read tools and three intake tools of a science factory. At the start of a conversation call "
-                                      "`briefing`: it gives what waits on this person, each with its thirty-second summary, so you can walk "
-                                      "them through it. None makes a person's act (the so what, the lock, the signature, a void, an "
+                                      "`briefing`: it gives what waits on this person, each with its summary, so you can walk "
+                                      "them through it. None makes a person's act (the decision, the registration, the sign-off, a retry, an "
                                       "acceptance): where a person acts, the result gives the GitHub page. Say a standing in the tool's words, "
-                                      "and never call a lead a finding."}
+                                      "and never call a preliminary result a finding."}
         elif method == "ping":
             result = {}
         elif method == "tools/list":
@@ -894,7 +893,7 @@ class Server:
             name, args = params.get("name"), params.get("arguments") or {}
             if name not in TOOL_NAMES:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"no such tool: {str(name)[:60]}. This server has "
-                        + ", ".join(TOOL_NAMES) + "; none makes a person's act, opens fresh data, changes the definition or runs a command"}}
+                        + ", ".join(TOOL_NAMES) + "; none makes a person's act, unblinds held-out data, changes the factory or runs a command"}}
             if not isinstance(args, dict):
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "arguments are an object"}}
             try:
@@ -925,9 +924,9 @@ class Server:
         return 0
 
 
-def refuse_inside_a_look() -> None:
-    fence = _source_module("factory_server_fence", HERE / "fence.py")
-    why = common.inside_a_look(fence, "; a script the tools run does not start this server", start="factory_server:")
+def refuse_inside_an_analysis() -> None:
+    sandbox = _source_module("factory_server_sandbox", HERE / "sandbox.py")
+    why = common.inside_an_analysis(sandbox, "; a script the tools run does not start this server", start="factory_server:")
     if why:
         raise SystemExit(why)
 
@@ -964,7 +963,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
-    refuse_inside_a_look()
+    refuse_inside_an_analysis()
     if any(not Path(w).is_dir() for w in a.workspace or []) or not a.workspace:
         print("factory_server: each --workspace is a folder, and at least one is given", file=sys.stderr)
         return 2

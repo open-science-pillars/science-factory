@@ -9,8 +9,8 @@
 # JavaScript, nothing it links to). The report reads the logs and nothing else; it asks GitHub nothing and needs no
 # token beyond what Pages needs to publish.
 #
-# Who can see the page. On a public repository the page is public. The report names every study and exploration, its
-# stage, the time it spent waiting on a person, the models used, and, once fresh data has been opened, the outcome
+# Who can see the page. On a public repository the page is public. The report names every study and exploratory study, its
+# stage, the time it spent waiting on a person, the models used, and, once held-out data has been unblinded, the outcome
 # (supported, refuted, inconclusive). If a study's outcome must not be public before you choose to say it, keep this
 # workflow off, keep the repository private, or use Pages with access control where your plan offers it. The job
 # summary is visible to whoever can see the repository's Actions.

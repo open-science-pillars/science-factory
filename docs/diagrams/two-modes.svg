@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 700" width="1040" height="700" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" fill="#111827">
   <title id="title">The same factory, run two ways: on one machine, and on GitHub</title>
-  <desc id="desc">Two panels. Left, on your own machine (local mode, a Mac or Linux): Claude and the agents work inside the agent's sandbox, which the kernel keeps (Seatbelt on a Mac, Landlock on Linux) and which the launcher sandboxed.py starts. Inside it the agents explore, test and write the request with sf.py request-lock. The request goes to you; you read the thirty seconds first and, if the decision is yours, run sf.py approve in a terminal of your own, outside the sandbox. That command writes the acts ledger, acts/ledger.jsonl, which lies outside the sandbox: the sandbox may read it and never write it, so the same command run inside the sandbox refuses. The act stands confirmed on this machine. Right, on GitHub: the agent writes the same request and pushes it to a branch agent/...; the repository's GitHub App opens the pull request, so its bot is the author, and turns auto-merge on. The check request-check says waiting on your approval, nothing is wrong. You press Approve; auto-merge merges it on the protected branch, and a job records the act as merge found, people not verified. GitHub, asked wherever the standing is used, answers verified. At the foot, for both: the fresh data opens once, only on a lock that stands confirmed on this machine or verified. Amber marks what a person does; red, the fresh data.</desc>
+  <desc id="desc">Two panels. Left, on your own machine (local mode, a Mac or Linux): Claude and the agents work inside the agent's sandbox, which the kernel keeps (Seatbelt on a Mac, Landlock on Linux) and which the launcher sandboxed.py starts. Inside it the agents explore, test and write the request with sf.py request-registration. The request goes to you; you read the summary first and, if the decision is yours, run sf.py register in a terminal of your own, outside the sandbox. That command writes the acts ledger, acts/ledger.jsonl, which lies outside the sandbox: the sandbox may read it and never write it, so the same command run inside the sandbox refuses. The act stands approved on this machine. Right, on GitHub: the agent writes the same request and pushes it to a branch agent/...; the repository's GitHub App opens the pull request, so its bot is the author, and turns auto-merge on. The check request-check says waiting on your approval, nothing is wrong. You press Approve; auto-merge merges it on the protected branch, and a job records the act as approved on GitHub, not checked. GitHub, asked wherever the standing is used, answers that it was approved: the standing is approved and checked. At the foot, for both: the held-out data is unblinded once, only on a registration that stands approved on this machine, or approved and checked. Amber marks what a person does; red, the held-out data.</desc>
   <defs>
     <marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto">
       <path d="M 0 0 L 9 4 L 0 8 Z" fill="#374151"/>
@@ -14,13 +14,13 @@
   <text x="230.0" y="122.9" text-anchor="middle" dy="0.35em" font-size="14">Claude and the agents explore,</text>
   <text x="230.0" y="141.1" text-anchor="middle" dy="0.35em" font-size="14">build and test the method</text>
   <rect x="50" y="204" width="360" height="82" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
-  <text x="230.0" y="226.8" text-anchor="middle" dy="0.35em" font-size="14">sf.py request-lock writes the request:</text>
-  <text x="230.0" y="245.0" text-anchor="middle" dy="0.35em" font-size="14">the thirty seconds first, then</text>
+  <text x="230.0" y="226.8" text-anchor="middle" dy="0.35em" font-size="14">sf.py request-registration writes the request:</text>
+  <text x="230.0" y="245.0" text-anchor="middle" dy="0.35em" font-size="14">the summary first, then</text>
   <text x="230.0" y="263.2" text-anchor="middle" dy="0.35em" font-size="14">the evidence and the manifest</text>
   <path d="M 230 164 L 230 204" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="50" y="370" width="360" height="82" rx="6" fill="#FEF3C7" stroke="#B45309" stroke-width="1.25"/>
   <text x="230.0" y="392.8" text-anchor="middle" dy="0.35em" font-size="14">You, in a terminal of your own:</text>
-  <text x="230.0" y="411.0" text-anchor="middle" dy="0.35em" font-size="14">sf.py approve</text>
+  <text x="230.0" y="411.0" text-anchor="middle" dy="0.35em" font-size="14">sf.py register</text>
   <text x="230.0" y="429.2" text-anchor="middle" dy="0.35em" font-size="14">(refused inside the sandbox)</text>
   <path d="M 230 310 L 230 370" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="123.8" y="324.0" width="212.4" height="22.2" fill="#FFFFFF"/>
@@ -36,7 +36,7 @@
   <text x="497.0" y="398.2" text-anchor="start" dy="0.35em" font-size="14">never</text>
   <text x="497.0" y="416.4" text-anchor="start" dy="0.35em" font-size="14">writes</text>
   <rect x="95" y="590" width="270" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="230.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: confirmed on this machine</text>
+  <text x="230.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: approved on this machine</text>
   <path d="M 230 564 L 230 590" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <text x="795.0" y="30.0" text-anchor="middle" dy="0.35em" font-size="16" font-weight="600">On GitHub</text>
   <rect x="580" y="60" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
@@ -53,15 +53,15 @@
   <path d="M 795 214 L 795 240" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="580" y="348" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="795.0" y="370.9" text-anchor="middle" dy="0.35em" font-size="14">Auto-merge merges it on the protected branch;</text>
-  <text x="795.0" y="389.1" text-anchor="middle" dy="0.35em" font-size="14">a job records it: merge found, people not verified</text>
+  <text x="795.0" y="389.1" text-anchor="middle" dy="0.35em" font-size="14">a job records it: approved on GitHub, not checked</text>
   <path d="M 795 322 L 795 348" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="580" y="438" width="430" height="64" rx="6" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="1.25"/>
   <text x="795.0" y="460.9" text-anchor="middle" dy="0.35em" font-size="14">GitHub, asked wherever the standing is used,</text>
   <text x="795.0" y="479.1" text-anchor="middle" dy="0.35em" font-size="14">says who approved</text>
   <path d="M 795 412 L 795 438" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
-  <rect x="690" y="590" width="210" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
-  <text x="795.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: verified</text>
+  <rect x="670" y="590" width="250" height="40" rx="6" fill="#FFFFFF" stroke="#374151" stroke-width="1.25"/>
+  <text x="795.0" y="610.0" text-anchor="middle" dy="0.35em" font-size="14">standing: approved and checked</text>
   <path d="M 795 502 L 795 590" fill="none" stroke="#374151" stroke-width="1.25" marker-end="url(#arrow)"/>
   <rect x="160" y="650" width="720" height="40" rx="6" fill="#FEE2E2" stroke="#B91C1C" stroke-width="1.25"/>
-  <text x="520.0" y="670.0" text-anchor="middle" dy="0.35em" font-size="14">Both: the fresh data opens once, only on a lock that stands confirmed on this machine or verified</text>
+  <text x="520.0" y="670.0" text-anchor="middle" dy="0.35em" font-size="14">Both: the held-out data is unblinded once, only on a registration that stands approved on this machine, or approved and checked</text>
 </svg>

@@ -7,44 +7,44 @@
 
 A workspace is the folder where the science lives: `studies/`, `explorations/`
 and `knowledge-queue/`, as the tools make them. This tool reads them and writes
-nothing. It runs no language model. For each study and exploration it asks the
+nothing. It runs no language model. For each study and exploratory study it asks the
 study tool and the exploring tool where the work stands (`sf.py status`,
 `explore.py status`, the same functions), and lists what wants a person, or
-what is stuck, grouped by study or exploration, oldest first, each with what
+what is stuck, grouped by study or exploratory study, oldest first, each with what
 is wanted, since when, who acts next and the exact next step:
 
-  so-what-wanted               a reviewed lead with no person's so what
-  expert-wanted                a lead a person said needs an expert, waiting for one
-  try-instead-not-picked-up    a person said try instead, and no agent has looked since
-  lock-request-not-merged      a lock request written, and no lock recorded after it
-  lock-merged-not-verified     a lock merged on GitHub, its people not verified
-  signature-request-not-merged a signature request written, and no signature after it
-  signature-merged-not-verified a signature merged, its people not verified
-  void-request-not-merged      a void of a failed opening an agent wrote, its pull request not merged
-  waiting-on-a-data-release    a locked study whose release cannot be out yet: the
+  decision-wanted               a reviewed preliminary result with no person's decision
+  expert-wanted                a preliminary result a person said needs an expert, waiting for one
+  try-something-else-not-picked-up    a person said try instead, and no agent has looked since
+  registration-request-not-merged      a registration request written, and no registration recorded after it
+  registration-merged-not-checked     a registration merged on GitHub, its people not verified
+  sign-off-request-not-merged a sign-off request written, and no sign-off after it
+  sign-off-merged-not-checked a sign-off merged, its people not verified
+  retry-request-not-merged      a retry of a failed unblinding an agent wrote, its pull request not merged
+  waiting-on-a-data-release    a registered study whose release cannot be out yet: the
                                cut-off, the periods the plan needs and how many have
                                not ended, from the metadata's cadence
-  opening-refused              the last opening asked GitHub and was refused
-  opening-blocked              the definition, the tools, the plan or the code is not
-                               what the lock bound, so the opening is refused
-  opening-fetch-failed         an opening whose fetch failed: voidable by a pull request
+  unblinding-refused              the last unblinding asked GitHub and was refused
+  unblinding-blocked              the factory, the tools, the plan or the code is not
+                               what the registration bound, so the unblinding is refused
+  unblinding-fetch-failed         an unblinding whose fetch failed: retryable by a pull request
                                a person merges, or used up
-  a-test-failed                the last run of a test or a rehearsal did not pass
-  exploration-spoiled          set-aside data reached an exploration
-  draft-awaiting-the-steward   a drafted page in the queue, for a steward
+  a-test-failed                the last run of a test or a dry run did not pass
+  exploration-spoiled          held-out data reached an exploratory study
+  draft-awaiting-the-responsible-scientist   a drafted page in the queue, for a responsible scientist
 
-An item leaves the list when what it waits for is done: the so what given,
+An item leaves the list when what it waits for is done: the decision given,
 the request merged and recorded, the act verified, the release out, the
 draft accepted or removed.
 
 Standings of the acts are as the tools compute them now: asked of GitHub
 when a token is in the environment (GH_TOKEN, GITHUB_TOKEN or
-SF_PLATFORM_TOKEN), and otherwise `merge found, people not verified`, with
+SF_PLATFORM_TOKEN), and otherwise `approved on GitHub, not checked`, with
 what the log says GitHub answered when last asked marked "not re-checked
 now".
 
 Tracking issues. A file `tracking-issues.yaml` at the top of a workspace may
-map a study or exploration (its path from the workspace) to the number of
+map a study or exploratory study (its path from the workspace) to the number of
 its tracking issue on GitHub, such as `studies/STUDY-1: 12`. Each group then
 names its issue, and the JSON lists every issue with whether it waits, for
 the workflow that keeps the label `waiting-on-a-person` in step
@@ -54,7 +54,7 @@ Usage:
   waiting.py [--workspace DIR ...] [--factory DIR] [--json]
 
 An item that waits on a person to merge a request carries `details.summary`: the
-thirty-second part of its EVIDENCE.md (what they decide, the agent's
+summary of its EVIDENCE.md (what they decide, the agent's
 recommendation, what each answer leads to, what being wrong would cost).
   waiting.py --selftest
 
@@ -105,12 +105,12 @@ LABEL = "waiting-on-a-person"
 TRACKING = "tracking-issues.yaml"
 QUEUE = "knowledge-queue"
 NOT_RECHECKED = "not re-checked now"
-# the acts as a person reads them (definition 0.48.0); the items' `what` keep the factory's names, which scripts read
-ACT_WORDS = {"lock": "registering the plan", "signature": "the sign-off", "void": "the retry of a failed unblinding"}
-EXPLORATION_STAGE_WORDS = {"so-what": "waiting for your answer: is it worth testing?", "explore": "exploring", "review": "the review of the "
+# the acts as a person reads them (factory version 0.48.0); the items' `what` keep the factory's names, which scripts read
+ACT_WORDS = {"registration": "registering the plan", "sign-off": "the sign-off", "retry": "the retry of a failed unblinding"}
+EXPLORATION_STAGE_WORDS = {"decision": "waiting for your answer: is it worth testing?", "explore": "exploring", "review": "the review of the "
                            "preliminary result", "revise-or-end": "revising the preliminary result, or ending the reviews", "ended": "ended",
-                           "spoiled": "spoiled: hold-out data reached it"}
-WHO_WORDS = {"people": "you (a person)", "agent:coordinating": "the coordinating agent", "agent:analysis": "the analysis agent",
+                           "spoiled": "spoiled: held-out data reached it"}
+WHO_WORDS = {"people": "you (a person)", "agent:coordinating": "the coordinating agent", "agent:analyst": "the analyst",
              "agent:curating": "the curating agent", "a data release": "nobody yet: the data's provider"}
 SAYS = ("Read from the workspace's own files and logs; nothing here is written or decided. A standing is GitHub's answer only "
         "when it was asked now, with a token; otherwise it is what git here shows, and an earlier answer in the log is " + NOT_RECHECKED + ".")
@@ -129,7 +129,7 @@ def at_key(t) -> tuple:
 
 # ---------------------------------------------------------------- the workspace
 def workspace_parts(ws: Path) -> tuple:
-    """(study folders, exploration folders, queue folders) of a workspace: each a folder with its own log."""
+    """(study folders, exploratory study folders, queue folders) of a workspace: each a folder with its own log."""
     studies = sorted(p.parent for p in (ws / "studies").glob("*/study-log.jsonl")) if (ws / "studies").is_dir() else []
     xs = sorted(p.parent for p in (ws / "explorations").glob("*/exploration-log.jsonl")) if (ws / "explorations").is_dir() else []
     queues = [ws / QUEUE] if (ws / QUEUE).is_dir() else []
@@ -144,15 +144,15 @@ def tracking_issues(ws: Path) -> dict:
     try:
         got = yaml.safe_load(f.read_text()) or {}
     except yaml.YAMLError as e:
-        raise Refused(f"{f} is not YAML ({e}); it maps a study or exploration (studies/NAME) to its issue number")
+        raise Refused(f"{f} is not YAML ({e}); it maps a study or exploratory study (studies/NAME) to its issue number")
     if not isinstance(got, dict) or any(not isinstance(v, int) or isinstance(v, bool) or v < 1 for v in got.values()):
-        raise Refused(f"{f} maps each study or exploration (studies/NAME, explorations/NAME) to its issue number, a whole number")
+        raise Refused(f"{f} maps each study or exploratory study (studies/NAME, explorations/NAME) to its issue number, a whole number")
     return {str(k).strip("/"): v for k, v in got.items()}
 
 
 def repository_of(factory: Path) -> str | None:
     try:
-        return str((sf.acts_declared(factory).get("lock") or {}).get("repository") or "") or None
+        return str((sf.acts_declared(factory).get("registration") or {}).get("repository") or "") or None
     except Refused:
         return None
 
@@ -176,13 +176,13 @@ class Ctx:
         self.tools = "tools" if (ws / "tools" / "sf.py").is_file() else str(HERE)
         self.issues = tracking_issues(ws)
         self.pin = pin_of(ws)
-        self.so_what_route = (explore.so_what_declared(factory) or {}).get("route")
+        self.decision_route = (explore.decision_declared(factory) or {}).get("route")
         try:
             acts = sf.acts_declared(factory)
         except Refused:
             acts = {}
         self.routes = {k: (v or {}).get("route") for k, v in acts.items()}
-        self.branch = (acts.get("lock") or {}).get("protected_branch") or "main"
+        self.branch = (acts.get("registration") or {}).get("protected_branch") or "main"
         self.local = sf.local_declared(factory)  # local mode: the acts are short commands the person runs on this machine
         self.token = "" if self.local else "GH_TOKEN=YOUR-READ-TOKEN "  # local mode asks no platform, so no token
 
@@ -204,9 +204,9 @@ class Ctx:
 
 
 def request_summary(folder: Path) -> str | None:
-    """The thirty-second part of a request's EVIDENCE.md (common.thirty_seconds), for a person to read first; None without one."""
+    """The summary of a request's EVIDENCE.md (common.summary_part), for a person to read first; None without one."""
     with contextlib.suppress(OSError):
-        return sf.common.thirty_seconds((Path(folder) / "EVIDENCE.md").read_text()) or None
+        return sf.common.summary_part((Path(folder) / "EVIDENCE.md").read_text()) or None
     return None
 
 
@@ -230,7 +230,7 @@ def act_standing_words(st: dict, act: str) -> str:
     if not isinstance(a, dict):
         return str(a)
     words = a.get("standing") or ""
-    if a.get("standing") != sf.VERIFIED:
+    if a.get("standing") != sf.APPROVED_CHECKED:
         asked = a.get("asked_now")
         if not isinstance(asked, dict) or asked.get("result") == sf.NOT_CHECKED:
             words += f"; {a['last_checked']}" if a.get("last_checked") else f"; {NOT_RECHECKED}"
@@ -248,22 +248,22 @@ def study_items(c: Ctx, d: Path) -> tuple:
         return {"stage": f"cannot be read: {r}"}, []
     out = []
     last = lambda kind: next((e for e in reversed(ev) if e["kind"] == kind), None)  # noqa: E731
-    lock, sig = last("lock.recorded"), last("signature.recorded")
+    registration, sig = last("registration.recorded"), last("sign-off.recorded")
     closed = last("study.closed")
-    started = sf.standing_openings(ev)
+    started = sf.standing_unblindings(ev)
     try:
         plan = sf.checked_plan(study)
     except Refused:
         plan = None
 
     # the two acts: a request written and not merged; merged and not verified
-    for act, kind, made in (("lock", "lock.requested", lock), ("signature", "signature.requested", sig)):
+    for act, kind, made in (("registration", "registration.requested", registration), ("sign-off", "sign-off.requested", sig)):
         asked = last(kind)
         if asked and not (made and made["seq"] > asked["seq"]) and not closed:
             if c.routes.get(act) == sf.PRACTICE:
                 out.append(item(f"{act}-request-not-merged", f"{ACT_WORDS[act]}: this factory's {act} is typed (practice)", asked["at"], "people",
                                 f"read {rel}/{act}-request/EVIDENCE.md and look at each figure; it is then typed, and stays practice",
-                                command=f"{c.tool('sf.py')} {act} {S} --by human:YOUR-ID --evidence https://... --local-practice"))
+                                command=f"{c.tool('sf.py')} record-{act} {S} --by human:YOUR-ID --evidence https://... --local-practice"))
                 continue
             stale = []
             with contextlib.suppress(Refused, OSError, ValueError, KeyError, TypeError):
@@ -273,15 +273,15 @@ def study_items(c: Ctx, d: Path) -> tuple:
                                 "agent:coordinating", f"nobody approves this request as it stands ({'; '.join(stale[:2])}); the coordinating "
                                 f"agent writes it again, then people approve and merge the new one",
                                 command=f"{c.tool('sf.py')} request-{act} {S} --by agent:coordinating --model MODEL --recommend merge --why \"WHY\""
-                                        + (" --decision signed" if act == "signature" else ""), stale=stale[:4]))
+                                        + (" --decision signed" if act == "sign-off" else ""), stale=stale[:4]))
                 continue
-            who = "the scientist and the scientist who signs off" if act == "lock" else "the scientist who signs off"
+            who = "the scientist and the scientist who signs off" if act == "registration" else "the scientist who signs off"
             if c.routes.get(act) == sf.LOCAL:
                 out.append(item(f"{act}-request-not-merged", f"{ACT_WORDS[act]}: {who} read the request and, if it is theirs, approve it on this "
                                 "machine, in a terminal of their own", asked["at"], "people",
                                 f"read {rel}/{act}-request/EVIDENCE.md and look at each figure yourself; then run the command in your own "
                                 "terminal, outside the agent's session (it refuses inside the agent's sandbox, which cannot write the record of approvals)",
-                                command=f"{c.tool('sf.py')} {'approve' if act == 'lock' else 'sign'}",
+                                command=f"{c.tool('sf.py')} {'register' if act == 'registration' else 'sign-off'}",
                                 summary=request_summary(study.d / f"{act}-request")))
                 continue
             out.append(item(f"{act}-request-not-merged", f"{ACT_WORDS[act]}: {who} read the request, approve and merge its pull request into "
@@ -292,14 +292,14 @@ def study_items(c: Ctx, d: Path) -> tuple:
         if made and sf.route_of(made) == sf.PULL_REQUEST and (st.get("acts") or {}).get(act, {}).get("standing") == sf.MERGE_FOUND:
             words = act_standing_words(st, act)
             m = made["data"].get("merge") or {}
-            out.append(item(f"{act}-merged-not-verified", f"{ACT_WORDS[act]} was merged; GitHub has not confirmed the people who approved it",
+            out.append(item(f"{act}-merged-not-checked", f"{ACT_WORDS[act]} was merged; GitHub has not confirmed the people who approved it",
                             made["at"], "people", "ask GitHub, with a read token for this repository (Contents and Pull requests, read), "
                             "and record its answer; the act is verified only on GitHub's answer",
                             command=f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('sf.py')} verify-acts {S} --by human:YOUR-ID",
                             open_=m.get("url") or m.get("pull_request") if str(m.get("url") or "").startswith("https://") else None,
                             standing=words, merge_commit=m.get("commit")))
 
-    if lock and not started and not closed:
+    if registration and not started and not closed:
         # a release that cannot be out yet
         rel_ = sf.release_of(ev)
         spec = ((plan or {}).get("tests") or {}).get("held-out") or {}
@@ -310,100 +310,100 @@ def study_items(c: Ctx, d: Path) -> tuple:
             today = sf._today()
             left = None
             if n:
-                fd = sf.fresh_tool()
+                fd = sf.held_out_tool()
                 left = sum(1 for i in range(1, n + 1) if fd.add_period(first, rel_["cadence"], i) - dt.timedelta(days=1) >= today)
             due = max([end] + ([dt.date.fromisoformat(rel_["expected_on"])] if rel_.get("expected_on") else []))
             out.append(item("waiting-on-a-data-release", f"the release after {rel_['cut_off']}: "
                             + (f"{left} of {n} {rel_['cadence']} period(s) the plan needs have not ended" if n else
                                f"the plan needs data to {end}, and the release declares no cadence"),
-                            lock["at"], "a data release", f"nothing until {due + dt.timedelta(days=1)} at the earliest; then the coordinating "
-                            "agent unblinds the hold-out data once" + ("" if c.local else ", with a read token"),
-                            command=f"{c.token}{c.tool('sf.py')} open-held-out {S} --by agent:coordinating --model MODEL",
+                            registration["at"], "a data release", f"nothing until {due + dt.timedelta(days=1)} at the earliest; then the coordinating "
+                            "agent unblinds the held-out data once" + ("" if c.local else ", with a read token"),
+                            command=f"{c.token}{c.tool('sf.py')} unblind {S} --by agent:coordinating --model MODEL",
                             cut_off=rel_["cut_off"], cadence=rel_.get("cadence"), periods_needed=n, periods_not_ended=left,
                             first_day=str(first), last_day=str(end), expected_on=rel_.get("expected_on"), status=said))
-        # what the lock bound is no longer what is here
+        # what the registration bound is no longer what is here
         blocked = []
-        if plan and lock["data"].get("plan_sha") != study.plan_sha():
+        if plan and registration["data"].get("plan_sha") != study.plan_sha():
             blocked.append("the analysis plan changed after it was registered")
-        elif plan and not sf.same_code(lock["data"].get("code"), study.code_hashes(plan)):
-            blocked.append("the code changed after the plan was registered: " + "; ".join(sf.code_difference(lock["data"]["code"], study.code_hashes(plan))[:3]))
+        elif plan and not sf.same_code(registration["data"].get("code"), study.code_hashes(plan)):
+            blocked.append("the code changed after the plan was registered: " + "; ".join(sf.code_difference(registration["data"]["code"], study.code_hashes(plan))[:3]))
         stamp = st.get("definition") or {}
-        if stamp.get("same_as_locked") is False:
-            blocked += [r for r in stamp.get("remarks") or [] if "lock recorded" in r][:3] or ["the definition is not the one the lock recorded"]
+        if stamp.get("same_as_registered") is False:
+            blocked += [r for r in stamp.get("remarks") or [] if "registration recorded" in r][:3] or ["the factory is not the one the registration recorded"]
         if blocked:
             carried = next((x for x in c.pin.get("carried_on_old_version") or [] if isinstance(x, dict) and str(x.get("study")).strip("/") == rel), None)
-            do = ("this study was carried on its old definition when the factory was updated: open it from a checkout of commit "
-                  f"{carried.get('commit_before_update')}, where the definition it was locked to stands" if carried and carried.get("commit_before_update") else
+            do = ("this study was carried on its old factory version when the factory was updated: open it from a checkout of commit "
+                  f"{carried.get('commit_before_update')}, where the factory it was registered to stands" if carried and carried.get("commit_before_update") else
                   "the unblinding is refused until what the registration bound is back: check out the commit it was made on and unblind from "
                   "there, or write a new request to register the plan, which " + ("the person approves again on this machine" if c.local else "people approve as a new pull request"))
-            out.append(item("opening-blocked", "the hold-out data cannot be unblinded: what the registration bound is not what is here", lock["at"], "people",
-                            do, command=(f"git worktree add ../{d.name}-as-locked {carried['commit_before_update']}" if carried and carried.get("commit_before_update")
-                                         else f"{c.tool('sf.py')} request-lock {S} --by agent:coordinating --model MODEL --recommend merge --why \"WHY\""), reasons=blocked))
-        # the last opening attempt asked GitHub and was refused
-        tried = [e for e in ev if e["kind"] == "act.verification" and e["data"].get("asked_at") == "the opening" and e["seq"] > lock["seq"]]
+            out.append(item("unblinding-blocked", "the held-out data cannot be unblinded: what the registration bound is not what is here", registration["at"], "people",
+                            do, command=(f"git worktree add ../{d.name}-as-registered {carried['commit_before_update']}" if carried and carried.get("commit_before_update")
+                                         else f"{c.tool('sf.py')} request-registration {S} --by agent:coordinating --model MODEL --recommend merge --why \"WHY\""), reasons=blocked))
+        # the last unblinding attempt asked GitHub and was refused
+        tried = [e for e in ev if e["kind"] == "act.verification" and e["data"].get("asked_at") == "the unblinding" and e["seq"] > registration["seq"]]
         if tried and tried[-1]["data"].get("result") != sf.VERIFIED:
             t = tried[-1]
             refuted = t["data"].get("result") == sf.REFUTED
-            out.append(item("opening-refused", "the unblinding was refused: GitHub " + ("does not bear the registration out" if refuted else "could not be asked about the registration"),
+            out.append(item("unblinding-refused", "the unblinding was refused: GitHub " + ("does not bear the registration out" if refuted else "could not be asked about the registration"),
                             t["at"], "people", ("read what GitHub said; this is not waived, and a new registration is a new pull request" if refuted else
                                                 "give the unblinding a read token and a network, and the coordinating agent tries again; nothing was used up"),
-                            command=None if refuted else f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('sf.py')} open-held-out {S} --by agent:coordinating --model MODEL",
+                            command=None if refuted else f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('sf.py')} unblind {S} --by agent:coordinating --model MODEL",
                             result=t["data"].get("result"), problems=(t["data"].get("problems") or [])[:3]))
 
-    # an opening whose fetch failed
-    voids = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "opening.voided"}
+    # an unblinding whose fetch failed
+    retries = {(e["data"]["test"], e["data"]["n"]) for e in ev if e["kind"] == "retry.recorded"}
     for o in started:
-        if (o["data"]["test"], o["data"]["n"]) in voids:
+        if (o["data"]["test"], o["data"]["n"]) in retries:
             continue
-        fin = next((e for e in ev if e["kind"] == "opening.finished" and e["data"]["test"] == o["data"]["test"] and e["data"].get("n") == o["data"]["n"]), None)
+        fin = next((e for e in ev if e["kind"] == "unblinding.finished" and e["data"]["test"] == o["data"]["test"] and e["data"].get("n") == o["data"]["n"]), None)
         if fin is None:
-            out.append(item("opening-fetch-failed", f"unblinding {o['data']['n']} of {o['data']['test']} started and never finished: it is used up",
+            out.append(item("unblinding-fetch-failed", f"unblinding {o['data']['n']} of {o['data']['test']} started and never finished: it is used up",
                             o["at"], "people", "the scientist who signs off decides what the study records: the tool cannot say what the unblinding read, so it cannot be retried"))
             continue
         fd_ = fin["data"]
         if isinstance(fd_.get("fetch_exit"), int) and fd_["fetch_exit"] != 0:
-            voidable = not fd_.get("data_sha") and fd_.get("exit") is None and fd_.get("fetch_wrote") == []
-            asked_void = last("void.requested")
-            if voidable and asked_void and asked_void["seq"] > fin["seq"] and c.local:
-                out.append(item("void-request-not-merged", f"the retry of unblinding {fd_['n']} ({fd_['test']}), whose fetch failed: a person reads the request and, if "
-                                "it is theirs, approves it on this machine, in a terminal of their own", asked_void["at"], "people",
-                                f"read {rel}/void-request/EVIDENCE.md, then run the command in your own terminal, outside the agent's session",
-                                command=f"{c.tool('sf.py')} retry-opening", summary=request_summary(study.d / "void-request")))
+            retryable = not fd_.get("data_sha") and fd_.get("exit") is None and fd_.get("fetch_wrote") == []
+            asked_retry = last("retry.requested")
+            if retryable and asked_retry and asked_retry["seq"] > fin["seq"] and c.local:
+                out.append(item("retry-request-not-merged", f"the retry of unblinding {fd_['n']} ({fd_['test']}), whose fetch failed: a person reads the request and, if "
+                                "it is theirs, approves it on this machine, in a terminal of their own", asked_retry["at"], "people",
+                                f"read {rel}/retry-request/EVIDENCE.md, then run the command in your own terminal, outside the agent's session",
+                                command=f"{c.tool('sf.py')} retry-unblinding", summary=request_summary(study.d / "retry-request")))
                 continue
-            if voidable and asked_void and asked_void["seq"] > fin["seq"]:
-                out.append(item("void-request-not-merged", f"the retry of unblinding {fd_['n']} ({fd_['test']}), whose fetch failed: a person reads the request, approves "
-                                f"and merges its pull request into `{c.branch}`", asked_void["at"], "people",
-                                f"read {rel}/void-request/EVIDENCE.md (the pull request shows it); approve and merge", open_=c.pulls(f"{d.name}+void-request"),
-                                summary=request_summary(study.d / "void-request")))
+            if retryable and asked_retry and asked_retry["seq"] > fin["seq"]:
+                out.append(item("retry-request-not-merged", f"the retry of unblinding {fd_['n']} ({fd_['test']}), whose fetch failed: a person reads the request, approves "
+                                f"and merges its pull request into `{c.branch}`", asked_retry["at"], "people",
+                                f"read {rel}/retry-request/EVIDENCE.md (the pull request shows it); approve and merge", open_=c.pulls(f"{d.name}+retry-request"),
+                                summary=request_summary(study.d / "retry-request")))
                 continue
-            out.append(item("opening-fetch-failed", f"the fetch of unblinding {fd_['n']} ({fd_['test']}) failed (exit {fd_['fetch_exit']})", fin["at"],
-                            "agent:coordinating" if voidable else "people",
-                            ("the coordinating agent writes a request to retry it, and a person " + ("approves it on this machine (`sf.py retry-opening`)"
+            out.append(item("unblinding-fetch-failed", f"the fetch of unblinding {fd_['n']} ({fd_['test']}) failed (exit {fd_['fetch_exit']})", fin["at"],
+                            "agent:coordinating" if retryable else "people",
+                            ("the coordinating agent writes a request to retry it, and a person " + ("approves it on this machine (`sf.py retry-unblinding`)"
                                                                                              if c.local else "approves and merges its pull request")
-                             + "; then the unblinding is tried once more" if voidable else
+                             + "; then the unblinding is tried once more" if retryable else
                              "it wrote files during the fetch, so it is used up and cannot be retried; the scientist who signs off decides what the study records"),
-                            command=(f"{c.tool('sf.py')} request-void {S} --test {fd_['test']} --by agent:coordinating --model MODEL --reason \"WHAT FAILED\" "
-                                     "--recommend merge --why \"WHY\"" if voidable else None), voidable=voidable))
+                            command=(f"{c.tool('sf.py')} request-retry {S} --test {fd_['test']} --by agent:coordinating --model MODEL --reason \"WHAT FAILED\" "
+                                     "--recommend merge --why \"WHY\"" if retryable else None), retryable=retryable))
         elif (fd_.get("release") or {}).get("refused"):
-            out.append(item("opening-fetch-failed", "the release fetched is not the one the plan needs, and the unblinding is used up", fin["at"], "people",
+            out.append(item("unblinding-fetch-failed", "the release fetched is not the one the plan needs, and the unblinding is used up", fin["at"], "people",
                             "the scientist who signs off decides what the study records; the next chance is the next data held out", problems=fd_["release"]["refused"][:3]))
 
-    # a test or a rehearsal whose last run did not pass, before the lock
-    if not lock and not closed and plan:
-        names = [("test.run", {"test": t}) for t in sf.FREE_TESTS] + [("rehearsal.run", {"id": r.get("id")}) for r in plan.get("rehearsals") or [] if isinstance(r, dict)]
+    # a test or a dry run whose last run did not pass, before the registration
+    if not registration and not closed and plan:
+        names = [("test.run", {"test": t}) for t in sf.FREE_TESTS] + [("dry-run.run", {"id": r.get("id")}) for r in plan.get("dry_runs") or [] if isinstance(r, dict)]
         for kind, match in names:
             e = study.last(kind, **match)
             if e and e["data"].get("exit") not in (0, None):
-                what = sf.TEST_NAMES.get(match.get("test")) or f"rehearsal {match.get('id')}"
-                cmd = (f"{c.tool('sf.py')} test {match['test']} {S} --by agent:analysis --model MODEL" if "test" in match else
-                       f"{c.tool('sf.py')} rehearse {S} --id {match['id']} --by agent:analysis --model MODEL")
-                out.append(item("a-test-failed", f"{what}: the last run did not pass (exit {e['data']['exit']})", e["at"], "agent:analysis",
-                                "the analysis agent reads the output record, changes the method or its tests, and runs it again; nothing is "
+                what = sf.TEST_NAMES.get(match.get("test")) or f"dry run {match.get('id')}"
+                cmd = (f"{c.tool('sf.py')} test {match['test']} {S} --by agent:analyst --model MODEL" if "test" in match else
+                       f"{c.tool('sf.py')} dry-run {S} --id {match['id']} --by agent:analyst --model MODEL")
+                out.append(item("a-test-failed", f"{what}: the last run did not pass (exit {e['data']['exit']})", e["at"], "agent:analyst",
+                                "the analyst reads the output record, changes the method or its tests, and runs it again; nothing is "
                                 "registered until every test passes", command=cmd))
     return {"stage": st.get("stage"), "outcome": st.get("outcome")}, out
 
 
-# ---------------------------------------------------------------- an exploration
+# ---------------------------------------------------------------- an exploratory study
 def exploration_items(c: Ctx, d: Path) -> tuple:
     x = explore.Exploration(d)
     rel = c.rel(d)
@@ -413,48 +413,48 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
         return {"stage": f"cannot be read: {r}"}, []
     ev = x.events()
     out = []
-    on = explore.lead_on_file(ev)
+    on = explore.preliminary_result_on_file(ev)
     stage = xs.get("stage")
-    if stage == "so-what" and xs.get("who") == "people":
-        said = explore.so_what_now(ev)
+    if stage == "decision" and xs.get("who") == "people":
+        said = explore.decision_now(ev)
         sha = (on or {}).get("data", {}).get("json_sha") or ""
         verdicts = [e for e in ev if e["kind"] == "review.verdict" and on and e["seq"] > on["seq"]]
-        asked = [e for e in ev if e["kind"] == "so-what.asked" and on and e["seq"] > on["seq"]]
+        asked = [e for e in ev if e["kind"] == "decision.asked" and on and e["seq"] > on["seq"]]
         question = asked[-1]["data"]["file"] if asked else None
         expert = said is not None and said["data"].get("answer") == "needs-an-expert"
-        if c.so_what_route == sf.PRACTICE:
-            step = dict(command=f"{c.tool('explore.py')} so-what --exploration {rel} --by human:YOUR-ID --answer ANSWER --read-lead {sha} --local-practice")
-            do = "a person who knows the field reads the lead and answers; this factory's so what is typed (practice)"
+        if c.decision_route == sf.PRACTICE:
+            step = dict(command=f"{c.tool('explore.py')} decision --exploration {rel} --by human:YOUR-ID --answer ANSWER --read-preliminary-result {sha} --local-practice")
+            do = "a person who knows the field reads the preliminary result and answers; this factory's decision is typed (practice)"
         else:
             step = dict(command=f"{c.tool('explore.py')} told-the-agent --exploration {rel} --by agent:coordinating --model MODEL "
-                                f"--told-by \"THE PERSON'S NAME\" --answer ANSWER --in-words \"WHAT THE PERSON SAID\" --read-lead {sha}",
+                                f"--told-by \"THE PERSON'S NAME\" --answer ANSWER --in-words \"WHAT THE PERSON SAID\" --read-preliminary-result {sha}",
                         open_=(c.issue(rel) or {}).get("url"))
             do = ("a person who knows the field reads the preliminary result and its figures and tells the coordinating agent their answer in "
                   "their own words (worth testing; try something else first, with a direction; not worth testing, with a reason; needs an expert, "
                   "with the expertise); "
                   "the agent records their words with this command, standing `told the agent`. Nothing else is asked of the person")
-        out.append(item("expert-wanted" if expert else "so-what-wanted",
+        out.append(item("expert-wanted" if expert else "decision-wanted",
                         (f"an answer to \"is it worth testing?\" from a person with this expertise: {said['data'].get('expertise')}" if expert else
                          "your answer on the reviewed preliminary result: is it worth testing?"),
                         (said["at"] if expert else (verdicts[-1]["at"] if verdicts else None)), "people", do, **step,
-                        question=question, lead=f"{rel}/lead.md", lead_sha256=sha,
-                        standing=(explore.so_what_in_words(ev, said) if said else None)))
+                        question=question, preliminary_result=f"{rel}/preliminary-result.md", preliminary_result_sha256=sha,
+                        standing=(explore.decision_in_words(ev, said) if said else None)))
     if stage == "explore" and xs.get("next_question"):
-        said = explore.so_what_now(ev) or explore.last(ev, "so-what.recorded")
+        said = explore.decision_now(ev) or explore.last(ev, "decision.recorded")
         picked = [e for e in ev if said and e["seq"] > said["seq"] and str(e["actor"]).startswith("agent:")
-                  and e["kind"] in ("look.run", "look.refused", "choice.recorded", "note.raised", "lead.recorded", "knowledge.read")]
+                  and e["kind"] in ("analysis.run", "analysis.refused", "choice.recorded", "note.raised", "preliminary-result.recorded", "knowledge.read")]
         if said and not picked:
-            out.append(item("try-instead-not-picked-up", f"a person asked to try something else first: {xs['next_question']}", said["at"], "agent:analysis",
-                            "the coordinating agent starts the analysis agent on that direction; it looks, records choices, and writes up a "
-                            "new version of the lead, which is reviewed and answered again",
-                            command=f"{c.tool('explore.py')} look --exploration {rel} --by agent:analysis --model MODEL --why \"{xs['next_question'][:60]}\" -- uv run SCRIPT DATA",
-                            direction=xs["next_question"], standing=explore.so_what_in_words(ev, said)))
+            out.append(item("try-something-else-not-picked-up", f"a person asked to try something else first: {xs['next_question']}", said["at"], "agent:analyst",
+                            "the coordinating agent starts the analyst on that direction; it analyses, records choices, and writes up a "
+                            "new version of the preliminary result, which is reviewed and answered again",
+                            command=f"{c.tool('explore.py')} analysis --exploration {rel} --by agent:analyst --model MODEL --why \"{xs['next_question'][:60]}\" -- uv run SCRIPT DATA",
+                            direction=xs["next_question"], standing=explore.decision_in_words(ev, said)))
     if stage == "spoiled":
         br = explore.breached(ev)
-        out.append(item("exploration-spoiled", "hold-out data reached the exploration: no preliminary result and no hand-over can come from it",
-                        br[0]["at"] if br else None, "agent:analysis", "the analysis agent ends it as a stop and says so; a person decides "
-                        "whether a new exploration, with something else set aside, is worth starting",
-                        command=f"{c.tool('explore.py')} end --exploration {rel} --by agent:analysis --model MODEL --outcome stop --summary \"spoiled: WHY\""))
+        out.append(item("exploration-spoiled", "held-out data reached the exploratory study: no preliminary result and no hand-over can come from it",
+                        br[0]["at"] if br else None, "agent:analyst", "the analyst ends it as a stop and says so; a person decides "
+                        "whether a new exploratory study, with something else held out, is worth starting",
+                        command=f"{c.tool('explore.py')} end --exploration {rel} --by agent:analyst --model MODEL --outcome stop --summary \"spoiled: WHY\""))
     return {"stage": stage, "outcome": xs.get("outcome")}, out
 
 
@@ -462,7 +462,7 @@ def exploration_items(c: Ctx, d: Path) -> tuple:
 
 
 def draft_items(c: Ctx, q: Path) -> list:
-    """[(group path, item)] for every page at status draft in a queue, grouped by the study or exploration it was drafted from."""
+    """[(group path, item)] for every page at status draft in a queue, grouped by the study or exploratory study it was drafted from."""
     knowledge = neighbour("knowledge")
     out = []
     for p in sorted(q.rglob("*.md")):
@@ -476,8 +476,8 @@ def draft_items(c: Ctx, q: Path) -> list:
         gen = fm.get("generated") if isinstance(fm.get("generated"), dict) else {}
         since = str(gen.get("at")) if gen.get("at") else None
         cmd = (f"{c.tool('knowledge.py')} told-the-agent --queue {c.rel(q)} --wiki WIKI --page {p.relative_to(q).as_posix()} --by agent:coordinating "
-               "--model MODEL --told-by \"THE STEWARD'S NAME\" --in-words \"WHAT THEY SAID\"")
-        out.append((group, item("draft-awaiting-the-steward", f"a drafted page for the wiki: {fm.get('title') or p.stem}", since, "people",
+               "--model MODEL --told-by \"THE RESPONSIBLE SCIENTIST'S NAME\" --in-words \"WHAT THEY SAID\"")
+        out.append((group, item("draft-awaiting-the-responsible-scientist", f"a drafted page for the wiki: {fm.get('title') or p.stem}", since, "people",
                                 "the scientist who signs off reads it and its sources and tells the coordinating agent whether to accept it; "
                                 + "the agent records their word with this command, and the page enters the wiki accepted, not signed"
                                 + ". A page declined stays out, with the reason", command=cmd, open_=None, page=c.rel(p), drafted_by=frm.get("by"))))
@@ -571,13 +571,13 @@ def selftest(*args, **kwargs) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("--workspace", action="append", type=Path, default=None, help="a workspace (studies/, explorations/, knowledge-queue/); repeatable (default: .)")
-    ap.add_argument("--factory", type=Path, default=sf.FACTORY, help="the factory's definition (default: factory/ beside tools/)")
+    ap.add_argument("--factory", type=Path, default=sf.FACTORY, help="the factory (default: factory/ beside tools/)")
     ap.add_argument("--json", action="store_true", help="print the JSON this docstring documents")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     try:
         sf.refuse_dirty_environment()
-        sf.refuse_inside_a_look()
+        sf.refuse_inside_an_analysis()
         if a.selftest:
             return selftest()
         sf.LIVE = {}  # each act is asked about once in this command

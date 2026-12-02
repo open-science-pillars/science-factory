@@ -15,7 +15,7 @@
 **Data I have not looked at.** Nothing after 2024: I have not downloaded or looked at any of it.
 
 **What I will do with each answer.**
-- If it holds: write it up as a lead and ask for a proper test on the later data.
+- If it holds: write it up as a preliminary result and ask for a proper test on the later data.
 - If it does not: I want to know where it breaks, by stage and by quality flag.
 - If it cannot tell: say so and say what would tell.
 
@@ -23,8 +23,8 @@
 
 **How I expect it to be fooled.** The two are on different vertical references, so a level difference means little. And I suspect the bad passes are not random: low water, or whatever the quality flag catches.
 
-**Who is on it.** Me. The repository's steward for anything that would be signed.
+**Who is on it.** Me. The repository's responsible scientist for anything that would be signed.
 
-**What I want back.** A page: what looks true, where it does not hold, what you chose along the way, and what you would test.
+**What I want back.** A page: what seems true, where it does not hold, what you chose along the way, and what you would test.
 
 **Anyone else's product involved?** Yes: SWOT RiverSP is a named mission product.

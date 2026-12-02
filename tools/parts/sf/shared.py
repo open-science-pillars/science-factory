@@ -6,7 +6,7 @@ FIT_KEYS = {"answer_is": ("exact", "checkable", "a judgement"), "data_at_hand": 
             "mostly": ("computation", "reading", "judgement"), "person_must_supply": None,
             "verdict": ("good-fit", "fit-with-a-person-steering", "poor-fit"), "why": None, "taste_needed": None,
             "model_may_already_know": None}  # one plain sentence: what the model may know of the data and the question from training
-FIT_WORK_STARTED = ("look.run", "test.run", "rehearsal.run")  # a fit note is written before any of these
+FIT_WORK_STARTED = ("analysis.run", "test.run", "dry-run.run")  # a fit note is written before any of these
 
 
 def fit_words(fit):
@@ -47,7 +47,7 @@ def record_fit(log_owner, ev: list, by: str, file: str) -> dict:
     started = [e for e in ev if e["kind"] in FIT_WORK_STARTED]
     if started:
         raise Refused(f"work has started ({started[0]['kind']} at event {started[0]['seq']}): a fit note is written at intake, before the first "
-                      "look or test. It is advice to the person and never blocks the work, so the work goes on without it")
+                      "analysis or test. It is advice to the person and never blocks the work, so the work goes on without it")
     try:
         fit = fit_words(yaml.safe_load(Path(file).read_text()))
     except (OSError, yaml.YAMLError) as e:
@@ -69,7 +69,7 @@ def fit_in_words(e: dict | None) -> list:
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
             *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
-              ["What the model may already know from training: the note does not say (written before definition 0.46.0)."]),
+              ["What the model may already know from training: the note does not say (written before factory version 0.46.0)."]),
             "This is advice from intake; it blocked nothing."]
 
 
@@ -92,8 +92,8 @@ TOOL_SECTION = "## Who did what, from the logs"  # what the tool adds to a findi
 
 
 def overclaiming_listing(factory: Path, applies_to: str) -> tuple:
-    """(the scorer's name, its list of phrases) for the overclaiming check that applies to a study or an exploration; (None, None)
-    when the definition has none. The list is the factory's own file, which people may edit."""
+    """(the scorer's name, its list of phrases) for the overclaiming check that applies to a study or an exploratory study; (None, None)
+    when the factory has none. The list is the factory's own file, which people may edit."""
     for f in sorted((Path(factory) / "scorers").glob("*/scorer.md")):
         try:
             fm = definition_tool().front_matter(f.read_text())[0]
@@ -116,7 +116,7 @@ def allowed_decimals(u: float, beyond: int) -> int:
 
 
 def with_uncertainty(obj, out=None) -> list:
-    """(value, uncertainty) for every number a receipt gives beside an interval or an uncertainty, all the way down."""
+    """(value, uncertainty) for every number an output record gives beside an interval or an uncertainty, all the way down."""
     out = [] if out is None else out
     if isinstance(obj, dict):
         u = next((float(obj[k]) for k in UNCERTAINTY_KEYS if is_num(obj.get(k)) and float(obj[k]) > 0), None)
@@ -132,25 +132,25 @@ def with_uncertainty(obj, out=None) -> list:
     return out
 
 
-STANDINGS_SAID = (CONFIRMED_NO_KERNEL, CONFIRMED_HERE, MERGE_FOUND, TOLD, VERIFIED, PRACTICE)  # the tool's own words for an act's standing
+STANDINGS_SAID = (CONFIRMED_NO_KERNEL, CONFIRMED_HERE, MERGE_FOUND, TOLD, APPROVED_CHECKED, PRACTICE)  # the tool's own words for an act's standing
 
 
 def without_factory_terms(line: str, listing: dict) -> str:
     """The line with the factory's own terms blanked out, longest first, so that the check never suggests against a word inside
-    one: the standings of an act, and the words the definition lists as its own (verdict words as a plan defines them)."""
+    one: the standings of an act, and the words the factory lists as its own (verdict words as a plan defines them)."""
     terms = sorted({*STANDINGS_SAID, *[str(t) for t in (listing or {}).get("factory_terms") or []]}, key=len, reverse=True)
     for t in terms:
         line = re.sub(re.escape(t), lambda m: " " * len(m.group(0)), line, flags=re.I)
     return line
 
 
-def overclaiming_flags(text: str, listing: dict, supported: bool, what: str, receipts: tuple = ()) -> list:
+def overclaiming_flags(text: str, listing: dict, supported: bool, what: str, output_records: tuple = ()) -> list:
     """Every phrase of the list in the text, and every number stated more finely than its uncertainty supports, each with the
     line it stands on and plainer words to put in its place: [{what, line, phrase, why, suggest, blocks}]. Words inside the
-    factory's own terms are never taken. Only a claim of confirmation where the locked rules did not give `supported` blocks
+    factory's own terms are never taken. Only a claim of confirmation where the registered rules did not give `supported` blocks
     (and only where a caller says so: the attach of a finding); everything else is a suggestion."""
     out, beyond = [], int(((listing or {}).get("precision") or {}).get("digits_beyond_uncertainty") or 1)
-    pairs = [pv for r in receipts for pv in with_uncertainty(r)]
+    pairs = [pv for r in output_records for pv in with_uncertainty(r)]
     for n, line in enumerate(text.splitlines(), 1):
         if line.strip() == TOOL_SECTION:
             break
@@ -172,7 +172,7 @@ def overclaiming_flags(text: str, listing: dict, supported: bool, what: str, rec
             for v, u in pairs:
                 if abs(float(t) - v) <= 0.5 * 10 ** -decimals(t) + 1e-12 and decimals(t) > allowed_decimals(u, beyond):
                     out.append({"what": what, "line": n, "phrase": t, "blocks": False,
-                                "why": f"stated to {decimals(t)} decimals; the receipt's uncertainty beside it ({u:.3g}) supports {allowed_decimals(u, beyond)}",
+                                "why": f"stated to {decimals(t)} decimals; the output record's uncertainty beside it ({u:.3g}) supports {allowed_decimals(u, beyond)}",
                                 "suggest": f"{float(t):.{allowed_decimals(u, beyond)}f}"})
                     break
     return out
@@ -184,7 +184,7 @@ def flags_in_words(flags: list) -> list:
 
 
 def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> dict | None:
-    """The overclaiming check of a study: the finding in force and the reviews after the opening. None when the definition has no
+    """The overclaiming check of a study: the finding in force and the reviews after the unblinding. None when the factory has no
     such check; `pending` when there is no finding yet."""
     name, listing = overclaiming_listing(factory, "study")
     if not name:
@@ -193,20 +193,20 @@ def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> d
     att = attached_finding(ev)
     if not att:
         return {"scorer": name, "result": "pending", "flags": []}
-    finished = [e for e in ev if e["kind"] == "opening.finished"]
+    finished = [e for e in ev if e["kind"] == "unblinding.finished"]
     try:
         primary = [r["id"] for r in items_of(study.plan()) if r.get("role", "secondary") == "primary"]
     except (Refused, KeyError, TypeError):
         primary = []
     outcomes = finished[-1]["data"].get("outcomes") or {} if finished else {}
     supported = bool(primary) and all(outcomes.get(r) == "supported" for r in primary)
-    receipts = []
+    output_records = []
     with contextlib.suppress(OSError, ValueError, KeyError):
-        receipts.append(json.loads((study.d / finished[-1]["data"]["receipt"]).read_text()))
-    flags = overclaiming_flags((study.d / att["data"]["file"]).read_text(errors="replace"), listing, supported, att["data"]["file"], tuple(receipts))
+        output_records.append(json.loads((study.d / finished[-1]["data"]["output_record"]).read_text()))
+    flags = overclaiming_flags((study.d / att["data"]["file"]).read_text(errors="replace"), listing, supported, att["data"]["file"], tuple(output_records))
     for e in ev:
         if e["kind"] == "review.verdict" and e["seq"] > att["seq"] and (study.d / e["data"]["file"]).is_file():
-            flags += overclaiming_flags((study.d / e["data"]["file"]).read_text(errors="replace"), listing, supported, e["data"]["file"], tuple(receipts))
+            flags += overclaiming_flags((study.d / e["data"]["file"]).read_text(errors="replace"), listing, supported, e["data"]["file"], tuple(output_records))
     return {"scorer": name, "result": "warn" if flags else "pass", "flags": flags, "supported": supported}
 
 
@@ -214,18 +214,18 @@ def study_overclaiming(study: Study, factory: Path, ev: list | None = None) -> d
 WORK = (  # (the kind of work, in words; the kinds of event that are that work)
     ("asking the question", ("study.started", "exploration.started")),
     ("the fit note at intake", ("fit.noted",)),
-    ("choosing the hold-out data", ("fresh-data.proposed",)),
-    ("exploring", ("knowledge.listed", "knowledge.read", "look.run", "look.refused", "choice.recorded", "lead.recorded", "lead.corrected")),
-    ("planning the method and its simulation check", ("test.run", "rehearsal.run", "held-out.changed")),
+    ("choosing the held-out data", ("held-out-data.proposed",)),
+    ("exploring", ("knowledge.listed", "knowledge.read", "analysis.run", "analysis.refused", "choice.recorded", "preliminary-result.recorded", "preliminary-result.corrected")),
+    ("planning the method and its simulation study", ("test.run", "dry-run.run", "held-out.changed")),
     ("reviewing", ("review.verdict",)),
-    ("deciding whether it is worth testing", ("so-what.asked", "so-what.recorded")),
-    ("coordinating", ("reviewer.named", "handed.over", "lock.requested", "signature.requested", "exploration.ended", "study.closed")),
-    ("registering the plan", ("lock.recorded",)),
-    ("unblinding the hold-out data", ("opening.started", "opening.finished", "opening.voided")),
+    ("deciding whether it is worth testing", ("decision.asked", "decision.recorded")),
+    ("coordinating", ("reviewer.named", "handed.over", "registration.requested", "sign-off.requested", "exploration.ended", "study.closed")),
+    ("registering the plan", ("registration.recorded",)),
+    ("unblinding the held-out data", ("unblinding.started", "unblinding.finished", "retry.recorded")),
     ("writing the finding", ("finding.attached",)),
-    ("signing off", ("signature.recorded",)),
+    ("signing off", ("sign-off.recorded",)),
     ("raising notes and drafting knowledge", ("note.raised", "note.resolved")),
-    ("asking the platform", ("act.verification", "so-what.verification")),
+    ("asking the platform", ("act.verification", "decision.verification")),
 )
 LOG_CANNOT_SHOW = ("What the logs cannot show. They record who wrote each event and nothing else: the thinking that left no event (choosing "
                    "the problem, the conversations, what was read outside the tools, a person steering an agent in its chat) is not in them. "
@@ -239,12 +239,12 @@ def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
     names a tool was handed as handed (with the standing they have), or an agent by its role and the model it declared."""
     actor, d = str(e["actor"]), e.get("data") or {}
     answer = (live or {}).get(e.get("hash")) if e.get("hash") else None
-    if e.get("kind") in ("act.verification", "so-what.verification"):
+    if e.get("kind") in ("act.verification", "decision.verification"):
         base = (f"{actor} (an AI agent, model {e.get('model') or 'not recorded'} as declared)" if actor.startswith("agent:") else
                 f"{actor} (a person, by the name typed)" if actor.startswith("human:") else f"{actor} (the name the job runs under)")
         return base + ", asking the platform: a note of what was asked and when, which proves nothing by itself"
     if actor.startswith("platform:"):
-        if d.get("comment"):  # a so what a definition before 0.41.0 took as a comment; nothing asks about it now
+        if d.get("comment"):  # a decision a factory before 0.41.0 took as a comment; nothing asks about it now
             return f"{d['comment']['author']} (an account on {actor[9:]}, by a comment as the job was handed it; standing: comment recorded, person not verified)"
         if counts(answer):
             people = [p.get("login") for p in (answer.get("told") or {}).get("approved_by") or []]
@@ -266,7 +266,7 @@ def who_in_words(e: dict, roles: tuple, live: dict | None = None) -> str:
 
 def contribution(logs: list, roles: tuple, extra: list | None = None, live: dict | None = None) -> dict:
     """{"rows": [{work, who, events}], "paragraph": words, "cannot_show": words} from one or more logs, each (what, events).
-    `extra` are events that are not in a log but name who did a step (the proposal of the fresh data). `live` maps an
+    `extra` are events that are not in a log but name who did a step (the proposal of the held-out data). `live` maps an
     event's hash to the platform's answer about it asked now: only such an answer names a person as confirmed."""
     events = [e for _what, ev in logs for e in ev] + list(extra or [])
     rows = []
@@ -304,39 +304,39 @@ def roles_of(factory: Path) -> tuple:
 
 
 def exploration_log_of(study: Study, ev: list):
-    """The log of the exploration a study was handed over from, as its start recorded it, or None."""
+    """The log of the exploratory study a study was handed over from, as its start recorded it, or None."""
     start = next((e for e in ev if e["kind"] == "study.started"), None)
     came = (start or {}).get("data", {}).get("from_exploration") if start else None
     if not came:
         return None
     log = Path(os.path.normpath(study.d / came["path_from_study"])) / "exploration-log.jsonl"
-    return (f"the exploration {came['id']}", Study._parse(log.read_text())) if log.is_file() else None
+    return (f"the exploratory study {came['id']}", Study._parse(log.read_text())) if log.is_file() else None
 
 
-def fresh_data_event(proposal: dict | None) -> list:
+def held_out_data_event(proposal: dict | None) -> list:
     who = ((proposal or {}).get("proposed") or {})
-    return [{"kind": "fresh-data.proposed", "actor": who["by"], "model": who.get("model"), "data": {}}] if who.get("by") else []
+    return [{"kind": "held-out-data.proposed", "actor": who["by"], "model": who.get("model"), "data": {}}] if who.get("by") else []
 
 
 def study_contribution(study: Study, factory: Path) -> dict:
     ev = study.events()
     logs = [(f"the study {study.d.name}", ev)]
-    live = {e["hash"]: v for e, v in ((e, ask_now(study, ev, e, "lock" if e["kind"] == "lock.recorded" else "signature", factory))
+    live = {e["hash"]: v for e, v in ((e, ask_now(study, ev, e, "registration" if e["kind"] == "registration.recorded" else "sign-off", factory))
                                       for e in ev if e["kind"] in ACTS_BY_PEOPLE) if v}
     x = exploration_log_of(study, ev)
     if x:
         logs.insert(0, x)
     extra = []
     try:
-        fresh = fresh_data_of(study, study.plan())
-        extra = fresh_data_event(fresh["proposal"]) if fresh else []
+        fresh = held_out_data_of(study, study.plan())
+        extra = held_out_data_event(fresh["proposal"]) if fresh else []
     except Refused:
         pass
     return contribution(logs, roles_of(factory), extra, live)
 
 
 def cmd_contribution(study: Study, a) -> None:
-    """Write who did each step of this study (and of the exploration it came from), drawn from the logs, as contribution.md
+    """Write who did each step of this study (and of the exploratory study it came from), drawn from the logs, as contribution.md
     and contribution.json in the study: a paragraph a scientist can paste into a paper, and what the logs cannot show."""
     c = study_contribution(study, Path(getattr(a, "factory", None) or FACTORY))
     lines = contribution_lines(c, study.d.name)
@@ -346,28 +346,28 @@ def cmd_contribution(study: Study, a) -> None:
     print("\n".join(lines))
 
 
-# ---- notes: what the work saw that the knowledge should hear, for a study and an exploration alike ----------
+# ---- notes: what the work saw that the knowledge should hear, for a study and an exploratory study alike ----------
 # A note is raised by the work, listed for the curating agent and resolved: drafted (a page at status draft in the queue,
 # or a pull request a person merges), linked (to the page or change that already says it) or declined, with the reason. A
 # note is never deleted: the log keeps its words, and its resolution is one more event, made once.
 NOTE_KINDS = ("missing", "wrong", "stale", "contradiction", "method", "dead-end")
 NOTE_DISPOSITIONS = ("drafted", "linked", "declined")
 NOTE_ROUTES = {"missing": "draft the page at status draft in the queue of drafts; a person decides whether it joins the wiki",
-               "wrong": "amend the named page by pull request; a signed page keeps its signature only once the steward signs it again",
+               "wrong": "amend the named page by pull request; a signed page keeps its sign-off only once the responsible scientist signs it again",
                "stale": "check the named page against its source again and move its stale_after",
-               "contradiction": "open a steward review; never resolve by editing either side",
-               "method": "amend the recipe or the computation by pull request with the known-answer test evidence attached; a signed "
-                         "recipe stays stable and owes a signature",
+               "contradiction": "open a responsible scientist review; never resolve by editing either side",
+               "method": "amend the recipe or the computation by pull request with the simulation study evidence attached; a signed "
+                         "recipe stays stable and owes a sign-off",
                "dead-end": "draft a dead-end page: the attempt, the failure, and what would reopen it"}
 NOTE_OPTIONS = ((["--kind"], {"required": True, "help": ", ".join(NOTE_KINDS)}), (["--about"], {"required": True, "help": "what the note is about: a page, a field, a step"}),
                 (["--text"], {"required": True, "help": "what was seen, in words"}),
-                (["--evidence"], {"default": None, "help": "a file that shows it, by a path inside the study's or exploration's own folder (no `..`, not absolute, no link); it must exist"}))
+                (["--evidence"], {"default": None, "help": "a file that shows it, by a path inside the study's or exploratory study's own folder (no `..`, not absolute, no link); it must exist"}))
 RESOLVE_OPTIONS = ((["--note"], {"required": True, "help": "the note's id, such as NOTE-001"}),
                    (["--disposition"], {"required": True, "help": ", ".join(NOTE_DISPOSITIONS)}),
                    (["--ref"], {"default": None, "help": "for drafted: the draft's path in the queue or the pull request; for linked: the page's "
                                                          "path below the wiki or the change that already says it"}),
                    (["--comment"], {"default": None, "help": "for declined: why; for a linked note about a stale or wrong signed page: what "
-                                                             "the steward should do"}))
+                                                             "the responsible scientist should do"}))
 
 
 def open_notes(ev: list) -> list:
@@ -389,7 +389,7 @@ def evidence_file(work: Study, given: str) -> Path:
     rel = Path(str(given))
     if not str(given).strip() or rel.is_absolute() or ".." in rel.parts:
         raise Refused(f"the evidence {given} is not a path inside the work's own folder: a note's evidence is a file of the study or "
-                      "exploration, named by a path from its folder, with no `..` and not absolute")
+                      "exploratory study, named by a path from its folder, with no `..` and not absolute")
     q = work.d
     for part in rel.parts:
         q = q / part
@@ -398,12 +398,12 @@ def evidence_file(work: Study, given: str) -> Path:
                           "file of the work's own folder, never a link out of it")
     if not q.is_file() or not q.resolve().is_relative_to(work.d.resolve()):
         raise Refused(f"the evidence file {given} does not exist in the work's own folder (paths are read from the folder of the study "
-                      "or exploration)")
+                      "or exploratory study)")
     return work.d / rel
 
 
 def raise_note(work: Study, ev: list, a, append, write=json_file, extra: dict | None = None) -> dict:
-    """Raise a note in a study or an exploration: one of the kinds, numbered by the log, its evidence a file by checksum, read
+    """Raise a note in a study or an exploratory study: one of the kinds, numbered by the log, its evidence a file by checksum, read
     from the work's own folder. The note's file is written first and the log's event keeps its words and the file's checksum,
     so a file that is lost or changed loses nothing; when the log refuses the event, the file goes too. `append(actor, kind,
     data)` writes the work's log and `write(path, obj)` its files."""
@@ -429,14 +429,14 @@ def raise_note(work: Study, ev: list, a, append, write=json_file, extra: dict | 
 
 
 def curation_notes(work: Study, ev: list) -> dict:
-    """The open notes of a study or an exploration for the curating agent, in the log's words, grouped by what each is about,
+    """The open notes of a study or an exploratory study for the curating agent, in the log's words, grouped by what each is about,
     each with where a note of its kind goes. A note whose file is missing, or is not the file the log names, is listed as it
     was raised, and says so."""
     by_subject = {}
     for e in open_notes(ev):
         d = e["data"]
         note = {"id": d["id"], "at": e["at"], "by": e["actor"], "kind": d["kind"], "about": d["about"], "text": d.get("text"),
-                "evidence": d.get("evidence"), "route": NOTE_ROUTES.get(d["kind"], "steward review")}
+                "evidence": d.get("evidence"), "route": NOTE_ROUTES.get(d["kind"], "responsible scientist review")}
         if sha_file(work.d / "notes" / f"{d['id']}.json") != d.get("sha"):
             note["restored"] = "the note file is missing or is not the file the log names; these words are the log's copy"
         by_subject.setdefault(str(d["about"]), []).append(note)
@@ -444,8 +444,8 @@ def curation_notes(work: Study, ev: list) -> dict:
 
 
 def resolve_note(work: Study, ev: list, a, append, where: str, guard=None) -> dict:
-    """Resolve an open note of a study or an exploration: drafted or linked, naming where it went, or declined, saying why. A
-    note is never deleted, and is resolved once. `guard()` is the work's own condition (an exploration's notes wait for its
+    """Resolve an open note of a study or an exploratory study: drafted or linked, naming where it went, or declined, saying why. A
+    note is never deleted, and is resolved once. `guard()` is the work's own condition (an exploratory study's notes wait for its
     end), checked once the note is known to be open."""
     if a.disposition not in NOTE_DISPOSITIONS:
         raise Refused(f"the disposition is one of {', '.join(NOTE_DISPOSITIONS)}")
@@ -463,8 +463,8 @@ def resolve_note(work: Study, ev: list, a, append, where: str, guard=None) -> di
 
 
 def working_data_problem(holder: Path, given: Path) -> str | None:
-    """Why working data named at a start may not be used, or None (definition 0.47.0): a data file inside the repository that holds the
-    work (`holder`), where the definition forbids it (tools/check_factory.py, rule D1), outside the places data may be there (the
+    """Why working data named at a start may not be used, or None (factory version 0.47.0): a data file inside the repository that holds the
+    work (`holder`), where the factory forbids it (tools/check_factory.py, rule D1), outside the places data may be there (the
     shipped examples, a test's fixtures folder) and not ignored by git. Said at the start, so it is not found at the close."""
     cf = definition_tool()
     top = git("-C", str(holder), "rev-parse", "--show-toplevel") if Path(holder).is_dir() else None
@@ -483,7 +483,7 @@ def working_data_problem(holder: Path, given: Path) -> str | None:
         if ignored is not None and ignored.returncode == 0:
             continue
         if cf.is_data_name(rel) or f.stat().st_size > cf.DATA_BYTES:
-            return (f"`{rel}` is a data file inside the repository ({top}), where the definition allows none, and the validator would "
+            return (f"`{rel}` is a data file inside the repository ({top}), where the factory allows none, and the validator would "
                     f"say INVALID at the close: {cf.WHERE_DATA_BELONGS}. Move the working data to a folder outside the repository (such as "
                     "one beside it) and name that. Nothing was started")
     return None
@@ -491,7 +491,7 @@ def working_data_problem(holder: Path, given: Path) -> str | None:
 
 def committable_data(study: Study) -> dict:
     """{path from the repository's top: sha256} of each data file in the study that git would commit, by the validator's rule D1 (its
-    ending, or over 25 MB), outside the study's held-out data path (definition 0.49.1). Empty outside a git work tree."""
+    ending, or over 25 MB), outside the study's held-out data path (factory version 0.49.1). Empty outside a git work tree."""
     cf = definition_tool()
     top = git("-C", str(study.d), "rev-parse", "--show-toplevel") if study.d.is_dir() else None
     if top is None or top.returncode != 0 or not top.stdout.strip():
@@ -517,7 +517,7 @@ def committable_data(study: Study) -> dict:
 
 
 def data_written_problem(study: Study, before: dict) -> str | None:
-    """Why a dry run's output may not stand (definition 0.49.1): it wrote a data file inside the study that git would commit, which
+    """Why a dry run's output may not stand (factory version 0.49.1): it wrote a data file inside the study that git would commit, which
     the validator would find only at the close (INVALID, rule D1). Said when it happens, with the way out."""
     cf = definition_tool()
     now_ = committable_data(study)
