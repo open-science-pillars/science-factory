@@ -97,7 +97,7 @@ def selftest(root: Path) -> int:
              lambda d: edit(d, "factory/agents/curating/skills/draft-a-knowledge-page/SKILL.md", "Start on an exploratory study only when", "Start on an exploratory study whenever notes are open, even before"),
              "do not say the same thing under **When you start.**")
         case("the curating role may end an exploratory study", lambda d: edit(d, "factory/agents/curating/agent.md", '  - "tools/explore.py resolve"', '  - "tools/explore.py resolve"\n  - "tools/explore.py end"'),
-             "only the analyst may call")
+             "only the analyst agent may call")
         case("a skill shows an agent's command without `--model`, which the tool would refuse",
              lambda d: edit(d, "factory/agents/analyst/skills/explore-a-record/SKILL.md", "known --exploration <x> --by <you> --model <your model>",
                             "known --exploration <x> --by <you>"), "has no `--model`")

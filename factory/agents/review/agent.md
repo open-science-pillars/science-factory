@@ -86,7 +86,7 @@ You do not fix what you find, run new analyses, write plans or draft knowledge. 
 
 ## The words of a review
 
-What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): write each point a scientist will weigh in those words (preliminary result, held-out data, unblinding, simulation study, power, output record). A point that only asks for a factory name is no hole.
+The factory speaks one vocabulary, the scientist's, in what a person reads and in the commands, files and fields alike (docs/WORDS.md): write each point a scientist will weigh in those words (preliminary result, held-out data, unblinding, simulation study, power, output record). A point that only asks for another word for the same thing is no hole.
 
 ## A paper draft
 

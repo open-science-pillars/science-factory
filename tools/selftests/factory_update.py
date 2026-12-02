@@ -151,7 +151,7 @@ def selftest() -> int:
         check("a study repository on the layout before the platform block, its repository named under the registration, the sign-off and the "
               "decision: the update writes it once in procedure.platform, keeps nothing else, and the merged definition is valid with the "
               "same acts' checksum as before the update",
-              old_spec["procedure"]["acts_by_people"]["registration"]["repository"] == "example-org/example-studies" and "platform" not in old_spec["procedure"]
+              old_spec["procedure"]["acts_by_people"]["register"]["repository"] == "example-org/example-studies" and "platform" not in old_spec["procedure"]
               and not done["refused"] and done["factory"]["fields_kept_here"] == [{"field": "procedure.platform.repository", "value": '"owner/my-science"'}]
               and cfy_["procedure"]["platform"]["repository"] == "owner/my-science"
               and not any("repository" in a_ for a_ in cfy_["procedure"]["acts_by_people"].values()) and "repository" not in cfy_["procedure"]["decision"]
@@ -159,7 +159,7 @@ def selftest() -> int:
               and "`procedure.platform.repository` stays \"owner/my-science\"" in done["body"])
         s = cmd_status(args(differ, source=str(old_up)))
         check("one whose registration and sign-off named different approvals is refused, naming the field and each value, and writes nothing",
-              s["refused"] and any("`procedure.platform.approvals` is written once" in c["why"] and "`procedure.acts_by_people.registration.approvals` 2" in c["why"]
+              s["refused"] and any("`procedure.platform.approvals` is written once" in c["why"] and "`procedure.acts_by_people.register.approvals` 2" in c["why"]
                                    and "`procedure.acts_by_people.sign-off.approvals` 1" in c["why"] for c in s["factory"]["conflicts"])
               and g(differ, "status", "--porcelain").stdout.strip() == b"")
 

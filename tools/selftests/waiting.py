@@ -171,7 +171,7 @@ def selftest() -> int:
             try:
                 sf.cmd_registration(m, A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None))
                 g("add", "-A"), g("commit", "-q", "-m", "record the registration")
-                got = [i for gr in waiting([repo], sf.FACTORY)["groups"] for i in gr["items"] if i["what"] == "registration-merged-not-verified"]
+                got = [i for gr in waiting([repo], sf.FACTORY)["groups"] for i in gr["items"] if i["what"] == "registration-merged-not-checked"]
                 check("a registration merged and not verified appears once, standing as a merge found, not re-checked now, with the command "
                       "that asks GitHub", len(got) == 1 and got[0]["standing"].startswith(sf.MERGE_FOUND) and NOT_RECHECKED in got[0]["standing"]
                       and "verify-acts --study studies/MERGED" in got[0]["next_step"]["command"])
@@ -186,7 +186,7 @@ def selftest() -> int:
                 sf.PLATFORM_CALL = sf._stand_in_platform(m, "registration", merge, head)
                 got = waiting([repo], sf.FACTORY)
                 check("asked now and confirmed (a stand-in's answer, in this self-test only), the registration is verified and the item leaves",
-                      not [i for gr in got["groups"] for i in gr["items"] if i["what"] == "registration-merged-not-verified"])
+                      not [i for gr in got["groups"] for i in gr["items"] if i["what"] == "registration-merged-not-checked"])
                 sf.cmd_unblind(m, A(test="held-out", by="agent:coordinating"))
                 check("and once the unblinding is made, the refused unblinding leaves too",
                       not [i for gr in waiting([repo], sf.FACTORY)["groups"] for i in gr["items"] if i["what"] == "unblinding-refused"])
@@ -375,6 +375,6 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
               "Registering the plan:" in text and "registering the plan (it waits on you)" in text and "registration-request-not-merged" not in text
               and "responsible-scientist" not in text and "ledger" not in text)
         check("0.48 words: the JSON keeps the factory's names for the item and the stage",
-              [i["what"] for g in w["groups"] for i in g["items"]] == ["registration-request-not-merged"] and w["groups"][0]["stage"] == "registration")
+              [i["what"] for g in w["groups"] for i in g["items"]] == ["registration-request-not-merged"] and w["groups"][0]["stage"] == "register")
     finally:
         sf.Study.default_route = saved

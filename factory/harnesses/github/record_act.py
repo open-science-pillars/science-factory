@@ -11,10 +11,10 @@ identity. It reads the platform's record of the merged pull request and of its r
 a small file made from them: the pull request, its author, who merged it, and each person other than the author
 whose latest review is an approval, with the commit they approved. The study tool then checks the merge with git
 (`sf.py record-registration --record-merge`, `sf.py record-sign-off --record-merge`) and writes the registration or the sign-off under the
-actor `platform:github`. The names it handed over are recorded as handed over, and the act stands as `merge
-found, people not verified`: the study tool cannot tell this job from anybody else who runs the same command with
+actor `platform:github`. The names it handed over are recorded as handed over, and the act stands as `approved
+on GitHub, not checked`: the study tool cannot tell this job from anybody else who runs the same command with
 a file of their own. The step after this one in the workflow, `sf.py verify-acts`, asks the platform itself, and
-only its answer makes the act `verified`.
+only its answer makes the act `approved and checked`.
 
   record_act.py --repo CHECKOUT --pull PULL.json --reviews REVIEWS.json --commit MERGE_SHA [--verify] [--tools DIR] [--factory DIR]
   record_act.py --which-pull PULLS.json --commit MERGE_SHA     the number of the pull request that commit merged, or nothing
@@ -304,7 +304,7 @@ def selftest(only: str | None = None) -> int:
                sf.acts_report(study)["registration"]["standing"] == sf.MERGE_FOUND and "names_handed_to_the_tool" in sf.acts_report(study)["registration"], R)
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
             ok("the held-out data is not unblinded on what the job recorded alone: the platform has to be asked",
-               "opened only on a verified registration" in sf._refusal(sf.cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
+               "unblinded only on a registration approved and checked" in sf._refusal(sf.cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
                and not study.last("unblinding.started"), R)
             sf.PLATFORM_CALL = sf._stand_in_platform(study, "registration", merge, again)
             sf.cmd_verify_acts(study, A(by="platform:github", factory=str(factory)))

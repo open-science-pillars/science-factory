@@ -8,7 +8,7 @@
 A clone cannot prove that people acted. git on a machine shows a merge of a request on a branch with the protected
 branch's name, and a clone can make such a merge by itself; a file of approvals on that machine is a file anybody
 with the account can write. So the study tool calls an act found that way `approved on GitHub, not checked`, and
-moves it to `verified` only on what this program is told by the platform itself, asked over HTTPS with a token
+moves it to `approved and checked` only on what this program is told by the platform itself, asked over HTTPS with a token
 from the environment. The study tool calls it (`sf.py verify-acts --study ...`); this file holds everything that
 is about GitHub, and the one function that talks to it.
 

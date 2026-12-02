@@ -308,8 +308,8 @@ def _selftest_local(tmp: Path, check) -> None:
         check("local mode: the sign-off request's first line says the person signs on this machine, and speaks of no pull request",
               "pull request" not in first and "on this machine" in first and "Nothing is signed" in first)
         check("local mode: status names the five standings an act can have, `told the agent` and `approved on this machine` among them",
-              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, "
-                                                                  "people not verified; verified; approved on this machine."))
+              stage_of(study, lf)["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; approved on "
+                                                                  "GitHub, not checked; approved and checked; approved on this machine."))
         cmd_sign_off(study, A(by=person, decision="signed", anchor=posted, comment=None, local=True, evidence=None, factory=str(lf)))
         rep = check_log(study, posted, factory=lf)
         check("local mode: signed on this machine, the finding is labelled local everywhere: the log check's status, the finding's first "
@@ -1095,15 +1095,15 @@ def _selftest_held_out_data(tmp: Path, check) -> None:
             cmd_registration(rr, A(by="platform:github", record_merge=merge, platform_record=str(rec), evidence=None))
             g("add", "-A"), g("commit", "-q", "-m", "Record the act merged in " + merge)
             unconfirmed = _refusal(cmd_unblind, rr, A(test="held-out", by="agent:coordinating"))
-            check("A4-06: on a register the platform does not confirm, nothing is drawn: the unblinding is refused and no members are written",
-                  "opened only on a verified registration" in unconfirmed and not (rr.d / MEMBERS_FILE).exists() and not rr.last("unblinding.started"))
+            check("A4-06: on a registration the platform does not confirm, nothing is drawn: the unblinding is refused and no members are written",
+                  "unblinded only on a registration approved and checked" in unconfirmed and not (rr.d / MEMBERS_FILE).exists() and not rr.last("unblinding.started"))
             PLATFORM_CALL = _stand_in_platform(rr, "registration", merge, head)
             cmd_unblind(rr, A(test="held-out", by="agent:coordinating"))
         finally:
             PLATFORM_CALL = _dead_platform
             Study.default_route = route
         drawn = rr.last("unblinding.started")["data"].get("random_draw") or {}
-        check("A4-06: on a register the platform confirms when the unblinding asks, the members are drawn once, from the merge commit GitHub created "
+        check("A4-06: on a registration the platform confirms when the unblinding asks, the members are drawn once, from the merge commit GitHub created "
               "for the registration request and the proposal, which nobody knew before the merge; the unblinding records the commit and the members, "
               "and anybody can draw them again (`held_out.py reveal --merge-commit`)",
               drawn.get("merge_commit") == merge and drawn.get("could_be_chosen") is False
@@ -1860,7 +1860,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             tried = study.last("act.verification")
             check("A3-1: the held-out data is not unblinded on a merge found with git. With no token the platform is not asked, the unblinding is "
                   "refused and not used up, and the attempt is in the log as `not checked`, which is never a pass",
-                  "opened only on a verified registration" in no_token and "no token" in no_token
+                  "unblinded only on a registration approved and checked" in no_token and "no token" in no_token
                   and not study.last("unblinding.started") and tried["data"]["result"] == NOT_CHECKED and tried["data"]["asked"] == []
                   and tried["data"]["asked_at"] == "the unblinding" and standing_of(study.events(), registration) == MERGE_FOUND)
             loosened = tmp / "a-loosened-definition"
@@ -1932,7 +1932,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_unblind(r3, A(test="held-out", by="agent:coordinating"))
             PLATFORM_CALL = _dead_platform
             began = r3.last("unblinding.started")["data"]
-            check("a register the platform confirms at the unblinding unblinds the data; with the platform gone afterwards the registration stands as merge "
+            check("a registration the platform confirms at the unblinding unblinds the data; with the platform gone afterwards the registration stands as merge "
                   "found again, since nothing in the log moves it further",
                   r3.last("unblinding.finished") is not None and began["registration_standing"] == APPROVED_CHECKED
                   and standing_of(r3.events(), r3.last("registration.recorded")) == MERGE_FOUND)
@@ -2047,7 +2047,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY), report_only=True))
             lost = _refusal(cmd_verify_acts, r3, A(by="agent:coordinating", factory=str(FACTORY)))
             shown_now = stage_of(r3, FACTORY)["acts"]["registration"]
-            check("A4-01: a verification that cannot reach the platform is `not checked`, no pass; and a register the platform confirmed "
+            check("A4-01: a verification that cannot reach the platform is `not checked`, no pass; and a registration the platform confirmed "
                   "earlier stands, now, as merge found: status says it was verified when last checked and is not re-checked now, and "
                   "the log check, the finding's first line and the standings all go by the answer asked now; with --report-only "
                   "nothing is written",
@@ -2215,7 +2215,7 @@ def selftest() -> int:
         check("the procedure places a new study at the test stage, waiting on the tests",
               stage_of(study, FACTORY)["stage"] == "test" and "tests-pass" in stage_of(study, FACTORY)["still_needs"])
         _to_registration(study)
-        check("after the register the procedure places it at the open stage", stage_of(study, FACTORY)["stage"] == "open")
+        check("after the registration the procedure places it at the unblind stage", stage_of(study, FACTORY)["stage"] == "unblind")
         registration_fp = f"{study.events()[-1]['seq']}:{study.events()[-1]['hash']}"
         if have_git:
             git_in(home)("add", "-A"), git_in(home)("commit", "-q", "-m", "registration")
@@ -4002,9 +4002,21 @@ ROUND_D += (_selftest_request_local,)
 
 
 # ---- factory version 0.48.0: two vocabularies, and plain output ----------------------------------------------------------------------
-# the factory's names a scientist should not meet in what a tool writes for them (they stay the names of commands, files and the record)
-FACTORY_WORDS = re.compile(r"\b(registration|registered|registrations|held-out data|unblinding|unblindings|simulation|output records?|responsible scientist|decision|make it in your terminal|"
-                           r"fit-with-a-person-steering|good-fit|poor-fit)\b", re.I)
+# what a scientist should not meet in what a tool writes for them: an old word of the one vocabulary (tools/vocabulary.yaml, read
+# as the words rule reads it, factory version 0.51.0), a label meant for a script, or a machine's instruction
+class _OldWords:
+    PLAIN = re.compile(r"\b(make it in your terminal|fit-with-a-person-steering|good-fit|poor-fit)\b", re.I)
+
+    def findall(self, text: str) -> list:
+        rule = neighbour("check_words")
+        words = rule.load(REPO)["words"]
+        return [old for line in str(text).splitlines() for old, _ in rule.found_in(line, words)] + self.PLAIN.findall(str(text))
+
+    def search(self, text: str) -> bool:
+        return bool(self.findall(text))
+
+
+FACTORY_WORDS = _OldWords()
 PLUMBING = re.compile(r"\{'|'\}|\{\"|log fingerprint|\b\d+:[0-9a-f]{64}\b")  # a Python dictionary, a log fingerprint
 
 
@@ -4040,7 +4052,7 @@ def _selftest_two_vocabularies(tmp: Path, check) -> None:
         text = (study.d / "registration-request" / "EVIDENCE.md").read_text()
         top = common.five_minutes(text)
         check("0.48 words: the registration request's top reads in the scientist's words (register the plan, held-out data, unblinded) and none of the "
-              "factory's names (registration, held-out data, unblinding, simulation, output record, responsible scientist)" + (f" (found: {FACTORY_WORDS.findall(top)})" if FACTORY_WORDS.search(top) else ""),
+              "old words of tools/vocabulary.yaml" + (f" (found: {FACTORY_WORDS.findall(top)})" if FACTORY_WORDS.search(top) else ""),
               "register the plan" in top and "held-out data" in top and "unblinded" in top and not FACTORY_WORDS.search(top))
         check("0.48 labels: in local mode the registration request's recommendation reads **Approve**, not \"Make it in your terminal\"",
               "**Approve** (the agent's view" in top and "- **Approve:**" in top and "terminal" not in top.lower())

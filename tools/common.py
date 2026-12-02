@@ -322,10 +322,10 @@ def knowledge_bases(factory) -> list:
     return [info]
 
 
-# ---------------------------------------------------------------- two vocabularies (factory version 0.48.0)
-# What a scientist reads uses standard science words; the factory's own names stay the names of the commands, files, log kinds,
-# fields and the record, so nothing that reads the record changes. docs/WORDS.md is the table between the two. One scientist's word
-# for each factory name, used everywhere a person reads; a tool's --json output keeps the factory's names.
+# ---------------------------------------------------------------- the words a person reads (factory version 0.48.0; one vocabulary at 0.51.0)
+# What a scientist reads uses standard science words, and since 0.51.0 the commands, files, log kinds and fields use the same
+# words (tools/vocabulary.yaml, docs/WORDS.md). Below, the phrase a person reads for each name of the record, used everywhere a
+# person reads; a tool's --json output gives the names themselves.
 SCIENCE_WORDS = {
     "registration": "registration of the plan",       # the act; "register the plan", "registered"
     "held-out data": "held-out data",             # also the tools' "held-out data" and the exploring tool's "held out"
@@ -668,9 +668,9 @@ VENUES = {
     "erl": {"name": "an Environmental Research Letters letter", "class": "iopart", "bst": "plainnat", "words": 4000, "units": None,
             "abstract": None, "key_points": 0, "key_point_chars": 140, "plain_summary": False, "plain_summary_words": 200, "figures": None},
 }
-# The words of a paper (factory version 0.50.0): the third column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
+# The words of a paper (factory version 0.50.0): the second column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
 # its Open Research section and its supplement, where the record's own names, identifiers, seeds and checksums belong) uses none of
-# the words on the left, each a word of the factory or of its scientist's vocabulary that a journal does not use; the right says
+# the words on the left, each a word of the factory's vocabulary that a journal does not use; the right says
 # what a paper says instead. Matched as whole words, any case; `sf.py paper-draft --words` refuses a draft that uses one.
 PAPER_WORDS = (
     (r"pre-?registered in advance|registered in advance", "preregistered"),
@@ -679,23 +679,18 @@ PAPER_WORDS = (
     (r"unblind(?:ed|ing|s)?", "analysed for the first time, the first analysis of the later data"),
     (r"(?:the )?factory(?:'s)?", "nothing: a paper describes the method, not the tool"),
     (r"(?:the )?factory's usual values?|usual values?", "conventional thresholds"),
-    (r"output records?|output records?", "the archived output (in Open Research)"),
-    (r"simulation studies?", "a simulation study, Monte Carlo simulations"),
-    (r"known[- ]answer(?: tests?)?", "simulations with the true value known"),
-    (r"registration(?:ed|s)?", "preregistered"),
+    (r"output records?", "the archived output (in Open Research)"),
     (r"sign(?:ed)?[- ]off|sign-offs?|signing off", "nothing: approval is not a paper's word"),
-    (r"responsible_scientists?", "nothing"),
+    (r"responsible scientists?", "nothing"),
     (r"preliminary results?", "an exploratory analysis"),
-    (r"held-out data", "new data, out-of-sample data"),
     (r"working (?:data|release)", "the earlier release, the data the method was developed on"),
-    (r"dry runs?|dry runs?", "nothing (Open Research, if anywhere)"),
+    (r"dry runs?", "nothing (Open Research, if anywhere)"),
     (r"(?:the )?difference that matters", "the smallest effect size of interest"),
     (r"headlines?", "the estimate"),
     (r"verdicts?", "a conclusion"),
-    (r"is it worth testing\??|decision", "nothing"),
+    (r"is it worth testing\??", "nothing"),
     (r"judgement calls?|judgment calls?", "an analysis choice"),
     (r"used up", "already analysed"),
-    (r"set[- ]aside", "withheld"),
     (r"study logs?|log fingerprints?|scorecards?|fit notes?|hand-?overs?|the sandbox|sandbox(?:ed)?", "nothing (Open Research, if anywhere)"),
     (r"told the agent|approved on this machine|approved by you|the tool(?:'s)?|standings?", "nothing: these are the record's, not a paper's"),
     (r"seed(?:ed|s)?", "nothing in the text; the seed goes in Open Research"),

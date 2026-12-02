@@ -46,7 +46,7 @@ A preliminary result is something that seems true and is worth testing: right mo
 ## What this skill refuses
 
 - The words finding, result, confirmed, validated or shows for what a preliminary result says. A preliminary result seems true.
-- The factory's names where the scientist reads: in `preliminary-result.md` and the summary say preliminary result, held-out data, held out, simulation study, output record, interval allowing for autocorrelation (AR(1)) and ordinary least squares, as docs/WORDS.md has them; the files and fields keep their names (`preliminary-result.json`, `held_out`).
+- Words other than the one vocabulary: in `preliminary-result.md` and the summary say preliminary result, held-out data, held out, simulation study, output record, interval allowing for autocorrelation (AR(1)) and ordinary least squares, as docs/WORDS.md has them, the same words the files and fields use (`preliminary-result.json`, `held_out_data`).
 - Words that mislead the person the preliminary result is for. The tool refuses "sampling interval" for a confidence interval (to a hydrologist a sampling interval is the time between samples) and "unflagged" or "not flagged" for observations whose flag has a value (say the value, and say so when nothing in the record is at the clean value). Define once any word a field scientist would not use your way: gain is the rise of one record per unit rise of the other.
 - A number that is in no analysis.
 - A count of things tried written from memory.

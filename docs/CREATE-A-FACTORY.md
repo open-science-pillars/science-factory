@@ -1,6 +1,6 @@
 # Define your own factory
 
-*A reference for agents and maintainers. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md), where an agent does this set-up. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each.*
+*A reference for agents and maintainers. A scientist starts with [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md), where an agent does this set-up. It uses the one vocabulary of [the words](WORDS.md), which the commands and the record use too.*
 
 A factory is defined as code: `factory/`, rooted at `factory.yaml`, says which agents exist, the stages a study passes and what ends each, what starts an agent, where the acts are made, and how the factory is measured. A change is a pull request (or, in local mode, a commit) to that folder, which a tool validates. Five steps to start, then the reference; what a tool enforces is in [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 

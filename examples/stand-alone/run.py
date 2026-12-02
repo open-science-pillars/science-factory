@@ -461,7 +461,7 @@ def main() -> int:
              and trial_status["models"]["recorded_in_the_log"] == {coordinator: [MODEL], me: [MODEL]}
              and len(trial_status["models"]["remarks"]) == 2)
         step("with its tests and its dry run passed the study stands at the registration, which is a person's act: no tool and no agent takes it further",
-             trial_status["stage"] == "registration" and "PASS" not in tool("sf.py", "record-registration", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
+             trial_status["stage"] == "register" and "PASS" not in tool("sf.py", "record-registration", *S, "--by", me, "--evidence", "https://example.invalid/not-a-person", expect=2)
              and not any(json.loads(ln)["kind"] in ("registration.recorded", "held-out.opened", "sign-off.recorded") for ln in (trial / "study-log.jsonl").read_text().splitlines()))
 
         # The registration itself. In a real study it is a pull request: an agent writes the request, and people approve and
@@ -513,14 +513,14 @@ def main() -> int:
              practice["acts"]["practice"] is True and "cannot close as a signed finding" in practice["acts"]["registration"]["note"]
              and "practice registration" in tool("sf.py", "unblind", *S, "--by", coordinator, expect=2)
              and not any(json.loads(ln)["kind"] == "unblinding.started" for ln in (trial / "study-log.jsonl").read_text().splitlines()))
-        # The five standings of an act. This example can show the first only: `told the agent` is a steer's, `merge found, people
-        # not verified` needs a merge in a repository, `verified` needs the platform to be asked, and `approved on this machine`
+        # The five standings of an act. This example can show the first only: `told the agent` is a steer's, `approved on
+        # GitHub, not checked` needs a merge in a repository, `approved and checked` needs the platform to be asked, and `approved on this machine`
         # a factory in local mode, and a scratch folder in practice mode has none of them.
         checked = json.loads(tool("sf.py", "verify-acts", *S, "--by", coordinator, answer=True))
-        step("the status names the five standings an act can have and gives this register the first, practice; asked to verify it, the tool "
+        step("the status names the five standings an act can have and gives this registration the first, practice; asked to verify it, the tool "
              "says a typed registration has nothing to verify and stays practice",
-             practice["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; merge found, people not "
-                                                      "verified; verified; approved on this machine.")
+             practice["acts"]["standings"].startswith("each act has one of five standings: practice; told the agent; approved on GitHub, "
+                                                      "not checked; approved and checked; approved on this machine.")
              and practice["acts"]["registration"]["standing"] == "practice" and checked["acts"]["registration"]["standing"] == "practice"
              and "nothing to verify" in checked["acts"]["registration"]["said"] and checked["acts"]["sign-off"]["standing"] is None)
         standings_shown = f"{practice['acts']['standings'].split('.')[0]}. The registration of STUDY-B: {practice['acts']['registration']['standing']}."

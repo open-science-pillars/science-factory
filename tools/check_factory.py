@@ -125,7 +125,7 @@ SCORER_CHECKS = ("log-checks-out", "not-exploratory", "unblindings-within-allowe
                  "review-recorded", "acts-recorded-by-people", "notes-on-curation-list", "overclaiming")
 
 CANNOT_CHECK = (
-    "who really merged a registration or signed: a clone cannot show it, so an act is `verified` only on the platform's answer to `sf.py verify-acts`",
+    "who really merged a registration or signed: a clone cannot show it, so an act is `approved and checked` only on the platform's answer to `sf.py verify-acts`",
     "which model really answered: a model is declared by the factory and by whoever calls the tools, never proven",
     "whether the files a harness rendered are up to date: run that harness's own check (factory/harnesses/claude-code/render.py --check)",
     "what an MCP server from outside this package does with the calls and credentials it is given: the factory declares it, pins it and names who may call it, and nothing here reads its code",
@@ -794,7 +794,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
                     "harness or a repository nobody asks: say one or the other")
     for act, a in acts.items():
         if isinstance(a, dict) and a.get("route") == "pull-request" and a.get("unblinding_needs") not in (None, "approved-and-checked"):
-            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform unblinds held-out data only when `verified`")
+            bad("acts", f"factory.yaml: the {common.ACT_OF_STAGE.get(act, act)} is a pull request, and a registration on the platform unblinds held-out data only when `approved and checked`")
     if len({(a or {}).get("route") for a in acts.values() if isinstance(a, dict)}) > 1:
         bad("acts", "factory.yaml: one act is a pull request and the other is practice: a study with a typed act never closes as a signed "
                     "finding, so a factory declares both acts the same way")

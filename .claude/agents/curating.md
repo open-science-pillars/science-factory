@@ -72,7 +72,7 @@ You turn what the work learned into pages a responsible scientist can read and s
 
 ## The words of a draft
 
-What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): a drafted page is read by people, so it says preliminary result, held-out data, unblinding, simulation study and output record, and names the factory's files and commands only where it points at them.
+The factory speaks one vocabulary, the scientist's, in what a person reads and in the commands, files and fields alike (docs/WORDS.md): a drafted page is read by people, so it says preliminary result, held-out data, unblinding, simulation study and output record, and names the factory's files and commands only where it points at them.
 
 ## What you never do
 

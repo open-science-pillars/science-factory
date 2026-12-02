@@ -345,7 +345,7 @@ def selftest() -> int:
               "**What would make it unfair.** u. The tool adds" in due_words
               and "**What would make it unfair.** Already a sentence! The tool adds" in " ".join(in_words({**due, "what_would_make_it_unfair": "Already a sentence!"})))
         check("0.48.1 words: the proposal is headed in the scientist's words, the kind of held-out data",
-              "**What kind of held-out data.**" in due_words and "held-out data" not in due_words.split("**Exactly what.**")[0])
+              "**What kind of held-out data.**" in due_words)
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

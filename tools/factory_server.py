@@ -503,8 +503,8 @@ class Server:
             one = audiences.setdefault(w.root.name, audience_of(w)) == "one-scientist"
             for g in groups:
                 for i in g["items"]:
-                    if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-verified")):
-                        quiet = one and not i["what"].endswith("-not-verified")  # one scientist: no standing unless something does not check out
+                    if i["who"] == "people" or i["what"].endswith(("-wanted", "-not-merged", "-not-checked")):
+                        quiet = one and not i["what"].endswith("-not-checked")  # one scientist: no standing unless something does not check out
                         items.append({"workspace": w.root.name, "path": g["path"], "what": i["what"], "wanted": i["wanted"], "since": i["since"],
                                       "who": i["who"], "summary_part": (i.get("details") or {}).get("summary"),
                                       "open": i["next_step"].get("open"), "next_step": i["next_step"]["do"],
@@ -516,9 +516,8 @@ class Server:
                           "five-minute version (the request's EVIDENCE.md), answer their questions, and point them to where they act: the pull "
                           "request to approve, or, for a decision or a draft, telling you their answer, which you record in their words. Never "
                           "approve, merge or decide for them. Speak the scientist's words (docs/WORDS.md): register the plan, held-out data, "
-                          "unblinding, preliminary result, is it worth testing?, simulation study, power, output record, sign-off and the scientist "
-                          "who signs off; the factory's names (the registration, the unblinding, a preliminary result, the decision, an output record, the responsible scientist) are the "
-                          "commands' and the record's. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
+                          "unblinding, preliminary result, is it worth testing?, simulation study, power, output record, sign-off and the responsible "
+                          "scientist who signs off, the same words the commands and the record use. " + ("This repository is one scientist's: say \"approved by you\" for a verified "
                           "act and say nothing about standings, unless an item says something does not check out; then say its standing in "
                           "the tool's words." if lone else "Say each standing in the tool's words."),
             "audience": audiences, "waiting_on_a_person": items, "count": len(items),

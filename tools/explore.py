@@ -310,7 +310,7 @@ NAMED = re.compile(r"(?<![0-9A-Za-z])(?:(\d{1,2})(?:st|nd|rd|th)?[\s.-]*(" + "|"
                    r"|(" + "|".join(MONTHS) + r")[a-z]*[\s.-]*(\d{1,2})(?:st|nd|rd|th)?[\s.,-]*(\d{4})"
                    r"|(\d{4})[\s.-]*(" + "|".join(MONTHS) + r")[a-z]*[\s.-]*(\d{1,2}))(?![0-9])", re.I)
 HYPHENS = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d\u2043"), "-")
-OUTCOMES = ("preliminary-result", "note", "method", "stop", "preliminary-result-noted")  # preliminary-result-noted: a person said the reviewed preliminary result is not interesting; not a failure
+OUTCOMES = ("preliminary-result", "note", "method", "stop", "preliminary-result-noted")  # preliminary-result-noted: a person said the reviewed preliminary result is not worth testing; not a failure
 DECISION_ANSWERS = ("worth-testing", "try-something-else", "not-worth-testing", "needs-an-expert")  # a person's answer to a reviewed preliminary result
 DECISION_NEEDS = {"try-something-else": "direction", "not-worth-testing": "reason", "needs-an-expert": "expertise"}  # what each answer says in words
 # The routes of a decision. Told to the agent (the default): the person tells the agent in plain words and the agent records them
@@ -1230,7 +1230,7 @@ def cmd_end(x: Exploration, a) -> None:
     if a.outcome not in OUTCOMES:
         raise Refused(f"an exploratory study ends as one of {OUTCOMES}")
     if a.outcome == "preliminary-result-noted":
-        raise Refused("an exploratory study ends as a preliminary result noted when a person says the reviewed preliminary result is not interesting (`decision --answer "
+        raise Refused("an exploratory study ends as a preliminary result noted when a person says the reviewed preliminary result is not worth testing (`decision --answer "
                       "not-worth-testing`), and that ends it; no agent ends one so")
     data = {"outcome": a.outcome, "summary": a.summary}
     if a.outcome == "preliminary-result":

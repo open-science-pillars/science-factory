@@ -1,6 +1,6 @@
 # Running a hub for a group
 
-*A reference for agents and maintainers. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. The hub's page says stages and outcomes in the scientist's words.*
+*A reference for agents and maintainers. It uses the one vocabulary of [the words](WORDS.md), which the commands and the record use too. The hub's page says stages and outcomes in the scientist's words.*
 
 A **hub** is a repository kept by a group of scientists who share one factory and work in several study repositories, its **members**. It keeps no studies. It holds `hub.yaml` (the group, the factory it shares and its version, each member as public or private, and the people who work in each by GitHub login), the group's knowledge base, and two workflows: one gathers every member's report and waiting list into one page on GitHub Pages, the other checks each pull request. `tools/hub.py` does all of it; what it enforces is rows 1.39 and 1.40 of [WHAT-IS-ENFORCED.md](WHAT-IS-ENFORCED.md).
 

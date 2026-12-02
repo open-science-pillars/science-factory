@@ -17,9 +17,9 @@ is wanted, since when, who acts next and the exact next step:
   expert-wanted                a preliminary result a person said needs an expert, waiting for one
   try-something-else-not-picked-up    a person said try instead, and no agent has looked since
   registration-request-not-merged      a registration request written, and no registration recorded after it
-  registration-merged-not-verified     a registration merged on GitHub, its people not verified
+  registration-merged-not-checked     a registration merged on GitHub, its people not verified
   sign-off-request-not-merged a sign-off request written, and no sign-off after it
-  sign-off-merged-not-verified a sign-off merged, its people not verified
+  sign-off-merged-not-checked a sign-off merged, its people not verified
   retry-request-not-merged      a retry of a failed unblinding an agent wrote, its pull request not merged
   waiting-on-a-data-release    a registered study whose release cannot be out yet: the
                                cut-off, the periods the plan needs and how many have
@@ -292,7 +292,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
         if made and sf.route_of(made) == sf.PULL_REQUEST and (st.get("acts") or {}).get(act, {}).get("standing") == sf.MERGE_FOUND:
             words = act_standing_words(st, act)
             m = made["data"].get("merge") or {}
-            out.append(item(f"{act}-merged-not-verified", f"{ACT_WORDS[act]} was merged; GitHub has not confirmed the people who approved it",
+            out.append(item(f"{act}-merged-not-checked", f"{ACT_WORDS[act]} was merged; GitHub has not confirmed the people who approved it",
                             made["at"], "people", "ask GitHub, with a read token for this repository (Contents and Pull requests, read), "
                             "and record its answer; the act is verified only on GitHub's answer",
                             command=f"GH_TOKEN=YOUR-READ-TOKEN {c.tool('sf.py')} verify-acts {S} --by human:YOUR-ID",

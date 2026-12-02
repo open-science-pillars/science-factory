@@ -23,7 +23,7 @@ Only the place where you make your decisions differs.
 | Runs on | a Mac, or Linux | any machine, with the repository on GitHub |
 | How you register a plan or sign off | you run one command in a terminal of your own | you press **Approve** on the pull request the agent opened |
 | What keeps the agent from doing it | the agent's session runs in a sandbox the kernel keeps (Seatbelt on a Mac, Landlock on Linux): it can read your record of approvals and never write it | GitHub never counts the author's own approval, and the agent is the author |
-| How it stands | `approved on this machine` | `verified`, once GitHub is asked |
+| How it stands | `approved on this machine` | `approved and checked`, once GitHub is asked |
 | What it does not show | that anyone else checked | that the approvers are the right people |
 
 You can start on your machine and move to GitHub later: approvals made locally keep their standing, and new ones follow GitHub's route.

@@ -1,6 +1,6 @@
 # The first confirmatory study: a reference for agents and maintainers
 
-*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. The page follows GitHub mode; [the last section but one](#in-local-mode) says what changes on one machine.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the one vocabulary of [the words](WORDS.md), which the commands and the record use too. The page follows GitHub mode; [the last section but one](#in-local-mode) says what changes on one machine.*
 
 A confirmatory study tests one claim, stated in advance, once, on held-out data. Make your first the **system trial**: every stage, both acts as real GitHub pull requests, on a blind test case the tool seals at the unblinding, so nobody knows the answer until the responsible scientist has decided. It tests the factory, not the world, and needs no data of your own; the last section says what changes in a study of your own.
 

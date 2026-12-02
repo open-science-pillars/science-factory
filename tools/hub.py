@@ -444,8 +444,8 @@ def owners_of(rules: list, path: str) -> tuple:
     return hit if hit else ([], None)
 
 
-ACT_PATHS = {"registration-request-not-merged": "registration-request/EVIDENCE.md", "registration-merged-not-verified": "registration-request/EVIDENCE.md",
-             "sign-off-request-not-merged": "sign-off-request/EVIDENCE.md", "sign-off-merged-not-verified": "sign-off-request/EVIDENCE.md"}
+ACT_PATHS = {"registration-request-not-merged": "registration-request/EVIDENCE.md", "registration-merged-not-checked": "registration-request/EVIDENCE.md",
+             "sign-off-request-not-merged": "sign-off-request/EVIDENCE.md", "sign-off-merged-not-checked": "sign-off-request/EVIDENCE.md"}
 
 
 def waits_on(item: dict, group: dict, mem: dict, rules: list | None, assignees: dict) -> tuple:

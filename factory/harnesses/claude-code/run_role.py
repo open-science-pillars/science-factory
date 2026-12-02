@@ -150,7 +150,7 @@ def selftest() -> int:
                         and not (tmp / "seen-task.txt").exists() and not (tmp / "record/review/06.task.md").exists()))
         results.append(("a task that names the author's account where a run keeps it as a flat file in record/ is refused too",
                         run("review", "Check EXPLORATION-1; see examples/demo/record/02-analyst.answer.md.", tmp / "record" / "review" / "07", str(fake), tmp) == 2
-                        and run("review", "Read `examples/w/Record/04-Analysis-second.answer.md`", tmp / "record" / "review" / "07", str(fake), tmp) == 2
+                        and run("review", "Read `examples/w/Record/04-Analyst-second.answer.md`", tmp / "record" / "review" / "07", str(fake), tmp) == 2
                         and not (tmp / "seen-task.txt").exists() and not (tmp / "record/review/07.task.md").exists()))
         results.append(("a review task that names the work, and the reviewer's own earlier account, is started",
                         run("review", "Check examples/w/explorations/E1 again; your earlier review is examples/w/record/review/02.answer.md.",
@@ -167,7 +167,7 @@ def selftest() -> int:
             '---\ndescription: review\nmust_never_see:\n  - "held-out data"\n  - "path:record/*"\n  - "path:!record/review/*"\n---\n\nbody\n')
         spellings = ("Check E1; see examples/b/record/./02-analyst.answer.md.", "Check E1; see examples/b/record/x/../analyst/01.answer.md.",
                      "Check E1; see examples/b/record/02-anal*.md.", "In examples/b/record read the file 02-analyst.answer.md.",
-                     "Check E1; see examples/b/record/02-author.answer.md.", "Check E1; see examples/b/record/02-anaIysis.answer.md.",
+                     "Check E1; see examples/b/record/02-author.answer.md.", "Check E1; see examples/b/record/02-anaIyst.answer.md.",
                      "Check E1; see examples/b/RECORD/analyst.")
         (tmp / "seen-task.txt").unlink(missing_ok=True)
         refused = [run("review", t_, tmp / "record" / "review" / "10", str(fake), tmp) == 2 for t_ in spellings]

@@ -239,7 +239,7 @@ def last_answer(ev: list, e: dict):
 
 
 def counts(answer) -> bool:
-    """Does an answer given now make an act `verified`? Only the platform's own `verified`, from the program that asks it
+    """Does an answer given now make an act `approved and checked`? Only the platform's own `verified`, from the program that asks it
     in a process of its own; a stand-in's counts only inside the self-tests of these tools."""
     return (isinstance(answer, dict) and answer.get("result") == VERIFIED
             and (not answer.get("stand_in_for_the_platform") or STAND_INS_COUNT))
@@ -1496,7 +1496,7 @@ def verify_act(study: Study, ev: list, e: dict, act: str, factory: Path) -> dict
 def cmd_verify_acts(study: Study, a) -> None:
     """Ask the platform about this study's registration and sign-off, and record what it said. Anybody can run this, at any
     time, also on a closed study and also somebody who was not there: it needs the clone, the network and a token
-    that may read the repository. Only its answer moves an act to `verified`."""
+    that may read the repository. Only its answer moves an act to `approved and checked`."""
     factory = Path(getattr(a, "factory", None) or FACTORY)
     if not getattr(a, "report_only", False):
         study.check_actor(a.by)
@@ -1637,7 +1637,7 @@ def random_draw_at_the_unblinding(study: Study, plan: dict, registration: dict, 
         merge = str((registration["data"].get("merge") or {}).get("commit") or "")
         if not counts(checked) or told.get("merge_commit") != merge:
             raise Refused("a random hold-out is drawn from the merge commit GitHub created for the registration request, as the platform says when "
-                          "asked at the unblinding, and the platform did not confirm the registration now: nothing is drawn on a register it did not confirm. "
+                          "asked at the unblinding, and the platform did not confirm the registration now: nothing is drawn on a registration it did not confirm. "
                           "Nothing was unblinded and the unblinding is not used up")
         got = held_out_tool().draw_at_the_registration(fresh["proposal"], merge, fresh["sha256"])
         return {**got, "from": "the merge commit of the registration request, as the platform said when asked at this unblinding", "could_be_chosen": False,
@@ -1805,12 +1805,12 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
                           "answer is no verification: the held-out data is unblinded only on the platform's own answer, asked by the program "
                           "that asks it in a process of its own. Nothing was unblinded and the unblinding is not used up")
         if checked["result"] == REFUTED:
-            raise Refused("the registration is not verified, and the held-out data is unblinded only on a verified registration: the platform's answer does "
-                          "not bear the registration out: " + " | ".join(checked["problems"][:4]) + ". Nothing was unblinded and the unblinding is not used up")
+            raise Refused("GitHub did not bear the registration out, and the held-out data is unblinded only on a registration approved and checked: "
+                          "its answer: " + " | ".join(checked["problems"][:4]) + ". Nothing was unblinded and the unblinding is not used up")
         if not counts(checked):
-            raise Refused(f"the registration stands as `{MERGE_FOUND}`, and the held-out data is unblinded only on a verified registration: unblinded data "
-                          "cannot be un-opened. The platform could not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the "
-                          "unblinding a token that may read the repository and a network, or use local mode, where the registration is confirmed on "
+            raise Refused(f"the registration stands as `{MERGE_FOUND}`, and the held-out data is unblinded only on a registration approved and checked: "
+                          "what is unblinded cannot be blinded again. The platform could not be asked: " + " | ".join(checked["problems"][:3]) + ". Give the "
+                          "unblinding a token that may read the repository and a network, or use local mode, where the registration is approved on "
                           "this machine. Nothing was unblinded and the unblinding is not used up")
     wanting, _decisions_of = decision_for_study(study, plan, ev, needs_confirmed=route_of(registration) in (PULL_REQUEST, LOCAL))
     if wanting:

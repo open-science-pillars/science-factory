@@ -1435,7 +1435,7 @@ def selftest() -> int:
         ok("not-worth-testing ends the exploratory study as a preliminary result noted, with the reason, and nothing is handed over",
            last(no.events(), "exploration.ended")["data"]["outcome"] == "preliminary-result-noted" and "shared source" in last(no.events(), "exploration.ended")["data"]["summary"]
            and "has not ended as a preliminary result" in said(cmd_hand_over, no, A(by="agent:tester-coordinating", study_id="STUDY-NO", local_practice=True)))
-        # A4-05: a study started with no hand-over, whose plan names a proposal in the folder of an exploratory study the person called not interesting
+        # A4-05: a study started with no hand-over, whose plan names a proposal in the folder of an exploratory study the person called not worth testing
         a4meta = stac_tool().as_stac(tmp / "a4-05-metadata", {"subject": {"record": "a4-05"}, "items": [
             {"id": f"S{i}-{y}", "site": f"S{i}", "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 5} for i in range(1, 5) for y in (2024, 2025)]})
         quiet(fdt.cmd_propose, fdt.A(metadata=str(a4meta), what="the year 2025", why="it comes after", unfair="a change in 2025",

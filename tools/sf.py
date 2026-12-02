@@ -218,7 +218,7 @@ What it cannot do, in four lines; docs/WHAT-IS-ENFORCED.md sets each out.
 One: it cannot stop anybody reading public data outside the tool.
 Two: a name typed in a log proves nothing about who acted, so a real
 study's registration and sign-off are pull requests, and only the platform's own
-answer (`verify-acts`) makes either one `verified`.
+answer (`verify-acts`) makes either one `approved and checked`.
 Three: a log rewritten from its first line checks out on its own; a
 rewrite shows only against a commit or a fingerprint posted elsewhere.
 Four: it cannot defend itself against the Python it runs in; it restarts
@@ -1155,8 +1155,8 @@ def stage_of(study: Study, factory: Path) -> dict:
 
 def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
     """How this study's two acts by people stand, for `status`, the scorecard and anyone reading either. Of the five
-    standings an act can have, a registration or a sign-off has one of four: `practice` (typed at a command line), `merge found,
-    people not verified` (git here shows a merge; nothing shows people), `verified` (the platform, asked now, confirmed
+    standings an act can have, a registration or a sign-off has one of four: `practice` (typed at a command line), `approved on
+    GitHub, not checked` (git here shows a merge; nothing shows people), `approved and checked` (the platform, asked now, confirmed
     the pull request and who approved it) or, in local mode, `approved on this machine` (the ledger holds it). What an
     earlier verification said is shown as that, with its time, and decides nothing."""
     out = {}
@@ -1219,7 +1219,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
     if any(isinstance(v, dict) and v["route"] == PRACTICE for v in out.values()):
         out["practice"] = True
     out["standings"] = ("each act has one of five standings: " + "; ".join(ALL_STANDINGS) + ". A registration, a sign-off or a retry is never "
-                        f"`{TOLD}`, which is a steer's (the decision) or a knowledge acceptance's. `verified` is the platform's answer asked "
+                        f"`{TOLD}`, which is a steer's (the decision) or a knowledge acceptance's. `approved and checked` is the platform's answer asked "
                         "now; with no token or no network an act from a merge is at most `" + MERGE_FOUND + "`. In local mode an act made on "
                         f"this machine stands `{CONFIRMED_HERE}` while the ledger holds it")
     return out
@@ -1227,7 +1227,7 @@ def acts_report(study: Study, live: dict | None = None, factory=None) -> dict:
 
 # The stages and what a stage still needs, in the scientist's words (factory version 0.48.0); the ids stay the factory's and the --json's
 STAGE_WORDS = {"ask": "asking the question", "plan": "writing the analysis plan", "test": "testing the plan (the simulation study, "
-               "the working data and the dry runs)", "registration": "registering the plan (it waits on you)", "open": "unblinding the held-out data",
+               "the working data and the dry runs)", "register": "registering the plan (it waits on you)", "unblind": "unblinding the held-out data",
                "review": "writing and reviewing the finding", "sign-off": "sign-off (it waits on the scientist who signs off)",
                "learn": "learning from it (notes, the scorecard)", "close": "closing", "closed": "closed", "complete": "complete"}
 NEEDS_WORDS = {"started": "the study to start", "plan-complete": "a complete analysis plan", "tests-pass": "the simulation study and the "
@@ -1753,7 +1753,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'criteria-change': "a person's change to the plan's criteria after the simulation study first ran (when they were fixed), recorded with the old and new values and the reason; without it the tests and the registration refuse the changed plan",
     'request-registration': 'write the registration request into the study: an evidence summary in plain words and a manifest of checksums, once the tests have passed on exactly this plan and code and every decision rule has met its criteria. Nothing is registered',
     'check-request': 'does a request still match the files? (the required check of the pull request)',
-    'record-registration': "the registration itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `approved on this machine`. --local-practice records a registration typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the registration and the sign-off are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `verified`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
+    'record-registration': "the registration itself, which is a person's act. In a real study it is the merge of the pull request that carries the request, on the protected branch, recorded with --record-merge by the job that follows the merge. What that records is a merge found with git, which says nothing about people. In local mode it is --local, run by the person in a terminal of their own, outside the agent's sandbox, which records it in the acts ledger, standing `approved on this machine`. --local-practice records a registration typed at a command line, for trying the tools out: such a study says so everywhere and never closes as a signed finding", 'verify-acts': 'ask the platform (over https, with a token from the environment) whether the registration and the sign-off are merges of approved pull requests on the protected branch, and record what it said. Only its answer makes an act `approved and checked`; with no network or token the result is `not checked`, never a pass. Anybody can run it, at any time, also on a closed study',
     'unblind': "the access gate fetches the held-out data and runs the registered analysis, once; the unblinding is used up the moment it starts. It needs a registration that git finds as a merge on the protected branch, reachable from what is checked out, whose manifest matches the files; a factory that has not changed since the registration; and the platform's word, asked at the unblinding, that people approved that merge.", 'record-retry': 'a person retries an unblinding whose fetch failed and left nothing behind: the merge of a retry request (--record-merge), in local mode made on this machine (--local), or, for practice, typed (--local-practice)',
     'request-retry': 'write the retry request into the study: the failed unblinding and what the tool checked. Nothing is retried',
     'attach': 'the written finding joins the record; its first line says so when the registration is not verified',

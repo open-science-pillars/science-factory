@@ -1,6 +1,6 @@
 # The first exploratory study: a reference for agents and maintainers
 
-*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the factory's names, as the commands and the record do; [the words](WORDS.md) give the scientist's word for each. Nothing here differs between local mode and GitHub: an exploratory study makes no act that unblinds or signs, and the person's one step, the decision, is told to the agent.*
+*A reference for agents and maintainers: the commands an agent runs, and what each prints. A scientist reads [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md) instead. It uses the one vocabulary of [the words](WORDS.md), which the commands and the record use too. Nothing here differs between local mode and GitHub: an exploratory study makes no act that unblinds or signs, and the person's one step, the decision, is told to the agent.*
 
 An exploratory study by hand, in about ten minutes, on the synthetic record shipped here (`examples/stand-alone/record-2024.json`: two sensors on one river, one year). An agent runs the same commands under its own name, following `factory/agents/analyst/skills/`; [HOW-IT-WORKS.md](HOW-IT-WORKS.md) says why. Three actors take part, since whoever explores may not name the reviewer, hand over or review: you, and the coordinating and review agents (or colleagues).
 

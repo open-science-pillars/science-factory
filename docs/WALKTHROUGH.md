@@ -250,4 +250,4 @@ Fixed at 0.49.1, the round after this run: the numbers at the digits their inter
 
 Fixed at 0.50.0, the paper draft: a fact sheet from the record, the prose in the field's words and checked against it, the whole outline with the Introduction and Discussion left to you, a venue setting, figures, and a referee pass in a fresh context.
 
-For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word beside the factory's name, [the words](WORDS.md).
+For the reference, see [For scientists](FOR-SCIENTISTS.md); for each word and what a paper says, [the words](WORDS.md).

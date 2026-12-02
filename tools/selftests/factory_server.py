@@ -311,7 +311,7 @@ def selftest() -> int:
         check("quiet standings: for one scientist's repository (CODEOWNERS names one person) the briefing tells Claude to say \"approved by "
               "you\" and name no standing unless something does not check out, and its items carry none; for a group, each standing in the tool's words",
               doc(49).get("audience") == {"alpha": "one-scientist"} and "approved by you" in doc(49).get("how_to_use", "")
-              and not [i for i in bf if "standing" in i and not i["what"].endswith("-not-verified")]
+              and not [i for i in bf if "standing" in i and not i["what"].endswith("-not-checked")]
               and doc(50).get("audience") == {"beta": "group"} and "Say each standing in the tool's words" in doc(50).get("how_to_use", "")
               and "approved by you" not in doc(50).get("how_to_use", ""))
         registration_item = next((i for i in bf if i["what"] == "registration-request-not-merged"), {})

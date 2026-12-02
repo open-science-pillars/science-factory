@@ -10,7 +10,7 @@ nothing else, with no language model:
 
   - studies and exploratory studies by stage, and by outcome: supported, refuted,
     inconclusive and run failed (a study's primary rule at its unblinding);
-    preliminary result, preliminary result noted (a person said not interesting), note, method and
+    preliminary result, preliminary result noted (a person said not worth testing), note, method and
     stopped (an exploratory study's end, or a study closed before any unblinding);
     and no outcome yet;
   - the time spent at each stage, and the time spent waiting on a person
@@ -76,8 +76,8 @@ SCHEMA = "science-factory/report/v1"
 WHY_NO_SCORE = ("This report counts and ranks nothing: it gives no factory a score by how many findings were supported, because a "
                 "factory rewarded for supported findings drifts toward agreeing with its claims, and a refuted or inconclusive result "
                 "is as much a result as a supported one.")
-OUTCOMES = ("supported", "refuted", "inconclusive", "estimated", "not estimated", "run failed", "preliminary-result", "preliminary result noted (not interesting)", "note", "method", "stopped", "no outcome yet")
-STUDY_STAGES = ("ask and plan", "test", "registration (waiting on people)", "open", "review", "sign-off (waiting on people)", "learn and close")
+OUTCOMES = ("supported", "refuted", "inconclusive", "estimated", "not estimated", "run failed", "preliminary-result", "preliminary result noted (not worth testing)", "note", "method", "stopped", "no outcome yet")
+STUDY_STAGES = ("ask and plan", "test", "register (waiting on people)", "unblind", "review", "sign off (waiting on people)", "learn and close")
 EXPLORATION_STAGES = ("held out and read what is known", "explore", "preliminary result, review and decision", "ended")
 NO_COST = ("No event in these logs carries a token or cost figure: none was recorded. An agent's command takes `--cost "
            "NAME=NUMBER,...` to record what its harness reported, declared like the model and proven by nothing.")
@@ -161,10 +161,10 @@ def study_report(d: Path, ws: Path, factory: Path, made_at: str) -> dict:
     closed = first(ev, "study.closed")
     opened = first(ev, "unblinding.started")
     marks = [("ask and plan", first(ev, "study.started")), ("test", first(ev, "criteria.fixed", "seed.drawn", "test.run", "dry-run.run")),
-             ("registration (waiting on people)", first(ev, "registration.requested")), ("open", first(ev, "registration.recorded")),
+             ("register (waiting on people)", first(ev, "registration.requested")), ("unblind", first(ev, "registration.recorded")),
              ("review", first(ev, "unblinding.finished") if opened else None),
-             ("sign-off (waiting on people)", first(ev, "sign-off.requested")), ("learn and close", first(ev, "sign-off.recorded"))]
-    ps = periods(marks, closed["at"] if closed else None, made_at, ("registration (waiting on people)", "sign-off (waiting on people)"))
+             ("sign off (waiting on people)", first(ev, "sign-off.requested")), ("learn and close", first(ev, "sign-off.recorded"))]
+    ps = periods(marks, closed["at"] if closed else None, made_at, ("register (waiting on people)", "sign off (waiting on people)"))
     models, cost = models_and_cost(ev, ps)
     try:
         checks = sf.run_checks(study, factory)
@@ -200,7 +200,7 @@ def exploration_report(d: Path, ws: Path, made_at: str) -> dict:
             waited += seconds(v["at"], made_at)
     models, cost = models_and_cost(ev, ps)
     outcome = (ended or {}).get("data", {}).get("outcome")
-    outcome = {"preliminary-result-noted": "preliminary result noted (not interesting)", "stop": "stopped", None: "no outcome yet"}.get(outcome, outcome)
+    outcome = {"preliminary-result-noted": "preliminary result noted (not worth testing)", "stop": "stopped", None: "no outcome yet"}.get(outcome, outcome)
     flags = len(xs.get("overclaiming") or [])
     return {"path": d.relative_to(ws).as_posix(), "id": d.name, "kind": "exploring", "stage": xs.get("stage"), "outcome": outcome, "periods": ps,
             "waiting_on_a_person_seconds": waited, "models": models, "cost": cost, "overclaiming": flags,
@@ -247,10 +247,10 @@ def report(ws: Path, factory: Path) -> dict:
 
 # ---------------------------------------------------------------- rendering
 # The page a person reads names the stages and outcomes in the scientist's words (factory version 0.48.0); the JSON keeps the factory's.
-PAGE_WORDS = {"registration (waiting on people)": "registering the plan (waiting on people)", "open": "unblinding",
-              "sign-off (waiting on people)": "sign-off (waiting on people)", "held out and read what is known":
+PAGE_WORDS = {"register (waiting on people)": "registering the plan (waiting on people)", "unblind": "unblinding",
+              "sign off (waiting on people)": "sign off (waiting on people)", "held out and read what is known":
               "holding out data and reading what is known", "preliminary result, review and decision": "preliminary result, review, and is it worth testing?",
-              "preliminary-result": "preliminary result", "preliminary result noted (not interesting)": "not worth testing, noted", "decision": "is it worth testing?",
+              "preliminary-result": "preliminary result", "preliminary result noted (not worth testing)": "not worth testing, noted", "decision": "is it worth testing?",
               "refuted": "refuted (a difference that matters is ruled out)", "revise-or-end": "revise or end the reviews"}
 
 

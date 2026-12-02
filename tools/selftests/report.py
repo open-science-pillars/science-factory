@@ -57,12 +57,12 @@ def selftest() -> int:
         rep = report(ws, sf.FACTORY)
         by = rep["totals"]["by_outcome"]
         check("studies and exploratory studies are counted by outcome: supported, refuted, stopped, no outcome yet, and a preliminary result noted",
-              (by["supported"], by["refuted"], by["stopped"], by["preliminary result noted (not interesting)"], by["no outcome yet"]) == (1, 1, 1, 1, 2))
+              (by["supported"], by["refuted"], by["stopped"], by["preliminary result noted (not worth testing)"], by["no outcome yet"]) == (1, 1, 1, 1, 2))
         check("and by stage", rep["totals"]["by_stage"].get("exploring: decision") == 1 and rep["totals"]["by_stage"].get("confirming: registration") == 1
               and rep["totals"]["by_stage"].get("confirming: closed") == 1)
         done = next(x for x in rep["studies"] if x["id"] == "DONE")
         check("a study's periods run in the order of its stages, each from its first event, and the last says so far",
-              [p["stage"] for p in done["periods"]] == ["ask and plan", "test", "registration (waiting on people)", "open", "review", "sign-off (waiting on people)",
+              [p["stage"] for p in done["periods"]] == ["ask and plan", "test", "register (waiting on people)", "unblind", "review", "sign off (waiting on people)",
                                                        "learn and close"] and done["periods"][-1]["so_far"] and not done["periods"][0]["so_far"])
         check("the time waiting on a person is the registration and the sign-off requests' time, and nothing else",
               done["waiting_on_a_person_seconds"] == sum(p["seconds"] for p in done["periods"] if p["stage"].endswith("(waiting on people)")))

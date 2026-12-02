@@ -263,7 +263,7 @@ def cmd_decision(x: Exploration, a) -> None:
 
 def record_decision(x: Exploration, by: str, ev: list, on: dict, answer: str, words, route: str, extra: dict) -> dict:
     """The decision written into the log, however it came: its answer, its words, the preliminary result and the question it answers, then what
-    follows from it (a preliminary result not interesting ends the exploratory study as a preliminary result noted)."""
+    follows from it (a preliminary result not worth testing ends the exploratory study as a preliminary result noted)."""
     if answer not in DECISION_ANSWERS:
         raise Refused(f"the answer is one of {', '.join(DECISION_ANSWERS)}")
     words = " ".join(str(words or "").split())

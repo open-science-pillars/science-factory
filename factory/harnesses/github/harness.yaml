@@ -41,7 +41,7 @@ holds:
   - "that before the approval, with nothing else wrong, the required check run `request-check` is `action_required` and titled \"Waiting on your approval: nothing is wrong\", and a request that does not check out is `failure` (verify_request.py --check-run-out, acts.workflow.yml)"
   - "that the agent's route turns auto-merge on with a merge commit by GitHub's own mutation, never merging itself, and that a merge GitHub made by auto-merge is recorded and verified on the approvals, with who merged kept as GitHub says (agent-requests.workflow.yml, record_act.py, verify_acts.py)"
   - "that the registration or the sign-off in the study log cites the merge commit, and that the commit has the shape of an allowed merge method (record_act.py, through sf.py --record-merge); the names it copies are not verified by being copied"
-  - "that an act is called `verified` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
+  - "that an act is called `approved and checked` only on the platform's own answer, asked now over https at api.github.com with a token from the environment (verify_acts.py, through sf.py at every point an act's standing is used)"
 by_instruction_only:
   - "that the branch is protected, the check is required and the code owners are the right people: the repository's settings, which README.md lists as a checklist and tools/doctor.py reads where a token may see them"
   - "that the workflow file in the repository is this one, unchanged: a change to .github/ is itself a pull request the same people review"
