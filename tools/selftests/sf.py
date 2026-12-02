@@ -1951,7 +1951,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             g("checkout", "-q", "-b", "sign/R3")
             cmd_request_sign_off(r3, A(by="agent:coordinating", decision="signed", anchor=posted3, evidence=None, comment=None))
             check("the sign-off request tells the responsible scientist how the registration stands",
-                  "Standing of the registration (the registration): **approved on GitHub, not checked**" in (r3.d / "sign-off-request" / "EVIDENCE.md").read_text())
+                  "Standing of the registration: **approved on GitHub, not checked**" in (r3.d / "sign-off-request" / "EVIDENCE.md").read_text())
             g("add", "-A"), g("commit", "-q", "-m", "sign-off request")
             shead3 = sha()
             g("checkout", "-q", "main")
@@ -3646,7 +3646,7 @@ def _selftest_plan_published(tmp: Path, check) -> None:
 
 
 def _selftest_estimate_first(tmp: Path, check) -> None:
-    """Factory version 0.46.0: the estimate and its interval in the plan's units preliminary result the registration request, the finding and the sign-off request."""
+    """Factory version 0.46.0: the estimate and its interval in the plan's units come first in the registration request, the finding and the sign-off request."""
     bare = {k: v for k, v in copy_of(PLAN).items() if k != "headline"}
     check("0.46 estimate first: a plan not yet registered names its headline, the estimate and its interval in its units",
           any("missing `headline`" in q for q in check_plan(bare)) and not any("headline" in q for q in check_plan(copy_of(PLAN))))
@@ -4009,8 +4009,8 @@ class _OldWords:
 
     def findall(self, text: str) -> list:
         rule = neighbour("check_words")
-        words = rule.load(REPO)["words"]
-        return [old for line in str(text).splitlines() for old, _ in rule.found_in(line, words)] + self.PLAIN.findall(str(text))
+        m = rule.load(REPO)  # read as in a file the factory ships: old names and old words alike
+        return [old for line in str(text).splitlines() for old, _, _ in rule.found_in(line, m)] + self.PLAIN.findall(str(text))
 
     def search(self, text: str) -> bool:
         return bool(self.findall(text))

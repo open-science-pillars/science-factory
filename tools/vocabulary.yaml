@@ -4,7 +4,7 @@
 # files and folders, the log kinds and fields, the identifiers, the agents, the skills, the docs and the tests. This
 # file is the single source of every rename made at 0.51.0, and of the words rule of the validator
 # (tools/check_words.py), which refuses an old word anywhere but here, in the change log's records before 0.51.0, and
-# in git history. docs/WORDS.md sets each word beside what a paper says.
+# in git history; a group's own wiki, methods and docs may use the old words as English. docs/WORDS.md sets each word beside what a paper says.
 #
 # Each entry is one idea:
 #   word     the one word, as a person reads it
@@ -18,13 +18,22 @@
 #   prose    renames made only where a person reads words (text, a message, a comment), never in a name; `prose`
 #            before the renames above, `prose_after` after them
 #   chosen   what was decided by hand where no spelling could say: the commands people type, the stage ids, keys
-#   refuse   what the words rule refuses, as regular expressions matched whole and in any case, on a line or wrapped
-#            onto the next
+#   names    the old names the words rule refuses in every file it reads: the old spellings of commands, log kinds,
+#            fields, files and identifiers, which are never English (`sf.py lock`, `lead.recorded`, `LOOK-001`)
+#   refuse   the old words the words rule refuses as English, only in the files the factory ships (below); both are
+#            regular expressions matched whole and in any case, on a line or wrapped onto the next
 #   allow    the English uses of a refused word that stand, and other programs' names (Landlock, uv.lock)
 #   kept     names that keep a word on purpose, with the reason
 
-# The places the words rule reads (every text file below each)
+# The places the words rule reads, every text file below each: the old names (`names`) are refused in all of them.
 checked: [AGENTS.md, README.md, .claude, .github, docs, examples, factory, methods, openwiki, tools]
+# The files the factory ships, where the old words (`refuse`) are refused too: `shipped` in every repository that
+# holds a copy of the factory, and `home` in the factory's own repository alone, the one whose factory/factory.yaml is
+# named `home_name` and which holds no factory-pin.yaml (the pin a group's copy carries). A group's own wiki
+# (openwiki/), methods, docs, examples, workflows, AGENTS.md and README.md are never read for the old words.
+shipped: [tools, factory, .claude]
+home: [AGENTS.md, README.md, .github, docs, examples, methods/gain, methods/built-in-pairing]
+home_name: science-factory
 
 words:
 
@@ -43,7 +52,8 @@ words:
       analysis role: analyst role
       --role analysis: --role analyst
       record/analysis: record/analyst
-    refuse: ['analysis agent', 'agent:analysis', 'agents/analysis']
+    names: ['agent:analysis', 'agents/analysis', '--role analysis', 'record/analysis']
+    refuse: ['analysis agent']
     notes:
       .claude/agents/analysis.md: rendered again as .claude/agents/analyst.md
 
@@ -78,12 +88,13 @@ words:
       locks the: registers the
       lock it: register it
       locks it: registers it
+    names: ['sf\.py (request-)?lock', 'sf\.py approve', 'request[-_]lock', 'lock\.(recorded|requested)', 'lock-(request|committed|merged-not-verified|thirty-seconds)', 'lock_(standing|route|committed|request|asked)', 'locked_studies', 'same_as_locked', 'local_locks_of_this_study']
     refuse: ['locks?', 'locked', 'locking', 'unlocked']
     chosen:   # by hand, where the spelling could not say
       commands: "the person's command in local mode is `sf.py register` (it was `approve`); the long form, for workflows and practice, `sf.py record-registration`; the agent's request `sf.py request-registration`"
       stage: "the stage `register` (its id, as factory.yaml and `sf.py status` give it) makes the act `registration` (common.ACT_OF_STAGE)"
       keys: "`acts_by_people.register` in factory.yaml; the act `registration` everywhere else: `registration.recorded`, `registration-request/`, `--act registration`"
-    allow: ['--locked', 'locks every connection', 'its locks there', 'lock_configuration', 'uv\.lock', 'locked down', 'locked-down', 'lock_ex', 'lock_nb', 'lock_un', 'no-optional-locks', 'duckdb_lock', '_locked\(', '_lock\(', 'lock file']
+    allow: ['--locked', 'locks every connection', 'its locks there', 'lock_configuration', "DuckDB's lock_configuration", 'uv\.lock', 'locked down', 'locked-down', 'lock_ex', 'lock_nb', 'lock_un', 'no-optional-locks', 'duckdb_lock', '_locked\(', '_lock\(', 'lock file']
     kept:
       Landlock: the Linux kernel's sandbox, not ours
       lock_configuration: DuckDB's own setting
@@ -157,6 +168,7 @@ words:
       is held out first: is held out first
       held out names: held-out names
       held out data: held-out data
+    names: ['fresh_(data|items|observations|window|periods|kind|tool)', 'fresh-data\.(yaml|jsonl|svg)', 'propose-fresh-data', '--fresh-data', 'set_aside', '--set-aside-[a-z]+', '--nothing-set-aside', 'set-aside(-values)?\.json']
     refuse: ['fresh[ _-]data', 'set[ _-]aside', 'sets? (\S+ ){1,3}aside', 'sets aside', 'setting aside', 'fresh items', 'hold-out data']
     kept:
       held_out: the plan's block, as before (`data.held_out`)
@@ -179,8 +191,9 @@ words:
     chosen:
       stage: "the stage `unblind` (it was `open`); the command `sf.py unblind`"
       english: "a fetch or a person opens files and pull requests: that `open` stays; held-out data is unblinded, not opened"
-    refuse: ['openings?', 'open-held-out']
-    allow: ['opening a pull request', 'opening one', 'reopening']
+    names: ['open[-_]held[-_]out', 'opening\.(started|finished|voided)', 'opening[-_](report|needs|path|blocked|refused|fetch-failed|held[-_]out[-_]data)', 'openings[-_](allowed|used|complete|within-allowed)', 'retry-opening', 'after_opening']
+    refuse: ['openings?']
+    allow: ['opening (a|the) pull request', 'opening (a file|anything|or writing|the requests)', '(without|by|or) opening data', 'opening one', 'reopening']
 
   - word: 'retry'
     was: 'void'
@@ -201,6 +214,7 @@ words:
       void: retry
     chosen:
       commands: "the person's command in local mode `sf.py retry-unblinding`; the long form `sf.py record-retry`; the request `sf.py request-retry`; the act `retry`, its kind `retry.recorded`"
+    names: ['void[-_]unread', 'request[-_]void', 'void\.requested', 'void[-_]request']
     refuse: ['voids?', 'voided', 'voiding', 'voidable']
 
   - word: 'sign-off'
@@ -220,7 +234,8 @@ words:
     chosen:
       commands: "the person's command in local mode `sf.py sign-off` (it was `sign`); the long form `sf.py record-sign-off`; the request `sf.py request-sign-off`"
       identifiers: "`sign-off` as a value, a key, a kind and a folder; `sign_off` in a Python name"
-    refuse: ['signatures?', 'sf\.py sign(?![-\w])', '`sign`']
+    names: ['sf\.py (sign|signature|request-signature)(?![-\w])', 'request[-_]signature', 'signature\.(recorded|requested)', 'signature[-_](request|merged-not-verified)']
+    refuse: ['signatures?', '`sign`']
 
   - word: 'responsible scientist'
     was: 'steward'
@@ -231,6 +246,7 @@ words:
       steward: responsible scientist
     chosen:
       keys: "`responsible_scientists` in hub.yaml and factory.yaml's `home`; `--responsible-scientist` for hub.py init"
+    names: ['--stewards?', 'the-stewards', 'steward-decided', 'awaiting-the-steward']
     refuse: ['stewards?', "steward's"]
 
   - word: 'output record'
@@ -243,6 +259,7 @@ words:
       receipt: output record
     chosen:
       keys: "`output_record` in a plan's tests and dry runs and in the log (`output_record_sha`); the folder `output-records/`"
+    names: ['receipt_sha', 'receipts/']
     refuse: ['receipts?']
 
   - word: 'simulation study'
@@ -270,6 +287,7 @@ words:
       known answer: simulation
       simulation checks: simulation studies
       simulation check: simulation study
+    names: ['known-answers', 'known_answer\w*']
     refuse: ['known[ _-]answers?', 'simulation checks?']
 
   - word: 'dry run'
@@ -287,6 +305,7 @@ words:
       rehearse: dry-run
     chosen:
       keys: "`dry_runs` in a plan; the command `sf.py dry-run`; the kind `dry-run.run`; the stage check `dry-runs-pass`"
+    names: ['sf\.py rehearse', 'cmd_rehearse', 'rehearsal\.run', 'rehearsals?[-_]pass', 'rehearsal-opening-path']
     refuse: ['rehears\w*']
 
   - word: 'decision'
@@ -323,7 +342,8 @@ words:
       saying so what: saying whether it is worth testing
       worth confirming: worth testing
       Worth confirming: Worth testing
-    refuse: ['so[ _-]whats?', 'worth-confirming', 'try-instead', 'not-interesting']
+    names: ['so-what[.-][a-z]+', 'so_whats?', '(ask|request|verify)-so-what', 'worth-confirming', 'try[-_]instead', 'not-interesting']
+    refuse: ['so[ _-]whats?']
 
   - word: 'major, minor'
     was: 'changes-the-conclusion, tidies'
@@ -342,7 +362,8 @@ words:
       Tidies: Minor points
     chosen:
       flags: "`explore.py correct --minor REVIEW-NNN:POINT` (it was `--tidy`); a correction's event names the point under `minor`"
-    refuse: ['changes-the-conclusion', 'tidies', 'tid(y|ies)']
+    names: ['changes[-_]the[-_]conclusion', '--tidy', 'tidies[-_]only', 'tidy_named']
+    refuse: ['tidies', 'tid(y|ies)']
     allow: ['tidy the record']
 
   - word: 'already analysed'
@@ -374,6 +395,7 @@ words:
       fences: sandboxes
       fence: sandbox
       FENCE: SANDBOX
+    names: ['fence\.(py|breached|run|started|judged)', 'run_fenced', 'ran-unfenced', 'kernel_fence', 'at_the_fence', 'looks_by_fence', 'fence-selftest']
     refuse: ['fence[sd]?', 'unfenced']
     allow: ['defence']
 
@@ -387,6 +409,7 @@ words:
       its thirty seconds: its summary
       thirty-second part: summary
       thirty seconds: summary
+    names: ['thirty_seconds?', 'thirty_second_words', 'lock-thirty-seconds']
     refuse: ['thirty[ _-]seconds?', 'thirty-second']
 
   - word: 'preliminary result'
@@ -403,6 +426,7 @@ words:
       lead: preliminary result
     chosen:
       names: "`preliminary-result` as a command, a kind, a file and a value (`--outcome preliminary-result`); `preliminary_result` in a Python name, the factory server's tool and the part tools/parts/explore/preliminary_result.py"
+    names: ['explore\.py lead', 'lead\.(recorded|md|json)', 'write-up-a-lead', 'overclaiming-in-leads', 'lead-template', '--read-lead', 'read_lead', 'lead_says', 'lead-noted', 'of_lead_[a-z_]+', 'what_the_lead_shows', 'explore/lead\.py']
     refuse: ['leads?', "lead's"]
     allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
 
@@ -430,6 +454,7 @@ words:
       ids: "an analysis is A-001, A-002 and on (it was LOOK-001)"
       command: "`explore.py run` runs an analysis; its option elsewhere is `--analysis A-00N`; the kind `analysis.run`"
       english: "`looks true` became `seems true` (the field `what_seems_true`), and a verb look that stayed a verb was rephrased where it could be read as the noun"
+    names: ['explore\.py look', 'look\.run', 'LOOK-(\d+|\s)', '--look', 'cmd_look', 'what_looks_true', 'looks_true', 'after_looks', 'sf_inside_a_look', 'looks_failed', 'sf-look-', 'explore/looks\.py', 'stand-alone/looks']
     refuse: ['looks?', "look's"]
     allow: ["(?<!\\ba )(?<!\\bone )(?<!\\btwo )(?<!\\bthree )(?<!\\blogged )(?<!\\bnotebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
     kept:
@@ -501,7 +526,8 @@ words:
     chosen:
       verified: "the standing GitHub's confirmation gives is `approved and checked` (APPROVED_CHECKED in tools/parts/sf/acts.py); `verified` stays the result of asking GitHub (VERIFIED), beside `refuted` and `not checked`; `unblinding_needs: approved-and-checked`"
       waiting: "the waiting list's items `registration-merged-not-checked` and `sign-off-merged-not-checked`"
-    refuse: ['merge found, people not verified', 'confirmed[ -]on[ -]this[ -]machine']
+    names: ['confirmed-on-this-machine', 'lock-merged-not-verified', 'signature-merged-not-verified']
+    refuse: ['merge found, people not verified', 'confirmed on this machine']
     kept:
       verified: the result of asking GitHub (verified, refuted, not checked), and a wiki page's `verified` lines (the Open Knowledge Format's); the standing is `approved and checked`
 

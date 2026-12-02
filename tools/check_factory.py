@@ -41,10 +41,13 @@ The rules, by name (the name is printed with each broken rule):
               (names the study tool can evaluate); a pinned checker's checksum
   roles       the agent files, the `agents` block of factory.yaml and the
               skills say the same thing (every rule of check_roles.py, which has no command line of its own)
-  words       one vocabulary: no old word of tools/vocabulary.yaml in the
-              tools, the factory, the agents, the skills, the docs, the
-              examples or the workflows (check_words.py, which has no
-              command line of its own but its self-test)
+  words       one vocabulary (tools/vocabulary.yaml): no old name of a
+              command, log kind, field, file or identifier in any file it
+              reads, a group's wiki and methods too; no old word as English
+              in the files the factory ships (its tools, factory and agent
+              files, and in its own repository its docs, examples and
+              workflows), never in a group's own pages (check_words.py,
+              which has no command line of its own but its self-test)
   acts        the acts by people are exactly the stages people do, and no
               agent may call them
   skills      a skill's name is used once; a skill in an agent's own

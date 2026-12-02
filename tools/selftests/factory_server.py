@@ -178,7 +178,7 @@ def selftest() -> int:
                  call(48, "waiting", person="example-responsible-scientist"),
                  call(46, "status", workspace="alpha", path="explorations/--by=human:throwaway-placeholder"),
                  *[call(100 + n, name, workspace="alpha", path="X1") for n, name in enumerate(
-                     ("decision", "registration", "sign", "sign-off", "verify_acts", "open_held_out", "promote", "log_change", "run_command", "analysis", "openwiki_write"))]]
+                     ("decision", "registration", "sign", "sign-off", "verify_acts", "unblind", "promote", "log_change", "run_command", "analysis", "openwiki_write"))]]
         people = "human:throwaway-placeholder"
         req_words = dict(what_i_want_to_know="Does y follow x in 2025, as in 2024?", already_looked_at="2024, every month",
                          if_it_holds="use x for y", by="agent:coordinating-s", model="selftest-model")

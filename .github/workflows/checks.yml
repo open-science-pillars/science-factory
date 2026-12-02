@@ -63,7 +63,8 @@ jobs:
       # optional demo (demo-with-hydrology.yml), never here.
       # The validator's roles rule (check_roles.py, run by check_factory.py above) also parses every command the role files, the skills and AGENTS.md show, under each tool's own
       # options as they are now, so a skill cannot drift from the tool it tells an agent to run. Its words rule (check_words.py, factory version 0.51.0)
-      # refuses an old word of tools/vocabulary.yaml anywhere the map checks, so one vocabulary holds in the tools, the factory, the docs and here.
+      # refuses an old name of tools/vocabulary.yaml in every file the map reads, and an old word as English in the files the factory ships
+      # (the tools, the factory, the docs, the examples and here), never in a group's own wiki, methods or docs.
       - name: The sandbox, the exploring tool, the held-out data tool, STAC, the hub, the knowledge helpers, the factory server, what waits on a person, the factory update, the report, the settings check, and the checks of roles and words
         run: |
           uv run --no-config tools/sandbox.py --selftest

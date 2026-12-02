@@ -2015,12 +2015,12 @@ def selftest() -> int:
         for first_ in ("_duckdb", "duckdb"):
             analysis(a5, ["{python}", duck_first, first_])
             outs_[first_] = last(a5.events(), "analysis.run")["data"]["out_head"]
-        ok("A5-03: DuckDB in an analysis is registered whichever is imported first, the package or its compiled module `_duckdb`: no external "
-           "access, the settings registered, nothing read outside, and the package still works afterwards",
+        ok("A5-03: DuckDB in an analysis is locked down whichever is imported first, the package or its compiled module `_duckdb`: no external "
+           "access, the settings fixed, nothing read outside, and the package still works afterwards",
            all(f"{k} [(False, True, False)]" in v and "read refused" in v and "unlock refused" in v and "directories refused" in v
                and "RAN" not in v and "then duckdb [(42,)]" in v for k, v in outs_.items()))
 
-        # A6-07: the guard taken off sys.meta_path before DuckDB is imported. The registration cannot hold against that in-process; the kernel
+        # A6-07: the guard taken off sys.meta_path before DuckDB is imported. The hook's settings cannot hold against that in-process; the kernel
         # sandbox keeps files from DuckDB whatever its settings, and the output record says which is which
         free_ = script(a5, "duckfree.py", "import sys\nsys.meta_path[:] = [f for f in sys.meta_path if type(f).__name__ != '_Finder']\n"
                        "import duckdb\ncon = duckdb.connect()\nprint('settings', con.execute(\"select current_setting('lock_configuration'), "
@@ -2030,7 +2030,7 @@ def selftest() -> int:
                        "    print('read refused', type(err).__name__)\n")
         analysis(a5, ["{python}", free_])
         e7 = last(a5.events(), "analysis.run")["data"]
-        ok("A6-07: an analysis that takes the guard off sys.meta_path gets DuckDB not registered, as the attack showed; the output record says the registration can be "
+        ok("A6-07: an analysis that takes the guard off sys.meta_path gets DuckDB not locked down, as the attack showed; the output record says the settings can be "
            "taken off in the script's own process" + ("; and the kernel sandbox still keeps a held-out file outside the scratch folder from it"
                                                       if e7["ran_in"]["confined"] == CONFINED_BY_THE_KERNEL else " (no kernel sandbox on this machine)"),
            "settings [(False, True)]" in e7["out_head"] and "can take off" in str((e7["ran_in"].get("sandbox") or {}).get("duckdb") or "")
@@ -2613,7 +2613,7 @@ def _selftest_review_3(tmp: Path, ok) -> None:
     ok("0.48.1 plain: `explore.py status` for a person reads as sentences in the scientist's words, with no JSON; to a script it is the JSON"
        + ("" if "Is it worth testing? Worth testing" in words else f" (said: {words[:200]})"),
        words.startswith("E-R3: ") and "{" not in words and "Is it worth testing? Worth testing" in words and "preliminary result" in words
-       and not [old for line in words.splitlines() for old, _ in sf.neighbour("check_words").found_in(line, sf.neighbour("check_words").load(sf.REPO))]
+       and not [old for line in words.splitlines() for old, _, _ in sf.neighbour("check_words").found_in(line, sf.neighbour("check_words").load(sf.REPO))]
        and json.loads(piped.getvalue())["stage"] == st["stage"])
     quiet(cmd_end, y, A(by="agent:tester-analysis", outcome="preliminary-result", summary="A seems to rise", file=None))
     quiet(cmd_hand_over, y, A(by="agent:tester-coordinating", study_id="STUDY-R3", local_practice=False))
@@ -2650,7 +2650,7 @@ def _selftest_final_outputs(tmp: Path, ok) -> None:
     quiet(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf)))
     md = (x.d / "preliminary-result.md").read_text()
     top = md[md.index("## In short"):md.index("The rest of this page is the preliminary result in full")]
-    ok("0.49 one screen: the top of preliminary-result.md is the same one screen as a study's result page: the estimate first, how it stands, what analyses "
+    ok("0.49 one screen: the top of preliminary-result.md is the same one screen as a study's result page: the estimate first, how it stands, what seems "
        "true, and the caveats that would change the conclusion",
        top.split("\n")[2].startswith("**The estimate.** 0.25 a month (95 percent interval -0.14 to 0.64)") and "**How it stands.** A preliminary result" in top
        and "**What could change the conclusion.**" in top and "- Whether the rate holds in another year." in top

@@ -50,6 +50,11 @@ def selftest() -> int:
         case("words: an old word in a skill makes the factory invalid, naming the file, the line and the one word",
              lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "\n", "\nWrite up the " + "le|ad.\n".replace("|", "")),
              "words: factory/skills/read-what-is-known/SKILL.md:")
+        d = copy("everyday")
+        write(d.parent, "openwiki/field-notes.md", "Take a lo|ok at the gauge. Le|ad author: the hydrologist. The data ste|wards keep it. "
+              "Ti|dy data has one row per reading. We se|t as|ide 20 percent of the sites.\n".replace("|", ""))
+        results.append(("words: a group's wiki page of everyday English stays valid; the old words are refused only where the factory ships them",
+                        result(d)[0] == "valid"))
         # the three results
         results.append(("a folder with no factory.yaml is not validated, which is not a pass",
                         result(tmp)[0:2] == ("not validated", 2) and result(tmp / "nowhere")[0:2] == ("not validated", 2)))
