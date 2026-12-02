@@ -60,12 +60,18 @@ def selftest() -> int:
                 ("a result page set below the words that hold the number, the standing and the caveat is refused", "    words: 250 ", "    words: 40 ", "`outputs.result_page.words`"),
                 ("a result page set to show no caveat is refused: the caveat that changes the conclusion is never dropped", "    caveats: 3 ", "    caveats: 0 ", "`outputs.result_page.caveats`"),
                 ("a setting the result page does not have (one that would drop the standing) is refused", "    sections: [] ", "    standing: false\n    sections: [] ", "`outputs.result_page.standing` is not a setting"),
-                ("the paper draft's setting is true or false", "    after_sign_off: false", "    after_sign_off: sometimes", "`outputs.paper_draft.after_sign_off`")):
+                ("the paper draft's setting is true or false", "    after_sign_off: false", "    after_sign_off: sometimes", "`outputs.paper_draft.after_sign_off`"),
+                ("0.50 the paper draft's venue is one the tools know", "    venue: plain ", "    venue: nature ", "`outputs.paper_draft.venue` is one of plain, agu, erl"),
+                ("0.50 the writing sample is a path inside the repository", "    writing_sample: null", "    writing_sample: ../elsewhere.md", "`outputs.paper_draft.writing_sample`")):
             case(f"0.49 outputs: {name}", lambda d, o=old_, n=new_: edit(d, "factory.yaml", o, n), expect)
         d = copy("outputs-tailored")
         edit(d, "factory.yaml", "    words: 250 ", "    words: 400 ")
         edit(d, "factory.yaml", "    sections: [] ", "    sections: [What we do next] ")
         results.append(("0.49 outputs: a tailoring that lengthens the page and adds a section of the scientist's own is valid", result(d)[0] == "valid"))
+        d = copy("outputs-venue")
+        edit(d, "factory.yaml", "    venue: plain ", "    venue: agu ")
+        edit(d, "factory.yaml", "    writing_sample: null", "    writing_sample: docs/my-own-paper.md")
+        results.append(("0.50 outputs: a paper draft set for AGU with a sample of the scientist's own writing is valid", result(d)[0] == "valid"))
         # form
         case("an unknown key in factory.yaml is refused", lambda d: edit(d, "factory.yaml", "alias: built-in-example", "alias: built-in-example\nnickname: x"),
              "the key `nickname` is not one this schema has")

@@ -246,6 +246,8 @@ outputs:
     sections: []        # headings of sections of your own, each written by the agent in plain words
   paper_draft:
     after_sign_off: false
+    venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
+    writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
 
 # The MCP servers an agent may call, each defined once here and named in the agent's own file (`mcp_servers`). A server is
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`
