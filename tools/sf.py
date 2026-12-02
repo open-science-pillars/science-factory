@@ -346,8 +346,8 @@ USUAL_ESTIMATE_CRITERIA = {"coverage_when_true": (">=", 0.90)}
 ESTIMATE_CRITERIA = {"coverage_when_true": ("at least", "how often the interval covers the value that was put in")}
 ESTIMATE_WORDS = ("This is an estimate registered in advance: the plan fixed what would be estimated, how, and how it would be "
                   "reported before the held-out data was unblinded, and it gives no verdict.")
-# the sentence as factory version 0.48.0 and before asked for it, in the factory's words: a finding written then still carries it
-ESTIMATE_WORDS_BEFORE = ESTIMATE_WORDS.replace("the held-out data was unblinded", "the held-out data was unblinded")
+# the sentence as factory version 0.48.0 and before asked for it: since 0.51.0, in one vocabulary, it is the same sentence
+ESTIMATE_WORDS_BEFORE = ESTIMATE_WORDS
 VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inconclusive|the idea is (?:true|false))\b", re.I)
 
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.

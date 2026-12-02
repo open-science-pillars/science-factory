@@ -1873,7 +1873,7 @@ def selftest() -> int:
             said_env = analysis(a5, ["uv", "run", dep_])
         finally:
             os.environ.pop("UV_INDEX_URL", None)
-        ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "definition's index" in said_env)
+        ok("A5-05: an index set in the caller's environment is refused, not followed", "UV_INDEX_URL" in said_env and "factory's index" in said_env)
         # A6-15: UV_PYTHON_INSTALL_DIR made a planted copy of uv's Python "uv's own", and its standard library ran before the script
         planted_ = tmp / "a6-15-pythons"
         os.environ["UV_PYTHON_INSTALL_DIR"] = str(planted_)
@@ -2248,14 +2248,14 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
     ok("0.46 reviews: a correction that adds a count's wording is refused without a minor point, as before",
        "never numbers" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="say of how many")))
     ok("0.46 reviews: a minor point is taken only from the review that stands, and only a minor point",
-       "changes the conclusion" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", minor_point="REVIEW-001:1"))
-       and "not the review" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", minor_point="REVIEW-009:2")))
+       "changes the conclusion" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", minor="REVIEW-001:1"))
+       and "not the review" in said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows", new="in 6 of the 42 rows", why="x", minor="REVIEW-009:2")))
     ok("0.46 reviews: a minor point that changes a count's wording is taken without a new version, and the review still stands",
-       said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows here", new="in 6 of the 42 rows here", why="the review's minor point", minor_point="REVIEW-001:2")) == ""
+       said(cmd_correct, x, A(by="agent:tester-analysis", old="in 6 rows here", new="in 6 of the 42 rows here", why="the review's minor point", minor="REVIEW-001:2")) == ""
        and review_stands(x.events()) and stage_of(x)["stage"] == "decision" and json.loads((x.d / "preliminary-result.json").read_text())["version"] == 1
        and "taking minor point 2 of REVIEW-001" in (x.d / "preliminary-result.md").read_text())
     ok("0.46 reviews: a minor point still refuses a changed number the review does not name as a copying error",
-       "never numbers" in said(cmd_correct, x, A(by="agent:tester-analysis", old="0.25 a month, with", new="0.26 a month, with", why="x", minor_point="REVIEW-001:2")))
+       "never numbers" in said(cmd_correct, x, A(by="agent:tester-analysis", old="0.25 a month, with", new="0.26 a month, with", why="x", minor="REVIEW-001:2")))
     ok("0.46 reviews: a log with a minor point correction checks out", check_log(x) == [])
     # a copying error a review names, put right by a minor point: the new number must be one the analysis printed
     y, _preliminary_result, yf = _rc_fixture(tmp, "E-RC2", quiet)
@@ -2267,7 +2267,7 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
        said(cmd_review, y, A(by="agent:tester-review", verdict="no-holes-found", file=copying, read_preliminary_result=sf.sha_file(y.d / "preliminary-result.json"))) == ""
        and any("minor" in p for p in stage_of(y)["open_points_of_the_last_review"]))
     ok("0.46 reviews: a minor point that puts right the copying error the review named is taken",
-       said(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", minor_point="REVIEW-001:1")) == ""
+       said(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", minor="REVIEW-001:1")) == ""
        and "0.46," in json.loads((y.d / "preliminary-result.json").read_text())["what_seems_true"] and review_stands(y.events()))
     bad = _rc_review(tmp, "- minor: the top is copied wrongly as 0.46 and should read 0.47\n  copying-error: {preliminary-result-says: '0.46', printed: '0.47'}", "bad.md")
     z, _preliminary_result, zf = _rc_fixture(tmp, "E-RC3", quiet)
@@ -2275,8 +2275,8 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
     quiet(cmd_preliminary_result, z, A(by="agent:tester-analysis", file=str(zf)))
     quiet(cmd_review, z, A(by="agent:tester-review", verdict="no-holes-found", file=bad, read_preliminary_result=sf.sha_file(z.d / "preliminary-result.json")))
     ok("0.46 reviews: a copying error put right to a number no analysis printed is refused",
-       "none of the analyses it cites printed" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", minor_point="REVIEW-001:1"))
-       or "never numbers" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", minor_point="REVIEW-001:1")))
+       "none of the analyses it cites printed" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", minor="REVIEW-001:1"))
+       or "never numbers" in said(cmd_correct, z, A(by="agent:tester-analysis", old="to 0.64,", new="to 0.47,", why="x", minor="REVIEW-001:1")))
 
 
 RC_FIT = {"answer_is": "checkable", "data_at_hand": "yes", "mostly": "judgement", "person_must_supply": "the rate that matters",
@@ -2600,7 +2600,7 @@ def _selftest_review_3(tmp: Path, ok) -> None:
                               "  copying-error: {preliminary-result-says: '0.64', printed: '0.46'}", "copying.md")
     sha = sf.sha_file(y.d / "preliminary-result.json")
     quiet(cmd_review, y, A(by="agent:tester-review", verdict="no-holes-found", file=copying, read_preliminary_result=sha))
-    quiet(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", minor_point="REVIEW-001:1"))
+    quiet(cmd_correct, y, A(by="agent:tester-analysis", old="from -0.14 to 0.64,", new="from -0.14 to 0.46,", why="copying error", minor="REVIEW-001:1"))
     sha = sf.sha_file(y.d / "preliminary-result.json")
     quiet(cmd_told_the_agent, y, A(by="agent:tester-coordinating", answer="worth-testing", told_by=RC_PERSON,
                                    in_words="yes, worth a proper test", read_preliminary_result=sha))

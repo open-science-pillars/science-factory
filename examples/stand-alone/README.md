@@ -14,7 +14,7 @@ It ends with `stand-alone example: PASS (N of N steps)` in about five minutes an
 | `studies/STUDY-A/` | a study started from that hand-over, at the plan stage, holding the exploratory study's figures |
 | `studies/STUDY-B/` | a system trial taken through its tests: its plan, log, output records, a dry run figure, `registration-request/` (what a person would approve, the figure among it), a practice registration and `contribution.md` |
 | `factory-copy/` | a scratch copy of the factory, with `methods/gain-with-intercept/` promoted from an analysis and recorded in its change log |
-| `studies/unblindings.jsonl`, `studies/held-out.jsonl`, `studies/held-out-proposals.jsonl` | the records beside the studies: what was held out and opened, every held-out block a study declared, every proposal of held-out data |
+| `studies/unblindings.jsonl`, `studies/held-out.jsonl`, `studies/held-out-proposals.jsonl` | the records beside the studies: what was held out and unblinded, every held-out block a study declared, every proposal of held-out data |
 | `explorations/EXPLORATION-G/` | an exploratory study held out from a STAC description: a DuckDB analysis, and a notebook analysis |
 | `knowledge-queue/` | one drafted page waiting for a person, with the queue's index |
 | `waiting.md` | what waited on a person before the practice registration, from `tools/waiting.py` |

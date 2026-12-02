@@ -619,7 +619,7 @@ def _selftest_study_review_points(tmp: Path, check) -> None:
     minor_point = tmp / "minor-point.md"
     minor_point.write_text("BLOCK\n\n```points\n- minor: the gain is given to more decimals than it needs\n```\n")
     check("0.46 reviews: a study's review that blocks with only minor points is refused, and nothing is recorded",
-          "only when at least one point changes the conclusion" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(minor_point)))
+          "only when at least one point is major" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(minor_point)))
           and not study.last("review.verdict"))
     cmd_review(study, A(by="agent:review", verdict="approve", file=str(minor_point)))
     check("0.46 reviews: a study's review that approves with its minor points listed records them",
@@ -1415,7 +1415,7 @@ def _selftest_bytecode(tmp: Path, check) -> None:
     shutil.rmtree(planted / "harnesses" / "github" / "__pycache__")
     (planted / "harnesses" / "github" / "notes.txt").write_text("left here\n")
     changed = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(planted), local_practice=True))
-    check("a file added to the factory after the registration changes its checksum and blocks the unblinding", "definition changed after the registration" in changed
+    check("a file added to the factory after the registration changes its checksum and blocks the unblinding", "factory changed after the registration" in changed
           and not study.last("unblinding.started"))
     (planted / "harnesses" / "github" / "notes.txt").unlink()
     here = definition_tool().tools_checksum(TOOL.parent)
@@ -1687,7 +1687,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
     (definition / "skills" / "read-what-is-known" / "SKILL.md").write_text((definition / "skills" / "read-what-is-known" / "SKILL.md").read_text() + "\nA typo fixed.\n")
     agent.write_text(was)
     refusal = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating", factory=str(definition), local_practice=True))
-    check("a one-line change to a skill blocks it too, and is named", "definition changed after the registration" in refusal and "read-what-is-known" in refusal)
+    check("a one-line change to a skill blocks it too, and is named", "factory changed after the registration" in refusal and "read-what-is-known" in refusal)
     cmd_registration(study, A(by=person, evidence=URL, factory=str(definition), local_practice=True))
     scorer = definition / "scorers" / "chain-of-custody" / "scorer.md"
     mode = scorer.stat().st_mode
@@ -1820,7 +1820,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             check("A3-1: a registration recorded from a merge found with git and a file of approvals stands as `approved on GitHub, not checked`: the "
                   "names are shown as what the tool was handed, and nobody is said to have approved",
                   shown["standing"] == MERGE_FOUND and shown["names_handed_to_the_tool"]["approved"] == ["octo-responsible-scientist"] and "approved_by" not in shown
-                  and "PEOPLE NOT VERIFIED" in shown["note"] and shown["last_verification"] == "never tried"
+                  and "APPROVED ON GITHUB, NOT CHECKED" in shown["note"] and shown["last_verification"] == "never tried"
                   and "not checked with the platform" in registration["data"]["merge"]["people_source"])
             check("until the recorded registration is committed, nothing is unblinded", "the registration is not committed" in _refusal(
                 cmd_unblind, study, A(test="held-out", by="agent:coordinating")))
@@ -1880,13 +1880,13 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
                   "is a recorded change", not definition_tool().acts_change_problems(loosened))
             check("a factory changed after the registration does not unblind the data: the registration binds the factory, so a change to the acts "
                   "is a change people approve with a new registration, never something typed at the unblinding",
-                  "definition changed after the registration" in _refusal(
+                  "factory changed after the registration" in _refusal(
                       cmd_unblind, study, A(test="held-out", by="human:throwaway-placeholder", factory=str(loosened)))
                   and not study.last("unblinding.started"))
             PLATFORM_CALL = _stand_in_platform(study, "registration", merge, on_branch, case="the only approval is the author's own")
             hostile = _refusal(cmd_unblind, study, A(test="held-out", by="agent:coordinating"))
             check("A3-1: when the platform answers and its answer does not bear the registration out (only the author approved), the unblinding is refused",
-                  "does not bear the registration out" in hostile and "an author's own approval does not count" in hostile and not study.last("unblinding.started")
+                  "did not bear the registration out" in hostile and "an author's own approval does not count" in hostile and not study.last("unblinding.started")
                   and study.last("act.verification")["data"]["result"] == REFUTED)
             PLATFORM_CALL = _stand_in_platform(study, "registration", merge, on_branch)
             cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
@@ -2668,8 +2668,8 @@ def selftest() -> int:
         check("the registration prints, for each command, the launcher and the script it bound, and each file a dry run needs",
               f"  tests.held-out.command: uv run runs analysis/run.py (sha256 {bound['analysis/run.py'][:16]})" in printed
               and f"  tests.held-out.fetch: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
-              and f"  dry runs[form].steps[0]: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
-              and f"  dry runs[form].needs: {{study}}/form.md (sha256 {bound['{study}/form.md'][:16]})" in printed)
+              and f"  dry_runs[form].steps[0]: {{python}} runs {{study}}/toy.py (sha256 {bound['{study}/toy.py'][:16]})" in printed
+              and f"  dry_runs[form].needs: {{study}}/form.md (sha256 {bound['{study}/form.md'][:16]})" in printed)
         (study.d / "form.md").write_text("another form\n")
         check("a file a dry run needs is registered: changed after the registration, the unblinding is refused",
               "{study}/form.md" in _refusal(cmd_unblind, study, unblinding()))
@@ -2801,7 +2801,7 @@ def selftest() -> int:
             finally:
                 os.environ.pop("UV_INDEX_URL", None)
             check("A5-05: an index set in the caller's environment (UV_INDEX_URL) is refused, not followed: packages come from the "
-                  "definition's index only", "UV_INDEX_URL" in said_index and "definition's index" in said_index)
+                  "factory's index only", "UV_INDEX_URL" in said_index and "factory's index" in said_index)
             check("A5-01: the pin is read from the factory: factory.yaml's `scripts` names the Python and the index the tool uses",
                   scripts_pin()["python"] == str(definition_of(FACTORY)["scripts"]["python"]) and "the factory" in scripts_pin()["from"])
         params = with_plan(lambda p: p["tests"]["held-out"].update(
@@ -4208,7 +4208,7 @@ def _selftest_review_3(tmp: Path, check) -> None:
     finally:
         Study.default_route = saved
     check("0.48.1 words: the sentence a finding of an estimate carries says the held-out data was unblinded, and the sentence of 0.48.0 "
-          "is still taken", "the held-out data was unblinded" in ESTIMATE_WORDS and "held-out data" not in ESTIMATE_WORDS
+          "is still taken", "the held-out data was unblinded" in ESTIMATE_WORDS
           and "the held-out data was unblinded" in globals().get("ESTIMATE_WORDS_BEFORE", ""))
     req = tmp / "handed.md"
     req.write_text("# Request\n\n**The fit note.** Fits agents, with you steering: the screen needs a person.\n")
@@ -4280,7 +4280,7 @@ def _selftest_result_page(tmp: Path, check) -> None:
     check("0.49 result page: it leads with the number and its interval from the output record, then the verdict, then how it stands, "
           "the agent's words and the caveat, in one screen (250 words at most)",
           lines[2] == "**The estimate.** 1.02 times the reference (95 percent interval 0.98 to 1.06); under the registered rule r: supported."
-          and lines[4].startswith("**How it stands.** Not signed off yet.") and "- One year of hold-out" in page
+          and lines[4].startswith("**How it stands.** Not signed off yet.") and "- One year of held-out" in page
           and page_words(page) <= 250 and study.last("result.written")["data"]["sha"] == sha_file(study.d / RESULT_FILE))
     hand = page.replace(lines[2], "**The estimate.** about one.")
     check("0.49 result page: the validator refuses a page without the number with its interval, without the standing, or with a number "

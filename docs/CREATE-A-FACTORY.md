@@ -57,7 +57,7 @@ The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `dry-runs
 | `procedure.coordinator` | the agent that follows `sf.py status` and starts the others |
 | `procedure.agents` | what each agent does, in a sentence its file quotes word for word |
 | `procedure.platform` | where the acts are carried and asked about, written once: on GitHub the `harness`, the `repository` (owner/name), the `protected_branch`, the `merge_methods` (`merge`, `squash`; never a rebase) and the `approvals`; in local mode `harness: local` alone. The acts' checksum in the change log covers them |
-| `procedure.acts_by_people` | the registration and the sign-off: `who`, the `command` no agent may call, the `route` (`pull-request`, `local` or `practice`), `unblinding_needs` (`verified`, or `approved-on-this-machine`) and `shows` |
+| `procedure.acts_by_people` | the registration and the sign-off: `who`, the `command` no agent may call, the `route` (`pull-request`, `local` or `practice`), `unblinding_needs` (`approved-and-checked`, or `approved-on-this-machine`) and `shows` |
 | `procedure.decision` | a person's answer to a reviewed preliminary result: `who`, the typed `command`, the `route` (`told-the-agent`, the default, which the agent records with `explore.py told-the-agent`, or `practice`), and the four `answers` |
 | `procedure.knowledge_acceptance` | the responsible scientist's acceptance of drafts into the wiki: `who` and the `route`, as for the decision (`knowledge.py told-the-agent`, or `practice`) |
 | `where_it_runs` | runner files |

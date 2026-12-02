@@ -16,7 +16,7 @@ Two ideas the factory lacks. Both came from an earlier design of a layer for run
 |---|---|---|
 | a standing question | **watching study** | a study whose held-out data arrives over time; each new batch is unblinded once, as it arrives |
 | anytime-valid inference | **running test**, **evidence so far** | a test whose false-alarm rate holds however often it is checked and whenever it stops |
-| a check on arrival | **the check before each unblinding** | before a new batch is opened, the tool checks again what the plan assumed |
+| a check on arrival | **the check before each unblinding** | before a new batch is unblinded, the tool checks again what the plan assumed |
 | drift | **what changed since the last unblinding** | nothing; the data was revised; an assumption no longer holds. The plan says which continues, pauses with a note, or stops |
 | a choice on record | **analysis choice** | one entry in the plan per fork: the choice, the alternatives, what it rests on, who may change it, when it expires |
 | pinning | **rests on** | the data and versions a choice depends on, by checksum, as the tool already binds inputs |
@@ -28,7 +28,7 @@ Two ideas the factory lacks. Both came from an earlier design of a layer for run
 
 ## Why the two belong together
 
-A running test without recorded choices can be gamed, and recorded choices without a running test cannot hold a standing question honestly. In the factory's words: a running test is honest only if every choice in it was registered before the first batch was opened, and a registration is useful over time only if the test may be read as data arrives.
+A running test without recorded choices can be gamed, and recorded choices without a running test cannot hold a standing question honestly. In the factory's words: a running test is honest only if every choice in it was registered before the first batch was unblinded, and a registration is useful over time only if the test may be read as data arrives.
 
 ## What it would take
 

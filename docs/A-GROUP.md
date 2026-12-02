@@ -8,7 +8,7 @@ A **hub** is a repository kept by a group of scientists who share one factory an
 
 When two or more repositories share a factory and their people want one page of what each is doing and what waits on whom, and one knowledge base. One repository needs none: a few scientists can also share one study repository, with CODEOWNERS naming them all. A hub is for study repositories on GitHub, whose workflows publish what the hub reads; a scientist working alone in local mode needs none (`hub.py gather --member-clone owner/name=DIR` reads a clone, as the example does).
 
-The hub shares no record of unblindings. A window of held-out data one member opened is not refused in another member, so the group agrees in words who unblinds what; each study's own log and `studies/unblindings.jsonl` still say what it opened. Findings stay in each member's studies.
+The hub shares no record of unblindings. A window of held-out data one member unblinded is not refused in another member, so the group agrees in words who unblinds what; each study's own log and `studies/unblindings.jsonl` still say what it unblinded. Findings stay in each member's studies.
 
 ## Set one up in three steps
 

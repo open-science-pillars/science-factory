@@ -332,7 +332,7 @@ TOOLS = [
           {"workspace": WS}),
     _tool("status", "Where a study or an exploratory study stands, as sf.py status or explore.py status says, with what waits on a person for it "
           "and the standing of its acts. Read-only.", {"workspace": WS, "path": WORK}, ["path"]),
-    _tool("preliminary-result", "The latest preliminary result of an exploratory study: its summary block, its reviews and their verdicts (and whether each reviewed the preliminary result "
+    _tool("preliminary_result", "The latest preliminary result of an exploratory study: its summary block, its reviews and their verdicts (and whether each reviewed the preliminary result "
           "as it stands), its stage and decision, and what a person must do next. A preliminary result is never a finding. Read-only.",
           {"workspace": WS, "path": WORK}, ["path"]),
     _tool("figure", "A figure an analysis or a step kept, as a picture with its caption, given the analysis (A-003, or a study's test or dry run) "

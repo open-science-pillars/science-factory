@@ -743,7 +743,7 @@ def main() -> int:
   studies/STUDY-C/              an estimate registered in advance: its plan, its simulation study with the seed the tool
                                 drew, a practice registration, the one unblinding, the finding with the estimate and its interval,
                                 and RESULT.md, the result on one phone screen
-  studies/unblindings.jsonl        the record of what has been held out and opened, beside the studies
+  studies/unblindings.jsonl        the record of what has been held out and unblinded, beside the studies
   knowledge-queue/              a drafted knowledge page waiting for a person, with the queue's index
   waiting.md                    what waited on a person before the practice registration (tools/waiting.py), in plain words
   report.md, report.html        what the workspace did, counted by tools/report.py: by stage and outcome, time, models

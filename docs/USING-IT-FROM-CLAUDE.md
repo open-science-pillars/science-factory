@@ -34,7 +34,7 @@ If `uv` is not found, give its full path as `command`. A workspace is named by i
 
 **"What is waiting on me?"** The agent calls `waiting`: each item, since when, and the exact step, the command or the GitHub page.
 
-**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `preliminary-result`: the summary block, each review's verdict and whether it read the preliminary result as it stands, and, when the preliminary result waits for your decision, that you tell the agent your answer.
+**"Where does EXPLORATION-1 stand, and what did the reviewer find?"** It calls `preliminary_result`: the summary block, each review's verdict and whether it read the preliminary result as it stands, and, when the preliminary result waits for your decision, that you tell the agent your answer.
 
 **"Show me the figures behind that preliminary result."** It calls `figure` for the list, then each by analysis and checksum, with its caption, and asks you to look yourself.
 

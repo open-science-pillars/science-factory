@@ -16,7 +16,7 @@ uv run examples/stand-alone/run.py
 
 The first says the factory is valid (a second). The second has the study tool test itself and ends `selftest: PASS` (about a minute). The third explores a small record, proposes the held-out data from a description of it, drafts what it learned, and takes a study to the registration of its plan; it ends `stand-alone example: PASS` (about five minutes) and prints the scratch folder holding what it made. Nothing is left in the repository.
 
-![Exploring on the left, confirming on the right, and the wall between them: a preliminary result and the held-out data, unopened, are all that cross.](docs/diagrams/two-ways-of-working.svg)
+![Exploring on the left, confirming on the right, and the wall between them: a preliminary result and the held-out data, still blind, are all that cross.](docs/diagrams/two-ways-of-working.svg)
 
 ## Where to go next
 

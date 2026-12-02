@@ -17,7 +17,7 @@ A confirmatory study tests one claim, stated in advance, once, on held-out data.
 
 ## The second person
 
-GitHub never counts a pull request's author. With the App unblinding each request its bot is the author and your approval counts; without it, somebody else must approve, and a repository with one person can register nothing for real on GitHub (practice works, and so does local mode). The group's rule may still ask for a second reader: name two accounts or more on each act's line of `.github/CODEOWNERS` (the template shows three for the registration): for the registration someone who did not write the request or do the exploratory study, for the sign-off a responsible scientist who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), `uv run tools/hub.py check` warns of a member that names only one person.
+GitHub never counts a pull request's author. When the App opens each request, its bot is the author and your approval counts; without it, somebody else must approve, and a repository with one person can register nothing for real on GitHub (practice works, and so does local mode). The group's rule may still ask for a second reader: name two accounts or more on each act's line of `.github/CODEOWNERS` (the template shows three for the registration): for the registration someone who did not write the request or do the exploratory study, for the sign-off a responsible scientist who is not the scientist who asked. In a group with a hub ([A-GROUP.md](A-GROUP.md)), `uv run tools/hub.py check` warns of a member that names only one person.
 
 ## Set up, once
 
@@ -98,7 +98,7 @@ Read the evidence summary the check posts (also `$W/registration-request/EVIDENC
 
 ![The required check before anyone approves: Waiting on your approval, nothing is wrong; four checks passed and the approval waiting, by people other than the App's bot.](screenshots/waiting-on-your-approval.png)
 
-The workflow's `record` job writes the registration into the log on `main`, asks GitHub, and prints a fingerprint `SEQ:HASH`: post it on the tracking issue. `GH_TOKEN=YOUR-READ-TOKEN sf status --study $W` asks GitHub for the registration's standing (without the token it can say no more than `approved on GitHub, not checked`); it must be `verified` before the unblinding.
+The workflow's `record` job writes the registration into the log on `main`, asks GitHub, and prints a fingerprint `SEQ:HASH`: post it on the tracking issue. `GH_TOKEN=YOUR-READ-TOKEN sf status --study $W` asks GitHub for the registration's standing (without the token it can say no more than `approved on GitHub, not checked`); it must be `approved and checked` before the unblinding.
 
 ## 3. Agent: the unblinding, the write-up, the review
 
@@ -106,23 +106,23 @@ The workflow's `record` job writes the registration into the log on `main`, asks
 git switch main
 git pull
 git switch -c agent/sign-off-TRIAL-1
-REGISTRATION=LOCKSEQ:HASH
+REGISTRATION=REGSEQ:HASH
 GH_TOKEN=YOUR-READ-TOKEN uv run tools/sf.py unblind --study $W --by agent:coordinating --model $M
-OPEN=OPENSEQ:HASH
+UNBLINDING=UNBLINDSEQ:HASH
 git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "TRIAL-1: the unblinding"
 ```
 
-For `LOCKSEQ:HASH` put the fingerprint from the tracking issue; for `OPENSEQ:HASH` the one the unblinding prints (post it too). The unblinding asks GitHub whether people approved the registration's merge, and refuses, not yet analysed, without a token or network. It prints `Unblinded: the held-out data (held-out) was unblinded once (unblinding 1). Outcome under the registered rules: ...`, with `supported`, `refuted` or `inconclusive`.
+For `REGSEQ:HASH` put the fingerprint from the tracking issue; for `UNBLINDSEQ:HASH` the one the unblinding prints (post it too). The unblinding asks GitHub whether people approved the registration's merge, and refuses, using nothing up, without a token or network. It prints `Unblinded: the held-out data (held-out) was unblinded once (unblinding 1). Outcome under the registered rules: ...`, with `supported`, `refuted` or `inconclusive`.
 
 The analyst writes `$D/writeup.md` from `$W/output-records/held-out.json` only; a fresh review agent that did none of this writes `$D/verdict.md`:
 
 ```
 sf attach --study $W --by agent:analyst --model $M --file $D/writeup.md
 sf review --study $W --by agent:review --model $M --verdict approve --file $D/verdict.md
-sf check-log --study $W --anchor $REGISTRATION --anchor $OPEN --change-log $C
+sf check-log --study $W --anchor $REGISTRATION --anchor $UNBLINDING --change-log $C
 sf request-sign-off --study $W --by agent:coordinating --model $M --decision signed \
-  --anchor $REGISTRATION --anchor $OPEN --recommend merge --why "The review approved, and every number in the write-up is in the output record."
+  --anchor $REGISTRATION --anchor $UNBLINDING --recommend merge --why "The review approved, and every number in the write-up is in the output record."
 git add -A -- . ':(exclude)studies/*/sealed/*'
 git commit -m "Sign-off request: TRIAL-1" -m "Request-Body: $W/sign-off-request/EVIDENCE.md"
 git push -u origin agent/sign-off-TRIAL-1
@@ -130,7 +130,7 @@ git push -u origin agent/sign-off-TRIAL-1
 
 A system trial has no result page. A study whose plan has a headline gets one right after `attach`, before the review: `sf result --study $W --by agent:analyst --model $M --file $D/result-words.yaml` (the skill `write-the-result-page`), and the request to sign off refuses without it and shows it first. After the unblinding, on request: `sf notebook --study $W --by agent:analyst --model $M` and `sf paper-draft --study $W --by agent:analyst --model $M` write beside the studies (`notebooks/` and `paper-drafts/`, which the local launcher makes), never into the study.
 
-Expect `sign-off request written`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace unblinding it.
+Expect `sign-off request written`; the App opens a second pull request. The sealed answer stays in `$W/sealed/`, out of both commits; only this instruction stops anyone in the workspace reading it.
 
 ## 4. You: decide, then reveal the answer
 
@@ -140,7 +140,7 @@ Read the outcome, the unblinding's figures, the write-up and the review. Here si
 git switch main
 git pull
 git switch -c trial-1-close
-st verdict --study $W --by $ME --anchor $REGISTRATION --anchor $OPEN
+st verdict --study $W --by $ME --anchor $REGISTRATION --anchor $UNBLINDING
 ```
 
 It prints the gain put in, what the factory said, and `right`, `not wrong (inconclusive)` or `WRONG`, into the log.
@@ -150,7 +150,7 @@ It prints the gain put in, what the factory said, and `right`, `not wrong (incon
 ```
 sf resolve --study $W --by agent:curating --model $M --note NOTE-001 --disposition declined \
   --comment "raised on purpose; nothing to route"
-GH_TOKEN=YOUR-READ-TOKEN sf scorecard --study $W --anchor $REGISTRATION --anchor $OPEN
+GH_TOKEN=YOUR-READ-TOKEN sf scorecard --study $W --anchor $REGISTRATION --anchor $UNBLINDING
 sf log-change --study $W --by agent:coordinating --model $M --log $C \
   --problem "the factory has not run end to end with a person's registration and sign-off" \
   --change "The system trial: TRIAL-1 through every stage." \
@@ -158,7 +158,7 @@ sf log-change --study $W --by agent:coordinating --model $M --log $C \
   --predicted "A firm outcome that the sealed answer confirms, and every check passing." \
   --observed "The verdict was right and every check passed."
 GH_TOKEN=YOUR-READ-TOKEN sf close --study $W --by agent:coordinating --model $M --outcome system-trial-accepted \
-  --anchor $REGISTRATION --anchor $OPEN
+  --anchor $REGISTRATION --anchor $UNBLINDING
 git add -A
 git commit -m "TRIAL-1: the verdict and the close"
 git push -u origin trial-1-close
