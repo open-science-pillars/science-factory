@@ -1130,7 +1130,7 @@ def cmd_choice(x: Exploration, a) -> None:
     x.add(a.by, "choice.recorded", {"id": cid, "choice": a.choice, "alternatives": alts, "rests_on": a.rests_on, "analysis": a.analysis,
                                     "after_analyses": len(analyses), "after": analyses[-1] if analyses else None})
     print(f"{cid} recorded ({WAY}): {a.choice}\n"
-          + (f"[written down after {analyses[-1]}: {len(analyses)} {"analysis" if len(analyses) == 1 else "analyses"} had run, and the preliminary result will say so]" if analyses
+          + (f"[written down after {analyses[-1]}: {len(analyses)} {'analysis' if len(analyses) == 1 else 'analyses'} had run, and the preliminary result will say so]" if analyses
              else "[written down before any analysis, and the preliminary result will say so]"))
 
 

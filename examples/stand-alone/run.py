@@ -187,7 +187,7 @@ def main() -> int:
              and "holds a pattern" in tool("explore.py", *analysis, "peek through a pattern", "--", "uv", "run", gain_script, later.parent / "record-*.json", expect=2)
              and "held out" in tool("explore.py", *analysis, "peek after an equals sign", "--", "uv", "run", gain_script, f"--data={later}", expect=2))
         shutil.rmtree(later.parent)
-        plot = str(ROOT / "factory" / "agents" / "analysis" / "skills" / "explore-a-record" / "scripts" / "plot_xy.py")
+        plot = str(ROOT / "factory" / "agents" / "analyst" / "skills" / "explore-a-record" / "scripts" / "plot_xy.py")
         tool("explore.py", *analysis, "a picture: what is left of the second sensor after its straight line on the reference, coloured by flag",
              "--", "uv", "run", plot, data, "--x", "reference", "--y", "sensor", "--color", "flag", "--label", "time", "--residual", "--out", "figures/residual.svg")
         output_record = json.loads((x / "output-records" / "A-003.json").read_text())
