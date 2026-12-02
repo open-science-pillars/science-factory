@@ -2172,7 +2172,7 @@ def build_parser() -> argparse.ArgumentParser:
         (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}))
     add("known", cmd_known, by, (["--wiki", "--bundle"], {"dest": "bundle", "action": "append", "default": None,
                                                          "help": "a wiki: a directory of Markdown pages; repeatable"}),
-        (["--factory"], {"default": None, "help": "a definition: every knowledge base it declares, each recorded with its commit"}),
+        (["--factory"], {"default": None, "help": "a factory: every knowledge base it declares, each recorded with its commit"}),
         (["--drafts"], {"action": "append", "default": None, "help": "a queue of drafted pages, listed as drafts; repeatable"}),
         (["--question"], {"default": None}), (["--tag"], {"action": "append", "default": None}))
     add("read", cmd_read, by, (["--concept"], {"required": True, "help": "the page: the path `known` printed for it, its path below the wiki, or the file"}),

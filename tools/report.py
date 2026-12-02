@@ -298,7 +298,7 @@ def title(r: dict) -> str:
 
 def markdown(r: dict) -> str:
     lines = [f"# {title(r)}", "", r["why_no_score"], "",
-             f"Made at {r['made_at']} from the logs in {r['workspace']}, under definition {r['definition']['version']}.", ""]
+             f"Made at {r['made_at']} from the logs in {r['workspace']}, under factory version {r['definition']['version']}.", ""]
     for head, para, cols, rows in tables(r):
         lines += [f"## {head}", ""]
         if para:
@@ -324,7 +324,7 @@ def html_page(r: dict) -> str:
              f"<title>What this workspace did</title><style>{CSS}</style></head><body>",
              f"<h1>{e(title(r))}</h1>",
              f'<p class="why">{e(r["why_no_score"])}</p>',
-             f"<p>Made at {e(r['made_at'])} from the logs, under definition {e(str(r['definition']['version']))}.</p>"]
+             f"<p>Made at {e(r['made_at'])} from the logs, under factory version {e(str(r['definition']['version']))}.</p>"]
     for head, para, cols, rows in tables(r):
         parts.append(f"<h2>{e(head)}</h2>")
         if para:

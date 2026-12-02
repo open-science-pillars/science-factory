@@ -855,7 +855,7 @@ def registration_evidence(study: Study, a) -> dict:
               + (" (CHANGED since the study started; this is the text that is bound)" if request["changed_since_the_start"] else ""))
     else:
         say("the request: none was given when the study started, so none is bound")
-    say(f"the factory's definition: {definition['path']}, version {definition['version']}, {definition['files']} files, sha256 {definition['sha256']}")
+    say(f"the factory: {definition['path']}, version {definition['version']}, {definition['files']} files, sha256 {definition['sha256']}")
     say(f"the tools it runs with: tools/, {definition['tools']['files']} files, sha256 {definition['tools']['sha256']}")
     say("the models its agents declare (declared, not proven): "
           + "; ".join(f"{a} {m['model']} under {m['harness']}" for a, m in sorted(definition["models"].items())))
@@ -1401,7 +1401,7 @@ def act_harness(factory: Path, act: str) -> tuple:
     """(the verifier of the harness that carries an act, the `platform` block of its harness.yaml), loaded only from this
     factory's own definition, the one beside this tool."""
     if Path(factory).resolve() != FACTORY.resolve():
-        raise Refused("an act is verified with the harness of this factory's own definition (factory/ beside the tools): the program "
+        raise Refused("an act is verified with the harness of this factory's own files (factory/ beside the tools): the program "
                       "that asks the platform is not taken from another folder")
     return harness_of(str(act_rules(factory, act).get("harness") or ""))
 

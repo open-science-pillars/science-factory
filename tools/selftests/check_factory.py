@@ -45,7 +45,7 @@ def selftest() -> int:
             results.append((name, got[0] == word and any(expect in q for q in got[2] + got[3])))
 
         own = result(copy("clean"))
-        results.append(("this repository's own definition is valid", own[0] == "valid" and own[1] == 0))
+        results.append(("this repository's own factory is valid", own[0] == "valid" and own[1] == 0))
         # the words rule (factory version 0.51.0): an old word of tools/vocabulary.yaml, written here split by `|` so that this file holds none whole
         case("words: an old word in a skill makes the factory invalid, naming the file, the line and the one word",
              lambda d: edit(d, "skills/read-what-is-known/SKILL.md", "\n", "\nWrite up the " + "le|ad.\n".replace("|", "")),
@@ -450,7 +450,7 @@ def selftest() -> int:
              "skills/borrowed.yaml")
         # the checksum and the summary
         a, b = copy("sum-a"), copy("sum-b")
-        results.append(("two copies of one definition have one checksum, and the summary says nothing changed",
+        results.append(("two copies of one factory have one checksum, and the summary says nothing changed",
                         tree_checksum(a) == tree_checksum(b) and summary(a, b) == ["Nothing changed: the two trees have the same checksum."]))
         (b / "change-log.jsonl").write_text((b / "change-log.jsonl").read_text() + "{}\n")
         results.append(("the change log is no part of the checksum: it is a record about the factory", tree_checksum(a) == tree_checksum(b)))

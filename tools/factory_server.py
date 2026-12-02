@@ -219,7 +219,7 @@ def audience_of(w) -> str:
 
 
 class Workspace:
-    """A folder the server reaches. Its own definition (factory/) is used when it has one."""
+    """A folder the server reaches. Its own factory (factory/) is used when it has one."""
 
     def __init__(self, folder: Path):
         self.root = Path(folder).resolve()
@@ -349,7 +349,7 @@ TOOLS = [
           "with who signed it, or NOT SIGNED. Read-only.",
           {"query": _s("the question or words to search by"), "limit": {"type": "integer", "description": "how many pages at most (default 8)"},
            "page": _s("a page's path below the wiki, as search returns it"), "section": _s("a heading of the page")}),
-    _tool("factory_summary", "Each workspace's factory: which definition it uses, its version and checksum, and whether it is valid "
+    _tool("factory_summary", "Each workspace's factory: which factory it uses, its version and checksum, and whether it is valid "
           "(tools/check_factory.py). Read-only.", {"workspace": WS}),
     _tool("submit_request", "Write a request, in the person's own words, from factory/templates/request.md into requests/NAME.md of a "
           "workspace. Refuses to write over a file. It starts nothing.",

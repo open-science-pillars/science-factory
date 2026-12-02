@@ -776,7 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--wiki", "--bundle", dest="bundle", action="append", default=None, type=Path,
                    help="a wiki: a directory of Markdown pages (any directory of pages in the Open Knowledge Format is one); repeatable")
     p.add_argument("--factory", default=None, type=Path,
-                   help="a definition: every knowledge base it declares (this repository's own and each referenced one), with --wiki or without")
+                   help="a factory: every knowledge base it declares (this repository's own and each referenced one), with --wiki or without")
     p.add_argument("--drafts", action="append", default=None, type=Path, help="a queue of drafted pages; repeatable")
     p.add_argument("--tag", action="append", default=None, help="a tag to search by as well; repeatable")
     p.add_argument("--limit", type=int, default=12)

@@ -16,7 +16,7 @@ The pin is `factory-pin.yaml` at the top of the study repository: the source
 repository, the version of the factory copied, the commit it came from,
 the checksum of that factory tree (as `check_factory.py --checksum`
 gives it, the change log apart) and of `tools/`, and any study a person chose
-to carry on its old definition. This tool writes it; nobody edits it by hand.
+to carry on its old factory version. This tool writes it; nobody edits it by hand.
 
   pin       write the pin for a repository whose factory/ and tools/ were
             copied from the source at a commit (`--at`, default HEAD)
@@ -119,7 +119,7 @@ LOG = "change-log.jsonl"
 ABSENT = "(absent)"
 VERSION = re.compile(r"(?m)^version:[ \t]*(\S+)")
 SAYS = ("A registered study is bound to its factory: the registration binds the factory tree's checksum, its version and tools/, and a "
-        "changed definition blocks its unblinding. An update is a change to the factory, reviewed as a pull request like any other.")
+        "changed factory blocks its unblinding. An update is a change to the factory, reviewed as a pull request like any other.")
 
 
 # ---------------------------------------------------------------- git and trees
@@ -682,7 +682,7 @@ def cmd_update(a) -> dict:
         run_git("switch", "-q", "-c", branch, cwd=repo)
         text = merged.get("factory.yaml")
         if text is None:
-            raise Refused("the merged definition has no factory.yaml")
+            raise Refused("the merged factory has no factory.yaml")
         merged["factory.yaml"] = (set_version(text[0].decode(), p["version_after"]).encode(), text[1])
         write_files(repo / "tools", tools)
         log_now = lh + new_up
@@ -690,10 +690,10 @@ def cmd_update(a) -> dict:
         spec = yaml.safe_load(merged["factory.yaml"][0].decode())
         rec = {"at": sf.now(), "by": a.by, "problem_class": "the factory here is behind the science factory it was copied from",
                "change": f"Update from upstream {p['from']['version']} ({p['from']['commit'][:12]}) to {p['to']['version']} ({p['to']['commit'][:12]}), "
-                         f"as version {p['version_after']}: {len(p['factory']['from_upstream'])} definition file(s) from upstream, "
+                         f"as version {p['version_after']}: {len(p['factory']['from_upstream'])} factory file(s) from upstream, "
                          f"{len(p['factory']['kept_here'])} kept from here, {len(p['factory']['merged'])} merged, {len(tools)} tool file(s).",
                "rationale": "a copy of the factory that is never updated never receives a fix; tools/factory_update.py keeps this repository's own edits",
-               "predicted": "check_factory.py says VALID on the merged definition, and no registered study's unblinding is blocked except one carried on its old version",
+               "predicted": "check_factory.py says VALID on the merged factory, and no registered study's unblinding is blocked except one carried on its old version",
                "observed": None,
                "context": {"model": a.model, "definition_sha": cf.tree_checksum(repo / "factory")["sha256"], "definition_version": p["version_after"],
                            "acts_sha256": cf.acts_sha256(spec), "evidence_study": None, "log_fingerprint": None,
@@ -733,7 +733,7 @@ def in_words(p: dict) -> str:
              f"  pinned: version {p['from']['version']} at {p['from']['commit'][:12]}; upstream: version {p['to']['version']} at {p['to']['commit'][:12]}"
              + ("" if p["moved"] else " (the source has not moved)")]
     f, t = p["factory"], p["tools"]
-    lines.append(f"  definition: {len(f['from_upstream'])} file(s) from upstream, {len(f['kept_here'])} kept from here, {len(f['merged'])} merged; "
+    lines.append(f"  factory: {len(f['from_upstream'])} file(s) from upstream, {len(f['kept_here'])} kept from here, {len(f['merged'])} merged; "
                  f"tools: {len(t['from_upstream'])} from upstream, {len(t['kept_here'])} kept from here")
     for k in f["fields_kept_here"]:
         lines.append(f"  kept from here: factory.yaml `{k['field']}` = {k['value']}")
@@ -776,7 +776,7 @@ def main() -> int:
     add("update", repo, source, to, js, (["--by"], {"required": True, "help": "human:<id>, agent:<id> (with --model), or platform:<host>"}),
         (["--model"], {"default": None}), (["--branch"], {"default": None}),
         (["--carry-on-old-version"], {"action": "append", "default": None, "dest": "carry_on_old_version",
-                                      "help": "studies/NAME: a registered study a person keeps on its old definition; repeatable"}),
+                                      "help": "studies/NAME: a registered study a person keeps on its old factory version; repeatable"}),
         (["--body-out"], {"default": None, "help": "where the pull request's description is written"}),
         (["--git-identity"], {"default": None, "help": "NAME <EMAIL> for the commit, when git has none"}),
         (["--recommend"], {"default": None, "help": "an agent's recommendation (merge, change or close); without it the body gives the tool's reading of its check"}),

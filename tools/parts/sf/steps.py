@@ -706,7 +706,7 @@ def definition_of(root: Path) -> dict:
     except (OSError, yaml.YAMLError):
         spec = None
     if not isinstance(spec, dict) or not isinstance(spec.get("procedure"), dict):
-        raise Refused(f"{root} is not a factory's definition: it has no factory.yaml with a `procedure` (the factory is a folder "
+        raise Refused(f"{root} is not a factory: it has no factory.yaml with a `procedure` (the factory is a folder "
                       "rooted at factory.yaml; `tools/check_factory.py` says what is wrong with one)")
     if spec.get("schemaVersion") not in definition_tool().SCHEMAS:
         raise Refused(f"the factory at {root} says schema version `{spec.get('schemaVersion')}`, which this study tool does not know")
@@ -745,7 +745,7 @@ def definition_stamp(root: Path, registration: dict | None = None) -> dict:
            "tools": definition_tool().tools_checksum(TOOL.parent),
            "this_factorys_own": beside, "remarks": []}
     if not beside:
-        out["remarks"].append("this is not this factory's own definition (factory/): what it calls done is its own claim")
+        out["remarks"].append("this is not this factory's own (factory/): what it calls done is its own claim")
     registered = (registration or {}).get("data", {}).get("definition") if registration else None
     if registered:
         out["same_as_registered"] = registered.get("sha256") == out["sha256"] and (registered.get("tools") or out["tools"]) == out["tools"]

@@ -92,7 +92,7 @@ def selftest() -> int:
               and fy["procedure"]["platform"]["repository"] == "owner/my-science" and fy["version"] == "0.90.0+local.1"
               and pin["commit"] == v1 and pin["version"] == "0.90.0"
               and g(plain_repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.decode().strip() == "factory-update/0.90.0")
-        check("the merged definition is valid, said by its own tools", done["check"]["result"] == "valid")
+        check("the merged factory is valid, said by its own tools", done["check"]["result"] == "valid")
         logged = log_lines((plain_repo / "factory" / LOG).read_bytes())
         check("the change log is this repository's, then upstream's new record, then the update's own, which predicts and leaves the outcome for after",
               logged[:len(log_lines(g(plain_repo, "show", f"main:factory/{LOG}").stdout))] == log_lines(g(plain_repo, "show", f"main:factory/{LOG}").stdout)
@@ -149,7 +149,7 @@ def selftest() -> int:
         done = cmd_update(args(carried, source=str(old_up)))
         cfy_ = yaml.safe_load((carried / "factory" / "factory.yaml").read_text())
         check("a study repository on the layout before the platform block, its repository named under the registration, the sign-off and the "
-              "decision: the update writes it once in procedure.platform, keeps nothing else, and the merged definition is valid with the "
+              "decision: the update writes it once in procedure.platform, keeps nothing else, and the merged factory is valid with the "
               "same acts' checksum as before the update",
               old_spec["procedure"]["acts_by_people"]["register"]["repository"] == "example-org/example-studies" and "platform" not in old_spec["procedure"]
               and not done["refused"] and done["factory"]["fields_kept_here"] == [{"field": "procedure.platform.repository", "value": '"owner/my-science"'}]

@@ -557,7 +557,7 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         p.append(f"{rule}: {text}")
 
     if root.is_symlink() or not root.is_dir():
-        return [], [f"form: {root} is not a folder, so there is no definition to read"]
+        return [], [f"form: {root} is not a folder, so there is no factory to read"]
     root = root.resolve()
     repository = (Path(repository) if repository else root.parent).resolve()
     fy = root / "factory.yaml"
@@ -1267,8 +1267,8 @@ def summary(old: Path | None, new: Path) -> list:
     may call or must never see, what a scorer reads and what may feed improvement comes first, marked."""
     b = describe(new)
     if old is None or not (Path(old) / "factory.yaml").is_file():
-        return ["The earlier tree has no definition this tool can read (no factory.yaml), so everything is new.",
-                f"The new definition: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
+        return ["The earlier tree has no factory this tool can read (no factory.yaml), so everything is new.",
+                f"The new factory: version {b['version']}, {len(b['stage_order'])} stages, {len(b['agents'])} agents, "
                 f"{len(b['scorers'])} scorers, {len(b['files'])} files."]
     a = describe(old)
     first, rest = [], []

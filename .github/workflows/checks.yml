@@ -27,12 +27,12 @@ jobs:
         run: uv python install 3.13
       # The factory first: if the tree under factory/ is not valid, nothing below means what it says. The
       # validator has three results, and `not validated` (exit 2) fails this step like `invalid` does.
-      - name: The factory's definition is valid
+      - name: The factory is valid
         run: uv run --no-config tools/check_factory.py
       - name: The validator tests itself, each rule with a factory that breaks it
         run: uv run --no-config tools/check_factory.py --selftest
       - name: What this change does to the factory, in plain words
-        # Against the commit before this one. A first commit, or an earlier commit with no definition tree, is said
+        # Against the commit before this one. A first commit, or an earlier commit with no factory tree, is said
         # in words by the tool and is no failure.
         run: |
           if git rev-parse --verify --quiet HEAD^ >/dev/null; then

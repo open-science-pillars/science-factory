@@ -4,9 +4,9 @@
 #
 # On every pull request that touches factory/ (or tools/), it validates the factory the pull request would merge
 # and posts, on the pull request and in the job summary, what merging would do to it, in plain words
-# (`check_factory.py --summary` of the protected branch's definition against the pull request's). It fails on
+# (`check_factory.py --summary` of the protected branch's factory against the pull request's). It fails on
 # `invalid` and on `not validated`, which is never a pass. The validator is the pull request's own tools/check_factory.py,
-# because a newer definition is valid only under the tools it comes with; when the pull request changes tools/, the
+# because a newer factory version is valid only under the tools it comes with; when the pull request changes tools/, the
 # comment says so in capitals, and CODEOWNERS makes that change one people review. Every tool runs with uv's --no-config, so a
 # uv.toml, a pyproject.toml's [tool.uv] or a .python-version the pull request adds chooses neither the validator's interpreter
 # nor its packages (A6-09); the comment names such a file in capitals.
@@ -47,7 +47,7 @@ jobs:
         run: |
           set +e
           {
-            echo "## What this pull request does to the factory's definition"
+            echo "## What this pull request does to the factory"
             echo
             if ! diff -rq base/tools head/tools >/dev/null; then
               echo "TAKE NOTE: THIS PULL REQUEST CHANGES tools/, SO THE VALIDATOR THAT JUDGED IT CAME FROM THE PULL REQUEST ITSELF."
@@ -69,9 +69,9 @@ jobs:
           tail -n 20 "$RUNNER_TEMP/check.txt" >> "$RUNNER_TEMP/summary.md"
           echo '```' >> "$RUNNER_TEMP/summary.md"
           case $code in
-            0) echo "The definition is valid." >> "$RUNNER_TEMP/summary.md" ;;
-            1) echo "The definition is INVALID: this check fails." >> "$RUNNER_TEMP/summary.md" ;;
-            *) echo "The definition was NOT VALIDATED, which is never a pass: this check fails." >> "$RUNNER_TEMP/summary.md" ;;
+            0) echo "The factory is valid." >> "$RUNNER_TEMP/summary.md" ;;
+            1) echo "The factory is INVALID: this check fails." >> "$RUNNER_TEMP/summary.md" ;;
+            *) echo "The factory was NOT VALIDATED, which is never a pass: this check fails." >> "$RUNNER_TEMP/summary.md" ;;
           esac
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           echo "$code" > "$RUNNER_TEMP/code"

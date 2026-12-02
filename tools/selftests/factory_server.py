@@ -432,7 +432,7 @@ def selftest() -> int:
               text(24) == ws_.search(wiki, "Is 2025 a new year of the toy record?") and text(24).startswith("the-toy-record.md |")
               and text(25).startswith("## Where it changes") and "no such page" in text(26))
         fs = doc(27).get("factories", [])
-        check("factory_summary names each workspace's definition, its version and checksum, and says it is valid, as check_factory.py does",
+        check("factory_summary names each workspace's factory, its version and checksum, and says it is valid, as check_factory.py does",
               [f["workspace"] for f in fs] == ["alpha", "beta", "crafted"] and [f["the_workspace_s_own"] for f in fs] == [False, True, True]
               and all(f["validity"].startswith("VALID") for f in fs)
               and fs[0]["sha256"] == json.loads(said["sum"])["sha256"])

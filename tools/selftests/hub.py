@@ -125,7 +125,7 @@ def selftest() -> int:
             hub = init(tmp / "hub", "A made-up group", ["example-responsible-scientist"],
                        [parse_member(f"{PUB}=public:example-scientist-a,example-responsible-scientist"), parse_member(f"{PRIV}=private:example-scientist-b")])
             ok("init writes a hub's skeleton: hub.yaml, the group's README, the workflows and CODEOWNERS from the templates, the knowledge "
-               "base, and the tools and definition its workflows run",
+               "base, and the tools and factory its workflows run",
                all((hub / f).is_file() for f in ("hub.yaml", "README.md", ".github/workflows/hub.yml", ".github/workflows/hub-check.yml",
                                                  ".github/CODEOWNERS", "knowledge/index.md", "knowledge/quickstart.md",
                                                  "tools/hub.py", "factory/factory.yaml", ".gitignore"))

@@ -332,7 +332,7 @@ def study_items(c: Ctx, d: Path) -> tuple:
             blocked += [r for r in stamp.get("remarks") or [] if "registration recorded" in r][:3] or ["the factory is not the one the registration recorded"]
         if blocked:
             carried = next((x for x in c.pin.get("carried_on_old_version") or [] if isinstance(x, dict) and str(x.get("study")).strip("/") == rel), None)
-            do = ("this study was carried on its old definition when the factory was updated: open it from a checkout of commit "
+            do = ("this study was carried on its old factory version when the factory was updated: open it from a checkout of commit "
                   f"{carried.get('commit_before_update')}, where the factory it was registered to stands" if carried and carried.get("commit_before_update") else
                   "the unblinding is refused until what the registration bound is back: check out the commit it was made on and unblind from "
                   "there, or write a new request to register the plan, which " + ("the person approves again on this machine" if c.local else "people approve as a new pull request"))

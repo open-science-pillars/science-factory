@@ -40,7 +40,7 @@ If `uv` is not found, give its full path as `command`. A workspace is named by i
 
 **"Does the second gauge drift in summer? We have only looked at 2023 and 2024."** It writes your request in your words (`submit_request`), describes the data from its date column and proposes a later period as the held-out data (`propose_held_out_data`), and shows you what would make it unfair. When you agree, it starts the exploratory study with that held out (`start_exploration`).
 
-**"Is our definition valid, and what has the factory done?"** It calls `factory_summary` and `report`.
+**"Is our factory valid, and what has it done?"** It calls `factory_summary` and `report`.
 
 **"What is waiting on me across the group?"** Started with `--hub` (a clone of the group's hub, [A-GROUP.md](A-GROUP.md)), it calls `waiting` with your GitHub login as `person`, which reads the hub's combined list as `tools/hub.py gather` last wrote it and keeps what waits on you; the knowledge tool then searches the hub's knowledge base unless `--wiki` says otherwise.
 

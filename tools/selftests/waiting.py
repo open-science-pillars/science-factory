@@ -66,7 +66,7 @@ def selftest() -> int:
         shutil.copytree(sf.FACTORY, planted)
         w = waiting([ws], planted)
         got = [i for g in w["groups"] for i in g["items"] if i["what"] == "unblinding-blocked" and g["path"] == "studies/REGISTERING"]
-        check("the same definition copied elsewhere is the same tree: nothing blocks", not got)
+        check("the same factory copied elsewhere is the same tree: nothing blocks", not got)
         (planted / "agents" / "review" / "agent.md").write_text((planted / "agents" / "review" / "agent.md").read_text() + "\nAn edit after the registration.\n")
         w = waiting([ws], planted)
         got = [i for g in w["groups"] for i in g["items"] if i["what"] == "unblinding-blocked" and g["path"] == "studies/REGISTERING"]

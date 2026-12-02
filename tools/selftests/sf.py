@@ -1876,7 +1876,7 @@ subprocess.Popen([sys.executable, "-c", job], env=env, start_new_session=True, s
             cmd_log_change(scratch_log, A(by="agent:coordinating", model="selftest-model", log=str(loosened / "change-log.jsonl"), factory=str(loosened),
                                           problem="a second reader", change="two approvals", rationale="a group of two scientists",
                                           predicted="each act waits for two approvals", observed=None))
-            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed definition "
+            check("A4-11: with a new version and a record of the change log that names the acts by people, the changed factory "
                   "is a recorded change", not definition_tool().acts_change_problems(loosened))
             check("a factory changed after the registration does not unblind the data: the registration binds the factory, so a change to the acts "
                   "is a change people approve with a new registration, never something typed at the unblinding",
@@ -3135,7 +3135,7 @@ def selftest() -> int:
         (doctored / "factory.yaml").write_text(re.sub(r"done_when: \[[^\]]*\]", "done_when: [started]", (FACTORY / "factory.yaml").read_text()))
         tree_sha = lambda d: definition_tool().tree_checksum(d)["sha256"]  # noqa: E731
         where = stage_of(study, doctored)
-        check("the registration records the factory's checksum, and status says so when it is given another definition",
+        check("the registration records the factory's checksum, and status says so when it is given another factory",
               study.last("registration.recorded")["data"]["definition"]["sha256"] == tree_sha(FACTORY)
               and where["stage"] == "complete" and where["definition"]["sha256"] == tree_sha(doctored)
               and not where["definition"]["this_factorys_own"] and where["definition"]["same_as_registered"] is False
