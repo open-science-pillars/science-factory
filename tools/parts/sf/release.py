@@ -29,14 +29,14 @@ def held_out_data_of(study: Study, plan: dict) -> dict | None:
         prop = tool.load(f)
         problems = tool.problems(f, study.d.parent)
     except tool.Refused as r:
-        raise Refused(f"the held-out-data proposal the plan names ({rel}) cannot be read: {r}")
+        raise Refused(f"the proposal of the held-out data the plan names ({rel}) cannot be read: {r}")
     rule, window = prop.get("rule") or {}, window_of(((plan.get("data") or {}).get("held_out") or {}).get("window"))
     if prop["kind"] == "later-period" and window is not None and (window["start"] < str(rule.get("from"))
                                                                   or (rule.get("until") and window["end"] > str(rule["until"]))):
         problems.append(f"the plan holds out {window['start']} to {window['end']}, which is not inside the later period the proposal "
                         f"names ({rule.get('from')} to {rule.get('until') or 'onward'})")
     if problems:
-        raise Refused(f"the held-out-data proposal the plan names ({rel}) does not check out: " + "; ".join(problems)
+        raise Refused(f"the proposal of the held-out data the plan names ({rel}) does not check out: " + "; ".join(problems)
                       + ". A changed choice is a new proposal (`tools/held_out.py propose`) and a recorded change to what is held out")
     return {"file": rel, "sha256": sha_file(f), "kind": prop["kind"], "proposal": prop, "revealed_seed": None,
             "seed_sha256": None, "record": tool.on_record(f, study.d.parent), "to_be_drawn_at_the_registration": prop["kind"] == "random"}

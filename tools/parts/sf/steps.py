@@ -495,7 +495,7 @@ def cmd_test(study: Study, a) -> None:
 
 
 def criteria_missed(plan: dict, output_record: Path) -> list:
-    """Each rule or estimate whose criteria the simulation-study output record does not meet, with the rates it missed in words, as the registration
+    """Each rule or estimate whose criteria the simulation study's output record does not meet, with the rates it missed in words, as the registration
     will judge them (`cannot_decide`); empty when every one is met or the output record cannot be read for it (the registration then says why)."""
     try:
         known = json.loads(Path(output_record).read_text())
@@ -570,7 +570,7 @@ def same_rates_again(study: Study, plan: dict, spec: dict, rp: Path, seed, ident
     try:
         known = json.loads(rp.read_text())
     except (OSError, ValueError):
-        return 95, "the simulation-study output record is not JSON", None
+        return 95, "the simulation study's output record is not JSON", None
     if any("{seed}" in str(w) for w in spec["command"]) and str((known if isinstance(known, dict) else {}).get("seed")) != str(seed):
         return 92, (f"the output record does not record the seed it was given ({seed}) as `seed`: an output record records its seed, so that anyone "
                     "can run the simulation again and get the same rates"), None

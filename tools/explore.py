@@ -1174,8 +1174,8 @@ def cmd_review(x: Exploration, a) -> None:
         raise Refused(problem + ". Nothing was recorded")
     changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
     if a.verdict == "holes-found" and not changes:
-        raise Refused("the verdict holes-found is given only when at least one point changes the conclusion, and every point here "
-                      "minor points a number or a word: record it as no-holes-found, with its minor points listed. The analyst may take a "
+        raise Refused("the verdict holes-found is given only when at least one point is major, and every point here is "
+                      "minor, putting a number or a word in order: record it as no-holes-found, with its minor points listed. The analyst may take a "
                       "minor point without a new version (`explore.py correct --minor REVIEW-NNN:POINT`). Nothing was recorded")
     if a.verdict == "no-holes-found" and changes:
         raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is holes-found. Nothing was recorded")
@@ -1190,7 +1190,7 @@ def cmd_review(x: Exploration, a) -> None:
                                    "corrections_seen": sum(1 for e in ev if preliminary_result and e["kind"] == "preliminary-result.corrected" and e["seq"] > preliminary_result["seq"]),
                                    "points": points})
     minor = len(points) - len(changes)
-    print(f"review {n} recorded ({WAY}): {a.verdict}; {len(changes)} point(s) change the conclusion, {minor} minor point a number or a word. "
+    print(f"review {n} recorded ({WAY}): {a.verdict}; {len(changes)} major point(s), which could change the conclusion, and {minor} minor. "
           + ("Next: the analyst revises the preliminary result (a new version, reviewed again) or ends the exploratory study as a note or a stop, "
              "unless the scientist ends the review rounds (`told-the-agent --about end-reviews`)" if changes else
              "Next: the decision" + (f"; the analyst may take the minor points first (`correct --minor REVIEW-{n:03d}:POINT`), which "
@@ -1341,7 +1341,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
         + (lambda before, since: (f". The preliminary result's wording was corrected {before} time(s) before that review" if before else "")
            + (f"{'' if before else '. The preliminary result was corrected'}{', and' if before else ''} {since} time(s) since, each taking a minor point that review named"
               if since else (", and not since" if before else "")))(
-            sum(1 for c in preliminary_result.get("corrections") or [] if not c.get("minor-point")), sum(1 for c in preliminary_result.get("corrections") or [] if c.get("minor-point")))
+            sum(1 for c in preliminary_result.get("corrections") or [] if not c.get("minor")), sum(1 for c in preliminary_result.get("corrections") or [] if c.get("minor")))
         + f"; the exploring was done under {', '.join(sorted({e['actor'] for e in ev if e['kind'] in ('analysis.run', 'preliminary-result.recorded')}))}. "
         "Names are typed, not proven: whether the reviewer was a separate agent with a fresh context is in the run's record, not in this line.", "",
         *([f"**The review rounds, ended by the scientist.** Told the agent by {rounds_ended(ev)['data']['told_by']}: \"{rounds_ended(ev)['data']['in_words']}\". "
@@ -1824,9 +1824,9 @@ def check_log(x: Exploration, posted: list | None = None) -> list:
             p.append(f"the decision question {d['file']} is missing or was changed")
         elif e["kind"] == "judgement.asked" and sf.sha_file(x.d / d["file"]) != d["sha"]:
             p.append(f"the judgement call {d['file']} is missing or was changed")
-        elif e["kind"] == "preliminary-result.corrected" and d.get("minor-point") and not any(
-                r["kind"] == "review.verdict" and r["data"]["n"] == d["minor-point"]["review"] and r["seq"] < e["seq"] for r in ev):
-            p.append(f"correction {d['n']} says it takes a minor point of REVIEW-{d['minor-point']['review']:03d}, which the log does not hold before it")
+        elif e["kind"] == "preliminary-result.corrected" and d.get("minor") and not any(
+                r["kind"] == "review.verdict" and r["data"]["n"] == d["minor"]["review"] and r["seq"] < e["seq"] for r in ev):
+            p.append(f"correction {d['n']} says it takes a minor point of REVIEW-{d['minor']['review']:03d}, which the log does not hold before it")
     for e in ev:
         if e["kind"] == "analysis.run":
             for fig in e["data"].get("figures") or []:

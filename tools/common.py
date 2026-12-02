@@ -590,14 +590,14 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------- the points a review raises, sorted by consequence
-CHANGES, MINOR = "major", "minor"  # a point that would change what the work concludes; one that minor points a number or a word
+CHANGES, MINOR = "major", "minor"  # a point that would change what the work concludes; one that puts a number or a word in order
 COPYING_ERROR = "copying-error"  # on a minor point: the preliminary result says one number where the analysis printed another, which a correction may put right
 POINTS_SANDBOX = "```points"
 
 
 def review_points(text: str) -> tuple:
     """(the points, a problem in words or None) from a review's file: the block that opens with a line ```points and closes
-    with ```. Each point is a line `- major: <words>` or `- minor points: <words>`, read as plain words (no quoting
+    with ```. Each point is a line `- major: <words>` or `- minor: <words>`, read as plain words (no quoting
     is needed), which may go on over indented lines; a minor point may add an indented line `copying-error: {preliminary-result-says: N, printed: M}`.
     Each point comes back as {n, weight, point} (and `copying_error`), numbered from 1 in the order written. No block at all is
     a problem: a review says what it raises, and the block holds `none` (or nothing) when it raises nothing."""
@@ -643,7 +643,7 @@ def review_points(text: str) -> tuple:
 
 
 def points_in_words(points: list) -> list:
-    """Each point as a line a person reads: its number, whether it changes the conclusion or minor points, and its words."""
+    """Each point as a line a person reads: its number, whether it is major or minor, and its words."""
     return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'minor'}) {p['point']}" for p in points]
 
 

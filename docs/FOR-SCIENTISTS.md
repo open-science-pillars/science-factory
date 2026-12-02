@@ -51,7 +51,7 @@ If you do not know, say so. Your answers reach the record in your words: an answ
 
 **Judgement calls come to you early.** When a method choice decides the answer (which readings to trust, how the errors hang together), Claude puts it to you in plain words, with each option and what it does to the answer, before the first review. The preliminary result and the plan show your answer.
 
-**You can end the reviews.** Each review sorts its points into those that change the conclusion and those that only minor point a number or a word. Only the first kind sends a preliminary result back for another round. When you think the rounds have gone on long enough, tell Claude: the preliminary result then comes to you with the open points listed, for you to weigh.
+**You can end the reviews.** Each review sorts its points, as a referee does, into major ones, which could change the conclusion, and minor ones, which only put a number or a word in order. Only a major point sends a preliminary result back for another round. When you think the rounds have gone on long enough, tell Claude: the preliminary result then comes to you with the open points listed, for you to weigh.
 
 **The estimate comes first.** Every preliminary result, finding and request leads with the estimate and its interval in the plan's units, such as 0.26 C per decade (95 percent interval -0.13 to 0.64), and only then the verdict. Wording the factory finds loose comes with a plainer suggestion; only a claim beyond what the output record shows (such as "confirms" when the rule did not give supported) is refused.
 

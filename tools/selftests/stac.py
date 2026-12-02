@@ -3,7 +3,7 @@
 # its source text in stac.py's own globals, so every name here is the tool's, as it was when this stood in the file.
 
 def as_stac(out_dir, meta: dict, assets: dict | None = None) -> Path:
-    """The self-tests' way to write a STAC description from the shape the held-out-data tool reads one into (subject, items with
+    """The self-tests' way to write a STAC description from the shape the held-out data tool reads one into (subject, items with
     id, start and end or time or date, site, region, series, release, count, lat and lon; files by name and sha256; releases):
     a Collection and one Item file each. Each Item's assets are the files `assets` gives for its id (`"*"` for every Item), by
     checksum, and the `files` the shape lists, by the sha256 written there. Not part of the tool;
@@ -117,7 +117,7 @@ def selftest() -> int:
         check("many Items are written as one NDJSON file the Collection links to, and read back the same",
               many["ndjson"] and [i["id"] for i in nd["items"]] == [i["id"] for i in desc["items"]])
         meta = to_metadata(desc)
-        check("the description reads into the held-out-data tool's form: subject, items with their dates and counts, files by checksum",
+        check("the description reads into the held-out data tool's form: subject, items with their dates and counts, files by checksum",
               meta["meta"]["subject"] == {"record": "toy"} and meta["meta"]["items"][1] == {"id": "toy-2025-02", "start": "2025-02-01",
                                                                                            "end": "2025-02-10", "count": 10}
               and {f["name"] for f in meta["meta"]["files"]} == {"2025-01.csv", "2025-02.csv", "2025-03.csv"})

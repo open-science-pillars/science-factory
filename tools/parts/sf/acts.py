@@ -810,7 +810,7 @@ def registration_evidence(study: Study, a) -> dict:
         try:
             block = dig(known, pe["path"])
         except (KeyError, TypeError):
-            raise Refused(f"{what} {r['id']}: no simulation evidence at `{pe['path']}` in the simulation-study output record")
+            raise Refused(f"{what} {r['id']}: no simulation evidence at `{pe['path']}` in the simulation study's output record")
         if not isinstance(block, dict) or block.get(echo) != as_planned:
             raise Refused(f"{what} {r['id']}: the simulation evidence is not for the {what} as planned (the output record must echo, as "
                           f"`{echo}`, the " + ("estimate and interval" if is_estimate(plan) else "supported_if and refuted_if") + " it exercised)")
@@ -2124,8 +2124,8 @@ def cmd_review(study: Study, a) -> None:
             raise Refused(problem + ". Nothing was recorded")
         changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
         if a.verdict == "block" and not changes:
-            raise Refused("a block is given only when at least one point changes the conclusion; a review whose points only minor point a number "
-                          "or a word approves, with its minor points listed. Nothing was recorded")
+            raise Refused("a block is given only when at least one point is major; a review whose points are all minor (a number "
+                          "or a word put in order) approves, with its minor points listed. Nothing was recorded")
         if a.verdict == "approve" and changes:
             raise Refused(f"point(s) {', '.join(map(str, changes))} change the conclusion, so the verdict is block. Nothing was recorded")
     page = result_written(ev)  # the result page is reviewed with the finding (factory version 0.49.0)

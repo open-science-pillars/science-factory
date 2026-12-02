@@ -71,7 +71,7 @@ def open_points(ev: list) -> list:
     """Every point of the review that stands that is still open: those that change the conclusion (left open when the scientist
     ended the rounds) and the minor points no correction has taken."""
     r = standing_review(ev)
-    taken = {(e["data"]["minor-point"]["review"], e["data"]["minor-point"]["point"]) for e in ev if e["kind"] == "preliminary-result.corrected" and e["data"].get("minor-point")}
+    taken = {(e["data"]["minor"]["review"], e["data"]["minor"]["point"]) for e in ev if e["kind"] == "preliminary-result.corrected" and e["data"].get("minor")}
     return [p for p in points_of(r) if (r["data"]["n"], p["n"]) not in taken] if r else []
 
 

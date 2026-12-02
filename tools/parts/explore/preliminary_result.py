@@ -335,7 +335,7 @@ def render_preliminary_result(preliminary_result: dict) -> str:
                   "correction may add a count's wording or put right a copying error the review named, and its numbers are checked "
                   "against the analyses.", ""]
         lines += [f"- Correction {c['n']}: \"{c['old']}\" now reads \"{c['new']}\". Why: {c['why']}"
-                  + (f" (taking minor point {c['minor-point']['point']} of REVIEW-{c['minor-point']['review']:03d})" if c.get("minor-point") else "") for c in preliminary_result["corrections"]] + [""]
+                  + (f" (taking minor point {c['minor']['point']} of REVIEW-{c['minor']['review']:03d})" if c.get("minor") else "") for c in preliminary_result["corrections"]] + [""]
     if "told_the_agent" in preliminary_result:
         lines += ["## What you told the agent", ""]
         lines += [f"- *{t['question']}* {t['answer']}" for t in preliminary_result["told_the_agent"]] or [
@@ -488,7 +488,7 @@ def cmd_correct(x: Exploration, a) -> None:
     if max(len(old), len(new)) > 300:
         raise Refused("a correction is one phrase (300 characters at most); a larger change is a new version of the preliminary result")
     digits = lambda t: re.findall(r"\d+|[.,](?=\d)|(?<=\d)[eE](?=[+-]?\d)|(?<=[eE])[+-](?=\d)|%|\bper ?cent\b", t)  # noqa: E731
-    minor_point = minor_named(ev, getattr(a, "minor-point", None))
+    minor_point = minor_named(ev, getattr(a, "minor", None))
     if digits(old) != digits(new):
         ce = (minor_point or {}).get("point", {}).get("copying_error")
         if ce and ce["preliminary_result_says"] in old and digits(new) == digits(old.replace(ce["preliminary_result_says"], ce["printed"])):
@@ -537,14 +537,14 @@ def cmd_correct(x: Exploration, a) -> None:
     n = len(preliminary_result.get("corrections") or []) + 1
     took = {"review": minor_point["review"], "point": minor_point["point"]["n"]} if minor_point else None
     preliminary_result["corrections"] = list(preliminary_result.get("corrections") or []) + [{"n": n, "old": old, "new": new, "why": why, "by": a.by, "at": sf.now(),
-                                                                   **({"minor-point": took} if took else {})}]
+                                                                   **({"minor": took} if took else {})}]
     sha = write_json(x.d / "preliminary-result.json", preliminary_result)
     (x.d / "preliminary-result.md").write_text(render_preliminary_result(preliminary_result))
     version = preliminary_result_ev["data"]["version"]
     shutil.copyfile(x.d / "preliminary-result.json", x.d / "preliminary-results" / f"preliminary-result-v{version}-correction-{n}.json")
     shutil.copyfile(x.d / "preliminary-result.md", x.d / "preliminary-results" / f"preliminary-result-v{version}-correction-{n}.md")
     x.add(a.by, "preliminary-result.corrected", {"version": version, "n": n, "old": old, "new": new, "why": why, "json_sha": sha,
-                                   "md_sha": sf.sha_file(x.d / "preliminary-result.md"), **({"minor-point": took} if took else {})})
+                                   "md_sha": sf.sha_file(x.d / "preliminary-result.md"), **({"minor": took} if took else {})})
     print(f"preliminary result version {version} corrected ({WAY}; correction {n}): one phrase, "
           + (f"taking minor point {took['point']} of REVIEW-{took['review']:03d}, which still stands. " if took else "no number changed. ")
           + "The preliminary result file you wrote (preliminary-result.yaml) is yours to bring in line, so a later version starts from the corrected words."

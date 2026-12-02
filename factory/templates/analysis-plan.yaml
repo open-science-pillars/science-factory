@@ -166,7 +166,7 @@ rules:                            # required: one or more decision rules, each w
     #   supported_if: [{field: gain.ci_low, op: ">=", value: 0.95}, {field: gain.ci_high, op: "<=", value: 1.05}]
     #   refuted_if:   [[{field: gain.ci_high, op: "<", value: 0.95}], [{field: gain.ci_low, op: ">", value: 1.05}]]
     power_evidence:               # required: what the simulation study must have shown before the registration
-      path: rules.rate-above-allowance   # where in the simulation-study output record this rule's block sits. The block
+      path: rules.rate-above-allowance   # where in the simulation study's output record this rule's block sits. The block
                                   #   must hold `tested_rule: {supported_if: ..., refuted_if: ...}`, copied from
                                   #   the plan it ran on, and each field named below as a rate between 0 and 1.
       require:                    # the criteria, each a condition on that block. The tool requires these four
@@ -176,7 +176,7 @@ rules:                            # required: one or more decision rules, each w
         - {field: false_refute_at_edge_max, op: "<=", value: 0.05}     # how often it refutes right at that difference
         - {field: power_to_refute_when_false, op: ">=", value: 0.80}   # how often it refutes when the idea is false
         - {field: coverage_when_true, op: ">=", value: 0.90}           # how often the interval covers the value put in
-        # more criteria of your own may follow, on any field the simulation-study output record reports
+        # more criteria of your own may follow, on any field the simulation study's output record reports
       # waived:                   optional: a required criterion this rule cannot be held to, with the reason.
       #   - {criterion: coverage_when_true, reason: "the rule is on a count with no interval to cover"}
       #   The registration prints every waiver for the people registering. `power_to_refute_when_false` cannot be

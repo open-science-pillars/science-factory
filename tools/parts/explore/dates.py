@@ -675,7 +675,7 @@ def review_stands(ev: list) -> bool:
     if any(e["kind"] == "review.verdict" and e["seq"] > now["seq"] for e in ev):
         return True
     # a correction that took a minor point of the review that stood keeps that review standing (the tool checked it stood then)
-    return now["kind"] == "preliminary-result.corrected" and bool(now["data"].get("minor-point"))
+    return now["kind"] == "preliminary-result.corrected" and bool(now["data"].get("minor"))
 
 
 def reviewers(ev: list, before: int) -> dict:

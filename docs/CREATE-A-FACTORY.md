@@ -107,7 +107,7 @@ uv run tools/check_factory.py --selftest
 
 ## What the registration binds
 
-The plan, the code, the request, the test output records, the held-out-data proposal, and the factory: the checksum of the whole tree (but the change log), its version, the checksum of `tools/`, each agent's declared model and harness, each skill by checksum; the knowledge base is recorded by commit and checksum, and a later change to it is named, not blocking (row 1.43). A factory changed between registration and unblinding blocks the unblinding; the remedy is a new registration.
+The plan, the code, the request, the test output records, the proposal of the held-out data, and the factory: the checksum of the whole tree (but the change log), its version, the checksum of `tools/`, each agent's declared model and harness, each skill by checksum; the knowledge base is recorded by commit and checksum, and a later change to it is named, not blocking (row 1.43). A factory changed between registration and unblinding blocks the unblinding; the remedy is a new registration.
 
 ## What a file can change, and how a change is made
 

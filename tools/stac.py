@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml", "duckdb"]
 # ///
-"""stac: data described as STAC, for the held-out-data tool and the sandbox.
+"""stac: data described as STAC, for the held-out data tool and the sandbox.
 
 STAC (the SpatioTemporal Asset Catalog, an OGC Community Standard, core
 1.1.0) describes data as Items grouped in Collections. Here a description is
@@ -278,7 +278,7 @@ def parse_bbox(text) -> list | None:
 
 
 def to_metadata(desc: dict, drop=()) -> dict:
-    """The description in the shape the held-out-data tool reads (subject, items, files, releases), with what is STAC's beside it.
+    """The description in the shape the held-out data tool reads (subject, items, files, releases), with what is STAC's beside it.
     Only the fields a proposal may read are read. A property or an asset field it does not know may hold a measured value
     (cloud cover, a band's statistics), so it is refused unless it is named in `drop`, and then left unread and listed."""
     drop = {d.strip() for d in drop if str(d).strip()}
@@ -325,7 +325,7 @@ def to_metadata(desc: dict, drop=()) -> dict:
         if span:
             entry["start"], entry["end"] = span[0].isoformat(), span[1].isoformat()
         for k, mk in (("sf:series", "series"), ("sf:site", "site"), ("sf:region", "region"), ("sf:release", "release"), ("sf:count", "count")):
-            if props.get(k) is not None:  # passed on as it is: the held-out-data tool refuses a count that is not a whole number, a name that is not text
+            if props.get(k) is not None:  # passed on as it is: the held-out data tool refuses a count that is not a whole number, a name that is not text
                 entry[mk] = props[k]
         out_items.append(entry)
         assets = assets_of(it)

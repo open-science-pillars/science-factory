@@ -661,7 +661,7 @@ def evidence_of(item: dict) -> dict:
 
 
 def tested_of(item: dict) -> tuple:
-    """(the key, the value) the simulation-study output record echoes for this rule or estimate, in a form that compares equal
+    """(the key, the value) the simulation study's output record echoes for this rule or estimate, in a form that compares equal
     whether it came from YAML or from JSON."""
     if "coverage_evidence" in item:
         return "tested_estimate", json.loads(json.dumps({"estimate": item["estimate"], "interval": item["interval"]}))
@@ -724,12 +724,12 @@ def estimates_problems(estimates: list) -> list:
 
 
 def evidence_problems(rid: str, pe) -> list:
-    """A rule's power evidence: where the simulation-study output record reports on it, and the criteria it must meet.
+    """A rule's power evidence: where the simulation study's output record reports on it, and the criteria it must meet.
     The tool carries four required criteria; a plan leaves one out only by waiving it with a reason."""
     where = f"rules[{rid}].power_evidence"
     if not isinstance(pe, dict):
         return [f"`{where}`: rule {rid} needs power_evidence (where the simulation study show the rule failing when the "
-                "idea is false): a mapping with `path` (where in the simulation-study output record this rule's rates sit, such "
+                "idea is false): a mapping with `path` (where in the simulation study's output record this rule's rates sit, such "
                 f"as rules.{rid}) and `require` (a list of criteria; {CONDITION})"]
     p = unknown_keys(f"{where}.", pe, EVIDENCE_KEYS)
     why = conds_problem(pe.get("require"))

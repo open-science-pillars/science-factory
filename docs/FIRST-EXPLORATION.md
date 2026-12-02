@@ -167,7 +167,7 @@ A preliminary result quoting a number no analysis printed is refused. The tool w
 ```
 SHA=$(uv run tools/explore.py status --exploration $X | uv run python -c "import json,sys; print(json.load(sys.stdin)['preliminary_result_json_sha256'])")
 mkdir -p $X/review
-printf '# Review\n\nChecked every number against A-001 and A-002.\n\n```points\n- major: one year only, so the gain may not hold in another\n- minor points: say the choice was written down after the analyses\n```\n' > $X/review/review.md
+printf '# Review\n\nChecked every number against A-001 and A-002.\n\n```points\n- major: one year only, so the gain may not hold in another\n- minor: say the choice was written down after the analyses\n```\n' > $X/review/review.md
 uv run tools/explore.py review --exploration $X --by $REVIEWER --model "$M" --verdict holes-found --file $X/review/review.md --read-preliminary-result $SHA
 ```
 
@@ -201,7 +201,7 @@ uv run tools/explore.py end --exploration $X --by $ME --model "$M" --outcome pre
 uv run tools/explore.py hand-over --exploration $X --by $COORDINATOR --model "$M" --study-id STUDY-1
 ```
 
-Both are refused until a person said `worth-testing` on the preliminary result as it stands; after a decision told to the agent, run them without `--local-practice`, which is only for one that was typed. The hand-over writes into `$X/hand-over/` the request for a confirmatory study, a plan stub and a copy of the held-out-data proposal, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploratory study may also end, honestly, as a note, a method, a stop or a preliminary result noted. An analysis worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `analyses/gain.py`.
+Both are refused until a person said `worth-testing` on the preliminary result as it stands; after a decision told to the agent, run them without `--local-practice`, which is only for one that was typed. The hand-over writes into `$X/hand-over/` the request for a confirmatory study, a plan stub and a copy of the proposal of the held-out data, and prints the `sf.py start` command; [FIRST-STUDY.md](FIRST-STUDY.md) goes on from there. An exploratory study may also end, honestly, as a note, a method, a stop or a preliminary result noted. An analysis worth keeping becomes a method with `explore.py promote` ([CREATE-A-FACTORY.md](CREATE-A-FACTORY.md)); the stand-alone example promotes `analyses/gain.py`.
 
 `explore.py status` says where it stands: in sentences at a terminal, as below, and as JSON to a script or an agent (`--json` at a terminal), which step 7 reads:
 

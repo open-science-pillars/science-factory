@@ -2209,7 +2209,7 @@ def _selftest_reviews_by_consequence(tmp: Path, ok) -> None:
     ok("0.46 reviews: a review that lists no points block is refused, and says the shape",
        "no points block" in said(cmd_review, x, RA(verdict="holes-found", file=str(bare))) and not count(x.events(), "review.verdict"))
     minor_only = _rc_review(tmp, '- minor: "in 6 rows" reads as a share; say how many of the 42')
-    ok("0.46 reviews: holes-found is refused when every point only minor points a number or a word",
+    ok("0.46 reviews: holes-found is refused when every point is minor, a number or a word put in order",
        "only when at least one point changes the conclusion" in said(cmd_review, x, RA(verdict="holes-found", file=minor_only)))
     changes = _rc_review(tmp, "- major: independent errors were never tried, and they would narrow the interval\n"
                               '- minor: "in 6 rows" reads as a share; say how many of the 42', "changes.md")

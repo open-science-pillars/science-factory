@@ -98,7 +98,7 @@ The run reviewed is not rewritten; `examples/baton-rouge/README.md` says what it
 | Label | What it was | What became of it | Test |
 |---|---|---|---|
 | SC-1 | Exploratory study has no home | Scheduled then; built since as the exploring tool, which holds data out first | `explore.py` |
-| SC-2 | "Read by nobody" is almost never true | The request declares exposure; built since as the held-out-data proposal | `held_out.py` |
+| SC-2 | "Read by nobody" is almost never true | The request declares exposure; built since as the proposal of the held-out data | `held_out.py` |
 | SC-3 | One number against one threshold | Rule families and fields scheduled; not built | none |
 | SC-4 | The difference that matters was sized to the sample | A line for it and its source in the request; the chance of inconclusive scheduled | none |
 | SC-5 | Deadlines against one unblinding | "By when" in the request; a one-sitting path undecided | none |

@@ -617,7 +617,7 @@ def _selftest_study_review_points(tmp: Path, check) -> None:
     _to_registration(study, by="human:throwaway-placeholder")
     cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     minor_point = tmp / "minor-point.md"
-    minor_point.write_text("BLOCK\n\n```points\n- minor points: the gain is given to more decimals than it needs\n```\n")
+    minor_point.write_text("BLOCK\n\n```points\n- minor: the gain is given to more decimals than it needs\n```\n")
     check("0.46 reviews: a study's review that blocks with only minor points is refused, and nothing is recorded",
           "only when at least one point changes the conclusion" in _refusal(cmd_review, study, A(by="agent:review", verdict="block", file=str(minor_point)))
           and not study.last("review.verdict"))
