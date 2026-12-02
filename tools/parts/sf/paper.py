@@ -701,9 +701,7 @@ def evidence_lists(facts: dict) -> tuple:
     est = (facts["results"].get("estimate") or {}).get("in_words")
     if est:
         disc.append(f"The estimate (results.estimate): {est}; {facts['results']['verdict']}")
-    words = facts.get("the_result_in_words") or {}
-    if words.get("means"):
-        disc.append(f"What it means, as the reviewed result page says (the_result_in_words.means): {words['means']}")
+    words = facts.get("the_result_in_words") or {}  # its caveats and the scientist's sections; its `means` is the agent's prose, not evidence
     for c in words.get("caveats") or []:
         disc.append(f"A caveat that could change the conclusion (the_result_in_words.caveats): {c}")
     for k, v in (words.get("sections") or {}).items():
