@@ -266,7 +266,7 @@ def selftest(checker: Path | None) -> int:
             (three / n_).write_text(t_)
         sig3 = {n_: signed_by(*front_matter(three / n_)) for n_ in pages}
         drafted = {Path(c["file"]).name: c for c in about("how to sign a page about the second sensor gauge", [three], limit=25)}
-        ok("A6-11: a Signed-by line quoted in a sandboxed code block (backticks or tildes, closed or not), an HTML comment or an indented block "
+        ok("A6-11: a Signed-by line quoted in a code block (backticks or tildes, closed or not), an HTML comment or an indented block "
            "is no sign-off, and a page at status draft is never shown as signed, whatever it carries",
            not any(sig3[n_][0] for n_ in pages if n_ != "signed-for-real.md")
            and "how-to-sign-a-page.md" in drafted and "NOT SIGNED" in trust(drafted["how-to-sign-a-page.md"]))

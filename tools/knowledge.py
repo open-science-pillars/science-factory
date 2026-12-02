@@ -170,7 +170,7 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", r
 
 
 def sign_off_text(body: str) -> str:
-    """The part of a page's body where a sign-off line may stand: plain text outside every sandboxed code block (``` or ~~~,
+    """The part of a page's body where a sign-off line may stand: plain text outside every code block (``` or ~~~,
     closed by the same run or a longer one, or by the page's end), every HTML comment, every HTML element Markdown shows as
     code or does not show as text (<pre>, <code>, <script>, <style> and the like, closed or not, A7-03) and every code span. A
     line quoted in any of them is an example of the format, never a sign-off (A6-11). A `Signed-by:` line stands at the start

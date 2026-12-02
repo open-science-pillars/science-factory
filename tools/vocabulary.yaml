@@ -15,10 +15,13 @@
 #            in the same form; a single word is matched whole, never inside a longer word (Landlock is not a lock).
 #            Where the form cannot be told from the spelling, a command, a file, a folder, a log kind, a key and a
 #            value in a file take hyphens; a Python identifier takes underscores.
-#   prose    renames made only where a person reads words (text, a message, a comment), never in a name
-#   refuse   what the words rule refuses, as regular expressions matched whole and in any case
-#   allow    the English uses of a refused word that stand (matched where the refused word begins)
-#   kept     names in the record that keep an old word on purpose, with the reason
+#   prose    renames made only where a person reads words (text, a message, a comment), never in a name; `prose`
+#            before the renames above, `prose_after` after them
+#   chosen   what was decided by hand where no spelling could say: the commands people type, the stage ids, keys
+#   refuse   what the words rule refuses, as regular expressions matched whole and in any case, on a line or wrapped
+#            onto the next
+#   allow    the English uses of a refused word that stand, and other programs' names (Landlock, uv.lock)
+#   kept     names that keep a word on purpose, with the reason
 
 # The places the words rule reads (every text file below each)
 checked: [AGENTS.md, README.md, .claude, .github, docs, examples, factory, methods, openwiki, tools]
@@ -76,6 +79,10 @@ words:
       lock it: register it
       locks it: registers it
     refuse: ['locks?', 'locked', 'locking', 'unlocked']
+    chosen:   # by hand, where the spelling could not say
+      commands: "the person's command in local mode is `sf.py register` (it was `approve`); the long form, for workflows and practice, `sf.py record-registration`; the agent's request `sf.py request-registration`"
+      stage: "the stage `register` (its id, as factory.yaml and `sf.py status` give it) makes the act `registration` (common.ACT_OF_STAGE)"
+      keys: "`acts_by_people.register` in factory.yaml; the act `registration` everywhere else: `registration.recorded`, `registration-request/`, `--act registration`"
     allow: ['--locked', 'locks every connection', 'its locks there', 'lock_configuration', 'uv\.lock', 'locked down', 'locked-down', 'lock_ex', 'lock_nb', 'lock_un', 'no-optional-locks', 'duckdb_lock', '_locked\(', '_lock\(', 'lock file']
     kept:
       Landlock: the Linux kernel's sandbox, not ours
@@ -169,6 +176,9 @@ words:
       opening_held_out_data: unblinding_held_out_data
       openings: unblindings
       opening: unblinding
+    chosen:
+      stage: "the stage `unblind` (it was `open`); the command `sf.py unblind`"
+      english: "a fetch or a person opens files and pull requests: that `open` stays; held-out data is unblinded, not opened"
     refuse: ['openings?', 'open-held-out']
     allow: ['opening a pull request', 'opening one', 'reopening']
 
@@ -189,6 +199,8 @@ words:
       voiding: retrying
       voids: retries
       void: retry
+    chosen:
+      commands: "the person's command in local mode `sf.py retry-unblinding`; the long form `sf.py record-retry`; the request `sf.py request-retry`; the act `retry`, its kind `retry.recorded`"
     refuse: ['voids?', 'voided', 'voiding', 'voidable']
 
   - word: 'sign-off'
@@ -205,6 +217,9 @@ words:
       signatures: sign-offs
       signature: sign-off
       Sign? [y/N]: Sign off? [y/N]
+    chosen:
+      commands: "the person's command in local mode `sf.py sign-off` (it was `sign`); the long form `sf.py record-sign-off`; the request `sf.py request-sign-off`"
+      identifiers: "`sign-off` as a value, a key, a kind and a folder; `sign_off` in a Python name"
     refuse: ['signatures?', 'sf\.py sign(?![-\w])', '`sign`']
 
   - word: 'responsible scientist'
@@ -214,6 +229,8 @@ words:
       THE-STEWARDS: THE-RESPONSIBLE-SCIENTISTS
       stewards: responsible scientists
       steward: responsible scientist
+    chosen:
+      keys: "`responsible_scientists` in hub.yaml and factory.yaml's `home`; `--responsible-scientist` for hub.py init"
     refuse: ['stewards?', "steward's"]
 
   - word: 'output record'
@@ -224,6 +241,8 @@ words:
       run receipt: output record
       receipts: output records
       receipt: output record
+    chosen:
+      keys: "`output_record` in a plan's tests and dry runs and in the log (`output_record_sha`); the folder `output-records/`"
     refuse: ['receipts?']
 
   - word: 'simulation study'
@@ -266,6 +285,8 @@ words:
       rehearsal: dry run
       rehearsed: tried in a dry run
       rehearse: dry-run
+    chosen:
+      keys: "`dry_runs` in a plan; the command `sf.py dry-run`; the kind `dry-run.run`; the stage check `dry-runs-pass`"
     refuse: ['rehears\w*']
 
   - word: 'decision'
@@ -319,6 +340,8 @@ words:
     prose:
       tidies: minor points
       Tidies: Minor points
+    chosen:
+      flags: "`explore.py correct --minor REVIEW-NNN:POINT` (it was `--tidy`); a correction's event names the point under `minor`"
     refuse: ['changes-the-conclusion', 'tidies', 'tid(y|ies)']
     allow: ['tidy the record']
 
@@ -378,6 +401,8 @@ words:
       parts/explore/lead.py: parts/explore/preliminary_result.py
       leads: preliminary results
       lead: preliminary result
+    chosen:
+      names: "`preliminary-result` as a command, a kind, a file and a value (`--outcome preliminary-result`); `preliminary_result` in a Python name, the factory server's tool and the part tools/parts/explore/preliminary_result.py"
     refuse: ['leads?', "lead's"]
     allow: ['(?<!\ba )(?<!\bthe )(?<!\bno )(?<!\breviewed )(?<!\bits )leads? (to|with)', 'leads_to', 'leads?_with', 'lead-in']
 
@@ -401,6 +426,10 @@ words:
       parts/explore/looks.py: parts/explore/analyses.py
       looks: analyses
       look: analysis
+    chosen:
+      ids: "an analysis is A-001, A-002 and on (it was LOOK-001)"
+      command: "`explore.py run` runs an analysis; its option elsewhere is `--analysis A-00N`; the kind `analysis.run`"
+      english: "`looks true` became `seems true` (the field `what_seems_true`), and a verb look that stayed a verb was rephrased where it could be read as the noun"
     refuse: ['looks?', "look's"]
     allow: ["(?<!\\ba )(?<!\\bone )(?<!\\btwo )(?<!\\bthree )(?<!\\blogged )(?<!\\bnotebook )(?<!'s )look(s|ed|ing)? (at|like|for|up|right|again|into|fine|to)", 'look-alike', 'look-up', 'lookup', 'you look', 'to look', 'looks close', 'an independent look']
     kept:
@@ -469,6 +498,9 @@ words:
       MERGE FOUND, PEOPLE NOT VERIFIED: APPROVED ON GITHUB, NOT CHECKED
       confirmed-on-this-machine: approved-on-this-machine
       confirmed on this machine: approved on this machine
+    chosen:
+      verified: "the standing GitHub's confirmation gives is `approved and checked` (APPROVED_CHECKED in tools/parts/sf/acts.py); `verified` stays the result of asking GitHub (VERIFIED), beside `refuted` and `not checked`; `unblinding_needs: approved-and-checked`"
+      waiting: "the waiting list's items `registration-merged-not-checked` and `sign-off-merged-not-checked`"
     refuse: ['merge found, people not verified', 'confirmed[ -]on[ -]this[ -]machine']
     kept:
       verified: the result of asking GitHub (verified, refuted, not checked), and a wiki page's `verified` lines (the Open Knowledge Format's); the standing is `approved and checked`
@@ -476,3 +508,6 @@ words:
   - word: 'the stages: ask, plan, test, register, unblind, review, sign off, learn, close'
     was: 'ask, plan, test, lock, check once on fresh data, review, signature, learn, close'
     paper: '(not in a paper)'
+    chosen:
+      ids: "the stage ids `register`, `unblind` and `sign-off` match the commands; `acts_by_people` names `register` and `sign-off`, and the tools read them as the acts `registration` and `sign-off` (common.ACT_OF_STAGE)"
+      report: "report.py's stages `register (waiting on people)`, `unblind`, `sign off (waiting on people)`"
