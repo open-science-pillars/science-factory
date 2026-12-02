@@ -111,8 +111,12 @@ Commands, by stage. Each has one name.
                           the numbers the tool's, the plain words the agent's
     notebook              after the unblinding: a marimo notebook outside
                           the study that reruns the registered number first
-    paper-draft           methods and results as Markdown and LaTeX, beside
-                          the studies, stamped as a draft; never the finding
+    paper-draft           the fact sheet and the whole outline of a paper,
+                          beside the studies; with --words, the agent's
+                          prose checked and the draft in full, as Markdown
+                          and LaTeX, stamped as a draft; never the finding
+    referee               a referee's report on the paper draft, from a
+                          fresh context, recorded beside the draft
     review                a review agent that did none of the study
                           records approve or block, after the finding
     request-signature     write the signature request into the study:
@@ -569,7 +573,8 @@ _part("acts")  # tools/parts/sf/acts.py: the two acts by people: standings, requ
 _part("shared")  # tools/parts/sf/shared.py: what explore.py uses too: the fit note, the overclaiming check, the contribution statement
 
 
-_part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result page, the notebook after the unblinding, the paper draft
+_part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result page, the notebook after the unblinding
+_part("paper")  # tools/parts/sf/paper.py: the paper draft: the fact sheet, the agent's prose checked, the whole outline, the referee pass
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -1752,7 +1757,8 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'retry-opening': "the void of an opening whose fetch failed and read nothing, in local mode, made by the person; it finds the void request, shows its thirty seconds and asks, and the opening may then be tried once more",
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell reruns the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
-    'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): methods and results paragraphs as Markdown and LaTeX (.tex and .bib) beside the studies, citations only from the plan's record of what is published, every page stamped as a draft with its standing; it never edits the finding",
+    'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the analysis agent's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains and the venue's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), the Introduction and Discussion marked for you to write, citations only from the plan's record of what is published, stamped as a draft with its standing in the header; it never edits the finding",
+    'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1772,7 +1778,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirming study's events "
                                                           "in a hash-chained log, runs a plan's steps fenced, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "rehearse", "request-lock", "request-signature", "request-void", "open-held-out", "verify-acts",
-                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "opening-report"]),
         ("For people (an agent may not): in local mode one short command each, in your own terminal", ["approve", "sign", "retry-opening"]),
         ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["lock --local", "signature --local",
@@ -1853,7 +1859,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("result", cmd_result, by, proc, (["--file"], {"required": True, "help": "the agent's words for the page (YAML): means, caveats, and sections when the settings add any"}))
     add("notebook", cmd_notebook, by, (["--out"], {"default": None, "help": "the folder to write it in (default: notebooks/<STUDY>/ beside the studies); never inside the study"}))
     add("paper-draft", cmd_paper_draft, by, proc, (["--out"], {"default": None, "help": "the folder to write it in (default: paper-drafts/<STUDY>/ beside the studies); never inside the study"}),
+        (["--words"], {"default": None, "help": "the analysis agent's words for the draft (YAML, the slots of words-template.yaml): checked, then the draft in full; without it, the fact sheet and the skeleton"}),
         (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}))
+    add("referee", cmd_referee, by, proc, (["--file"], {"required": True, "help": "the referee's report (Markdown), with its ```flags block"}),
+        (["--out"], {"default": None, "help": "the paper draft's folder (default: paper-drafts/<STUDY>/ beside the studies)"}))
     add("signature", cmd_signature, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
         (["--decision"], {"default": None, "help": "signed or declined; a recorded merge takes it from the merged request"}))
     add("note", cmd_note, by, *NOTE_OPTIONS)

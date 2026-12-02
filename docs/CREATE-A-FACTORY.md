@@ -45,7 +45,7 @@ The work (`studies/`, `explorations/`, `record/`, `knowledge-queue/`, and in loc
 | `version` | this definition's content; bump it with every change and record it with `sf.py log-change` |
 | `procedure.stages[].id`, `done_by`, `done_when`, `does` | each stage's name; who does it (agents, or `people`); the checks that end it; one sentence shown at it |
 | `scripts.python`, `scripts.package_index` | the Python every script the tools run starts with (a version such as 3.13, found by uv among its own installs or the system's, never a path) and the https index its inline dependencies come from; a script's header asking for another is refused, and the explore tool reads them too |
-| `outputs` | the scientist's settings of the result page (`result_page`: `words`, `figures`, `caveats`, `sections`) and of the paper draft (`paper_draft.after_sign_off`); absent, the defaults ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md#what-you-get-at-the-end)) |
+| `outputs` | the scientist's settings of the result page (`result_page`: `words`, `figures`, `caveats`, `sections`) and of the paper draft (`paper_draft`: `after_sign_off`, `venue` plain, agu or erl, `writing_sample`); absent, the defaults ([FOR-SCIENTISTS.md](FOR-SCIENTISTS.md#what-you-get-at-the-end)) |
 
 The checks a stage may name: `started`, `plan-complete`, `tests-pass`, `rehearsals-pass`, `locked`, `openings-complete`, `finding-attached`, `reviewed`, `steward-decided`, `notes-resolved`, `closed`.
 

@@ -644,7 +644,70 @@ def points_in_words(points: list) -> list:
 # The settings live in the study repository's own factory.yaml, under `outputs` (beside `home.audience`, its other setting for the
 # scientist); without the block, or a key of it, these defaults hold. A tailoring may change the lengths and add sections, and has no
 # way to drop the number with its interval, the caveat that changes the conclusion, or the standing: the page always carries them.
-OUTPUT_DEFAULTS = {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []}, "paper_draft": {"after_sign_off": False}}
+OUTPUT_DEFAULTS = {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
+                   "paper_draft": {"after_sign_off": False, "venue": "plain", "writing_sample": None}}
+# The venues a paper draft is set for (definition 0.50.0): the LaTeX class, the lengths the tool checks, and whether a plain-language
+# summary and key points are needed. A class that is not installed is replaced by the plain article class, and the tool says so.
+# `words` counts the agent's prose (abstract and body sections, captions); `units` is AGU's publication units (500 words or one
+# figure each, the abstract, body and captions counted); None is no limit the tool checks. Sources: AGU's text requirements (GRL: 12
+# units, abstract 150 words, up to three key points of at most 140 characters, a plain-language summary of at most 200 words,
+# required); ERL's page for authors (letters at most 4000 words, title, abstract, captions and references apart; no abstract limit
+# stated); plain is the short letter of the owner's outline (about 3000 words, three figures).
+VENUES = {
+    "plain": {"name": "a plain article", "class": "article", "bst": "plainnat", "words": 3000, "units": None, "abstract": 250,
+              "key_points": 3, "key_point_chars": 140, "plain_summary": False, "plain_summary_words": 200, "figures": 3},
+    "agu": {"name": "an AGU letter (Geophysical Research Letters)", "class": "agujournal2019", "bst": "agufull08", "words": None, "units": 12,
+            "abstract": 150, "key_points": 3, "key_point_chars": 140, "plain_summary": True, "plain_summary_words": 200, "figures": None},
+    "erl": {"name": "an Environmental Research Letters letter", "class": "iopart", "bst": "plainnat", "words": 4000, "units": None,
+            "abstract": None, "key_points": 0, "key_point_chars": 140, "plain_summary": False, "plain_summary_words": 200, "figures": None},
+}
+# The words of a paper (definition 0.50.0): the third column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
+# its Open Research section and its supplement, where the record's own names, identifiers, seeds and checksums belong) uses none of
+# the words on the left, each a word of the factory or of its scientist's vocabulary that a journal does not use; the right says
+# what a paper says instead. Matched as whole words, any case; `sf.py paper-draft --words` refuses a draft that uses one.
+PAPER_WORDS = (
+    (r"pre-?registered in advance|registered in advance", "preregistered"),
+    (r"(?<!pre)(?<!pre-)regist(?:er|ered|ering|ers|ration)(?: of the plan)?", "preregistered, preregistration"),
+    (r"hold-?outs?(?: data)?|held[- ]out(?: data)?", "the later data, the out-of-sample data, or what it is (the 2026 release)"),
+    (r"unblind(?:ed|ing|s)?", "analysed for the first time, the first analysis of the later data"),
+    (r"(?:the )?factory(?:'s)?", "nothing: a paper describes the method, not the tool"),
+    (r"(?:the )?factory's usual values?|usual values?", "conventional thresholds"),
+    (r"output records?|receipts?", "the archived output (in Open Research)"),
+    (r"simulation checks?", "a simulation study, Monte Carlo simulations"),
+    (r"known[- ]answer(?: tests?)?", "simulations with the true value known"),
+    (r"lock(?:ed|s)?", "preregistered"),
+    (r"sign(?:ed)?[- ]off|sign-offs?|signing off", "nothing: approval is not a paper's word"),
+    (r"stewards?", "nothing"),
+    (r"preliminary results?", "an exploratory analysis"),
+    (r"fresh data", "new data, out-of-sample data"),
+    (r"working (?:data|release)", "the earlier release, the data the method was developed on"),
+    (r"dry runs?|rehearsals?", "nothing (Open Research, if anywhere)"),
+    (r"(?:the )?difference that matters", "the smallest effect size of interest"),
+    (r"headlines?", "the estimate"),
+    (r"verdicts?", "a conclusion"),
+    (r"is it worth testing\??|so what", "nothing"),
+    (r"judgement calls?|judgment calls?", "an analysis choice"),
+    (r"used up", "already analysed"),
+    (r"set[- ]aside", "withheld"),
+    (r"study logs?|log fingerprints?|scorecards?|fit notes?|hand-?overs?|the fence|sandbox(?:ed)?", "nothing (Open Research, if anywhere)"),
+    (r"told the agent|confirmed on this machine|approved by you|the tool(?:'s)?|standings?", "nothing: these are the record's, not a paper's"),
+    (r"seed(?:ed|s)?", "nothing in the text; the seed goes in Open Research"),
+)
+PAPER_WORD_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), instead) for pat, instead in PAPER_WORDS)
+
+
+def factory_words_in(text: str) -> list:
+    """The words of a paper's prose that a journal does not use, each (the word as written, what a paper says), in order, once each."""
+    seen, out = set(), []
+    for rx, instead in PAPER_WORD_RE:
+        for m in rx.finditer(str(text or "")):
+            w = m.group(0)
+            if w.lower() not in seen:
+                seen.add(w.lower())
+                out.append((w, instead))
+    return out
+
+
 RESULT_PAGE_FLOOR = 120  # the fewest words a page may be set to: the number, the standing and one caveat need about this many
 
 
@@ -653,7 +716,7 @@ def output_settings_problems(block) -> list:
     if block is None:
         return []
     if not isinstance(block, dict):
-        return ["`outputs` is a mapping: result_page {words, figures, caveats, sections} and paper_draft {after_sign_off}"]
+        return ["`outputs` is a mapping: result_page {words, figures, caveats, sections} and paper_draft {after_sign_off, venue, writing_sample}"]
     p = [f"`outputs.{k}` is not a setting (known: result_page, paper_draft)" for k in block if k not in OUTPUT_DEFAULTS]
     page, paper = block.get("result_page"), block.get("paper_draft")
     if page is not None:
@@ -673,10 +736,17 @@ def output_settings_problems(block) -> list:
             p.append("`outputs.result_page.sections` is a list of headings, each words and each once: sections of your own, added to the page")
     if paper is not None:
         if not isinstance(paper, dict):
-            return p + ["`outputs.paper_draft` is a mapping: {after_sign_off: true or false}"]
-        p += [f"`outputs.paper_draft.{k}` is not a setting (known: after_sign_off)" for k in paper if k != "after_sign_off"]
+            return p + ["`outputs.paper_draft` is a mapping: {after_sign_off: true or false, venue: plain, agu or erl, writing_sample: a path}"]
+        p += [f"`outputs.paper_draft.{k}` is not a setting (known: after_sign_off, venue, writing_sample)" for k in paper
+              if k not in OUTPUT_DEFAULTS["paper_draft"]]
         if "after_sign_off" in paper and not isinstance(paper["after_sign_off"], bool):
             p.append("`outputs.paper_draft.after_sign_off` is true or false: whether the paper draft is written once a finding is signed off")
+        if "venue" in paper and paper["venue"] not in VENUES:
+            p.append(f"`outputs.paper_draft.venue` is one of {', '.join(VENUES)}: the LaTeX class and the lengths the draft is set for")
+        ws = paper.get("writing_sample")
+        if ws is not None and not (isinstance(ws, str) and ws.strip() and not ws.startswith("/") and ".." not in ws.split("/")):
+            p.append("`outputs.paper_draft.writing_sample` is a path from the repository's top (no `..`, not absolute) to a sample of "
+                     "your own writing, which the draft and the referee pass follow for voice; or leave it out")
     return p
 
 

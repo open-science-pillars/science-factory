@@ -1,0 +1,1184 @@
+# Part of tools/sf.py: the paper draft (definition 0.50.0, decision 27 of the owner). Not a tool and not a module of its own: sf.py
+# runs this file from its source text in its own globals at the place it stood (`_part("paper")`), so every name here is the tool's.
+#
+# Facts are split from prose. The tool writes a fact sheet from the record (facts.yaml: numbers already at the page's digits, dates,
+# versions, citations with their titles, figures with captions, who did what) and the skeleton of the whole outline. The analysis
+# agent writes the prose from the fact sheet into a words file, following the style guide of the skill write-a-paper-draft; the
+# tool checks it (no word a journal does not use, no number the fact sheet lacks, no identifier, label, colon chain or loose
+# citation key, the venue's lengths) and assembles draft.md, draft.tex and references.bib. The Introduction and the Discussion are
+# the scientist's: the tool gives each an evidence list and marks it "for you to write". A referee pass, by the review agent in a
+# fresh context, is recorded beside the draft. The draft never edits the finding, and stays a draft stamped with its standing.
+
+PAPER_FOLDER = "paper-drafts"
+FACTS_FILE, WORDS_COPY, TEMPLATE_FILE, TASK_FILE, DRAFT_LOG = "facts.yaml", "words.yaml", "words-template.yaml", "referee-task.md", "draft-log.jsonl"
+RUNNING_HEAD = "DRAFT: not a finding, not for submission"  # short enough for the page's head (definition 0.49.1)
+FOR_YOU = "For you to write"
+# The agent's slots, in the order of the outline; the Introduction and the Discussion are not among them: they are the scientist's.
+PAPER_SLOTS = ("title", "key_points", "plain_summary", "abstract", "data", "methods", "simulation", "from_test_to_estimate", "results",
+               "sensitivity", "conclusions", "figures", "captions", "notice")
+PROSE_SLOTS = ("title", "plain_summary", "abstract", "data", "methods", "simulation", "from_test_to_estimate", "results", "sensitivity",
+               "conclusions", "notice")
+BODY_SLOTS = ("data", "methods", "simulation", "from_test_to_estimate", "results", "sensitivity", "conclusions")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+               "~": r"\textasciitilde{}", "^": r"\textasciicircum{}", "\u2212": "$-$", "\u00b0": r"\textdegree{}"}
+
+
+def tex(s) -> str:
+    """Words as LaTeX: its special characters escaped, a minus sign before a number set as one, a long checksum free to break."""
+    s = str(s)
+    lead, trail = (" " if s[:1].isspace() else ""), (" " if s[-1:].isspace() else "")
+    out = "".join(TEX_SPECIAL.get(c, c) for c in " ".join(s.split()))
+    out = re.sub(r"(?<![\w$-])-(?=\d)", "$-$", out)
+    out = re.sub(r"[0-9a-f]{24,}", lambda m: "\\allowbreak{}".join(m.group(0)[i:i + 16] for i in range(0, len(m.group(0)), 16)), out)
+    return lead + out + trail if out else lead or trail
+
+
+# ---- citations: from the plan's record of what is published, never from memory ----------------------------------------------
+CITE = re.compile(r"^(?P<authors>[^()]+?)\s*\((?P<year>1[5-9]\d\d|20\d\d)[a-z]?\)\s*[,.:]?\s*(?P<rest>.*)$")
+JOURNAL = re.compile(r"^(?P<journal>[A-Z][A-Za-z&.' ]+?)\s+(?P<volume>\d+)(?:\s*\((?P<number>[^)]+)\))?,\s*(?P<pages>[A-Za-z]?\d[\w.-]*)$")
+
+
+def cite_fields(c: dict) -> dict:
+    """The BibTeX fields of one citation from the plan's record of what is published (definition 0.49.1): from a `cite` written as
+    `Authors (year), Title, where it appeared`, the author (joined by "and"), the year, the title and the rest as howpublished, or
+    as a journal, volume and pages when it reads so (0.50.0); a cite in another form is the title whole. The summary (`says`) goes in
+    `annote`, never in the title."""
+    cite = " ".join(str(c.get("cite") or "").split())
+    m = CITE.match(cite)
+    f = {}
+    if m and m.group("rest"):
+        names = [n for n in re.split(r"\s*(?:,|\band\b|&)\s*", re.sub(r"\s+et al\.?$", " and others", m.group("authors").strip())) if n]
+        f["author"] = " and ".join(names)
+        f["year"] = m.group("year")
+        title, _, where = m.group("rest").partition(", ")
+        f["title"] = title.strip().rstrip(".")
+        where = where.strip().rstrip(".")
+        j = JOURNAL.match(where)
+        if j:
+            f.update({k: v for k, v in j.groupdict().items() if v})
+        elif where:
+            if re.fullmatch(r"[A-Z][A-Za-z&.' ]+", where):
+                f["journal"] = where
+            else:
+                f["howpublished"] = where
+    else:
+        f["title"] = cite.rstrip(".")
+        y = re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", cite)
+        if y:
+            f["year"] = y[0]
+        short = re.fullmatch(r"([A-Z][\w'. -]*?(?: and [A-Z][\w'.-]*)?(?: et al\.?)?),?\s*\(?(1[5-9]\d\d|20\d\d)\)?", cite)
+        if short:  # `Klemes 1986`: an author and a year, and no title (0.50.0: cited as Klemes (1986), not by its whole cite)
+            f["author"] = re.sub(r"\s+et al\.?$", " and others", short.group(1).strip())
+    if str(c.get("says") or "").strip():
+        f["annote"] = " ".join(str(c["says"]).split())
+    return f
+
+
+def bib_entry(key: str, c: dict) -> str:
+    """One entry: @article when the cite names a journal, else @misc; the title in double braces so BibTeX keeps its capitals,
+    the link as a url note, the summary in annote."""
+    f = cite_fields(c)
+    kind = "article" if f.get("journal") else "misc"
+    lines = [f"  author = {{{tex(f['author'])}}}"] if f.get("author") else []
+    lines += [f"  title = {{{{{tex(f['title'])}}}}}"] + ([f"  year = {{{f['year']}}}"] if f.get("year") else [])
+    for k in ("journal", "volume", "number", "pages", "howpublished"):
+        if f.get(k):
+            lines.append(f"  {k} = {{{tex(f[k])}}}")
+    lines.append(f"  note = {{\\url{{{str(c['link']).strip()}}}}}")
+    if f.get("annote"):
+        lines.append(f"  annote = {{{tex(f['annote'])}}}")
+    return f"@{kind}{{{key},\n" + ",\n".join(lines) + "\n}"
+
+
+def cite_key(c: dict, n: int) -> str:
+    words = re.findall(r"[A-Za-z]+", str(c.get("cite") or ""))
+    year = re.findall(r"\b(1[89]\d\d|20\d\d)\b", str(c.get("cite") or ""))
+    return f"{(words[0] if words else 'work').lower()}{year[0] if year else ''}{chr(96 + n) if n else ''}"
+
+
+def cited_as(f: dict) -> tuple:
+    """(in a sentence, in parentheses): `Foster and Rahmstorf (2011)` and `Foster and Rahmstorf, 2011`; three or more authors are
+    the first with et al."""
+    names = [n.split()[-1] if n != "others" else n for n in str(f.get("author") or "").split(" and ") if n]
+    names = [n for n in names if n != "others"] if "others" in names else names
+    if not names:
+        who = str(f.get("title") or "Anonymous")
+    elif len(names) == 1 and "others" not in str(f.get("author")):
+        who = names[0]
+    elif len(names) == 2 and "others" not in str(f.get("author")):
+        who = f"{names[0]} and {names[1]}"
+    else:
+        who = f"{names[0]} et al."
+    year = f.get("year") or "n.d."
+    return f"{who} ({year})", f"{who}, {year}"
+
+
+def paper_citations(plan: dict) -> list:
+    """The plan's record of what is published, each with its key, fields and how it is cited; [] when it holds none."""
+    pub = plan.get("published")
+    cites = [c for c in pub if isinstance(c, dict)] if isinstance(pub, list) and not common.published_problems(pub) else []
+    out, seen = [], set()
+    for c in cites:
+        k, n = cite_key(c, 0), 0
+        while k in seen:
+            n += 1
+            k = cite_key(c, n)
+        seen.add(k)
+        f = cite_fields(c)
+        text, paren = cited_as(f)
+        out.append({"key": k, "authors": f.get("author"), "year": f.get("year"), "title": f.get("title"),
+                    "where": " ".join(str(f.get(x)) for x in ("journal", "volume", "pages", "howpublished") if f.get(x)) or None,
+                    "link": str(c.get("link") or "").strip(), "says": " ".join(str(c.get("says") or "").split()),
+                    "in_a_sentence": text, "in_parentheses": f"({paren})", "_cite": c})
+    return out
+
+
+# ---- the fact sheet -------------------------------------------------------------------------------------------------------------
+def date_in_words(iso: str | None) -> str | None:
+    """`2017-01-21` as `21 January 2017`, `2017-01` as `January 2017`; None for what is no date."""
+    m = re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?(?:T.*)?", str(iso or ""))
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        return None
+    month = MONTHS[int(m.group(2)) - 1]
+    return f"{int(m.group(3))} {month} {m.group(1)}" if m.group(3) else f"{month} {m.group(1)}"
+
+
+def dated(iso: str | None) -> dict | None:
+    return {"date": str(iso)[:10], "in_words": date_in_words(str(iso)[:10])} if iso else None
+
+
+HEX = re.compile(r"^[0-9a-f]{12,}$")
+
+
+def numbers_at(obj, d: int, at: str = "") -> dict:
+    """The numbers of an output record, flat by their path, at the page's digits (floats at d decimals, whole numbers whole); words
+    that are short kept as words; checksums, seeds and paths left out (they belong to Open Research)."""
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k) in ("seed", "sha256", "receipt_sha") or str(k).endswith("_sha"):
+                continue
+            out.update(numbers_at(v, d, f"{at}.{k}" if at else str(k)))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out.update(numbers_at(v, d, f"{at}.{i}"))
+    elif isinstance(obj, bool) or obj is None:
+        pass
+    elif isinstance(obj, int):
+        out[at] = obj
+    elif isinstance(obj, float) and math.isfinite(obj):
+        out[at] = rounded(obj, d)
+    elif isinstance(obj, str) and len(obj) <= 40 and not HEX.match(obj) and "/" not in obj:
+        out[at] = obj
+    return out
+
+
+def receipt_of(study: Study, rel: str | None, sha: str | None):
+    f = study.d / str(rel or "")
+    if not rel or not f.is_file() or (sha and sha_file(f) != sha):
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads(f.read_text())
+    return None
+
+
+def result_tables(out: dict, d: int) -> dict:
+    """The tables an output record holds: each mapping of two or more named cases whose values are numbers, as {name: {case:
+    {column: value}}}, at the page's digits (the simulation study's cases, for the supplement)."""
+    tables = {}
+    for name, v in (out or {}).items():
+        if not isinstance(v, dict):
+            continue
+        rows = {str(c): {str(k): (x if isinstance(x, int) else rounded(x, d)) for k, x in r.items()
+                         if isinstance(x, (int, float)) and not isinstance(x, bool)} for c, r in v.items() if isinstance(r, dict)}
+        rows = {c: r for c, r in rows.items() if r}
+        if len(rows) >= 2:
+            tables[str(name)] = rows
+    return tables
+
+
+def bound_words(op, value) -> str:
+    return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
+
+
+def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
+    """The simulation study as the record gives it: the runs that the preregistered plan was tested with (the last simulation run
+    under the plan the registration bound), its rates beside the criteria fixed before it ran, its output at the page's digits, and,
+    when an earlier plan with a decision rule missed its criteria, why the test became an estimate."""
+    runs = [e for e in ev if e["kind"] == "test.run" and e["data"].get("test") == "known-answers" and e["data"].get("exit") == 0]
+    if not runs:
+        return None
+    lock = study.last("lock.recorded")
+    bound = (lock or {}).get("data", {}).get("plan_sha")
+    used = [e for e in runs if e["data"].get("plan_sha") == bound] or runs
+    last = used[-1]
+    spec = (plan.get("tests") or {}).get("known-answers") or {}
+    out = receipt_of(study, spec.get("receipt"), last["data"].get("receipt_sha"))
+    crit = []
+    for r in items_of(plan):
+        for c in evidence_of(r).get("require") or []:
+            got = ((last["data"].get("rates") or {}).get(r["id"]) or {}).get(c["field"])
+            crit.append({"rate": common.rate_name(c["field"]), "needed": bound_words(c["op"], c["value"]),
+                         "measured": rounded(got, 2) if is_num(got) else None})
+    fixed = criteria_fixed_event(ev)
+    facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit,
+             "criteria_fixed": dated(fixed["at"]) if fixed else None, "criteria_changed_after": bool(criteria_changes(ev)),
+             "rates": {common.rate_name(k): rounded(v, 2) for r_ in (last["data"].get("rates") or {}).values() for k, v in r_.items() if is_num(v)},
+             "output": numbers_at(out or {}, max(d, 2)), "tables": result_tables(out or {}, max(d, 2)), "date": dated(last["at"]),
+             "figure": [f["file"] for f in last["data"].get("figures") or []]}
+    earlier = [e for e in runs if bound and e["data"].get("plan_sha") != bound]
+    if is_estimate(plan) and earlier and fixed:
+        missed = []
+        for item, c_ in ((fixed["data"].get("criteria") or {}).get("items") or {}).items():
+            got = (earlier[-1]["data"].get("rates") or {}).get(item) or {}
+            for c in c_.get("require") or []:
+                v = got.get(c["field"])
+                if is_num(v) and c.get("op") in OPS and not OPS[c["op"]](float(v), float(c["value"])):
+                    missed.append({"rate": common.rate_name(c["field"]), "measured": rounded(v, 2), "needed": bound_words(c["op"], c["value"])})
+        if missed:
+            facts["became_an_estimate"] = {"first_plan": "a decision rule", "date": dated(earlier[-1]["at"]), "missed": missed,
+                                           "then": "the plan was rewritten as a preregistered estimate with its interval and no decision rule, "
+                                                   "before any of the later data was read"}
+    return facts
+
+
+def figure_candidates(study: Study, plan: dict, ev: list, variations: list = ()) -> list:
+    """The study's figures a paper may show, results first: those the analysis of the later data drew, those the finding shows, a
+    figure a notebook variation drew (named as not preregistered), those of the simulation runs and the other tests, and those of
+    the exploratory analysis the study was started from; each with the caption the record gives it. `file` is from the study's
+    folder, or from the repository's top for a notebook's."""
+    seen, out = set(), []
+
+    def add(file, caption, source, base=None):
+        f = (base or study.d) / file
+        if file in seen or not f.is_file() or not f.resolve().is_relative_to((base or study.d).resolve()):
+            return
+        seen.add(file)
+        out.append({"id": f"fig{len(out) + 1}", "file": file, "caption": " ".join(str(caption or "").split()), "source": source,
+                    **({"from": "the repository's top"} if base else {})})
+    for f in opening_figures(study, ev):
+        add(f["file"], f["caption"], "the analysis of the later data")
+    for f in page_figures(study, ev):
+        add(f["file"], f["caption"], "the result")
+    for v in variations:
+        if v.get("figure"):
+            add(v["figure"], f"{v['label']} (a sensitivity analysis, not preregistered)", "a notebook variation, not preregistered",
+                base=beside_the_studies(study, "notebooks").parent.parent)
+    for e in ev:
+        if e["kind"] == "test.run":
+            for f in e["data"].get("figures") or []:
+                add(f["file"], f.get("shows"), "the simulation study" if e["data"].get("test") == "known-answers" else f"the test {e['data'].get('test')}")
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    for f in ((start or {}).get("data") or {}).get("exploration_figures") or []:
+        add(f["file"], f.get("caption"), "the exploratory analysis of the earlier data")
+    return out
+
+
+def notebook_variations(study: Study, d: int) -> list:
+    """Analyses not preregistered: each variation the notebook beside the studies logged (`registered.log_variation`), at the page's
+    digits; [] when there is no notebook or it logged none."""
+    log = beside_the_studies(study, "notebooks") / "runs.jsonl"
+    out = []
+    for line in (log.read_text(errors="replace").splitlines() if log.is_file() else []):
+        with contextlib.suppress(ValueError):
+            e = json.loads(line)
+            if e.get("kind") == "variation":
+                fig = e.get("figure") if isinstance(e.get("figure"), dict) else None
+                f = log.parent / str((fig or {}).get("file") or "")
+                out.append({"label": " ".join(str(e.get("label") or "").split()), "values": numbers_at(e.get("values") or {}, d),
+                            "note": " ".join(str(e.get("note") or "").split()) or None, "date": dated(e.get("at")),
+                            "figure": f"notebooks/{study.d.name}/{fig['file']}" if fig and f.is_file() and sha_file(f) == fig.get("sha256") else None})
+    return out
+
+
+WORK_IN_A_PAPER = {"asking the question": "framing the question", "the fit note at intake": "judging how well the question suits AI agents",
+                   "choosing the hold-out data": "choosing the later data from its metadata", "exploring": "the exploratory analysis",
+                   "planning the method and its simulation check": "the method and its simulation study", "reviewing": "reviewing the analysis",
+                   "deciding whether it is worth testing": "deciding whether the exploratory result should be tested",
+                   "coordinating": "coordinating the steps", "registering the plan": "approving the preregistration",
+                   "unblinding the hold-out data": "running the preregistered analysis on the later data", "writing the finding": "writing up the result",
+                   "signing off": "approving the result", "raising notes and drafting knowledge": "notes for the group's knowledge base",
+                   "asking the platform": "checking the approvals on the platform"}
+
+
+def who_did_what(study: Study, factory) -> tuple:
+    """(people, agents): who did each kind of work, from the logs, in a paper's words. A person is the name the logs give (without
+    its prefix); an agent is its role and the model its caller declared."""
+    c = study_contribution(study, Path(factory or FACTORY))
+    people, agents = {}, {}
+    for r in c["rows"]:
+        for w in r["who"]:
+            text = w["actor"]
+            m = re.match(r"(agent:[\w.-]+) \(an AI agent(?:, the ([\w-]+) role)?, model ([^ ]+) as declared\)", text)
+            if m:
+                agents.setdefault((m.group(2) or m.group(1)[6:], m.group(3)), []).append(WORK_IN_A_PAPER.get(r["work"], r["work"]))
+                continue
+            name = re.sub(r"^(?:human|platform):", "", text.split(" (")[0].split(", told to")[0])
+            for n in [x.strip() for x in name.split(",") if x.strip() and x.strip() != "nobody named"]:
+                people.setdefault(n, []).append(WORK_IN_A_PAPER.get(r["work"], r["work"]))
+    return ({k: list(dict.fromkeys(v)) for k, v in people.items()},
+            {f"the {k[0]} agent ({k[1]}, as declared)": list(dict.fromkeys(v)) for k, v in agents.items()})
+
+
+def request_words(study: Study) -> str | None:
+    """The question as the scientist asked it: the request's first paragraph after its heading."""
+    f = study.d / "request.md"
+    if not f.is_file():
+        return None
+    paras = [" ".join(p.split()) for p in re.split(r"\n\s*\n", f.read_text(errors="replace")) if p.strip() and not p.lstrip().startswith("#")]
+    return paras[0] if paras else None
+
+
+def scientist_reasons(ev: list) -> list:
+    """The scientist's own words on why the question is worth testing, as the registration recorded them (the so what's words)."""
+    lock = next((e for e in reversed(ev) if e["kind"] == "lock.recorded"), None)
+    out = []
+    for s in ((lock or {}).get("data") or {}).get("so_whats") or []:
+        m = re.search(r'in their words: "(.*?)"\)', str(s))
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def result_page_words(study: Study, ev: list) -> dict:
+    """What the result page says in words (its meaning, its caveats and the scientist's own sections), for the evidence lists."""
+    f = study.d / RESULT_FILE
+    if not result_written(ev) or not f.is_file():
+        return {}
+    lines = f.read_text(errors="replace").splitlines()
+    at = next((i for i, ln in enumerate(lines) if ln.startswith(STANDS)), None)
+    means = next((ln for ln in lines[(at or 0) + 1:] if ln.strip() and not ln.startswith(("!", "*", "#"))), None) if at is not None else None
+    caveats = [ln[2:] for ln in lines[lines.index(CAVEATS_HEAD) + 1:] if ln.startswith("- ")] if CAVEATS_HEAD in lines else []
+    sections, head = {}, None
+    for ln in lines:
+        if ln.startswith("## "):
+            head = ln[3:].strip()
+        elif head and ln.strip() and not ln.startswith("*"):
+            sections[head] = " ".join(ln.split())
+    return {"means": means, "caveats": caveats, "sections": sections}
+
+
+def fetch_commits(plan: dict) -> list:
+    words = [str(w) for t in (plan.get("tests") or {}).values() if isinstance(t, dict) for w in (t.get("fetch") or [])]
+    words += [str(w) for r in plan.get("rehearsals") or [] if isinstance(r, dict) for s in r.get("steps") or [] for w in s]
+    return list(dict.fromkeys(w for w in words if re.fullmatch(r"[0-9a-f]{40}", w)))
+
+
+def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
+    """The fact sheet: what the draft may say, from the record only, every number at the page's digits. Open Research holds what the
+    prose never shows (identifiers, seeds, checksums, commits, paths)."""
+    fin = [e for e in ev if e["kind"] == "opening.finished"]
+    if not fin:
+        raise Refused("the paper draft is written after the unblinding: there is no result to write yet")
+    settings = output_settings_of(factory)["paper_draft"]
+    venue = dict(common.VENUES[settings["venue"]])
+    venue["key"] = settings["venue"]
+    venue["class_installed"] = venue["class"] == "article" or bool(shutil.which("kpsewhich") and subprocess.run(
+        ["kpsewhich", venue["class"] + ".cls"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip())
+    hv = opening_headline(study, plan, fin)
+    d = headline_decimals(hv) if hv else 2
+    lock, sig = study.last("lock.recorded"), study.last("signature.recorded")
+    held = (plan.get("data") or {}).get("held_out") or {}
+    w = held.get("window") or {}
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    release = ((start or {}).get("data") or {}).get("release") or {}
+    fresh = None
+    with contextlib.suppress(Refused):
+        fresh = fresh_data_of(study, plan)
+    prop = (fresh or {}).get("proposal") or {}
+    out_rec = receipt_of(study, fin[-1]["data"].get("receipt"), fin[-1]["data"].get("receipt_sha")) or {}
+    rd = fin[-1]["data"].get("release") or {}
+    of = estimate_of(plan)
+    result = {"estimate": None, "verdict": None}
+    if hv:
+        result = {"estimate": {"value": rounded(hv["value"], d), "low": rounded(hv["low"], d), "high": rounded(hv["high"], d),
+                               "units": hv["units"], "level_percent": int(round(hv["level"] * 100)), "decimals": d,
+                               "in_words": headline_words(hv), "of": of}}
+    if is_estimate(plan):
+        result["verdict"] = "none: a preregistered estimate with its interval, and no decision rule"
+    else:
+        outcomes = fin[-1]["data"].get("outcomes") or {}
+        primary = next((r for r in items_of(plan) if r.get("role") == "primary"), {})
+        result["verdict"] = common.outcome_words(outcomes.get(primary.get("id"), "no result"))
+        result["decision_rule"] = rule_in_words(plan)
+    result["output"] = numbers_at(out_rec, d)
+    cites = paper_citations(plan)
+    people, agents = who_did_what(study, factory)
+    page = result_page_words(study, ev)
+    variations = notebook_variations(study, d)
+    figs = figure_candidates(study, plan, ev, variations)
+    sim = simulation_facts(study, plan, ev, d)
+    smallest = [{"rule": r.get("id"), "value": r.get("difference_that_matters")} for r in plan.get("rules") or []
+                if isinstance(r, dict) and r.get("difference_that_matters") is not None]
+    facts = {
+        "says": "The fact sheet of a paper draft, written by sf.py paper-draft from the study's record. The analysis agent writes the "
+                "prose from it; every number in the prose is one this sheet holds (Open Research apart). Do not edit it.",
+        "study": plan["study"], "written": now()[:10],
+        "stamp": f"DRAFT, written from the study's record on {date_in_words(now()[:10])}; not a finding and not for submission. "
+                 f"{page_standing(study, ev, factory)}",
+        "venue": venue, "writing_sample": settings["writing_sample"],
+        "style_guide": "factory/agents/analysis/skills/write-a-paper-draft/SKILL.md, the section The style guide",
+        "question": {"as_asked": request_words(study), "as_preregistered": " ".join(str(plan.get("question") or "").split()),
+                     "quantity": " ".join(str(plan.get("quantity_estimated") or "").split()) or None,
+                     "estimates": [" ".join(str(r.get("statement") or "").split()) for r in items_of(plan) if r.get("statement")],
+                     "smallest_effect_of_interest": smallest or None,
+                     "what_it_can_show": " ".join(str(plan.get("what_this_can_show") or "").split()) or None,
+                     "what_would_overturn_it": " ".join(str(plan.get("overturn") or "").split()) or None,
+                     "the_scientist's_reasons": scientist_reasons(ev),
+                     "what_the_model_may_already_know": " ".join(str(plan.get("model_may_already_know") or "").split()) or None},
+        "data": {"earlier": " ".join(str((plan.get("data") or {}).get("working") or "").split()) or None,
+                 "later": {"window": {"start": dated(w.get("start")), "end": dated(w.get("end"))} if w else None,
+                           "what": " ".join(str(prop.get("what") or "").split()) or None,
+                           "kind": prop.get("kind_in_words"), "values": held.get("withheld_values"),
+                           "why_this_window": " ".join(str(held.get("why_this_window") or "").split()) or None,
+                           "metadata": held.get("observation_metadata"),
+                           "metadata_note": " ".join(str(held.get("metadata_note") or "").split()) or None,
+                           "first": dated(rd.get("first")), "last": dated(rd.get("last")), "periods_read": rd.get("dates_read"),
+                           "release_expected": dated(release.get("expected_on")), "cut_off": dated(release.get("cut_off")),
+                           "what_would_make_it_unfair": " ".join(str(prop.get("what_would_make_it_unfair") or "").split()) or None,
+                           "caution": " ".join(str(prop.get("caution") or "").split()) or None},
+                 "independence": " ".join(str(plan.get("independence") or "").split()) or None,
+                 "handling": {k: " ".join(str(v).split()) for k, v in (plan.get("planned_handling") or {}).items()} or None},
+        "method": {"kind": "a preregistered estimate" if is_estimate(plan) else "a preregistered test with a decision rule",
+                   "preregistered": dated(lock["at"]) if lock else None, "analysed_once": dated(fin[-1]["at"]),
+                   "analyses_allowed": plan.get("openings_allowed"), "limitations": [" ".join(str(x).split()) for x in plan.get("limitations") or []]},
+        "simulation": sim,
+        "results": result,
+        "the_result_in_words": page or None,
+        "sensitivity_not_preregistered": variations,
+        "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
+        "figures": figs,
+        "citations": [{k: v for k, v in c.items() if k != "_cite"} for c in cites],
+        "contributions": {"people": people, "ai_agents": agents},
+        "open_research": {
+            "study": plan["study"], "definition": (lock or {}).get("data", {}).get("definition", {}).get("version") if lock else None,
+            "preregistration": {"date": dated(lock["at"]) if lock else None, "plan_sha256": (lock or {}).get("data", {}).get("plan_sha"),
+                                "how_it_stands": page_standing(study, ev, factory)},
+            "code": {k: v for k, v in ((lock or {}).get("data", {}).get("code") or {}).items() if not k.startswith("(")},
+            "data": {"later_file": fin[-1]["data"].get("data"), "later_sha256": fin[-1]["data"].get("data_sha"), "fetched_by_commit": fetch_commits(plan)},
+            "seed": study_seed(ev),
+            "output_records": {e["data"].get("test") or e["data"].get("id") or e["kind"]: e["data"].get("receipt_sha") for e in ev
+                               if e["kind"] in ("test.run", "opening.finished") and e["data"].get("receipt_sha")},
+            "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "signed_off": bool(sig and sig["data"].get("decision") == "signed"),
+            "notebook": f"notebooks/{study.d.name}" if beside_the_studies(study, "notebooks").is_dir() else None},
+    }
+    facts["dates_in_words"] = dates_in(facts)
+    return facts
+
+
+def dates_in(facts: dict) -> dict:
+    """Every date the fact sheet's words give as 2017-01-21 or 2017-01, with how a paper writes it (21 January 2017), Open Research apart."""
+    found = {}
+
+    def walk(v, key=""):
+        if key == "open_research":
+            return
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, str(k))
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, str):
+            for m in re.finditer(r"(?<![\d-])\d{4}-\d{2}(?:-\d{2})?(?![\d-])", v):
+                w = date_in_words(m.group(0))
+                if w:
+                    found[m.group(0)] = w
+    walk(facts)
+    return dict(sorted(found.items()))
+
+
+def fact_numbers(facts) -> list:
+    """Every number token the fact sheet holds as the prose may give it, Open Research, the stamp and the venue apart."""
+    out = []
+
+    def walk(v, key=""):
+        if key in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "file", "dest", "figure", "from", "id", "key", "link", "log_head"):
+            return
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, str(k))
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, bool) or v is None:
+            return
+        elif isinstance(v, (int, float)):
+            out.append(str(v))
+        else:
+            out.extend(m.group(0) for m in PAGE_NUMBER.finditer(str(v)))
+    walk(facts)
+    return out
+
+
+# ---- the checks of the agent's prose ----------------------------------------------------------------------------------------
+MARK_PAREN = re.compile(r"\[(@[\w:-]+(?:\s*;\s*@[\w:-]+)*)\]")
+MARK_TEXT = re.compile(r"(?<![\w\[@;])@([\w:-]+)")
+FIGURE_REF = re.compile(r"\b(?:Figures?|Fig\.|Tables?|Sections?|Supplement)\s+S?\d+(?:\s*(?:,|and|to)\s*S?\d+)*")
+IDENTIFIER = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)+\b|\b(?:agent|human|platform):[\w.-]*|\b[0-9a-f]{12,}\b")
+FILE_NAME = re.compile(r"`|\b[\w.-]+\.(?:py|jsonl?|ya?ml|csv|md|tex|bib|png|svg|pdf)\b|(?:[\w.-]+/){2,}")
+LABEL = re.compile(r"^\s*[A-Z][\w ,'()/-]{0,48}:\s")
+CITE_LIST = re.compile(r"(?:\[@[\w:;@\s-]+\]|(?<![\w\[])@[\w:-]+)(?:[\s,;]|and)+(?:\[@[\w:;@\s-]+\]|(?<![\w\[])@[\w:-]+)")
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def without_marks(text: str) -> str:
+    return MARK_TEXT.sub("", MARK_PAREN.sub("", str(text or "")))
+
+
+def number_backed(token: str, facts_tokens: list) -> bool:
+    """A number in the prose is one the fact sheet holds, at its digits or fewer (0.26 as 0.26 or 0.3, never 0.255); a whole
+    number exactly. The sign is the prose's: a fall of 0.13 is the interval's -0.13."""
+    t = token.replace("\u2212", "-").lstrip("-").replace(",", "")
+    dec = len(t.partition(".")[2])
+    v = float(t)
+    for f in facts_tokens:
+        f = f.replace("\u2212", "-").lstrip("-").replace(",", "")
+        try:
+            fv = float(f)
+        except ValueError:
+            continue
+        fdec = len(f.partition(".")[2])
+        if dec == 0 and fv == v:
+            return True
+        if dec and fdec >= dec and abs(round(fv, dec) - v) < 10 ** -(dec + 3):
+            return True
+    return False
+
+
+def prose_problems(name: str, text: str, keys: set, facts_tokens: list) -> list:
+    """Why one slot's prose is not a paper's, in words: a word a journal does not use, a number the fact sheet lacks, an identifier,
+    a file name, a labelled field, a colon chain, a citation key unknown, bare or standing alone."""
+    p, text = [], " ".join(str(text or "").split())
+    for w, instead in common.factory_words_in(without_marks(text)):
+        p.append(f"{name}: \"{w}\" is the record's word, not a paper's ({instead})")
+    for k in [k for m in MARK_PAREN.finditer(text) for k in re.findall(r"@([\w:-]+)", m.group(1))] + MARK_TEXT.findall(MARK_PAREN.sub("", text)):
+        if k not in keys:
+            p.append(f"{name}: @{k} is no citation the fact sheet holds (cite only what the work read)")
+    bare = [k for k in keys if re.search(r"\[" + re.escape(k) + r"\]|\\cite[tp]?\{[^}]*" + re.escape(k), text)]
+    if bare:
+        p.append(f"{name}: a citation key stands bare ({', '.join(bare)}): cite as [@key] or @key inside a sentence")
+    body = FIGURE_REF.sub("", without_marks(text))
+    for m in IDENTIFIER.finditer(body):
+        p.append(f"{name}: \"{m.group(0)}\" is an identifier or checksum of the record; it belongs in Open Research")
+    for m in FILE_NAME.finditer(body):
+        p.append(f"{name}: \"{m.group(0)}\" is a file name, a path or code; it belongs in Open Research")
+    loose = [m.group(0) for m in PAGE_NUMBER.finditer(body) if not number_backed(m.group(0), facts_tokens)]
+    if loose:
+        p.append(f"{name}: numbers the fact sheet does not hold: {', '.join(dict.fromkeys(loose))} (a number in the prose is one "
+                 "the fact sheet holds, at its digits or fewer; a seed or a checksum goes in Open Research)")
+    for s in SENTENCE_END.split(text):
+        plain = without_marks(s)
+        if LABEL.match(plain):
+            p.append(f"{name}: \"{plain[:50]}\" opens with a label and a colon: say it in a sentence")
+        if plain.count(":") >= 2:
+            p.append(f"{name}: \"{plain[:50]}\" chains colons: one sentence says one thing")
+        if CITE_LIST.search(s) or ((MARK_PAREN.search(s) or MARK_TEXT.search(s)) and not re.search(r"[A-Za-z]{2,}", plain)):
+            p.append(f"{name}: \"{s[:50]}\" lists citations: cite each work inside the sentence that uses it")
+    return p
+
+
+def as_list(v) -> list:
+    return [str(x) for x in v] if isinstance(v, list) else ([] if v in (None, "") else [str(v)])
+
+
+def body_words(words: dict) -> int:
+    return sum(common.counted_words(without_marks(words.get(k) or "")) for k in BODY_SLOTS)
+
+
+def paper_words_problems(words, facts: dict) -> list:
+    """Why the agent's words file is not a draft the tool can assemble: slots unknown or missing, prose a paper would not print, the
+    venue's lengths, figures the fact sheet does not hold."""
+    if not isinstance(words, dict):
+        return ["the words file is a mapping of the draft's slots: " + ", ".join(PAPER_SLOTS)]
+    venue, p = facts["venue"], []
+    for k in words:
+        if k in ("introduction", "discussion"):
+            p.append(f"`{k}` is the scientist's to write: the draft gives it an evidence list and marks it for you to write")
+        elif k not in PAPER_SLOTS:
+            p.append(f"`{k}` is not a slot of the draft (its slots: {', '.join(PAPER_SLOTS)})")
+    need = ["title", "abstract", "data", "methods", "results", "conclusions"] + (["simulation"] if facts.get("simulation") else [])
+    need += ["from_test_to_estimate"] if (facts.get("simulation") or {}).get("became_an_estimate") else []
+    need += ["key_points"] if venue["key_points"] else []
+    need += ["plain_summary"] if venue["plain_summary"] else []
+    for k in need:
+        if not str(words.get(k) or "").strip():
+            p.append(f"`{k}` is missing: the record supports this part of the outline, so the draft has it")
+    if words.get("from_test_to_estimate") and not (facts.get("simulation") or {}).get("became_an_estimate"):
+        p.append("`from_test_to_estimate`: the record shows no test that became an estimate, so the draft has no such section")
+    keys = {c["key"] for c in facts.get("citations") or []}
+    tokens = fact_numbers(facts)
+    for k in PROSE_SLOTS:
+        if words.get(k):
+            p += prose_problems(k, str(words[k]), keys, tokens)
+    kp = as_list(words.get("key_points"))
+    for i, x in enumerate(kp, 1):
+        p += prose_problems(f"key point {i}", x, keys, tokens)
+        if len(x) > venue["key_point_chars"]:
+            p.append(f"key point {i} takes {len(x)} characters, and {venue['name']} allows {venue['key_point_chars']}")
+    if venue["key_points"] and len(kp) > venue["key_points"]:
+        p.append(f"there are {len(kp)} key points, and {venue['name']} allows {venue['key_points']}")
+    if not venue["key_points"] and kp:
+        p.append(f"{venue['name']} has no key points: leave them out")
+    ids = {f["id"]: f for f in facts.get("figures") or []}
+    chosen = as_list(words.get("figures")) if "figures" in words else [f["id"] for f in facts.get("figures") or []][:venue["figures"] or 3]
+    for f in chosen:
+        if f not in ids:
+            p.append(f"`figures`: {f} is no figure the fact sheet holds (its figures: {', '.join(ids) or 'none'})")
+    if venue["figures"] is not None and len(chosen) > venue["figures"]:
+        p.append(f"`figures` names {len(chosen)}, and {venue['name']} allows {venue['figures']}")
+    caps = words.get("captions") or {}
+    if not isinstance(caps, dict):
+        p.append("`captions` is a mapping of a figure's id to its caption")
+        caps = {}
+    for f in chosen:
+        if f in ids:
+            p += prose_problems(f"the caption of {f}", str(caps.get(f) or ids[f]["caption"]), keys, tokens)
+    for k in caps:
+        if k not in chosen:
+            p.append(f"`captions`: {k} is not a figure the draft shows")
+    if venue["abstract"] and common.counted_words(without_marks(words.get("abstract") or "")) > venue["abstract"]:
+        p.append(f"the abstract takes {common.counted_words(without_marks(words['abstract']))} words, and {venue['name']} allows {venue['abstract']}")
+    if words.get("plain_summary") and common.counted_words(words["plain_summary"]) > venue["plain_summary_words"]:
+        p.append(f"the plain-language summary takes {common.counted_words(words['plain_summary'])} words, and {venue['name']} allows "
+                 f"{venue['plain_summary_words']}")
+    n = body_words(words) + sum(common.counted_words(str(caps.get(f) or ids[f]["caption"])) for f in chosen if f in ids)
+    if venue["words"] is not None and n > venue["words"]:
+        p.append(f"the sections written take {n} words, and {venue['name']} allows {venue['words']} in all, the Introduction and Discussion included")
+    if venue["units"] is not None:
+        units = (n + common.counted_words(without_marks(words.get("abstract") or ""))) / 500 + len(chosen)
+        if units > venue["units"]:
+            p.append(f"the draft takes {units:.1f} publication units (500 words or one figure each), and {venue['name']} allows {venue['units']}")
+    return p
+
+
+# ---- the draft as blocks, rendered as Markdown and LaTeX ----------------------------------------------------------------------
+def cite_md(text: str, cites: dict) -> str:
+    def paren(m):
+        ks = re.findall(r"@([\w:-]+)", m.group(1))
+        return "(" + "; ".join(cites[k]["in_parentheses"][1:-1] for k in ks if k in cites) + ")"
+    out = MARK_PAREN.sub(paren, str(text))
+    return MARK_TEXT.sub(lambda m: cites[m.group(1)]["in_a_sentence"] if m.group(1) in cites else m.group(0), out)
+
+
+def cite_tex(text: str, cites: dict) -> str:
+    """Prose as LaTeX: [@a; @b] as \\citep{a,b}, @a as \\citet{a}, every other character escaped."""
+    out, at = [], 0
+    marks = sorted([(m.start(), m.end(), "p", re.findall(r"@([\w:-]+)", m.group(1))) for m in MARK_PAREN.finditer(text)]
+                   + [(m.start(), m.end(), "t", [m.group(1)]) for m in MARK_TEXT.finditer(MARK_PAREN.sub(lambda x: " " * len(x.group(0)), text))])
+    for s, e, kind, ks in marks:
+        out.append(tex(text[at:s]) if text[at:s].strip() else text[at:s])
+        out.append(f"\\cite{kind}{{{','.join(k for k in ks if k in cites)}}}")
+        at = e
+    out.append(tex(text[at:]) if text[at:].strip() else text[at:])
+    return "".join(out)
+
+
+def paragraphs(text) -> list:
+    return [" ".join(p.split()) for p in re.split(r"\n\s*\n", str(text or "")) if p.strip()]
+
+
+def to_write(keys: str) -> str:
+    return f"[To be written by the analysis agent from {FACTS_FILE}: {keys}.]"
+
+
+def evidence_lists(facts: dict) -> tuple:
+    """(Introduction, Discussion): what the record holds for the scientist's own argument, each line naming its place in the fact sheet."""
+    q = facts["question"]
+    intro = []
+    if q.get("as_asked"):
+        intro.append(f"The question as you asked it (question.as_asked): \"{q['as_asked']}\"")
+    for r in q.get("the_scientist's_reasons") or []:
+        intro.append(f"Your reasons for testing it, in your words (question.the_scientist's_reasons): \"{r}\"")
+    for c in facts.get("citations") or []:
+        intro.append(f"{c['in_a_sentence']}, {c['title']}, which says {c['says']} (cite as [@{c['key']}])")
+    if q.get("what_it_can_show"):
+        intro.append(f"What the study can show (question.what_it_can_show): {q['what_it_can_show']}")
+    if q.get("what_the_model_may_already_know"):
+        intro.append(f"What the AI model may already know of the data (question.what_the_model_may_already_know): {q['what_the_model_may_already_know']}")
+    disc = []
+    est = (facts["results"].get("estimate") or {}).get("in_words")
+    if est:
+        disc.append(f"The estimate (results.estimate): {est}; {facts['results']['verdict']}")
+    words = facts.get("the_result_in_words") or {}  # its caveats and the scientist's sections; its `means` is the agent's prose, not evidence
+    for c in words.get("caveats") or []:
+        disc.append(f"A caveat that could change the conclusion (the_result_in_words.caveats): {c}")
+    for k, v in (words.get("sections") or {}).items():
+        disc.append(f"{k} (the_result_in_words.sections): {v}")
+    for x in facts["method"].get("limitations") or []:
+        disc.append(f"A limitation the plan stated before the analysis (method.limitations): {x}")
+    sens = facts.get("sensitivity_not_preregistered") or []
+    if sens:
+        disc.append("Sensitivity analyses, not preregistered (sensitivity_not_preregistered): " + "; ".join(
+            s["label"] + (" (" + ", ".join(f"{k} {v}" for k, v in s["values"].items()) + ")" if s["values"] else "") for s in sens))
+    if q.get("what_would_overturn_it"):
+        disc.append(f"What would overturn it (question.what_would_overturn_it): {q['what_would_overturn_it']}")
+    for k, v in (facts.get("next_test") or {}).items():
+        disc.append(f"The next test, as planned (next_test.{k}): {v}")
+    for c in facts.get("citations") or []:
+        disc.append(f"Set the result beside {c['in_a_sentence']}, which says {c['says']} (cite as [@{c['key']}])")
+    return intro, disc
+
+
+def open_research_lines(facts: dict, notice: str | None) -> list:
+    """Open Research, written by the tool from the record: where the data, the code and the preregistration are, with their
+    identifiers, the seed and the checksums. It is the one section of the draft that holds them."""
+    o = facts["open_research"]
+    lines = []
+    if notice:
+        lines.append(" ".join(str(notice).split()))
+    pre = o["preregistration"]
+    lines.append(f"The analysis plan of {o['study']}, its code and its data were preregistered together"
+                 + (f" on {pre['date']['in_words']}" if pre.get("date") else "") + f" (plan checksum {pre.get('plan_sha256') or 'not recorded'}); "
+                 f"how the preregistration and the result stand: {pre['how_it_stands']}")
+    if o["data"].get("later_file"):
+        lines.append(f"The later data were analysed once, from {o['data']['later_file']} (sha256 {o['data']['later_sha256']})"
+                     + (", fetched by commit " + " and ".join(o["data"]["fetched_by_commit"]) if o["data"]["fetched_by_commit"] else "") + ".")
+    if o.get("code"):
+        lines.append("Code and inputs, by sha256: " + "; ".join(f"{k} {v}" for k, v in o["code"].items()) + ".")
+    if o.get("seed") is not None:
+        lines.append(f"The simulations drew their random numbers from one seed, {o['seed']}, drawn once by the study tool, so a rerun gives the same rates.")
+    if o.get("output_records"):
+        lines.append("Output records, by sha256: " + "; ".join(f"{k} {v}" for k, v in o["output_records"].items()) + ".")
+    lines.append(f"The study log's head is {o['log_head']}" + (f"; the factory's definition was version {o['definition']}" if o.get("definition") else "") + ".")
+    if o.get("notebook"):
+        lines.append(f"A notebook that reruns the preregistered analysis is in {o['notebook']}; its runs are logged there.")
+    return lines
+
+
+def statement_lines(facts: dict, writer: str | None) -> tuple:
+    """(the AI-use statement, the author contributions), from the logs, in a paper's words."""
+    c = facts["contributions"]
+    ai = []
+    if c["ai_agents"]:
+        ai.append("AI agents carried out much of this work, each in a role and under the model its caller declared.")
+    for who, did in c["ai_agents"].items():
+        ai.append(f"{who[0].upper() + who[1:]} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}.")
+    if writer:
+        ai.append(f"The prose of this draft was written by the {writer} agent from a fact sheet drawn from the record, and every number in it "
+                  "was checked against that sheet before it was assembled.")
+    ai.append("The logs record who wrote each step and nothing else; the thinking and conversations that left no record are not in "
+              "them, and an AI model's name is as its caller declared it.")
+    people = [f"{n} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}." for n, did in c["people"].items()] or ["The logs name no person."]
+    people.append("Authors confirm and complete this list; the logs cannot show work that left no record.")
+    return ai, people
+
+
+def supplement_lines(facts: dict) -> tuple:
+    """(S1, the preregistered plan in words; S2, the simulation study in full as blocks, its cases in a table), from the record."""
+    q, s1 = facts["question"], []
+    s1.append(f"The question, as preregistered: {q['as_preregistered']}")
+    if q.get("quantity"):
+        s1.append(f"The quantity estimated: {q['quantity']}")
+    s1 += [f"The estimate: {x}" for x in q.get("estimates") or []]
+    if facts["results"].get("decision_rule"):
+        s1.append(f"The decision rule: {facts['results']['decision_rule']}")
+    s1 += [f"A limitation stated in advance: {x}" for x in facts["method"].get("limitations") or []]
+    sim, s2 = facts.get("simulation") or {}, []
+    for c in sim.get("criteria") or []:
+        s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}.")
+    if sim.get("criteria_fixed"):
+        s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
+                  + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
+    tables = sim.get("tables") or {}
+    rest = [f"{k}: {v}" for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
+            and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
+    b = sim.get("became_an_estimate")
+    if b:
+        s2.append(f"The first plan, with {b['first_plan']}, missed its criteria on {b['date']['in_words']}: "
+                  + "; ".join(f"{m['rate']} {m['measured']} (needed {m['needed']})" for m in b["missed"]) + f"; then {b['then']}.")
+    blocks = [("evidence", s2 + rest)] if s2 or rest else []
+    for name, rows in tables.items():
+        cols = list(dict.fromkeys(c for r in rows.values() for c in r))
+        blocks.append(("table", [[name.replace("_", " ")] + [c.replace("_", " ") for c in cols]]
+                       + [[r] + [str(rows[r].get(c, "")) for c in cols] for r in rows]))
+    return s1, blocks
+
+
+def draft_blocks(facts: dict, words: dict | None, writer: str | None) -> list:
+    """The draft, as a list of blocks (kind, text): the whole outline, the agent's words where given, else what to write; the
+    Introduction and the Discussion marked for you to write, with their evidence lists; the tool's own sections from the record."""
+    w = words or {}
+    venue = facts["venue"]
+    figs = {f["id"]: f for f in facts.get("figures") or []}
+    chosen = as_list(w.get("figures")) if "figures" in w else [f for f in figs][:venue["figures"] or 3]
+    caps = w.get("captions") or {}
+    est = (facts["results"].get("estimate") or {}).get("in_words") or "no estimate"
+    b = [("stamp", facts["stamp"] + (" " + " ".join(str(w["notice"]).split()) if w.get("notice") else "")),
+         ("title", w.get("title") or f"{facts['study']}: {to_write('question, results')}")]
+    if venue["key_points"]:
+        b.append(("h", "Key Points"))
+        b.append(("list", as_list(w.get("key_points")) or [to_write("results, the_result_in_words") + f" At most {venue['key_points']}, each at most {venue['key_point_chars']} characters"]))
+    if venue["plain_summary"] or w.get("plain_summary"):
+        b += [("h", "Plain Language Summary"), ("p", w.get("plain_summary") or to_write("question, data, results") + f" At most {venue['plain_summary_words']} words")]
+    b += [("h", "Abstract"), ("p", w.get("abstract") or to_write(f"question, data, method, results ({est})") + (f" At most {venue['abstract']} words" if venue["abstract"] else ""))]
+    intro, disc = evidence_lists(facts)
+    b += [("h1", "Introduction"), ("note", f"{FOR_YOU}: your argument, why this question and what is known. The evidence the record holds for it:"), ("evidence", intro)]
+    b += [("h1", "Data")] + [("p", x) for x in paragraphs(w.get("data"))] if w.get("data") else [("h1", "Data"), ("p", to_write("data, question.what_the_model_may_already_know"))]
+    b += [("h1", "Methods"), ("h2", "The estimate and its interval")]
+    b += [("p", x) for x in paragraphs(w.get("methods"))] if w.get("methods") else [("p", to_write("question.quantity, question.estimates, method"))]
+    if facts.get("simulation"):
+        b.append(("h2", "Simulation study"))
+        b += [("p", x) for x in paragraphs(w.get("simulation"))] if w.get("simulation") else [("p", to_write("simulation"))]
+        if facts["simulation"].get("became_an_estimate"):
+            b.append(("h2", "From a test to an estimate"))
+            b += [("p", x) for x in paragraphs(w.get("from_test_to_estimate"))] if w.get("from_test_to_estimate") else [("p", to_write("simulation.became_an_estimate"))]
+    b.append(("h1", "Results"))
+    b += [("p", x) for x in paragraphs(w.get("results"))] if w.get("results") else [("p", to_write(f"results: {est}"))]
+    for n, fid in enumerate([f for f in chosen if f in figs], 1):
+        b.append(("figure", {"n": n, **figs[fid], "caption": " ".join(str(caps.get(fid) or figs[fid]["caption"]).split())}))
+    if w.get("sensitivity") or facts.get("sensitivity_not_preregistered"):
+        b.append(("h2", "Sensitivity analyses (not preregistered)"))
+        b += [("p", x) for x in paragraphs(w.get("sensitivity"))] if w.get("sensitivity") else [("p", to_write("sensitivity_not_preregistered"))]
+    b += [("h1", "Discussion"), ("note", f"{FOR_YOU}: what the result means beside what is known, and what would settle it. The evidence the record holds for it:"), ("evidence", disc)]
+    b.append(("h1", "Conclusions"))
+    b += [("p", x) for x in paragraphs(w.get("conclusions"))] if w.get("conclusions") else [("p", to_write("results, the_result_in_words"))]
+    b += [("h", "Open Research"), ("list", open_research_lines(facts, w.get("notice")))]
+    ai, people = statement_lines(facts, writer)
+    b += [("h", "Use of AI"), ("p", " ".join(ai)), ("h", "Author Contributions"), ("list", people)]
+    b.append(("references", None))
+    s1, s2 = supplement_lines(facts)
+    b += [("h", "Supporting Information"), ("hs", "S1. The preregistered plan"), ("evidence", s1), ("hs", "S2. The simulation study in full")]
+    b += s2 or [("evidence", ["The record holds no simulation study."])]
+    return b
+
+
+def names_in_words(authors) -> str:
+    names = [n for n in str(authors or "").split(" and ") if n]
+    return names[0] if len(names) == 1 else " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + ", and " + names[-1] if names else ""
+
+
+def render_md(blocks: list, facts: dict) -> str:
+    cites = {c["key"]: c for c in facts.get("citations") or []}
+    out, n = [], [0, 0]
+    for kind, x in blocks:
+        if kind == "stamp":
+            out += [f"> **{x}**", ""]
+        elif kind == "title":
+            out += [f"# {cite_md(x, cites)}", "", f"*{FOR_YOU}: the authors and their affiliations.*", ""]
+        elif kind == "h":
+            out += [f"## {x}", ""]
+        elif kind == "h1":
+            n[0], n[1] = n[0] + 1, 0
+            out += [f"## {n[0]} {x}", ""]
+        elif kind == "h2":
+            n[1] += 1
+            out += [f"### {n[0]}.{n[1]} {x}", ""]
+        elif kind == "hs":
+            out += [f"### {x}", ""]
+        elif kind == "evidence":
+            out += [f"- {i}" for i in x] + [""]
+        elif kind == "table":
+            out += ["| " + " | ".join(x[0]) + " |", "|" + "---|" * len(x[0])] + ["| " + " | ".join(r) + " |" for r in x[1:]] + [""]
+        elif kind == "p":
+            out += [cite_md(x, cites), ""]
+        elif kind == "note":
+            out += [f"*{x}*", ""]
+        elif kind == "list":
+            out += [f"- {cite_md(i, cites)}" for i in x] + [""]
+        elif kind == "figure":
+            out += [f"![Figure {x['n']}]({x['dest']})", "", f"**Figure {x['n']}.** {cite_md(x['caption'], cites)}", ""]
+        elif kind == "references":
+            out += ["## References", ""]
+            out += [f"- {names_in_words(c['authors']) or c['title']} ({c['year'] or 'n.d.'}). {c['title']}." + (f" {c['where']}." if c.get("where") else "")
+                    + f" <{c['link']}>" for c in facts.get("citations") or []] or ["No published work is cited: the plan's record of what is published holds none."]
+            out.append("")
+    return "\n".join(out)
+
+
+def render_tex(blocks: list, facts: dict) -> str:
+    venue, cites = facts["venue"], {c["key"]: c for c in facts.get("citations") or []}
+    cls = venue["class"] if venue["class_installed"] else "article"
+    t = [f"% {tex(facts['stamp'])}"]
+    if not venue["class_installed"]:
+        t.append(f"% The venue's class ({venue['class']}.cls) is not installed here, so this draft uses the plain article class.")
+    t += {"agujournal2019": ["\\documentclass[draft]{agujournal2019}", "\\usepackage{url}", "\\journalname{Geophysical Research Letters}"],
+          "iopart": ["\\documentclass[12pt]{iopart}", "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}"]}.get(
+        cls, ["\\documentclass[11pt]{article}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage[margin=1in]{geometry}",
+              "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}", "\\setlength{\\emergencystretch}{3em}"])
+    title = next((x for k, x in blocks if k == "title"), facts["study"])
+    stamp = next((x for k, x in blocks if k == "stamp"), facts["stamp"])
+    if cls == "agujournal2019":
+        t += ["\\begin{document}", f"\\title{{{cite_tex(title, cites)}}}", "\\authors{}", "\\maketitle"]
+    else:
+        t += ["\\pagestyle{myheadings}", f"\\markright{{{tex(RUNNING_HEAD)}}}", f"\\title{{{cite_tex(title, cites)}}}", "\\date{}",
+              "\\author{}", "\\begin{document}", "\\maketitle", "\\thispagestyle{myheadings}"]
+    t += [f"\\noindent\\fbox{{\\parbox{{0.97\\linewidth}}{{\\small {tex(stamp)}}}}}", "", f"\\noindent\\emph{{{FOR_YOU}: the authors and their affiliations.}}", ""]
+    abstract_next = False
+    for kind, x in blocks:
+        if kind in ("stamp", "title"):
+            continue
+        if kind == "h" and x == "Abstract":
+            abstract_next = True
+            continue
+        if abstract_next and kind == "p":
+            t += ["\\begin{abstract}", cite_tex(x, cites), "\\end{abstract}", ""]
+            abstract_next = False
+            continue
+        if kind == "h" and x == "Key Points" and cls == "agujournal2019":
+            t.append("% key points follow, as the AGU class sets them")
+        if kind == "h":
+            t += [f"\\section*{{{tex(x)}}}"]
+        elif kind == "h1":
+            t += [f"\\section{{{tex(x)}}}"]
+        elif kind == "h2":
+            t += [f"\\subsection{{{tex(x)}}}"]
+        elif kind == "hs":
+            t += [f"\\subsection*{{{tex(x)}}}"]
+        elif kind == "evidence":
+            t += ["\\begin{itemize}"] + [f"\\item {tex(i)}" for i in x] + ["\\end{itemize}", ""]
+        elif kind == "table":
+            t += ["\\begin{center}", "\\resizebox{\\linewidth}{!}{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
+            t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
+        elif kind == "p":
+            t += [cite_tex(x, cites), ""]
+        elif kind == "note":
+            t += [f"\\emph{{{tex(x)}}}", ""]
+        elif kind == "list":
+            t += ["\\begin{itemize}"] + [f"\\item {cite_tex(i, cites)}" for i in x] + ["\\end{itemize}", ""]
+        elif kind == "figure":
+            inc = (f"\\includegraphics[width=0.9\\linewidth]{{{x['dest']}}}" if not x["dest"].endswith(".svg")
+                   else f"\\fbox{{The figure {tex(x['dest'])} is an SVG: convert it to PDF to include it.}}")
+            t += ["\\begin{figure}[t]", "\\centering", inc, f"\\caption{{{cite_tex(x['caption'], cites)}}}", "\\end{figure}", ""]
+        elif kind == "references":
+            if cites:
+                t += [f"\\nocite{{{','.join(cites)}}}", f"\\bibliographystyle{{{venue['bst'] if venue['class_installed'] else 'plainnat'}}}", "\\bibliography{references}", ""]
+            else:
+                t += ["\\section*{References}", "No published work is cited: the plan's record of what is published holds none.", ""]
+    t += ["\\end{document}", ""]
+    return "\n".join(t)
+
+
+def tex_problems(text: str) -> list:
+    """A simple test that a .tex file is well formed: braces balance (an escaped brace apart), each \\begin has its \\end in order, and
+    the document begins and ends."""
+    p, depth = [], 0
+    body = re.sub(r"\\[{}%&$#_]", "", re.sub(r"(?m)(?<!\\)%.*$", "", text))
+    for ch in body:
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        if depth < 0:
+            p.append("a closing brace with no opening one")
+            break
+    if depth > 0:
+        p.append(f"{depth} brace(s) not closed")
+    stack = []
+    for kind, env in re.findall(r"\\(begin|end)\{([^}]*)\}", body):
+        if kind == "begin":
+            stack.append(env)
+        elif not stack or stack.pop() != env:
+            p.append(f"\\end{{{env}}} does not close the environment opened before it")
+            break
+    if stack:
+        p.append("environments not closed: " + ", ".join(stack))
+    if "\\documentclass" not in body or "\\begin{document}" not in body:
+        p.append("no \\documentclass or \\begin{document}")
+    return p
+
+
+def words_template(facts: dict) -> str:
+    """The words file's slots, each with what it holds and its limit, for the analysis agent to fill."""
+    v = facts["venue"]
+    has_sim = bool(facts.get("simulation"))
+    became = bool((facts.get("simulation") or {}).get("became_an_estimate"))
+    lines = [f"# The words of the paper draft of {facts['study']}, for {v['name']}. Write each slot from {FACTS_FILE}, by the style guide of",
+             "# the skill write-a-paper-draft; then run `sf.py paper-draft --words <this file>`. Cite as [@key] or @key, keys from",
+             "# the fact sheet's citations. The Introduction and the Discussion are the scientist's: they are not slots.",
+             "title: \"\"", ]
+    if v["key_points"]:
+        lines += [f"key_points:    # 1 to {v['key_points']}, each at most {v['key_point_chars']} characters, no abbreviations", "  - \"\""]
+    lines.append(f"plain_summary: \"\"   # {'needed' if v['plain_summary'] else 'optional'}, at most {v['plain_summary_words']} words, for a reader outside the field")
+    lines.append(f"abstract: \"\"   # {('at most ' + str(v['abstract']) + ' words') if v['abstract'] else 'no limit stated by the venue'}")
+    lines += ["data: \"\"   # the data and their provenance: products, releases, versions, the change between them, the windows",
+              "methods: \"\"   # past tense: the quantity, the estimator, the interval, when it was preregistered and analysed"]
+    if has_sim:
+        lines.append("simulation: \"\"   # the simulation study: cases, runs, the criteria fixed before it ran, what it measured")
+    if became:
+        lines.append("from_test_to_estimate: \"\"   # why the test became an estimate before the later data were read")
+    lines += ["results: \"\"   # the estimate with its interval at the fact sheet's digits, and the figures by number",
+              "sensitivity: \"\"   # optional: analyses not preregistered (sensitivity_not_preregistered), labelled as such",
+              "conclusions: \"\"",
+              f"figures: [{', '.join(f['id'] for f in facts.get('figures') or [])}]   # the figures to show, in order" + (f"; at most {v['figures']}" if v["figures"] else ""),
+              "captions: {}   # a figure's id: its caption, where the fact sheet's caption is not a paper's",
+              "notice: \"\"   # optional: one sentence the reader must see with the stamp (in the header and Open Research only)", ""]
+    return "\n".join(lines)
+
+
+def referee_task(facts: dict, out: Path, study: Study) -> str:
+    """The task the coordinating agent gives the review agent in a fresh context, for the referee pass."""
+    sample = facts.get("writing_sample")
+    return "\n".join([
+        f"# The referee pass on the paper draft of {facts['study']}",
+        "",
+        "You are the review agent (factory/agents/review/agent.md), in a fresh context: you did none of this study and wrote none of "
+        "this draft. Follow the skill referee-a-paper-draft.",
+        "",
+        f"Read, as a referee for {facts['venue']['name']} would: {out / 'draft.md'}, then the fact sheet {out / FACTS_FILE}, then the "
+        f"study's record in {study.d} (the plan, the output records, the finding, the result page). Do not read the analysis agent's "
+        "account of the work (record/analysis/).",
+        "",
+        ("Follow the voice of the scientist's own writing in " + str(sample) + ": flag a line that does not sound like it.") if sample else
+        "No sample of the scientist's own writing is set (outputs.paper_draft.writing_sample); judge the voice by the field's register.",
+        "",
+        f"Write your report in {out / 'referee'}/REPORT.md and record it with "
+        f"`uv run tools/sf.py referee --study {study.d} --file {out / 'referee'}/REPORT.md --by agent:review --model <your model>`.",
+        ""])
+
+
+def paper_out(study: Study, out) -> Path:
+    out = Path(out).resolve() if out else beside_the_studies(study, PAPER_FOLDER)
+    if out == study.d or out.is_relative_to(study.d):
+        raise Refused("the paper draft never goes into the study: name a folder outside it")
+    return out
+
+
+def last_written(out: Path) -> dict | None:
+    log = out / DRAFT_LOG
+    got = [json.loads(ln) for ln in (log.read_text(errors="replace").splitlines() if log.is_file() else []) if ln.strip()]
+    return next((e for e in reversed(got) if e.get("kind") == "written"), None)
+
+
+def write_paper_draft(study: Study, factory=None, out: Path | None = None, words_file=None, by: str | None = None) -> Path:
+    """Write the paper draft beside the studies (paper-drafts/<STUDY>/): the fact sheet, and the whole outline as draft.md, draft.tex
+    and references.bib; with the analysis agent's words file, the draft in full once its prose passes the checks; without it, the
+    skeleton with what to write in each part. It never edits the finding."""
+    ev = study.events()
+    plan = study.plan()
+    facts = paper_facts(study, plan, ev, factory)
+    out = paper_out(study, out)
+    words = None
+    if words_file:
+        src = Path(words_file).resolve()
+        try:
+            words = yaml.safe_load(src.read_text())
+        except (OSError, yaml.YAMLError) as e:
+            raise Refused(f"the words file {words_file} cannot be read as YAML ({' '.join(str(e).split())[:120]})")
+        problems = paper_words_problems(words, facts)
+        if problems:
+            raise Refused("the draft's words are not yet a paper's: " + "; ".join(problems) + ". Nothing was written")
+    folder_to_write(out, "paper draft")
+    (out / "figures").mkdir(exist_ok=True)
+    for f in facts["figures"]:
+        dest = Path("figures") / Path(f["file"]).name
+        base = beside_the_studies(study, "notebooks").parent.parent if f.get("from") else study.d
+        shutil.copyfile(base / f["file"], out / dest)
+        f["dest"] = dest.as_posix()
+    (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
+    writer = by[6:] if words and str(by or "").startswith("agent:") else None
+    blocks = draft_blocks(facts, words, writer)
+    (out / "draft.md").write_text(render_md(blocks, facts))
+    (out / "draft.tex").write_text(render_tex(blocks, facts))
+    cites = facts["citations"]
+    raw = {c["key"]: c for c in paper_citations(plan)}
+    (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c["key"], raw[c["key"]]["_cite"]) for c in cites]) + "\n")
+    problems = tex_problems((out / "draft.tex").read_text())
+    if problems:
+        raise Refused("the LaTeX draft is not well formed: " + "; ".join(problems))
+    if words:
+        shutil.copyfile(Path(words_file).resolve(), out / WORDS_COPY)
+        (out / TEMPLATE_FILE).unlink(missing_ok=True)
+    else:
+        (out / TEMPLATE_FILE).write_text(words_template(facts))
+    (out / TASK_FILE).write_text(referee_task(facts, out, study))
+    with (out / DRAFT_LOG).open("a") as log:
+        log.write(json.dumps({"at": now(), "kind": "written" if words else "skeleton", "by": by, "model": study.model, "study": study.d.name,
+                              "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "draft_sha": sha_file(out / "draft.md"),
+                              "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
+                              "words": body_words(words) if words else 0, "venue": facts["venue"]["key"]}, sort_keys=True) + "\n")
+    return out
+
+
+def compile_draft(out: Path) -> str:
+    """Compile draft.tex where tectonic or pdflatex is installed; the words that say how it went."""
+    for engine in ("tectonic", "pdflatex"):
+        if not shutil.which(engine):
+            continue
+        argv = [engine, "draft.tex"] if engine == "tectonic" else [engine, "-interaction=nonstopmode", "-halt-on-error", "draft.tex"]
+        done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+        if engine == "pdflatex" and done.returncode == 0 and shutil.which("bibtex") and "@" in (out / "references.bib").read_text().replace("% ", ""):
+            subprocess.run(["bibtex", "draft"], cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            for _ in range(2):  # the references, then their citations in the text
+                done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+        return (f" {engine} compiled it: draft.pdf." if done.returncode == 0 else
+                f" {engine} could not compile it (exit {done.returncode}); the .tex is well formed by the tool's test.")
+    return " No TeX is installed here, so it was not compiled."
+
+
+def cmd_paper_draft(study: Study, a) -> None:
+    """Write the paper draft on demand: the fact sheet and the skeleton of the whole outline; with `--words`, the analysis agent's
+    prose checked and the draft in full, as Markdown and LaTeX (.tex and .bib). It never edits the finding."""
+    study.check_actor(a.by)
+    study.check_writer(a.by)
+    factory = getattr(a, "factory", None)
+    words = getattr(a, "words", None)
+    out = write_paper_draft(study, factory, getattr(a, "out", None), words, a.by)
+    built = "" if getattr(a, "no_compile", False) else compile_draft(out)
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    v = facts["venue"]
+    cls = "" if v["class_installed"] else f" The venue's class ({v['class']}) is not installed here, so the .tex uses the plain article class."
+    if words:
+        n = last_written(out)["words"]
+        left = f"; {v['words'] - n} words are left for the Introduction and the Discussion" if v["words"] else ""
+        print(f"paper draft written for {v['name']}: {out}/draft.md, draft.tex and references.bib, the fact sheet {FACTS_FILE} beside "
+              f"them ({n} words written{left}).{built}{cls} The Introduction and the Discussion are marked for you to write, with "
+              f"their evidence lists. The referee pass: give {out / TASK_FILE} to the review agent in a fresh context. The finding is unchanged.")
+    else:
+        print(f"paper draft started for {v['name']}: the fact sheet {out / FACTS_FILE} and the skeleton of the whole outline (draft.md, "
+              f"draft.tex, references.bib).{built}{cls} Next, the analysis agent writes the prose from the fact sheet into a copy of "
+              f"{out / TEMPLATE_FILE} by the skill write-a-paper-draft, and runs `sf.py paper-draft --words <file>`. The finding is unchanged.")
+
+
+# ---- the referee pass -----------------------------------------------------------------------------------------------------------
+REFEREE_REPORT = "referee-report.md"
+FLAG_KINDS = ("machine-sounding", "not-in-the-record", "voice")
+
+
+def referee_flags(text: str) -> tuple:
+    """(flags, problems) from a referee's report: the block that opens with ```flags and closes with ```, one flag a line as
+    `- <kind>: "<the line as the draft has it>" <what to do>`, or `none`."""
+    m = re.search(r"^```flags\s*\n(.*?)^```", text, re.M | re.S)
+    if not m:
+        return [], ["the report has no ```flags block: list each flagged line in it, or write none"]
+    lines = [ln.strip() for ln in m.group(1).splitlines() if ln.strip()]
+    if lines == ["none"]:
+        return [], []
+    flags, p = [], []
+    for ln in lines:
+        f = re.match(r"-\s*(" + "|".join(FLAG_KINDS) + r")\s*:\s*\"([^\"]+)\"\s*(.*)$", ln)
+        if not f:
+            p.append(f"a flag is `- <{'|'.join(FLAG_KINDS)}>: \"<the line as the draft has it>\" <what to do>`: {ln[:80]}")
+            continue
+        flags.append({"kind": f.group(1), "line": f.group(2), "says": f.group(3).strip()})
+    return flags, p
+
+
+def cmd_referee(study: Study, a) -> None:
+    """Record a referee's report on the paper draft beside it (referee-report.md), with the checksum of the draft it read: refused from
+    the name that wrote the draft's words, and refused unless each flag quotes a line the draft has. It changes nothing in the draft
+    or the finding."""
+    study.check_actor(a.by)
+    out = paper_out(study, getattr(a, "out", None))
+    w = last_written(out)
+    if not w:
+        raise Refused("there is no paper draft in full to referee: the analysis agent writes its words first (`sf.py paper-draft --words`)")
+    if w.get("by") == a.by:
+        raise Refused(f"{a.by} wrote this draft's words, and a referee reads work it did not write: the review agent, in a fresh context, referees it")
+    if sha_file(out / "draft.md") != w.get("draft_sha"):
+        raise Refused("draft.md is not the draft the tool wrote (its checksum differs): write it again with `sf.py paper-draft --words`, then referee that")
+    text = Path(a.file).read_text(errors="replace")
+    flags, problems = referee_flags(text)
+    draft = " ".join((out / "draft.md").read_text(errors="replace").split())
+    problems += [f"the flag quotes a line the draft does not have: \"{f['line'][:60]}\"" for f in flags if " ".join(f["line"].split()) not in draft]
+    if problems:
+        raise Refused("the referee's report cannot be recorded: " + "; ".join(problems) + ". Nothing was recorded")
+    study.check_writer(a.by)
+    n = sum(1 for ln in (out / DRAFT_LOG).read_text().splitlines() if '"kind": "refereed"' in ln) + 1
+    dest = out / (REFEREE_REPORT if n == 1 else f"referee-report-{n}.md")
+    shutil.copyfile(Path(a.file), dest)
+    with (out / DRAFT_LOG).open("a") as log:
+        log.write(json.dumps({"at": now(), "kind": "refereed", "by": a.by, "model": study.model, "draft_sha": w["draft_sha"],
+                              "report": dest.name, "report_sha": sha_file(dest), "flags": {k: sum(1 for f in flags if f["kind"] == k) for k in FLAG_KINDS}},
+                             sort_keys=True) + "\n")
+    said = ", ".join(f"{sum(1 for f in flags if f['kind'] == k)} {k}" for k in FLAG_KINDS) if flags else "no line flagged"
+    print(f"referee's report recorded beside the draft: {dest} ({said}). The draft and the finding are unchanged; the analysis agent "
+          "takes the flags into a new words file, and the scientist decides on the rest.")

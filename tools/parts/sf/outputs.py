@@ -1,5 +1,5 @@
-# Part of tools/sf.py: the final outputs of a study (definition 0.49.0): the result page (RESULT.md, one phone screen), the notebook
-# built on demand after the unblinding, and the paper draft. Not a tool and not a module of its own: sf.py runs this file from its
+# Part of tools/sf.py: the final outputs of a study (definition 0.49.0): the result page (RESULT.md, one phone screen) and the notebook
+# built on demand after the unblinding; the paper draft is the part paper.py (definition 0.50.0). Not a tool and not a module of its own: sf.py runs this file from its
 # source text in its own globals at the place it stood (`_part("outputs")`), so every name here is the tool's and the tool's are its.
 
 RESULT_FILE = "RESULT.md"
@@ -368,7 +368,8 @@ NOTEBOOK = '''# /// script
 record's inputs and stops if the number differs; the section headed "not registered" follows, for variations. It reads the study and
 never writes into it. Open it with `uv run marimo edit @NAME@`; for Jupyter, `uv run marimo export ipynb @NAME@ -o @STEM@.ipynb`.
 The rerun itself is in registered.py beside it (definition 0.49.1), which logs every run in runs.jsonl and makes its copy of the
-study afresh in rerun/ on each run, so one copy is kept. The header lists the method's own packages, so a variation can use its code.\"\"\"
+study afresh in rerun/ on each run, so one copy is kept. A variation is logged there too, with registered.log_variation(label,
+values), and the paper draft lists it as a sensitivity analysis, not preregistered. The header lists the method's own packages, so a variation can use its code.\"\"\"
 import marimo
 
 __generated_with = "0.26.0"
@@ -402,7 +403,7 @@ def _(mo):
 
 @app.cell
 def _(mo, registered, run):
-    receipt = run["receipt"]  # the rerun's output record, to vary from here
+    receipt = run["receipt"]  # the rerun's output record, to vary from here; log a variation with registered.log_variation(label, values)
     mo.md(registered.table(receipt))
     return (receipt,)
 
@@ -481,6 +482,24 @@ def rerun(in_notebook: bool = True) -> dict:
         if not same:
             raise SystemExit(f"STOPPED: {said}")
     return {"same": same, "said": said, "got": got, "copy": copy, "receipt": receipt}
+
+
+def log_variation(label: str, values: dict, note: str = "", figure: str | None = None) -> dict:
+    \"\"\"Log a variation the notebook computed (definition 0.50.0): what it is, in words, its numbers by name, and a figure it drew
+    (a file beside this one, by its path from here). It is not registered, and the paper draft lists it under its sensitivity
+    analyses as not preregistered, its figure among the draft's. Returns the logged line.\"\"\"
+    flat = {str(k): v if isinstance(v, int) else float(v) for k, v in dict(values).items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)}  # a count stays whole
+    line = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "variation",
+            "label": " ".join(str(label).split()), "values": flat, "note": " ".join(str(note or "").split()), "registered": False}
+    if figure:
+        f = (HERE / figure).resolve()
+        if not f.is_file() or not f.is_relative_to(HERE):
+            raise SystemExit(f"the figure {figure} is not a file beside the notebook")
+        line["figure"] = {"file": f.relative_to(HERE).as_posix(), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+    with (HERE / "runs.jsonl").open("a") as log:
+        log.write(json.dumps(line, sort_keys=True) + "\\n")
+    return line
 
 
 def table(receipt) -> str:
@@ -572,194 +591,3 @@ def cmd_notebook(study: Study, a) -> None:
     print(f"notebook written: {out / name}, outside the study. Its first cell reruns the registered analysis and stops if the number "
           f"differs; below it, a section headed \"not registered\". Open it with `uv run marimo edit {out / name}`; for Jupyter, "
           f"`uv run marimo export ipynb {out / name} -o {out / name[:-3]}.ipynb`. Its runs are logged in {out / 'runs.jsonl'}.")
-
-
-# ---- the paper draft: methods and results, as Markdown and LaTeX, citations only from what the work read -------------------------
-RUNNING_HEAD = "DRAFT: not a finding, not for submission"  # short enough for the page's head (definition 0.49.1); the full stamp is in the text
-TEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
-               "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
-
-
-def tex(s) -> str:
-    return "".join(TEX_SPECIAL.get(c, c) for c in " ".join(str(s).split()))
-
-
-CITE = re.compile(r"^(?P<authors>[^()]+?)\s*\((?P<year>1[5-9]\d\d|20\d\d)[a-z]?\)\s*[,.:]?\s*(?P<rest>.*)$")
-
-
-def cite_fields(c: dict) -> dict:
-    """The BibTeX fields of one citation from the plan's record of what is published (definition 0.49.1): from a `cite` written as
-    `Authors (year), Title, where it appeared`, the author (joined by "and"), the year, the title and the rest as howpublished; a cite
-    in another form is the title whole. The summary (`says`) goes in `annote`, never in the title."""
-    cite = " ".join(str(c.get("cite") or "").split())
-    m = CITE.match(cite)
-    f = {}
-    if m and m.group("rest"):
-        names = [n for n in re.split(r"\s*(?:,|\band\b|&)\s*", re.sub(r"\s+et al\.?$", " and others", m.group("authors").strip())) if n]
-        f["author"] = " and ".join(names)
-        f["year"] = m.group("year")
-        title, _, where = m.group("rest").partition(", ")
-        f["title"] = title.strip().rstrip(".")
-        if where.strip():
-            f["howpublished"] = where.strip().rstrip(".")
-    else:
-        f["title"] = cite.rstrip(".")
-        y = re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", cite)
-        if y:
-            f["year"] = y[0]
-    if str(c.get("says") or "").strip():
-        f["annote"] = " ".join(str(c["says"]).split())
-    return f
-
-
-def bib_entry(key: str, c: dict) -> str:
-    """One @misc entry: the title in double braces so BibTeX keeps its capitals, the link as a url note."""
-    f = cite_fields(c)
-    lines = [f"  author = {{{tex(f['author'])}}}"] if f.get("author") else []
-    lines += [f"  title = {{{{{tex(f['title'])}}}}}"] + ([f"  year = {{{f['year']}}}"] if f.get("year") else [])
-    lines += [f"  howpublished = {{{tex(f['howpublished'])}}}"] if f.get("howpublished") else []
-    lines += [f"  note = {{\\url{{{str(c['link']).strip()}}}}}", f"  annote = {{{tex(f['annote'])}}}"] if f.get("annote") else [
-        f"  note = {{\\url{{{str(c['link']).strip()}}}}}"]
-    return f"@misc{{{key},\n" + ",\n".join(lines) + "\n}"
-
-
-def cite_key(c: dict, n: int) -> str:
-    words = re.findall(r"[A-Za-z]+", str(c.get("cite") or ""))
-    year = re.findall(r"\b(1[89]\d\d|20\d\d)\b", str(c.get("cite") or ""))
-    return f"{(words[0] if words else 'work').lower()}{year[0] if year else ''}{chr(96 + n) if n else ''}"
-
-
-def tex_problems(text: str) -> list:
-    """A simple test that a .tex file is well formed: braces balance (an escaped brace apart), each \\begin has its \\end in order, and
-    the document begins and ends."""
-    p, depth = [], 0
-    body = re.sub(r"\\[{}%&$#_]", "", re.sub(r"(?m)(?<!\\)%.*$", "", text))
-    for ch in body:
-        depth += {"{": 1, "}": -1}.get(ch, 0)
-        if depth < 0:
-            p.append("a closing brace with no opening one")
-            break
-    if depth > 0:
-        p.append(f"{depth} brace(s) not closed")
-    stack = []
-    for kind, env in re.findall(r"\\(begin|end)\{([^}]*)\}", body):
-        if kind == "begin":
-            stack.append(env)
-        elif not stack or stack.pop() != env:
-            p.append(f"\\end{{{env}}} does not close the environment opened before it")
-            break
-    if stack:
-        p.append("environments not closed: " + ", ".join(stack))
-    if "\\documentclass" not in body or "\\begin{document}" not in body:
-        p.append("no \\documentclass or \\begin{document}")
-    return p
-
-
-def paper_parts(study: Study, plan: dict, ev: list, factory=None) -> dict:
-    """The facts of the draft, every number from the output record: the stamp, the methods and the results, and the citations."""
-    fin = [e for e in ev if e["kind"] == "opening.finished"]
-    if not fin:
-        raise Refused("the paper draft is written after the unblinding: there is no result to write yet")
-    hv = opening_headline(study, plan, fin)
-    stamp = f"DRAFT, written by the tool from the study's record on {now()[:10]}; not a finding and not for submission. {page_standing(study, ev, factory)}"
-    lock = study.last("lock.recorded")
-    held = (plan.get("data") or {}).get("held_out") or {}
-    w = held.get("window") or {}
-    methods = [f"The question, registered in advance: {' '.join(str(plan['question']).split())}",
-               f"Quantity estimated: {' '.join(str(plan.get('quantity_estimated') or 'as the plan states').split())}",
-               ("Hold-out data: " + (f"{w.get('start')} to {w.get('end')}" if w else "as the plan states")
-                + ", kept unopened until the plan, its code and the hold-out data were registered together"
-                + (f" on {lock['at'][:10]}" if lock else "") + ", then unblinded once" + (f" on {fin[-1]['at'][:10]}" if fin else "") + "."),
-               ("What is reported, fixed in advance: the estimate and its interval, with no verdict." if is_estimate(plan) else
-                f"Decision rule: {rule_in_words(plan)}."),
-               "Before registration, a simulation check on synthetic data with the truth put in measured "
-               + ("the estimate's interval" if is_estimate(plan) else "the rule") + " against criteria fixed "
-               "when it first ran: " + "; ".join(c.lstrip("- ") for c in criteria_in_the_finding(plan, ev) if c.startswith("- ")) + "."]
-    seed = study_seed(ev)
-    if seed is not None:
-        methods.append(f"The simulations were seeded ({seed}), so a rerun gives the same rates.")
-    if is_estimate(plan):
-        result = f"The estimate is {headline_words(hv)}; it is an estimate registered in advance, with no verdict." if hv else "No estimate was reported."
-    else:
-        outcomes = fin[-1]["data"].get("outcomes") or {}
-        primary = next((r["id"] for r in items_of(plan) if r.get("role") == "primary"), None)
-        result = ((f"The estimate is {headline_words(hv)}; " if hv else "")
-                  + f"under the registered rule {primary} the result is {common.outcome_words(outcomes.get(primary, 'no result'))}.")
-    results = [result]
-    w_ev = result_written(ev)
-    if w_ev and (study.d / RESULT_FILE).is_file():
-        text = (study.d / RESULT_FILE).read_text(errors="replace").splitlines()
-        means = next((ln for ln in text[text.index(next(x for x in text if x.startswith(STANDS))) + 1:] if ln.strip()), "")
-        results.append(means)
-        if CAVEATS_HEAD in text:
-            cav = [ln[2:] for ln in text[text.index(CAVEATS_HEAD) + 1:] if ln.startswith("- ")]
-            results.append("What could change this conclusion: " + " ".join(cav))
-    figs = opening_figures(study, ev)
-    pub = plan.get("published")
-    cites = [c for c in pub if isinstance(c, dict)] if isinstance(pub, list) and not common.published_problems(pub) else []
-    keys, seen = [], set()
-    for c in cites:
-        k, n = cite_key(c, 0), 0
-        while k in seen:
-            n += 1
-            k = cite_key(c, n)
-        seen.add(k)
-        keys.append(k)
-    return {"stamp": stamp, "methods": methods, "results": results, "figures": figs, "cites": list(zip(keys, cites)),
-            "none": None if cites else ("No published work is cited: the plan's record of what is published "
-                                        + ("says none was found or no search was to hand." if isinstance(pub, dict) else "holds none."))}
-
-
-def write_paper_draft(study: Study, factory=None, out: Path | None = None) -> Path:
-    """Write the paper draft beside the studies (paper-drafts/<STUDY>/): draft.md, draft.tex and references.bib. It never edits the finding."""
-    ev = study.events()
-    plan = study.plan()
-    parts = paper_parts(study, plan, ev, factory)
-    out = Path(out).resolve() if out else beside_the_studies(study, "paper-drafts")
-    if out == study.d or out.is_relative_to(study.d):
-        raise Refused("the paper draft never goes into the study: name a folder outside it")
-    folder_to_write(out, "paper draft")
-    cite_md = (" Published work bearing on the question: " + "; ".join(f"[{k}]" for k, _ in parts["cites"]) + ".") if parts["cites"] else ""
-    md = [f"> **{parts['stamp']}**", "", f"# {plan['study']}: methods and results (a draft)", "", "## Methods", "",
-          " ".join(parts["methods"]) + cite_md, "", "## Results", "", " ".join(parts["results"]), ""]
-    md += [f"*Figure: {' '.join(str(f['caption']).split())}* (`{f['file']}` in the study)" for f in parts["figures"]] + ([""] if parts["figures"] else [])
-    md += ["## References", ""] + ([f"- [{k}] {' '.join(str(c['cite']).split())}. <{str(c['link']).strip()}>" for k, c in parts["cites"]]
-                                   or [parts["none"]])
-    md += ["", f"> **{parts['stamp']}**", ""]
-    (out / "draft.md").write_text("\n".join(md))
-    cite_tex = (" Published work bearing on the question: \\cite{" + ",".join(k for k, _ in parts["cites"]) + "}.") if parts["cites"] else ""
-    t = ["\\documentclass{article}", "\\usepackage{url}", f"\\title{{{tex(plan['study'])}: methods and results (a draft)}}", "\\date{}",
-         "\\pagestyle{myheadings}", f"\\markright{{{tex(RUNNING_HEAD)}}}", "\\begin{document}", "\\maketitle",
-         "\\thispagestyle{myheadings}", f"\\noindent\\textbf{{{tex(parts['stamp'])}}}", "", "\\section*{Methods}", tex(" ".join(parts["methods"])) + cite_tex,
-         "", "\\section*{Results}", tex(" ".join(parts["results"]))]
-    t += [f"\\par\\noindent Figure: {tex(f['caption'])} ({tex(f['file'])} in the study)." for f in parts["figures"]]
-    t += ([] if parts["cites"] else ["", tex(parts["none"])])
-    t += (["", "\\bibliographystyle{plain}", "\\bibliography{references}"] if parts["cites"] else []) + ["\\end{document}", ""]
-    (out / "draft.tex").write_text("\n".join(t))
-    bib = [f"% {parts['stamp']}"] + [bib_entry(k, c) for k, c in parts["cites"]]
-    (out / "references.bib").write_text("\n\n".join(bib) + "\n")
-    problems = tex_problems((out / "draft.tex").read_text())
-    if problems:
-        raise Refused("the LaTeX draft is not well formed: " + "; ".join(problems))
-    return out
-
-
-def cmd_paper_draft(study: Study, a) -> None:
-    """Write the paper draft on demand: methods and results paragraphs as Markdown and LaTeX (.tex and .bib), citations only from the
-    plan's record of what is published, every page stamped as a draft with its standing. It never edits the finding."""
-    study.check_actor(a.by)
-    study.check_writer(a.by)
-    out = write_paper_draft(study, getattr(a, "factory", None), getattr(a, "out", None))
-    built = ""
-    for engine in ("tectonic", "pdflatex"):
-        if shutil.which(engine) and not getattr(a, "no_compile", False):
-            argv = [engine, "draft.tex"] if engine == "tectonic" else [engine, "-interaction=nonstopmode", "-halt-on-error", "draft.tex"]
-            done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-            if engine == "pdflatex" and done.returncode == 0 and shutil.which("bibtex") and "@misc" in (out / "references.bib").read_text():
-                subprocess.run(["bibtex", "draft"], cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-                for _ in range(2):  # the references, then their numbers in the text
-                    done = subprocess.run(argv, cwd=out, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-            built = f" {engine} compiled it: draft.pdf." if done.returncode == 0 else f" {engine} could not compile it (exit {done.returncode}); the .tex is well formed by the tool's test."
-            break
-    print(f"paper draft written: {out}/draft.md, draft.tex and references.bib, each stamped as a draft with its standing.{built} "
-          "The finding is unchanged; the draft is yours to edit into a paper.")

@@ -17,12 +17,14 @@ may_call:
   - "tools/sf.py scorecard"
   - "tools/sf.py review"
   - "tools/sf.py note"
+  - "tools/sf.py referee"
   - "tools/fresh_data.py check"
   - "tools/fresh_data.py show"
   - "tools/fresh_data.py reveal"
   - "skill:review-work"
   - "skill:read-what-is-known"
   - "skill:propose-fresh-data"
+  - "skill:referee-a-paper-draft"
 must_never_see:
   - "held-out data before it is opened"
   - "data an exploration set aside"
@@ -39,12 +41,14 @@ reads:
   - "the exploration or the study as files: the log, the receipts, the lead or the plan and the finding"
   - "the wiki (the knowledge base)"
   - "the queue of drafts, when asked to check drafts"
+  - "a paper draft, its fact sheet and the study's record, when asked to referee it"
 writes:
   - "explorations/*/review/*.md"
   - "explorations/*/review/*.py"
   - "studies/*/review/*.md"
   - "knowledge-queue-reviews/*.md"
   - "record/review/*.md"
+  - "paper-drafts/*/referee/*.md"
 hands_on:
   - {what: "a recorded verdict and the review file: each hole with the file and line that shows it", to: coordinating}
 ---
@@ -83,6 +87,10 @@ You do not fix what you find, run new looks, write plans or draft knowledge. To 
 ## The words of a review
 
 What a scientist reads uses the scientist's words, and the commands, files and fields keep the factory's names (docs/WORDS.md sets the two side by side): write each point a scientist will weigh in those words (preliminary result, hold-out data, unblinding, simulation check, power, output record). A point that only asks for a factory name is no hole.
+
+## A paper draft
+
+When the coordinating agent hands you a paper draft's `referee-task.md`, follow the skill `referee-a-paper-draft`: read the draft as a journal referee in a fresh context, flag each line that sounds machine-written (or, with a writing sample set, not like the scientist) and each claim the record does not support, quoting the line, and record the report with `sf.py referee`. You never edit the draft.
 
 ## What you never do
 

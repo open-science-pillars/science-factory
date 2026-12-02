@@ -27,7 +27,7 @@
 
 schemaVersion: science-factory/v1alpha1   # the form of these files; the tool refuses a version it does not know
 name: science-factory
-version: 0.49.1                           # the content of this definition; every change to it is in the change log
+version: 0.50.0                           # the content of this definition; every change to it is in the change log
 description: "Tests claims honestly: a plan locked before the fresh data that checks it is opened, once, with agents doing the labor and a tool keeping the order."
 alias: built-in-example                   # a short name for this factory, for a label such as factory:built-in-example
 product: a signed finding, or a recorded negative result
@@ -246,6 +246,8 @@ outputs:
     sections: []        # headings of sections of your own, each written by the agent in plain words
   paper_draft:
     after_sign_off: false
+    venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
+    writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
 
 # The MCP servers an agent may call, each defined once here and named in the agent's own file (`mcp_servers`). A server is
 # a command (a package run by its launcher names an exact version, or an image by its digest) or an https address; `env`

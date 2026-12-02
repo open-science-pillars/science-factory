@@ -3573,6 +3573,12 @@ def selftest() -> int:
                 fn(Path(t).resolve(), check)
             except Exception as e:  # noqa: BLE001
                 check(f"0.49.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+    for fn in globals().get("ROUND_050", ()):  # definition 0.50.0: the paper draft reworked
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.50 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -4384,11 +4390,11 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
     md, tx, bib = ((out / n).read_text() if (out / n).is_file() else "" for n in ("draft.md", "draft.tex", "references.bib"))
     check("0.49 paper draft: methods and results are written as Markdown and LaTeX (.tex and .bib) beside the studies, each stamped as a "
           "draft with its standing, and the finding is unchanged",
-          "## Methods" in md and "## Results" in md and "\\section*{Methods}" in tx and all("DRAFT" in x and "Not signed off yet" in x for x in (md, tx, bib))
+          "## 3 Methods" in md and "## 4 Results" in md and "\\section{Methods}" in tx and all("DRAFT" in x and "Not signed off yet" in x for x in (md, tx, bib))
           and "\\markright{DRAFT" in tx and finding.read_bytes() == kept and not (study.d / "draft.md").exists())
     check("0.49 paper draft: its numbers are the output record's and its citations only those the plan's record of what is published holds",
           "1.02 times the reference (95 percent interval 0.98 to 1.06)" in md and bib.count("@misc{") == 1 and "klemes-1986" in bib
-          and "\\cite{klemes1986}" in tx and "[klemes1986]" in md)
+          and "\\nocite{klemes1986}" in tx and "Klemes (1986). Klemes 1986." in md)
     check("0.49 paper draft: the .tex is well formed by the tool's test, and the test finds a brace left open or an environment not closed",
           not tex_problems(tx) and tex_problems(tx.replace("\\end{document}", "")) and tex_problems(tx + "{"))
     if shutil.which("tectonic") or shutil.which("pdflatex"):  # compiled only where TeX is installed; the runners of checks.yml have none
@@ -4676,3 +4682,245 @@ def _selftest_0491_ci_blind_test(tmp: Path, check) -> None:
 
 
 ROUND_0491 = (_selftest_0491_ci_blind_test, _selftest_0491_dry_run_data, _selftest_0491_digits, _selftest_0491_pages, _selftest_0491_lead_estimate, _selftest_0491_sign_shows_page, _selftest_0491_notebook)
+
+
+# ---- definition 0.50.0: the paper draft reworked (the owner's decision 27) ------------------------------------------------------
+PAPER_CITES = [{"cite": "Foster and Rahmstorf (2011), Global temperature evolution 1979 to 2010, Environmental Research Letters 6, 044022",
+                "link": "https://example.invalid/fr2011", "says": "the noise is not AR(1); the ARMA(1,1) widening used here"},
+               {"cite": "Klemes 1986", "link": "https://example.invalid/klemes-1986", "says": "a split-sample test checks a model on a period it was not fitted to"}]
+PAPER_WORDS_GOOD = {
+    "title": "How large is the gain of a toy method over its reference?",
+    "key_points": ["The gain of a toy method was estimated once, on synthetic data withheld until the plan was fixed",
+                   "The gain was 0.26 times the reference, with an interval from -0.13 to 0.64"],
+    "abstract": "We estimated the gain of a toy method over a reference on synthetic data that were withheld until the analysis plan was "
+                "preregistered. The gain was 0.26 times the reference, with a 95 percent interval from -0.13 to 0.64. The interval is "
+                "too wide to say whether the method helps.",
+    "data": "The data were synthetic values for 2031, withheld from the analysis until the plan, its code and the data were preregistered together.",
+    "methods": "We estimated the gain with a 95 percent interval, in the spirit of the split-sample test of [@klemes1986]. The interval was "
+               "widened for autocorrelation as @foster2011 proposed.",
+    "simulation": "Before the later data were read, simulations with the true gain known checked that the interval covered it in at least 0.90 of them.",
+    "results": "The gain was 0.26 times the reference (95 percent interval -0.13 to 0.64; Figure 1).",
+    "conclusions": "One synthetic year cannot say whether the toy method helps.",
+}
+
+
+def _paper_study(tmp: Path, name: str = "STUDY-PD", figure: bool = True) -> Study:
+    """An estimate whose output record gives four decimals (0.2552, -0.1329 to 0.6433), with two published works, a simulation figure,
+    unblinded, its finding attached and its result page written."""
+    plan = _estimate_plan()
+    plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
+    plan["published"] = copy_of(PAPER_CITES)
+    if figure:
+        plan["tests"]["known-answers"]["figures"] = [{"file": "figures/sim.svg", "shows": "how often the interval covers the gain put in"}]
+    study = _four_decimals_study(tmp / "studies", name, plan=plan)
+    if figure:
+        toy = (study.d / "toy.py").read_text()
+        (study.d / "toy.py").write_text(toy.replace("import hashlib, json, sys", "import hashlib, json, os, sys\nif sys.argv[1] == 'known-answers':\n"
+                                                    "    os.makedirs(os.path.join(os.path.dirname(sys.argv[2]), '..', 'figures'), exist_ok=True)\n"
+                                                    "    open(os.path.join(os.path.dirname(sys.argv[2]), '..', 'figures', 'sim.svg'), 'w').write(\"<svg xmlns='http://www.w3.org/2000/svg'/>\")", 1))
+    _to_lock(study, by="human:throwaway-placeholder")
+    cmd_open_held_out(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / f"{name}-f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
+    cmd_attach(study, A(by="agent:analysis", file=str(tmp / f"{name}-f.md")))
+    _result_page(study, tmp, {"means": "The gain stays small in this one synthetic case.", "caveats": ["A single synthetic case cannot speak for real records."]})
+    return study
+
+
+def _paper_words(tmp: Path, name: str, words: dict) -> str:
+    f = tmp / f"{name}.yaml"
+    f.write_text(yaml.safe_dump(words, sort_keys=False, allow_unicode=True))
+    return str(f)
+
+
+def _selftest_050_facts(tmp: Path, check) -> None:
+    """0.50.0: the fact sheet from the record and the skeleton of the whole outline."""
+    study = _paper_study(tmp)
+    finding = study.d / study.last("finding.attached")["data"]["file"]
+    kept, listing = finding.read_bytes(), study.listing()
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    facts = yaml.safe_load((out / "facts.yaml").read_text()) if (out / "facts.yaml").is_file() else {}
+    est = (facts.get("results") or {}).get("estimate") or {}
+    check("0.50 fact sheet: written beside the draft from the record, the estimate at the page's digits, dates in words, the citations "
+          "with their titles, the figures with captions, who did what, and the seed only under Open Research",
+          (est.get("value"), est.get("low"), est.get("high")) == ("0.26", "-0.13", "0.64")
+          and ((facts.get("method") or {}).get("preregistered") or {}).get("in_words", "").count(" ") == 2
+          and any(c.get("title") == "Global temperature evolution 1979 to 2010" and c.get("in_a_sentence") == "Foster and Rahmstorf (2011)" for c in facts.get("citations") or [])
+          and any(f.get("caption") == "how often the interval covers the gain put in" for f in facts.get("figures") or [])
+          and facts.get("open_research", {}).get("seed") == study_seed(study.events())
+          and str(study_seed(study.events())) not in " ".join(fact_numbers(facts)) and "ai_agents" in facts.get("contributions", {}))
+    md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
+    heads = ["## Key Points", "## Abstract", "## 1 Introduction", "## 2 Data", "## 3 Methods", "### 3.2 Simulation study", "## 4 Results",
+             "## 5 Discussion", "## 6 Conclusions", "## Open Research", "## Use of AI", "## Author Contributions", "## References",
+             "## Supporting Information", "### S1. The preregistered plan", "### S2. The simulation study in full"]
+    check("0.50 skeleton: the whole outline, the Introduction and the Discussion marked for you to write with their evidence lists, the "
+          "parts the record supports saying what to write them from" + (f" (missing: {[h for h in heads if h not in md]})" if [h for h in heads if h not in md] else ""),
+          all(h in md for h in heads) and md.count("*For you to write:") == 3 and "cite as [@foster2011]" in md
+          and "To be written by the analysis agent from facts.yaml" in md and (out / "words-template.yaml").is_file()
+          and (out / "referee-task.md").is_file())
+    tx = (out / "draft.tex").read_text()
+    seed = str(study_seed(study.events()))
+    prose = md.split("## Open Research")[0]
+    check("0.50 skeleton: the draft stamp is in the header only, the seed and checksums only in Open Research, and the finding unchanged",
+          md.count("DRAFT, written from the study's record") == 1 and md.index("DRAFT") < md.index("# ") and seed not in prose
+          and seed in md.split("## Open Research")[1] and "\\markright{DRAFT" in tx and not tex_problems(tx)
+          and finding.read_bytes() == kept and study.listing() == listing)
+
+
+def _selftest_050_words(tmp: Path, check) -> None:
+    """0.50.0: the agent's prose, checked, and the draft in full; what a journal would not print is refused, nothing written."""
+    study = _paper_study(tmp)
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    skeleton = (out / "draft.md").read_bytes()
+
+    def refused(change) -> str:
+        w = copy_of(PAPER_WORDS_GOOD)
+        change(w)
+        said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, f"w{len(list(tmp.iterdir()))}", w)))
+        return said if (out / "draft.md").read_bytes() == skeleton else said + " (and something was written)"
+    cases = (("a word of the record (registered, hold-out, unblinded, the factory's usual value)", lambda w: w.update(data="The registered hold-out data were unblinded against the factory's usual value."),
+              ["\"registered\"", "\"hold-out data\"", "\"unblinded\"", "factory's usual value\""]),
+             ("a number the fact sheet does not hold, at four decimals", lambda w: w.update(results="The gain was 0.2552 times the reference."), ["0.2552"]),
+             ("an identifier of the record or a seed", lambda w: w.update(methods=f"In STUDY-PD the simulations used {study_seed(study.events())}."), ["\"STUDY-PD\"", str(study_seed(study.events()))]),
+             ("a labelled field", lambda w: w.update(methods="Quantity estimated: the gain over the reference."), ["opens with a label"]),
+             ("a colon chain", lambda w: w.update(simulation="The criterion: coverage: at least 0.90."), ["chains colons"]),
+             ("a citation key listed, bare or unknown", lambda w: w.update(methods="Published work bearing on it is [klemes1986], and [@nobody2020] too; see [@klemes1986]; [@foster2011]."),
+              ["stands bare", "@nobody2020 is no citation", "lists citations"]),
+             ("a file name or path", lambda w: w.update(data="The data were read from data/held-out.json."), ["file name"]),
+             ("the Introduction, which is the scientist's", lambda w: w.update(introduction="Warming is a live question."), ["`introduction` is the scientist's"]),
+             ("a missing part the record supports", lambda w: w.pop("simulation"), ["`simulation` is missing"]))
+    for name, change, expect in cases:
+        said = refused(change)
+        check(f"0.50 prose check: {name} is refused, nothing written" + ("" if all(e in said for e in expect) and "something was written" not in said else f" (said: {said[:300]})"),
+              all(e in said for e in expect) and "something was written" not in said)
+    check("0.50 prose check: a number is the fact sheet's at its digits or fewer, never more",
+          number_backed("0.26", ["0.26"]) and number_backed("0.3", ["0.26"]) and number_backed("-0.13", ["-0.13"]) and number_backed("0.13", ["-0.13"])
+          and not number_backed("0.255", ["0.26"]) and not number_backed("0.2552", ["0.26"]) and not number_backed("3", ["0.26"]))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
+    md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
+    check("0.50 draft in full: the agent's prose in its sections, citations woven in as author and year, and natbib's \\citet and \\citep in "
+          "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
+          not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
+          and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
+          and md.count("*For you to write:") == 3 and "written by the analysis agent from a fact sheet" in md and not tex_problems(tx)
+          and (out / "words.yaml").is_file() and json.loads((out / "draft-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
+    check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
+          not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
+    if shutil.which("pdflatex") or shutil.which("tectonic"):
+        cmd_paper_draft(study, A(by="agent:analysis", no_compile=False, words=_paper_words(tmp, "good2", PAPER_WORDS_GOOD)))
+        check("0.50 draft in full: where TeX is installed it compiles, figures and citations included", (out / "draft.pdf").is_file())
+
+
+def _selftest_050_venue(tmp: Path, check) -> None:
+    """0.50.0: the venue setting: the class (the plain article where the venue's is not installed, said so), the lengths, the summary."""
+    study = _paper_study(tmp)
+    agu = _outputs_factory(tmp, "agu", lambda t: t.replace("    venue: plain ", "    venue: agu "))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu1", PAPER_WORDS_GOOD)))
+    check("0.50 venue: for AGU the plain-language summary is needed, and an abstract over 150 words is refused",
+          "`plain_summary` is missing" in said and "allows 150" not in said
+          and "allows 150" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(
+              tmp, "agu2", {**PAPER_WORDS_GOOD, "abstract": PAPER_WORDS_GOOD["abstract"] + " The gain was small." * 40}))))
+    long_kp = {**PAPER_WORDS_GOOD, "plain_summary": "We checked a toy method on synthetic data kept back until the plan was fixed.",
+               "key_points": PAPER_WORDS_GOOD["key_points"] + ["A third key point that goes on and on, well past the hundred and forty characters that a single key point may take in a letter to an AGU journal"]}
+    check("0.50 venue: a key point over 140 characters is refused", "characters" in _refusal(cmd_paper_draft, study, A(
+        by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu3", long_kp))))
+    ok = {**PAPER_WORDS_GOOD, "plain_summary": "We checked a toy method on synthetic data kept back until the plan was fixed."}
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_paper_draft(study, A(by="agent:analysis", no_compile=True, factory=str(agu), words=_paper_words(tmp, "agu4", ok)))
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    tx, md = (out / "draft.tex").read_text(), (out / "draft.md").read_text()
+    installed = bool(shutil.which("kpsewhich") and subprocess.run(["kpsewhich", "agujournal2019.cls"], capture_output=True, text=True).stdout.strip())
+    check("0.50 venue: set for AGU, the draft has its plain-language summary and key points; where the AGU class is not installed the "
+          ".tex uses the plain article class and both the .tex and the tool say so",
+          "## Plain Language Summary" in md and "## Key Points" in md and (installed or (
+              "\\documentclass[11pt]{article}" in tx and "agujournal2019.cls) is not installed here" in tx and "is not installed here" in buf.getvalue())))
+    erl = _outputs_factory(tmp, "erl", lambda t: t.replace("    venue: plain ", "    venue: erl "))
+    check("0.50 venue: Environmental Research Letters takes no key points",
+          "has no key points" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(erl), words=_paper_words(tmp, "erl", PAPER_WORDS_GOOD))))
+    fac = _outputs_factory(tmp, "plain-long", lambda t: t)
+    check("0.50 venue: the plain letter's 3000 words hold for the sections written",
+          "allows 3000" in _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, factory=str(fac), words=_paper_words(
+              tmp, "long", {**PAPER_WORDS_GOOD, "conclusions": "One synthetic year cannot say whether the toy method helps. " * 330}))))
+
+
+def _selftest_050_figures_and_sensitivity(tmp: Path, check) -> None:
+    """0.50.0: the study's figures in the draft with captions from the fact sheet; a notebook's logged variation as a sensitivity
+    analysis, labelled not preregistered; why a test became an estimate, from the log."""
+    study = _paper_study(tmp)
+    cmd_notebook(study, A(by="agent:analysis"))
+    nb = tmp / "notebooks" / "STUDY-PD"
+    (nb / "cut.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    ran = subprocess.run([sys.executable, "-B", "-c", "import registered; registered.log_variation('the later data cut at mid-year', "
+                          "{'estimate': 0.31, 'low': -0.2, 'high': 0.82, 'months': 6}, 'by the scientist', figure='cut.svg')"], cwd=nb,
+                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    facts = yaml.safe_load((out / "facts.yaml").read_text())
+    sens = facts.get("sensitivity_not_preregistered") or []
+    check("0.50 sensitivity: a variation the notebook logged is in the fact sheet at the page's digits, and the draft has a section "
+          "labelled not preregistered" + ("" if ran.returncode == 0 else f" (exit {ran.returncode}: {ran.stderr[-200:]})"),
+          ran.returncode == 0 and sens and sens[0]["label"] == "the later data cut at mid-year" and sens[0]["values"].get("low") == "-0.20"
+          and sens[0]["values"].get("months") == 6 and "Sensitivity analyses (not preregistered)" in (out / "draft.md").read_text())
+    check("0.50 sensitivity: a figure the variation drew is among the draft's figures, its caption saying it was not preregistered",
+          any(f["file"] == "notebooks/STUDY-PD/cut.svg" and f["caption"].endswith("(a sensitivity analysis, not preregistered)")
+              for f in facts.get("figures") or []) and (out / "figures" / "cut.svg").is_file())
+    sim_id = next((f["id"] for f in facts.get("figures") or [] if f["file"] == "figures/sim.svg"), "none")
+    words = {**PAPER_WORDS_GOOD, "figures": [sim_id], "captions": {sim_id: "How often the interval covered the gain put in, in the simulations."},
+             "sensitivity": "In an analysis that was not preregistered, with the later data cut at mid-year the gain was 0.31 times the reference (from -0.20 to 0.82)."}
+    said = _refusal(cmd_paper_draft, study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "fig", words)))
+    md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
+    check("0.50 figures: the study's figure is copied beside the draft and shown with its caption, in Markdown and LaTeX" + (f" (said: {said[:200]})" if said else ""),
+          not said and (out / "figures" / "sim.svg").is_file() and "![Figure 1](figures/sim.svg)" in md
+          and "**Figure 1.** How often the interval covered the gain put in, in the simulations." in md and "\\caption{How often the interval covered" in tx)
+    ev = study.events()
+    fixed = copy_of(criteria_fixed_event(ev))
+    fixed["data"]["criteria"]["items"] = {"r": {"require": [{"field": "power_to_refute_when_false", "op": ">=", "value": 0.8}]}}
+    earlier = {"kind": "test.run", "at": "2031-01-01T00:00:00Z", "seq": -1, "data": {"test": "known-answers", "exit": 0, "plan_sha": "an-earlier-plan",
+                                                                                      "rates": {"r": {"power_to_refute_when_false": 0.12}}}}
+    sim = simulation_facts(study, study.plan(), [fixed if e is criteria_fixed_event(ev) else e for e in [earlier] + ev], 2)
+    b = (sim or {}).get("became_an_estimate") or {}
+    check("0.50 from a test to an estimate: an earlier plan's simulation that missed its criteria is in the fact sheet, rates and needs in words",
+          b.get("missed") == [{"rate": "power", "measured": "0.12", "needed": "at least 0.80"}] and "from_test_to_estimate" not in
+          " ".join(paper_words_problems(PAPER_WORDS_GOOD, yaml.safe_load((out / "facts.yaml").read_text()))))
+
+
+def _selftest_050_referee(tmp: Path, check) -> None:
+    """0.50.0: the referee pass, recorded beside the draft from a name that did not write its words; it changes nothing."""
+    study = _paper_study(tmp)
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True))
+    report = tmp / "report.md"
+    report.write_text("# Referee report\n\n```flags\nnone\n```\n")
+    check("0.50 referee: there is nothing to referee before the draft's words are written",
+          "no paper draft in full" in _refusal(cmd_referee, study, A(by="agent:review", file=str(report))))
+    cmd_paper_draft(study, A(by="agent:analysis", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
+    draft = (out / "draft.md").read_bytes()
+    check("0.50 referee: the name that wrote the draft's words cannot referee it",
+          "wrote this draft's words" in _refusal(cmd_referee, study, A(by="agent:analysis", file=str(report))))
+    report.write_text("# Referee report\n\nIt reads well.\n")
+    check("0.50 referee: a report without its flags block is refused", "```flags" in _refusal(cmd_referee, study, A(by="agent:review", file=str(report))))
+    report.write_text("# Referee report\n\n```flags\n- machine-sounding: \"a line the draft does not have\" cut it\n```\n")
+    check("0.50 referee: a flag must quote a line the draft has", "does not have" in _refusal(cmd_referee, study, A(by="agent:review", file=str(report))))
+    report.write_text("# Referee report\n\n```flags\n- machine-sounding: \"The interval is too wide to say whether the method helps.\" say what it would take\n"
+                      "- not-in-the-record: \"in the spirit of the split-sample test\" the record shows no split-sample test\n```\n")
+    said = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    log = [json.loads(ln) for ln in (out / "draft-log.jsonl").read_text().splitlines()]
+    check("0.50 referee: a report from the review agent is recorded beside the draft with the draft's checksum, and the draft is unchanged"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and (out / "referee-report.md").is_file() and log[-1]["kind"] == "refereed" and log[-1]["flags"]["machine-sounding"] == 1
+          and log[-1]["draft_sha"] == sha_file(out / "draft.md") and (out / "draft.md").read_bytes() == draft)
+
+
+def _selftest_050_words_doc(tmp: Path, check) -> None:
+    """0.50.0: docs/WORDS.md gives a third column, in a paper, in each of its tables (where the docs are beside the tools)."""
+    words = FACTORY.parent / "docs" / "WORDS.md"
+    if not words.is_file():
+        return
+    heads = [ln for ln in words.read_text().splitlines() if ln.startswith("| What a scientist reads")]
+    check("0.50 words: every table of docs/WORDS.md has the column \"In a paper\"", bool(heads) and all(ln.count("|") == 4 and "In a paper" in ln for ln in heads))
+
+
+ROUND_050 = (_selftest_050_facts, _selftest_050_words, _selftest_050_venue, _selftest_050_figures_and_sensitivity, _selftest_050_referee, _selftest_050_words_doc)
