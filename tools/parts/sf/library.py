@@ -897,13 +897,13 @@ def method_provenance_words(m: dict) -> str:
             + f", in your library as {m['library']}" + (", the scientist's own work" if m.get("own") else "")
             + (f"; its method {m['candidate']}, \"{m['says']}\", as {m['confirmed']['told_by']} confirmed it to the agent"
                + (f"; the code came from {m['code']}" if m.get("code") else "") if m.get("candidate") else "")
-            + ". It has the same simulation study as any other method: that it was published is no evidence that it works on this data.\n")
+            + ". It has the same simulation study as any other method: that a paper used it is no evidence that it works on this data.\n")
 
 
 def own_claim_paragraph(c: dict) -> str:
     """The tool's paragraph at the end of the request of a question that tests the scientist's own claim."""
     return (f"{OWN_CLAIM_HEAD} This question tests a claim of your own work, {c['cited']}, \"{c['title']}\" ({c.get('link') or ('published' if c.get('published') else 'not published')}), in your "
-            f"library as {c['library']}, its {c['candidate']} as {c['confirmed']['told_by']} confirmed it to the agent: \"{c['claim']}\" The "
+            f"library as {c['library']}, its {c['candidate']} as {c['confirmed']['told_by']} confirmed it to the agent: \"{c['claim'].rstrip('.')}.\" The "
             f"passage it rests on ({c['passage']['at']}): \"{c['passage']['text']}\" Testing your own claim invites confirmation bias, so the "
             "reviewer and the referee are told the claim is yours and asked to look for it, and the held-out data must be data that work did not use.")
 
