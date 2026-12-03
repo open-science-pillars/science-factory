@@ -110,7 +110,7 @@ outputs:
     sections: [What we do next]
 ```
 
-`uv run tools/sf.py settings` prints every setting in force and the file that set it; `uv run tools/sf.py settings --why outputs.paper_draft.venue` explains one. A misspelled key is refused with the key it most likely meant. Settings that touch the science (the usual pass marks of the simulation study and your method's own settings) are frozen into the study's record when you register the plan, so changing a file later never moves a registered study; the writing settings apply whenever the page or the draft is written. A group, a file for you alone in one study, and `--set` on one command are further layers, and the factory's floors sit above all of them: [the settings](SETTINGS.md) has the table.
+`uv run tools/sf.py settings` prints every setting in force and the layer (the file) that set it; `uv run tools/sf.py settings --why outputs.paper_draft.venue` explains one. A misspelled key is refused with the key it most likely meant. Settings that touch the science (the usual pass marks of the simulation study and your method's own settings) are frozen into the study's record when you register the plan, so changing a file later never moves a registered study; the writing settings apply whenever the page or the draft is written. A group, a file for you alone in one study, and `--set` on one command are further layers, and the factory's floors sit above all of them: [the settings](SETTINGS.md) has the table.
 
 ## How your decisions stand
 
