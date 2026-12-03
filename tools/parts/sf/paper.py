@@ -242,7 +242,8 @@ def notebook_variations(study: Study, d: int) -> list:
                 out.append({"label": " ".join(str(e.get("label") or "").split()), "values": numbers_at(e.get("values") or {}, d),
                             "note": " ".join(str(e.get("note") or "").split()) or None, "date": dated(e.get("at")),
                             "figure": f"notebooks/{study.d.name}/{fig['file']}" if fig and f.is_file() and sha_file(f) == fig.get("sha256") else None})
-    return out
+    last = {v["label"]: i for i, v in enumerate(out)}  # a variation logged again under its label is the one that stands (0.54.0)
+    return [v for i, v in enumerate(out) if last[v["label"]] == i]
 
 
 WORK_IN_A_PAPER = {"asking the question": "framing the question", "the fit note at intake": "judging how well the question suits AI agents",
