@@ -41,6 +41,7 @@ FIXED = "fixed"  # the group's list of keys no layer below may set
 # ---------------------------------------------------------------- the keys
 # The venues a paper draft is set for; common.VENUES holds what each means (the self-test holds the two to the same names).
 VENUE_NAMES = ("plain", "agu", "erl")
+GENRE_NAMES = ("trend-detection-letter",)  # the genres a paper draft is set for; common.GENRES holds what each means (0.54.0)
 RESULT_PAGE_FLOOR = 120  # the fewest words a result page may be set to: the number, the standing and one caveat need about this many
 AUDIENCES = ("one-scientist", "group")
 
@@ -78,6 +79,9 @@ KEYS = {
                                            "means": "whether the paper draft's fact sheet and outline are written once a finding is signed off"},
     "outputs.paper_draft.venue": {"kind": "writing", "default": "plain", "form": (lambda v: v in VENUE_NAMES, "one of " + ", ".join(VENUE_NAMES)),
                                   "means": "the LaTeX class and the lengths the paper draft is set for"},
+    "outputs.paper_draft.genre": {"kind": "writing", "default": None,
+                                  "form": (lambda v: v is None or v in GENRE_NAMES, "one of " + ", ".join(GENRE_NAMES) + ", or nothing"),
+                                  "means": "the kind of paper: its usual figures, sections and lengths, a figure plan first, the process in the Supporting Information"},
     "outputs.paper_draft.writing_sample": {"kind": "writing", "default": None,
                                            "form": (_sample, "a path from the repository's top (no `..`, not absolute), or nothing"),
                                            "means": "a sample of your own writing, which the draft and the referee pass follow for voice"},

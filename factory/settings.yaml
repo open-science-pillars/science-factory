@@ -24,6 +24,7 @@
 #   paper_draft:
 #     after_sign_off: false
 #     venue: plain        # plain, agu or erl: the LaTeX class, the word limits and whether a plain-language summary is needed
+#     genre: null         # trend-detection-letter: the usual figures, sections and lengths of that kind of paper (docs/WRITER.md)
 #     writing_sample: null  # a path from the repository's top to a sample of your own writing, for the draft's and the referee's voice
 
 # audience: one-scientist   # the scientist-facing words say "approved by you" and no standings unless one fails; worked out from CODEOWNERS or hub.yaml when not set

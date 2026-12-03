@@ -589,10 +589,12 @@ def rerun(in_notebook: bool = True) -> dict:
     return {"same": same, "said": said, "got": got, "copy": copy, "output_record": output_record}
 
 
-def log_variation(label: str, values: dict, note: str = "", figure: str | None = None) -> dict:
+def log_variation(label: str, values: dict, note: str = "", figure: str | None = None, record: str | None = None) -> dict:
     \"\"\"Log a variation the notebook computed (factory version 0.50.0): what it is, in words, its numbers by name, and a figure it drew
     (a file beside this one, by its path from here). It is not registered, and the paper draft lists it under its sensitivity
-    analyses as not preregistered, its figure among the draft's. Returns the logged line.\"\"\"
+    analyses as not preregistered, its figure among the draft's. `record` (factory version 0.54.0) is the variation's own output record, a
+    JSON file beside this one, logged by checksum: a figure of the paper may be drawn from it, said to be not preregistered. Returns the
+    logged line.\"\"\"
     flat = {str(k): v if isinstance(v, int) else float(v) for k, v in dict(values).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool)}  # a count stays whole
     line = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "variation",
@@ -602,6 +604,12 @@ def log_variation(label: str, values: dict, note: str = "", figure: str | None =
         if not f.is_file() or not f.is_relative_to(HERE):
             raise SystemExit(f"the figure {figure} is not a file beside the notebook")
         line["figure"] = {"file": f.relative_to(HERE).as_posix(), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+    if record:
+        r = (HERE / record).resolve()
+        if not r.is_file() or not r.is_relative_to(HERE):
+            raise SystemExit(f"the output record {record} is not a file beside the notebook")
+        json.loads(r.read_text())  # an output record is JSON
+        line["record"] = {"file": r.relative_to(HERE).as_posix(), "sha256": hashlib.sha256(r.read_bytes()).hexdigest()}
     with (HERE / "runs.jsonl").open("a") as log:
         log.write(json.dumps(line, sort_keys=True) + "\\n")
     return line

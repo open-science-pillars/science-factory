@@ -128,6 +128,16 @@ Commands, by stage. Each has one name.
                           agent's prose checked and the draft in full,
                           as Markdown and LaTeX, stamped as a draft;
                           never the finding
+    manuscript            the writer's steps, outside the record, each in
+                          the manuscript log beside the draft: `place`
+                          (a role for every work of the library,
+                          confirmed in one pass), `figures` (three or four,
+                          each a one-sentence message drawn only from
+                          output records, approved), `draw`,
+                          `check-citations` (each sentence that credits
+                          a work, against its passage), `revise` (your
+                          edits from git, and the origin of every
+                          paragraph), `check-log` (docs/WRITER.md)
     referee               a referee's report on the paper draft, from a
                           fresh context, recorded beside the draft
     review                a review agent that did none of the study
@@ -608,6 +618,7 @@ _part("shared")  # tools/parts/sf/shared.py: what explore.py uses too: the fit n
 _part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result page, the notebook after the unblinding
 _part("paper")  # tools/parts/sf/paper.py: the paper draft: the fact sheet, the agent's prose checked, the whole outline, the referee pass
 _part("library")  # tools/parts/sf/library.py: the library, yours and the study's: the one way in, roles, passages, retractions
+_part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the literature placed, the figure plan, provenance, the citation checks
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -1808,6 +1819,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell, "Reproduce the registered result", runs the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
     'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the analyst's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains and the venue's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), the Introduction and Discussion marked for you to write, citations only from the plan's record of what is published, stamped as a draft with its standing in the header; it never edits the finding",
+    'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `check-log`; it never edits the finding (docs/WRITER.md)",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
     'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",
     'library': "the library, yours (~/.science-factory/library, where full texts stay) and each study's (library.yaml): `add` a work by its DOI or a file, the only way in, with its origin, passages and proposed role; `list` both, `show` one, `role` proposed or confirmed as the scientist told the agent, `passage`, `check` (passages and retractions, asked again)",
@@ -1830,7 +1842,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirmatory study's events "
                                                           "in a hash-chained log, runs a plan's steps sandboxed, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "dry-run", "request-registration", "request-sign-off", "request-retry", "unblind", "verify-acts",
-                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "manuscript", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "unblinding-report"]),
         ("For people (an agent may not): in local mode one short command each, in your own terminal", ["register", "sign-off", "retry-unblinding"]),
         ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["record-registration --local", "record-sign-off --local",
@@ -1917,10 +1929,16 @@ def build_parser() -> argparse.ArgumentParser:
     add("result", cmd_result, by, proc, (["--file"], {"required": True, "help": "the agent's words for the page (YAML): means, caveats, and sections when the settings add any"}))
     add("notebook", cmd_notebook, by, (["--out"], {"default": None, "help": "the folder to write it in (default: notebooks/<STUDY>/ beside the studies); never inside the study"}))
     add("paper-draft", cmd_paper_draft, by, proc, (["--out"], {"default": None, "help": "the folder to write it in (default: paper-drafts/<STUDY>/ beside the studies); never inside the study"}),
-        (["--words"], {"default": None, "help": "the analyst's words for the draft (YAML, the slots of words-template.yaml): checked, then the draft in full; without it, the fact sheet and the skeleton"}),
+        (["--words"], {"default": None, "help": "the writer's words for the draft (YAML, the slots of words-template.yaml): checked, then the draft in full; without it, the fact sheet and the skeleton"}),
         (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}),
+        (["--rewrite-yours"], {"action": "append", "default": None, "dest": "rewrite_yours", "metavar": "OPENING",
+                               "help": "a paragraph of yours, by its opening words, that the scientist, asked, said the writer may rewrite; with --told-by and --in-words"}),
+        (["--told-by"], {"default": None, "dest": "told_by", "help": "the scientist's name in words, as they gave it, with --rewrite-yours"}),
+        (["--in-words"], {"default": None, "dest": "in_words", "help": "what the scientist said, in their own words, with --rewrite-yours"}),
         (["--check"], {"action": "store_true", "help": "write nothing: hold draft.md as it stands (the Introduction and the Discussion written in) to the study's "
                                                        "library: every citation an entry, the works relied on in its paragraphs, a contradicting work discussed in the Discussion, nothing retracted"}))
+    build_manuscript_parser(sub.add_parser("manuscript", allow_abbrev=False, description=DESCRIBE.get("manuscript")),
+                            "who acts: agent:<id>, the writer (an agent also gives --model)", settings_set)
     add("referee", cmd_referee, by, proc, (["--file"], {"required": True, "help": "the referee's report (Markdown), with its ```flags block"}),
         (["--out"], {"default": None, "help": "the paper draft's folder (default: paper-drafts/<STUDY>/ beside the studies)"}))
     add("record-sign-off", cmd_sign_off, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,

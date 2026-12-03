@@ -4761,8 +4761,8 @@ PAPER_LIBRARY = [{"doi": "10.5555/fr2011", "title": "Global temperature evolutio
                   "says": "a split-sample test checks a model on a period it was not fitted to"}]
 PAPER_WORDS_GOOD = {
     "title": "How large is the gain of a toy method over its reference?",
-    "key_points": ["The gain of a toy method was estimated once, on synthetic data withheld until the plan was fixed",
-                   "The gain was 0.26 times the reference, with an interval from -0.13 to 0.64"],
+    "key_points": ["A toy method's advantage over its reference was estimated once, on synthetic data withheld until the plan was fixed",
+                   "Its estimate, 0.26 of the reference, has an interval from -0.13 to 0.64"],
     "abstract": "We estimated the gain of a toy method over a reference on synthetic data that were withheld until the analysis plan was "
                 "preregistered. The gain was 0.26 times the reference, with a 95 percent interval from -0.13 to 0.64. The interval is "
                 "too wide to say whether the method helps.",
@@ -4875,8 +4875,8 @@ def _selftest_050_words(tmp: Path, check) -> None:
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("*For you to write:") == 3 and "written by the analyst agent from a fact sheet" in md and not tex_problems(tx)
-          and (out / "words.yaml").is_file() and json.loads((out / "draft-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
+          and md.count("*For you to write:") == 3 and "were drafted by an AI agent, the analyst" in md and not tex_problems(tx)
+          and (out / "words.yaml").is_file() and json.loads((out / "manuscript-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
     if shutil.which("pdflatex") or shutil.which("tectonic"):
@@ -4979,11 +4979,11 @@ def _selftest_050_referee(tmp: Path, check) -> None:
     report.write_text("# Referee report\n\n```flags\n- machine-sounding: \"The interval is too wide to say whether the method helps.\" say what it would take\n"
                       "- not-in-the-record: \"in the spirit of the split-sample test\" the record shows no split-sample test\n```\n")
     said = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
-    log = [json.loads(ln) for ln in (out / "draft-log.jsonl").read_text().splitlines()]
+    log = [json.loads(ln) for ln in (out / "manuscript-log.jsonl").read_text().splitlines()]
     check("0.50 referee: a report from the review agent is recorded beside the draft with the draft's checksum, and the draft is unchanged"
           + (f" (said: {said[:200]})" if said else ""),
-          not said and (out / "referee-report.md").is_file() and log[-1]["kind"] == "refereed" and log[-1]["flags"]["machine-sounding"] == 1
-          and log[-1]["draft_sha"] == sha_file(out / "draft.md") and (out / "draft.md").read_bytes() == draft)
+          not said and (out / "referee-report.md").is_file() and log[-1]["kind"] == "refereed" and log[-1]["data"]["flags"]["machine-sounding"] == 1
+          and log[-1]["data"]["draft_sha"] == sha_file(out / "draft.md") and (out / "draft.md").read_bytes() == draft)
 
 
 def _selftest_050_words_doc(tmp: Path, check) -> None:
@@ -5097,8 +5097,9 @@ def _selftest_052_layers(tmp: Path, check) -> None:
           and all(k.startswith("outputs.") or k == "audience" for k in st.WRITING))
     check("0.52 the defaults are the values the tools held before: the result page, the paper draft's venues and the usual criteria",
           st.outputs(st.values_of(st.resolve(fac))) == {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
-                                                         "paper_draft": {"after_sign_off": False, "venue": "plain", "writing_sample": None}}
-          and tuple(st.VENUE_NAMES) == tuple(common.VENUES)
+                                                         "paper_draft": {"after_sign_off": False, "venue": "plain", "genre": None,
+                                                                         "writing_sample": None}}
+          and tuple(st.VENUE_NAMES) == tuple(common.VENUES) and tuple(st.GENRE_NAMES) == tuple(common.GENRES)
           and st.usual_criteria(st.values_of(st.resolve(fac))) == USUAL_CRITERIA)
     before = definition_tool().tree_checksum(fac)["sha256"]
     _layer(fac / "settings.local.yaml", {"audience": "group"})
