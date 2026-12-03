@@ -494,7 +494,7 @@ def main() -> int:
         trial_status = json.loads(tool("sf.py", "status", *S, answer=True))
         step("status says which factory this is (the factory's checksum and version) and shows the models: declared by the factory, and recorded in the log",
              len(trial_status["definition"]["sha256"]) == 64 and trial_status["definition"]["this_factorys_own"]
-             and set(trial_status["models"]["declared_by_the_definition"]) == {"analyst", "coordinating", "curating", "review"}
+             and set(trial_status["models"]["declared_by_the_definition"]) == {"analyst", "coordinating", "curating", "review", "writer"}
              and trial_status["models"]["recorded_in_the_log"] == {coordinator: [MODEL], me: [MODEL]}
              and len(trial_status["models"]["remarks"]) == 2)
         step("with its tests and its dry run passed the study stands at the registration, which is a person's act: no tool and no agent takes it further",

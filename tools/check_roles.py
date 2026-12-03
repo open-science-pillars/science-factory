@@ -28,7 +28,8 @@ What it checks:
   the acts    no role may call the registration, the sign-off or the retrying of an
   of people   unblinding: those belong to people
   separations the review role calls nothing that does the work; only the
-              review role records a review; the curating role is the only
+              review role records a review; only the writer drafts the
+              paper and keeps its manuscript log; the curating role is the only
               one that resolves notes; only the analyst role starts an
               exploratory study or runs an analysis
   the stages  each stage factory.yaml gives to a role has its command in
@@ -98,6 +99,7 @@ DOES_THE_WORK = ("tools/explore.py start", "tools/explore.py run", "tools/explor
                  "tools/sf.py start", "tools/sf.py test", "tools/sf.py dry-run", "tools/sf.py attach", "tools/sf.py unblind")
 ONLY = {  # a command and the one role that may call it
     "tools/explore.py review": "review", "tools/sf.py review": "review",
+    "tools/sf.py manuscript": "writer", "tools/sf.py paper-draft": "writer",  # the paper is the writer's, after the finding (0.54.0)
     "tools/explore.py resolve": "curating", "tools/sf.py resolve": "curating",
     "tools/explore.py start": "analyst", "tools/explore.py run": "analyst", "tools/explore.py preliminary-result": "analyst",
     "tools/explore.py correct": "analyst", "tools/explore.py end": "analyst",

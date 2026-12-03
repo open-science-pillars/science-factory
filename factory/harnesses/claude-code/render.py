@@ -331,8 +331,8 @@ def selftest() -> int:
         agent = (tmp / ".claude/agents/review.md").read_text()
         results.append(("the review role gets no Write outside its pattern and no Agent tool", "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill\n" in agent and "Agent(" not in agent))
         coord = (tmp / ".claude/agents/coordinating.md").read_text()
-        results.append(("the coordinating role gets Write for the files of intake its file lists, its one skill (the fit note), and may start the three other roles",
-                        "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analyst, review, curating)\n" in coord))
+        results.append(("the coordinating role gets Write for the files of intake its file lists, its one skill (the fit note), and may start the four other roles",
+                        "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analyst, review, curating, writer)\n" in coord))
         heads = {p.stem: yaml.safe_load(p.read_text().split("\n---\n")[0][4:]) for p in (tmp / ".claude/agents").glob("*.md")}
         denied = {n: [x.strip() for x in str(h.get("disallowedTools") or "").split(", ")] for n, h in heads.items()}
         results.append(("ASK 8: the review agent is denied a Read and an Edit of the analyst's account (record/analyst/), and of every "

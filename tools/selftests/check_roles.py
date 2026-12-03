@@ -56,6 +56,12 @@ def selftest(root: Path) -> int:
              "only the review agent may call")
         case("the analyst role may make the hand-over", lambda d: edit(d, "factory/agents/analyst/agent.md", '  - "tools/explore.py preliminary-result"', '  - "tools/explore.py preliminary-result"\n  - "tools/explore.py hand-over"'),
              "only the coordinating agent may call")
+        case("the analyst role may draft the paper, which is the writer's (0.54.0)", lambda d: edit(d, "factory/agents/analyst/agent.md", '  - "tools/sf.py notebook"', '  - "tools/sf.py notebook"\n  - "tools/sf.py paper-draft"'),
+             "only the writer agent may call")
+        case("the coordinating role may keep the manuscript log, which is the writer's (0.54.0)", lambda d: edit(d, "factory/agents/coordinating/agent.md", '  - "tools/sf.py close"', '  - "tools/sf.py close"\n  - "tools/sf.py manuscript"'),
+             "only the writer agent may call")
+        case("the writer drops what factory.yaml says it may not do (0.54.0)",
+             lambda d: edit(d, "factory/agents/writer/agent.md", "rewrite a paragraph of the scientist's without asking\".", "\"."), "under `may_not`")
         case("a role names a command the tool does not have", lambda d: edit(d, "factory/agents/analyst/agent.md", '"tools/explore.py choice"', '"tools/explore.py decide"'),
              "has no command `decide`")
         case("a role names a skill that does not exist", lambda d: edit(d, "factory/agents/analyst/agent.md", '"skill:explore-a-record"', '"skill:explore-everything"'),

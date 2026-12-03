@@ -665,6 +665,22 @@ VENUES = {
     "erl": {"name": "an Environmental Research Letters letter", "class": "iopart", "bst": "plainnat", "words": 4000, "units": None,
             "abstract": None, "key_points": 0, "key_point_chars": 140, "plain_summary": False, "plain_summary_words": 200, "figures": None},
 }
+# The genres a paper draft is set for (factory version 0.54.0, `outputs.paper_draft.genre`): the usual figures, sections and lengths of a
+# kind of paper. A genre asks for an approved figure plan before the draft in full, puts the process (the simulation study in full, how a
+# test became an estimate, sensitivity analyses not preregistered) in the Supporting Information, and keeps Methods to what a reader needs
+# to judge the figures, with the preregistration in one paragraph. Where a venue sets a tighter length, the venue's holds.
+GENRES = {
+    "trend-detection-letter": {
+        "name": "a trend-detection letter",
+        "figures_in_a_plan": (3, 4),
+        "figures": ["the result: the series, the earlier trend extended across the later data, and the later data's own trend",
+                    "where it sits: the estimate and its interval beside the smallest effect size of interest and the published estimates",
+                    "when we will know: the smallest change the record can detect against the length of the later record"],
+        "sections": ["Introduction", "Data", "Methods", "Results", "Discussion", "Conclusions"],
+        "supporting": ["the preregistered plan", "the simulation study in full", "from a test to an estimate", "sensitivity analyses, not preregistered"],
+        "words": 3000, "abstract": 150, "key_points": 3, "methods_paragraphs": 4, "data_paragraphs": 2, "conclusions_paragraphs": 1,
+    },
+}
 # The words of a paper (factory version 0.50.0): the second column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
 # its Open Research section and its supplement, where the record's own names, identifiers, seeds and checksums belong) uses none of
 # the words on the left, each a word of the factory's vocabulary that a journal does not use; the right says
