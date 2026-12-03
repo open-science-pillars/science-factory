@@ -310,6 +310,8 @@ def library_add(a) -> int:
     lib, study = library_scope(a)
     model = actor_for_library(a, study)
     told_by, in_words = told_words(a)
+    if getattr(a, "origin", None) not in (None, *ORIGINS):
+        raise Refused("--origin is one of " + ", ".join(ORIGINS))
     if getattr(a, "origin", None) == "seeded":
         raise Refused("a work seeded from the scientist's own work enters through `library seed`, a later round of the factory; add it as found or added")
     what = str(a.what_to_add).strip()
@@ -336,6 +338,8 @@ def library_add(a) -> int:
         raise Refused("a work in a study's library has a role, proposed when it is added: --role " + "|".join(LIBRARY_ROLES) + " (docs/LIBRARY.md)")
     if study is None and roles:
         raise Refused("a role is a work's place in one study: give --role with --study, never in your library")
+    if study is not None and roles not in LIBRARY_ROLES:
+        raise Refused(f"--role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
     mine = None
     if study is not None:  # your library may hold the work already: its metadata and its text are taken from there
         with contextlib.suppress(Refused):
@@ -374,13 +378,14 @@ def library_add(a) -> int:
                       + "give " + ", ".join(f"--{k}" for k in missing) + " as the work itself gives them (--authors \"Family, Given; Family, Given\")")
     if not (isinstance(fields["year"], int) and 1500 <= fields["year"] <= int(now()[:4]) + 1):
         raise Refused("--year is the year the work appeared, four digits")
-    if study is not None and roles not in LIBRARY_ROLES:
-        raise Refused(f"--role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
     entry = {"id": (mine or {}).get("id") if mine and (mine or {}).get("id") not in {e["id"] for e in have} else
              entry_key(fields["authors"], fields["year"], {e["id"] for e in have}),
              "doi": doi, "stable_id": stable if not doi else (stable or None), "title": fields["title"], "authors": list(fields["authors"]),
              "year": fields["year"], "where": fields.get("where"), "metadata": source}
     kind = "added" if (told_by or str(a.by).startswith("human:")) else "found"
+    if getattr(a, "origin", None) and a.origin != kind:
+        raise Refused(f"the origin is {ORIGINS[kind]} here: " + ("a work the scientist asked for is added with --told-by and --in-words"
+                                                               if kind == "found" else "a work a person adds, or asks for, is added by the scientist"))
     entry["origin"] = {"kind": kind, "in_words": ORIGINS[kind], "by": a.by, **({"model": model} if model else {}), "at": now(),
                        **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else {})}
     entry["passages"] = passages_given(a)
@@ -539,9 +544,8 @@ def library_check(a) -> int:
     return 0
 
 
-def build_library_parser(sub, by_help: str) -> None:
-    """`sf.py library add|list|show|role|passage|check`."""
-    p = sub.add_parser("library", allow_abbrev=False, description=DESCRIBE.get("library"))
+def build_library_parser(p, by_help: str) -> None:
+    """`sf.py library add|list|show|role|passage|check`, under the parser sf.py made for `library`."""
     lsub = p.add_subparsers(dest="what", required=True, metavar="<add|list|show|role|passage|check>")
 
     def actor(q, required=True):
@@ -554,7 +558,7 @@ def build_library_parser(sub, by_help: str) -> None:
     q.add_argument("what_to_add", metavar="DOI|PDF|PATH", help="a DOI (10.xxxx/..., doi:..., https://doi.org/...), or a file")
     scope(q)
     actor(q)
-    q.add_argument("--role", default=None, choices=list(LIBRARY_ROLES), help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
+    q.add_argument("--role", default=None, help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
     q.add_argument("--passage", action="append", default=None, help=f"a passage relied on, its words as the work has them (at most {PASSAGE_WORDS}); repeatable")
     q.add_argument("--passage-at", dest="passage_at", action="append", default=None, help="where each passage is: a page or a section; one for each --passage")
     q.add_argument("--title", default=None, help="the title, when the DOI cannot be read or there is none")
@@ -563,7 +567,7 @@ def build_library_parser(sub, by_help: str) -> None:
     q.add_argument("--where", default=None, help="where it appeared (a journal, its volume and pages), optional")
     q.add_argument("--doi", default=None, help="with a file: the work's DOI, when it has one")
     q.add_argument("--stable-id", dest="stable_id", default=None, help="for unpublished work: a stable id (a handle, an arXiv id, a URL); a file's own checksum by default")
-    q.add_argument("--origin", default=None, choices=list(ORIGINS), help="left out, found (by an agent) or added (by a person, or told the agent)")
+    q.add_argument("--origin", default=None, help="left out, found (by an agent) or added (by a person, or told the agent)")
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, when they asked the agent to add it")
     q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
     q.add_argument("--no-lookup", dest="no_lookup", action="store_true", help="do not ask for the DOI's record; the entry says it was not asked")
@@ -575,7 +579,7 @@ def build_library_parser(sub, by_help: str) -> None:
     scope(q)
     q = lsub.add_parser("role", allow_abbrev=False, description="a work's role in a study: proposed by an agent, or confirmed as the scientist told the agent")
     q.add_argument("id", help="the entry's id")
-    q.add_argument("role", choices=list(LIBRARY_ROLES), help="one of " + ", ".join(LIBRARY_ROLES))
+    q.add_argument("role", help="one of " + ", ".join(LIBRARY_ROLES))
     scope(q, "the study (required)")
     actor(q)
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it: their confirmation")

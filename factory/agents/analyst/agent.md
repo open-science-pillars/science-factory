@@ -28,6 +28,7 @@ may_call:
   - "tools/sf.py result"
   - "tools/sf.py notebook"
   - "tools/sf.py paper-draft"
+  - "tools/sf.py library"
   - "tools/sf.py status"
   - "skill:read-what-is-known"
   - "skill:propose-held-out-data"

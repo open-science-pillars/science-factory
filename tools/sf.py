@@ -1953,7 +1953,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--why", default=None, metavar="KEY", help="one setting: its value, the layer that set it, and every other layer that set it")
     p.add_argument("--json", action="store_true", help="print every setting as JSON (schema science-factory/settings/v1)")
     p.add_argument(*settings_set[0], **settings_set[1])
-    build_library_parser(sub, "who acts: human:<id> or agent:<id> (an agent also gives --model)")
+    build_library_parser(sub.add_parser("library", allow_abbrev=False, description=DESCRIBE.get("library")),
+                         "who acts: human:<id> or agent:<id> (an agent also gives --model)")
     sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
