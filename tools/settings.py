@@ -571,8 +571,14 @@ def why(resolved: dict, key: str) -> list:
     out = [f"{key} = {shown(e['value'])}", f"  set by: {layer_words(e)}", f"  means: {e['means']}"]
     if e.get("items"):
         out += [f"  item {shown(i['item'])}: from {i['layer']}" for i in e["items"]]
-    for s in e.get("set_by", [])[1:] if not e.get("items") else []:
-        out.append(f"  also set by {s['layer']} ({s['file']}) to {shown(s['value'])}, which the layer above overrides")
+    # every other layer that set it (the one in force is not among them): under a group's bound the value in force may come from a
+    # layer below the group, stricter, and the group's own value is then the bound it keeps, not a value it overrides
+    for s in [s for s in e.get("set_by", []) if s["layer"] != e["layer"]] if not e.get("items") else []:
+        if s["layer"] == "group" and "group_bound" in e:
+            out.append(f"  also set by group ({s['file']}) to {shown(s['value'])}, the group's bound, which the value in force "
+                       "keeps (a layer below may make it stricter, never looser)")
+        else:
+            out.append(f"  also set by {s['layer']} ({s['file']}) to {shown(s['value'])}, which the layer above overrides")
     if e.get("floor"):
         out.append(f"  floor: {e['floor']} (the factory's own value; a stricter one from any layer counts, a looser one is refused)")
     if e["kind"] == "floor":

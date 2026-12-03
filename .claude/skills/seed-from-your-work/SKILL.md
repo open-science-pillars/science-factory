@@ -22,6 +22,6 @@ The scientist's own papers tell the factory what they have already claimed, how 
 
 - That testing their own claim invites confirmation bias, and that the factory is built to help them test it honestly: the held-out data must be data their work did not use, and the reviewer is told the claim is theirs.
 - That a model may already know their published work: the fit note names their seeded works under what the model may already know.
-- That their library stays in their own folder, on their machine, unless they add it to a group.
+- That their library stays in their own folder, on their machine; a library shared by a group is not built yet.
 
 Never confirm a candidate yourself, and never type the scientist's name as an actor: their word is recorded with `--told-by` and `--in-words`, standing `told the agent`.

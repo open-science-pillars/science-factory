@@ -5409,8 +5409,30 @@ def _selftest_052_older_and_small(tmp: Path, check) -> None:
           got["method.region"] == "NO" and got["method.on"] == "yes" and got["method.wet"] is True)
 
 
+def _selftest_0551_why_group_bound(tmp: Path, check) -> None:
+    """0.55.1 (the tailoring guide): `settings --why` on a usual criterion the group bounds, with a stricter value set below the group,
+    names the group's value as the bound that value keeps, and never names the layer in force as overridden."""
+    st = settings_tool()
+    home = tmp / "home"
+    os.environ[st.HOME_VARIABLE] = str(home)
+    fac = _settings_repo(tmp, "why-bound")
+    _layer(fac.parent / "group-settings.yaml", {"criteria": {"power_to_refute_when_false": 0.90}})
+    _layer(home / "settings.yaml", {"criteria": {"power_to_refute_when_false": 0.95}})
+    said = "\n".join(st.why(st.resolve(fac), "criteria.power_to_refute_when_false"))
+    check("0.55.1 settings --why: a stricter value below the group's bound is in force, the group's value is named as the bound it keeps, "
+          "and the layer in force is not said to be overridden",
+          said.splitlines()[0] == "criteria.power_to_refute_when_false = 0.95" and "set by: you" in said
+          and "also set by group" in said and "to 0.9, the group's bound" in said
+          and "which the value in force keeps" in said and "also set by you" not in said)
+    _layer(fac / "settings.yaml", {"criteria": {"power_to_refute_when_false": 0.92}})
+    said = "\n".join(st.why(st.resolve(fac), "criteria.power_to_refute_when_false"))
+    check("0.55.1 settings --why: with two layers below the group's bound, the higher counts, the lower is overridden, the group's value is the bound",
+          "set by: study" in said and "also set by you" in said and "to 0.95, which the layer above overrides" in said
+          and "to 0.9, the group's bound" in said and "also set by study" not in said)
+
+
 ROUND_052 = (_selftest_052_layers, _selftest_052_command, _selftest_052_frozen, _selftest_052_request, _selftest_052_carried,
-             _selftest_052_method_file, _selftest_052_group_bounds, _selftest_052_older_and_small)
+             _selftest_052_method_file, _selftest_052_group_bounds, _selftest_052_older_and_small, _selftest_0551_why_group_bound)
 
 
 # ---- factory version 0.53.0: the library (round 2 of the owner's decision 29) ----------------------------------------------------
@@ -6627,3 +6649,16 @@ def _selftest_055_review(tmp: Path, check) -> None:
 
 
 ROUND_055 += (_selftest_055_review,)
+
+
+def _selftest_0551_no_group_library(tmp: Path, check) -> None:
+    """0.55.1 (the tailoring guide): no group library is built, so no skill tells the agent to say a library can be added to a group."""
+    skills = sorted([*FACTORY.glob("skills/*/SKILL.md"), *FACTORY.glob("agents/*/skills/*/SKILL.md")])
+    promising = [str(p.relative_to(FACTORY)) for p in skills
+                 if re.search(r"add (?:it|them|their library|your library) to a group|unless (?:they|you) add", p.read_text(), re.I)]
+    seed = (FACTORY / "agents" / "analyst" / "skills" / "seed-from-your-work" / "SKILL.md").read_text()
+    check("0.55.1 no skill says a library can be added to a group, which nothing builds; seed-from-your-work says a group's library is not built yet",
+          bool(skills) and not promising and "a library shared by a group is not built yet" in seed)
+
+
+ROUND_055 += (_selftest_0551_no_group_library,)

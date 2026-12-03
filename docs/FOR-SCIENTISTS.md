@@ -106,7 +106,7 @@ The Introduction and the Discussion are yours. Edit anything else in `draft.md` 
 
 ## Your settings
 
-Most people use two files. **Yours**, `~/.science-factory/settings.yaml`, holds what you want in every study: your usual venue, a sample of your writing, sections you always add. **The study's**, `factory/settings.yaml` in the study repository, is committed and holds what the study's scientists agree on; a key set there wins over yours. For example:
+Once you have run a study, [tailoring the factory](TAILORING.md) gathers your settings, your library, your paper and your own methods in one short guide, with worked examples. Most people use two files. **Yours**, `~/.science-factory/settings.yaml`, holds what you want in every study: your usual venue, a sample of your writing, sections you always add. **The study's**, `factory/settings.yaml` in the study repository, is committed and holds what the study's scientists agree on; a key set there wins over yours. For example:
 
 ```yaml
 outputs:

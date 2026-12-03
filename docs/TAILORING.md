@@ -1,0 +1,132 @@
+# Tailoring the factory
+
+*For you, once you have run one study and want the factory to fit how you and your group work. Each part points to the page with the detail. It uses the one vocabulary of [the words](WORDS.md).*
+
+## What you can tailor, and what you can't
+
+You can shape how the factory works and writes: the usual criteria (the pass marks of the simulation study), your method's settings, the result page, the paper, the works your studies stand on, and your own past papers. You cannot shape whether its guarantees hold:
+
+- **The floors.** The plan is registered before its held-out data is unblinded; each test is unblinded once; the result page always shows the number with its interval, its standing and the caveat that changes the conclusion; the usual criteria are never looser than the factory's. A stricter value counts; a looser one is refused.
+- **The acts.** Registering the plan, the retry of a failed unblinding and the sign-off are made by a person; the agent cannot make them.
+- **The record.** Every step is in the study's log, and nothing you tailor rewrites it.
+
+Why: if a file in someone's home folder could loosen them, no reader could trust a result without reading that file.
+
+## Your settings and your group's
+
+Settings come in layers, highest first:
+
+| Layer | File | For |
+|---|---|---|
+| Floors | the factory itself | what nothing changes |
+| Group | `group-settings.yaml` at the study repository's top, or the `settings` of a group's `hub.yaml` there | the group's venue and stricter criteria; `fixed` stops every layer below from setting a key |
+| Command line | `--set KEY=VALUE` | one command |
+| Study, personal | `factory/settings.local.yaml`, ignored by git | you, in this study |
+| Study | `factory/settings.yaml`, committed | the study's scientists |
+| You | `~/.science-factory/settings.yaml` | you, in every study |
+
+Most people touch only the last two. A single value comes from the highest layer that sets it, and a list merges. A key set in the study's or the group's file wins over yours for everyone in that study, so keep your habits in your own file. `uv run tools/sf.py settings` lists what is in force; `--why KEY` says which layer set a key and what it overrides. `audience` (one-scientist or group) sets whose words the tools speak in.
+
+**Your method's settings** are `method.NAME`: a number, a word, or true or false that a plan's command reads as `{method.NAME}`; for example `method: {block_years: 5}`, read as `--block {method.block_years}`. Changing one before the registration means running the tests again.
+
+The settings that touch the science (the usual criteria and `method.*`) are frozen into the record, with their layers, when you register the plan, so no later change moves a registered study. The writing settings apply whenever the page or the draft is written. **A group across several repositories**: each member repository holds its own copy of the group's file, and nothing compares it with the hub's; use `group-settings.yaml` or `hub.yaml`'s `settings`, not both ([a hub for a group](A-GROUP.md)). [The settings](SETTINGS.md) has every key.
+
+## Your result page
+
+`outputs.result_page` sets the page's length in words, its figures, its caveats and sections of your own, which merge across layers:
+
+```yaml
+outputs:
+  result_page:
+    words: 180
+    caveats: 2
+    sections: [What this means for the regional budget]
+```
+
+Below the floors (fewer than 120 words, or no caveat) it is refused.
+
+## Your library
+
+Your library (`~/.science-factory/library/`) holds the works you use often and your own, with full texts that never leave your machine; each study's `library.yaml` holds metadata and short passages. Every work enters through the tool: `sf.py library add` (without `--study` into your library, with it into the study's), or `sf.py library seed` for your own work, whose claims, methods and datasets Claude reads out as **candidates** for you to confirm. [The library](LIBRARY.md) has the commands and the checks.
+
+## Your paper
+
+```yaml
+outputs:
+  paper_draft:
+    venue: erl                      # plain, agu or erl: the class and the lengths
+    genre: trend-detection-letter   # a letter on whether a trend has changed
+    writing_sample: drafts/my-letter.md
+```
+
+`writing_sample` names a file from the study repository's top, whose voice the draft and the referee follow: set it in the study's file or your personal one, and commit the file only if your co-authors may read it. For each paper Claude proposes every work's **role** (method, data, comparison, context, contradicts, background) and **what it concludes**, and you confirm them in one pass; then a **figure plan**, which you approve. You write the Introduction and the Discussion; [the writer](WRITER.md) has the rounds and how each paragraph's **origin** is worked out.
+
+## Your own skills and methods
+
+**A skill** lives only in the factory itself (`factory/skills/` or an agent's own `skills/`); there is no skill layer for you, a study or a group. It comes in by a reviewed pull request ([defining your own factory](CREATE-A-FACTORY.md#adding-skills-knowledge-tools-and-methods)). A skill kept elsewhere can reach Claude Code as a plugin, but the registration does not bind it.
+
+**A method** comes from an analysis that proved useful. From your own paper: (1) seed it and confirm its method, with its code (`library candidate ... --code`); (2) start an exploratory study (`explore.py start`); (3) run the code as an analysis (`explore.py run`); (4) `explore.py promote --analysis A-NNN --from-library <entry>:method-1`, which records its source, its runs becoming the cases of its simulation study; (5) `sf.py log-change`, without which the validator (`tools/check_factory.py`) refuses it. It must pass the same simulation study as any method.
+
+## Three worked examples
+
+Run in a scratch copy at factory version 0.55.1, output trimmed; `<repo>` is the study repository, `<sf-home>` the factory's folder `~/.science-factory`.
+
+**A group that requires power 0.90.** The group's maintainers commit `group-settings.yaml` with `criteria: {power_to_refute_when_false: 0.90}`. A scientist sets 0.85 in `factory/settings.local.yaml`, and `uv run tools/sf.py settings --why criteria.power_to_refute_when_false` answers:
+
+```
+REFUSED: the settings break a rule, so none is in force: the study, personal layer, <repo>/factory/settings.local.yaml: `criteria.power_to_refute_when_false` is at least 0.9, your group's value (<repo>/group-settings.yaml), which a layer below may make stricter, never looser; 0.85 is not
+```
+
+Until that value is fixed, every command that reads a setting in that study is refused, not only this key. At 0.95 it counts:
+
+```
+criteria.power_to_refute_when_false = 0.95
+  set by: study, personal (<repo>/factory/settings.local.yaml)
+  also set by group (<repo>/group-settings.yaml) to 0.9, the group's bound, which the value in force keeps (a layer below may make it stricter, never looser)
+```
+
+To stop anyone making it stricter too, the group adds `fixed: [criteria.power_to_refute_when_false]`.
+
+**A scientist who writes for ERL**, with `venue: erl` in `<sf-home>/settings.yaml`, joins a study whose `factory/settings.yaml` says `venue: agu`:
+
+```
+$ uv run tools/sf.py settings --why outputs.paper_draft.venue
+outputs.paper_draft.venue = agu
+  set by: study (<repo>/factory/settings.yaml)
+  also set by you (<sf-home>/settings.yaml) to erl, which the layer above overrides
+```
+
+Where neither the study nor the group sets a venue, theirs holds: the `iopart` class, at most 4,000 words, no key points, no plain-language summary.
+
+**A scientist who seeds three of their own papers** tells Claude "these three are mine". Claude seeds each (here offline, with `--no-lookup`):
+
+```
+$ uv run tools/sf.py library seed ~/papers/okafor-2019.txt --doi 10.5555/okafor-2019 --no-lookup --title "..." --authors "Okafor, Ana" --year 2019 --by agent:analyst --model <model> --told-by "Ana Okafor" --in-words "these three are mine"
+added to your library (<sf-home>/library/library.yaml): okafor2019, Okafor (2019), ... its full text is kept in your library, on this machine
+```
+
+Claude records each candidate with its passage (`library candidate`) and shows them one by one. The scientist says "yes, that is right", and Claude records it (a `studies/` folder must exist):
+
+```
+$ uv run tools/sf.py library confirm okafor2019 dataset-1 --by agent:analyst --model <model> --told-by "Ana Okafor" --in-words "yes, that is right"
+dataset-1 of okafor2019 confirmed, as Ana Okafor told the agent (standing: told the agent): ... It is working data now, already analysed (GISTEMP 4, 1970-01-01 to 2016-12-31, global), on the record studies/held-out-proposals.jsonl: a hold-out that overlaps it is refused
+```
+
+So too a claim, the 2021 paper's Argo dataset and the 2023 method. Held-out data, proposed from the data's STAC description ([how it works](HOW-IT-WORKS.md#held-out-data-and-who-chooses-it)), must now avoid those years:
+
+```
+$ uv run tools/held_out.py propose --metadata warming/collection.json --kind later-period --from 2010-01-01 --what ... --why ... --unfair ... --by agent:analyst --model <model> --out p1.yaml
+REFUSED: this hold-out overlaps working data already analysed: the held-out data would hold GISTEMP from 2010-01-01 to 2016-12-31, which your own work Okafor (2019) ... already analysed ... Hold out ... the data from 2017-01-01 on ...
+$ uv run tools/held_out.py propose ... --from 2017-01-01 ... --out p2.yaml
+**Working data your own work already analysed.** The tool checked the held-out data against Okafor (2019) ... it overlaps none of it.
+proposal written: p2.yaml. ...
+```
+
+The confirmed claim can start a question with `explore.py start --from-own-claim okafor2019:claim-1`; that study says throughout that it tests the scientist's own claim, and the reviewer and the referee each write a line on confirmation bias.
+
+## What is not yet possible
+
+- **A voice made from your papers.** The writer follows one sample you name (`writing_sample`), not a voice built from your papers.
+- **A group library.** Your library stays on your machine; no library is shared by a group.
+- **Onboarding from your body of work.** Seeding takes one work at a time; finding all of your work (by ORCID or name, with its data, code and drafts) and driving studies from it is under design, not built.
+- **A venue beyond plain, agu and erl, or a genre beyond `trend-detection-letter`**, is a change to the tools, not a setting.
