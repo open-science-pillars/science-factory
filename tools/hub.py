@@ -871,7 +871,7 @@ def init(hub, name: str, responsible_scientists: list, members: list, page: str 
     for src, dest in (("hub.workflow.yml", ".github/workflows/hub.yml"), ("hub-check.workflow.yml", ".github/workflows/hub-check.yml"),
                       ("CODEOWNERS.template", ".github/CODEOWNERS"), ("README.template.md", "README.md")):
         (hub / dest).write_text(sub((TEMPLATES / src).read_text()))
-    (hub / ".gitignore").write_text(f"{VIEW}/\n__pycache__/\nfactory/settings.local.yaml\n")
+    (hub / ".gitignore").write_text(f"{VIEW}/\n__pycache__/\nfactory/settings.local.yaml\nstudies/**/*.pdf\nstudies/**/texts/\n")
     k = hub / "knowledge"
     k.mkdir()
     (k / "index.md").write_text(f'---\nokf_version: "0.2"\nsphere_scope: cross-cutting\n---\n\n# The knowledge of {name}\n\nStart at '
