@@ -19,7 +19,8 @@ jobs:
     # kept record is read, because none is kept. Every run these steps check is made fresh by the step itself.
     name: from this repository alone
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The core job passed 30 minutes at 0.52.0 (the stand-alone example runs three ways); 50 leaves room.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
