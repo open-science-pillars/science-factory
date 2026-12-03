@@ -14,3 +14,8 @@ record/
 
 # Your own settings for this study (factory version 0.52.0, docs/SETTINGS.md): the personal layer, never committed.
 factory/settings.local.yaml
+
+# Full texts of the works a study cites stay in your library, on your machine, never in a repository (factory version 0.53.0,
+# docs/LIBRARY.md); `sf.py library add` refuses a file inside the study's repository, and these keep a stray one out of git.
+studies/**/*.pdf
+studies/**/texts/

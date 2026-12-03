@@ -1,0 +1,849 @@
+# Part of tools/sf.py: the library (factory version 0.53.0, round 2 of the owner's decision 29). Not a tool and not a module of its own:
+# sf.py runs this file from its source text in its own globals at the place it stood (`_part("library")`), so every name here is the tool's.
+#
+# Two scopes. Your library is in your own folder of the factory (~/.science-factory/library/, or SCIENCE_FACTORY_HOME's), where full
+# texts stay on your machine. Each study's library is studies/STUDY-n/library.yaml: each work's DOI (or another stable id for
+# unpublished work), its title, authors and year, its origin, the passages relied on with their location and checksum, its role (one
+# of six, who proposed it and whether the scientist confirmed it), and its retraction status with the date checked. A repository holds
+# metadata and short located passages, never a full text. `sf.py library add` is the only way in; the file carries the checksum the
+# tool wrote, so an edit by hand is seen. A plan's `published` list and a paper draft's citations name entries of the study's library.
+# The roles and what each must say are in docs/LIBRARY.md.
+
+import unicodedata  # noqa: E402
+import urllib.error  # noqa: E402
+import urllib.request  # noqa: E402
+
+LIBRARY_FILE = "library.yaml"
+LIBRARY_SCHEMA = "science-factory/library/v1"
+# The six roles: where a work goes in a paper, and what must be said of it (docs/LIBRARY.md has the same table).
+LIBRARY_ROLES = {
+    "method": ("Methods", "what was taken, and what this study changed"),
+    "data": ("Data, and a data citation with its DOI", "the product, its version and its release date"),
+    "comparison": ("a Results figure and the Discussion", "their number with its uncertainty beside ours, and why they might differ"),
+    "context": ("the Introduction", "the question and the debate"),
+    "contradicts": ("the Discussion, required", "why the results differ; never left out"),
+    "background": ("the Introduction, briefly, or not cited", "nothing required"),
+}
+RELIED_ON = ("method", "data", "comparison")  # a work the analysis relied on: it must appear in the paper
+ORIGINS = {"found": "found by the agent", "added": "added by the scientist", "seeded": "seeded from the scientist's own work"}
+PASSAGE_WORDS, PASSAGE_CHARS = 60, 400  # a passage is short: a repository holds located passages, never a full text
+WORK_WORDS = 300  # and the passages of one work add up to a fair quotation at most, never to the paper
+SAYS_WORDS = 60  # what a plan says a work says, in a sentence or two
+RETRACTED, NOT_RETRACTED, RETRACTION_NOT_CHECKED = "retracted", "not retracted", "not checked"
+LIBRARY_EVENT = "library.written"  # every write of a study's library, in the study log, with the checksum of its entries
+RETRACTION_KINDS = ("retraction", "withdrawal", "removal")  # Crossref's `updated-by` types that take a work back
+DOI_FORM = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)?(10\.\d{4,9}/\S+)$", re.I)
+TEXT_SUFFIXES = (".txt", ".md", ".tex")
+CROSSREF = "https://api.crossref.org/"
+DOI_FETCH = None  # the self-test's stand-in for the network: a function (the path asked of Crossref) -> its JSON, or raising OSError
+
+
+def your_library() -> Path:
+    """Your library's folder: library/ in your own folder of the factory (the settings' `you` layer)."""
+    return settings_tool().home_folder() / "library"
+
+
+def word_count(text) -> int:
+    """Words as runs of letters and digits: a join by hyphens or by an invisible character does not make one word of many."""
+    return len(re.findall(r"\w+", str(text or "")))
+
+
+def passage_sha(text: str) -> str:
+    return sha_text(" ".join(str(text or "").split()))
+
+
+def norm_doi(s) -> str | None:
+    m = DOI_FORM.match(str(s or "").strip())
+    return m.group(1).rstrip(".").lower() if m else None
+
+
+def entries_sha(entries: list) -> str:
+    return sha_text(json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
+
+
+class Library:
+    """One library file: the study's (studies/STUDY-n/library.yaml) or yours (library/library.yaml in your own folder). Every write
+    of a study's library goes into the study log (`library.written`, with the checksum of its entries), so the file is held to the
+    log: a change the log does not hold, a hand edit with its checksum worked out again included, is refused."""
+
+    def __init__(self, path: Path, scope: str, study=None):
+        self.path, self.scope, self.study = Path(path), scope, study
+
+    @staticmethod
+    def of_study(study_dir) -> "Library":
+        return Library(Path(study_dir) / LIBRARY_FILE, "the study's", Study(study_dir))
+
+    @staticmethod
+    def yours() -> "Library":
+        return Library(your_library() / LIBRARY_FILE, "your")
+
+    def name(self) -> str:
+        return f"{self.scope} library ({self.path})"
+
+    def logged(self) -> dict | None:
+        """The last write of this library the study log holds, or None."""
+        if self.study is None or not self.study.log.is_file():
+            return None
+        return next((e for e in reversed(self.study.events()) if e["kind"] == LIBRARY_EVENT), None)
+
+    def entries(self) -> list:
+        """The entries, refused when the file is malformed, was edited by hand (its checksum is not the one the tool wrote), or, for a
+        study, is not the library the study log last recorded."""
+        last = self.logged()
+        if not self.path.is_file():
+            if last and last["data"].get("works"):
+                raise Refused(f"{self.name()} is missing, and the study log records a library of {last['data']['works']} work(s): put it back as the tool wrote it")
+            return []
+        try:
+            data = yaml.safe_load(self.path.read_text())
+        except (OSError, yaml.YAMLError) as e:
+            raise Refused(f"{self.name()} cannot be read as YAML ({' '.join(str(e).split())[:100]})")
+        if not isinstance(data, dict) or data.get("schema") != LIBRARY_SCHEMA or not isinstance(data.get("entries"), list):
+            raise Refused(f"{self.name()} is not a library the tool wrote (schema {LIBRARY_SCHEMA}, a list of entries)")
+        if data.get("written") != entries_sha(data["entries"]):
+            raise Refused(f"{self.name()} was edited by hand: its checksum is not the one the tool wrote. A library is written only "
+                          "through `sf.py library` (add, role, passage, check); put back the file as the tool wrote it (git checkout) and use those")
+        if self.study is not None and (last or {}).get("data", {}).get("entries_sha") != data["written"]:
+            raise Refused(f"{self.name()} holds a change the study log does not: every change to a study's library goes through `sf.py "
+                          "library`, which records it in the log. Put back the file as the tool last wrote it (git checkout) and make the change with the tool")
+        return data["entries"]
+
+    def save(self, entries: list, by: str, model: str | None, what: str) -> None:
+        """Write the library; for a study, first record the write in the study log (who, what changed, the new checksum)."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        head = ("# The works this study uses, written by `uv run tools/sf.py library` only (docs/LIBRARY.md): metadata and short located\n"
+                "# passages, never a full text. Every change is in the study log (library.written); a change the log does not hold is refused.\n"
+                ) if self.study is not None else (
+                "# Your library, written by `uv run tools/sf.py library` only (docs/LIBRARY.md). Full texts stay beside it, on this machine.\n")
+        body = {"schema": LIBRARY_SCHEMA, "written": entries_sha(entries), "entries": entries}
+        if self.study is not None:
+            self.study.model = model
+            self.study.append(by, LIBRARY_EVENT, {"entries_sha": body["written"], "works": len(entries), "what": what})
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(head + yaml.safe_dump(body, sort_keys=False, allow_unicode=True, width=120))
+        os.replace(tmp, self.path)
+
+    def find(self, key: str) -> dict | None:
+        k = str(key or "").strip()
+        doi = norm_doi(k)
+        for e in self.entries():
+            if e.get("id") == k or (doi and e.get("doi") == doi) or (e.get("stable_id") and e.get("stable_id") == k):
+                return e
+        return None
+
+
+def library_sha(study) -> str | None:
+    """The checksum of a study's library file as it stands, for a request to bind; None when there is none."""
+    return sha_file(Path(study.d) / LIBRARY_FILE)
+
+
+# ---- reading a DOI --------------------------------------------------------------------------------------------------------------
+def crossref_get(path: str) -> dict:
+    """Crossref's answer to one path (works/<doi>, or a query), over https; raises OSError when it cannot be read: no network, the host
+    refused, or no such DOI."""
+    if DOI_FETCH is not None:
+        return DOI_FETCH(path)
+    req = urllib.request.Request(CROSSREF + path, headers={"Accept": "application/json", "User-Agent": "science-factory-library/1 (sf.py library)"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, ValueError, TimeoutError) as e:
+        raise OSError(" ".join(str(getattr(e, "reason", None) or e).split())[:160])
+
+
+def notices_of(doi: str, record: dict) -> list:
+    """The notices that take a work back, from both places Crossref may give them: `updated-by` on the work's own record, and the
+    records whose `update-to` names it (a query on `updates:<doi>`). Raises OSError when the query cannot be read: then nobody can
+    tell, and the status is not checked, never not retracted."""
+    found = [{"type": str(u.get("type")).lower(), "DOI": u.get("DOI")} for u in record.get("updated-by") or []
+             if str(u.get("type") or "").lower() in RETRACTION_KINDS]
+    ans = crossref_get(f"works?filter=updates:{urllib.parse.quote(doi, safe='/:;()')}&rows=50")
+    for item in ((ans.get("message") or {}).get("items") or []) if isinstance(ans, dict) else []:
+        for u in item.get("update-to") or []:
+            if str(u.get("DOI") or "").lower() == doi and str(u.get("type") or "").lower() in RETRACTION_KINDS:
+                found.append({"type": str(u["type"]).lower(), "DOI": item.get("DOI")})
+    return found
+
+
+def from_crossref(doc: dict, doi: str) -> dict:
+    """What an entry takes from Crossref's record: the title, the authors (Family, Given), the year, the journal, volume and pages, and
+    the retraction status from the notices (`notices_of`) or a title that says it is retracted; not checked when the notices cannot be read."""
+    m = doc.get("message") if isinstance(doc, dict) and isinstance(doc.get("message"), dict) else doc
+    if not isinstance(m, dict) or not m.get("title"):
+        raise OSError("the record read for the DOI has no title")
+    title = " ".join(str((m.get("title") or [""])[0]).split())
+    authors = []
+    for a in m.get("author") or []:
+        if a.get("family"):
+            authors.append(f"{a['family']}, {a['given']}" if a.get("given") else str(a["family"]))
+        elif a.get("name"):
+            authors.append(str(a["name"]))
+    year = None
+    for k in ("issued", "published-print", "published-online", "created"):
+        parts = ((m.get(k) or {}).get("date-parts") or [[None]])[0]
+        if parts and parts[0]:
+            year = int(parts[0])
+            break
+    journal = " ".join(str((m.get("container-title") or [""])[0]).split()) or None
+    pages = m.get("article-number") or m.get("page")
+    where = " ".join(str(x) for x in [journal, m.get("volume"), pages] if x)
+    try:
+        notices = notices_of(doi, m)
+        by_title = bool(re.match(r"(?i)\s*(retracted|withdrawn)\b", title))
+        retraction = {"status": RETRACTED if notices or by_title else NOT_RETRACTED, "checked": now()[:10],
+                      "how": "Crossref: " + (f"a {notices[0]['type']} notice, {notices[0]['DOI']}" if notices else
+                                             "a title that says so" if by_title else "no notice that takes it back, on the record or updating it")}
+    except OSError as e:
+        retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None, "how": f"the record was read, the notices that update it could not be ({e})"}
+    return {"title": title, "authors": authors, "year": year, "where": where or None, "journal": journal,
+            "volume": m.get("volume"), "pages": pages, "retraction": retraction}
+
+
+def read_doi(doi: str) -> tuple:
+    """(what Crossref says, None) or (None, why it could not be read)."""
+    try:
+        return from_crossref(crossref_get(f"works/{urllib.parse.quote(doi, safe='/:;()')}"), doi), None
+    except OSError as e:
+        return None, str(e) or "no answer"
+
+
+def retraction_words(e: dict) -> str:
+    """A work's retraction status as a person reads it, always with how old it is."""
+    r = e.get("retraction") or {}
+    if r.get("status") in (RETRACTED, NOT_RETRACTED) and r.get("checked"):
+        return f"{r['status']}, as last checked on {r['checked']}"
+    return "retraction not checked" + (f" ({r.get('how')})" if r.get("how") else "")
+
+
+def ask_retractions(lib: "Library", ids, by: str, model) -> tuple:
+    """Ask each DOI of the library again (`ids` None for every work), record what Crossref says with the date, and return (the works
+    that could not be asked, in words with how old their last check is). A work with no DOI cannot be asked."""
+    entries, changed, unchecked = lib.entries(), [], []
+    for e in entries:
+        if ids is not None and e["id"] not in ids:
+            continue
+        if not e.get("doi"):
+            unchecked.append(f"{e['id']}: no DOI to ask")
+            continue
+        meta, why = read_doi(e["doi"])
+        if meta and meta["retraction"]["status"] != RETRACTION_NOT_CHECKED:
+            if meta["retraction"] != e.get("retraction"):
+                e["retraction"] = meta["retraction"]
+                changed.append(e["id"])
+        else:
+            unchecked.append(f"{e['id']}: could not be asked now ({why or (meta or {}).get('retraction', {}).get('how')}); "
+                             + retraction_words(e))
+    if changed:
+        lib.save(entries, by, model, "retraction asked again: " + ", ".join(changed))
+    return unchecked
+
+
+# ---- an entry -------------------------------------------------------------------------------------------------------------------
+def entry_key(authors: list, year, taken: set) -> str:
+    """The entry's id, which is its citation key: the first author's family name and the year (foster2011), a letter added on a clash."""
+    first = str((authors or ["work"])[0])
+    fam = first.split(",")[0] if "," in first else (first.split() or ["work"])[-1]
+    plain = "".join(c for c in unicodedata.normalize("NFKD", fam) if not unicodedata.combining(c))  # Müller as muller
+    base = (re.sub(r"[^a-z]", "", plain.lower()) or "work") + str(year or "")
+    k, n = base, 0
+    while k in taken:
+        n += 1
+        k = base + chr(96 + n)
+    return k
+
+
+def authors_of(given) -> list:
+    """`--authors "Foster, Grant; Rahmstorf, Stefan"` as a list, each author as written."""
+    return [" ".join(a.split()) for a in str(given or "").split(";") if a.strip()]
+
+
+def full_text_of(e: dict) -> str | None:
+    """The text of a work in your library, read from the file kept beside it: a text file, or a PDF through pdftotext where it is
+    installed; None when your library holds no text of it."""
+    mine = None
+    try:
+        mine = next((x for x in Library.yours().entries() if (e.get("doi") and x.get("doi") == e.get("doi"))
+                     or (e.get("stable_id") and x.get("stable_id") == e.get("stable_id"))), None)
+    except Refused:
+        return None
+    f = your_library() / str(((mine or {}).get("full_text") or {}).get("file") or "")
+    if not mine or not f.is_file() or f == your_library():
+        return None
+    if f.suffix.lower() in TEXT_SUFFIXES:
+        return f.read_text(errors="replace")
+    if f.suffix.lower() == ".pdf" and shutil.which("pdftotext"):
+        done = subprocess.run(["pdftotext", "-layout", str(f), "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        return done.stdout if done.returncode == 0 else None
+    return None
+
+
+def in_text(passage: str, text: str) -> bool:
+    squash = lambda s: " ".join(re.sub(r"-\s*\n\s*", "", s).split()).lower()  # noqa: E731 (a word broken at a line end is one word)
+    return squash(passage) in squash(text)
+
+
+def passage_problems(e: dict) -> list:
+    """Each passage's checksum matches its text, and, when your library holds the work's text, the passage is in it."""
+    p, text = [], None
+    for n, x in enumerate(e.get("passages") or [], 1):
+        if passage_sha(x.get("text")) != x.get("sha256"):
+            p.append(f"{e['id']}: passage {n} ({x.get('at')}) does not match its checksum: its words were changed after the tool wrote them")
+            continue
+        if text is None:
+            text = full_text_of(e) or ""
+        if text and not in_text(x.get("text") or "", text):
+            p.append(f"{e['id']}: passage {n} ({x.get('at')}) is not in the text of the work in your library: quote it as the work has it")
+    return p
+
+
+def retraction_problems(e: dict) -> list:
+    r = e.get("retraction") or {}
+    return [f"{e['id']}: the work is retracted ({r.get('how')}, checked {r.get('checked')}): a retracted work is not cited and not relied on"] \
+        if r.get("status") == RETRACTED else []
+
+
+def who_of(e: dict) -> str:
+    fams = [a.split(",")[0].strip() if "," in a else a.split()[-1] for a in e.get("authors") or []]
+    return (fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}" if len(fams) == 2 else f"{fams[0]} et al." if fams else e.get("title") or e["id"])
+
+
+def cited_forms(e: dict, entries: list | None = None) -> tuple:
+    """(in a sentence, in parentheses): Foster and Rahmstorf (2011), (Foster and Rahmstorf, 2011); three or more authors are the
+    first with et al. When another work of the library is cited the same way, each takes a letter after its year (2011a, 2011b)."""
+    who, year = who_of(e), str(e.get("year") or "n.d.")
+    same = sorted(x["id"] for x in entries or [] if who_of(x) == who and str(x.get("year") or "n.d.") == year)
+    if len(same) > 1 and e["id"] in same:
+        year += chr(97 + same.index(e["id"]))
+    return f"{who} ({year})", f"({who}, {year})"
+
+
+def link_of(e: dict) -> str | None:
+    return f"https://doi.org/{e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
+
+
+def entry_line(e: dict, scope: str, entries: list | None = None) -> str:
+    text, _ = cited_forms(e, entries)
+    r = e.get("role") or {}
+    role = ""
+    if r:
+        c = r.get("confirmed")
+        role = f"; role {r.get('is')}, " + (f"confirmed (standing: {c.get('standing')}, by {c.get('told_by')})" if c else
+                                             f"proposed by {(r.get('proposed') or {}).get('by')}, not confirmed")
+    return (f"- {e['id']} ({scope}): {text}, {e.get('title')}. {link_of(e) or e.get('stable_id') or ''}; {ORIGINS.get((e.get('origin') or {}).get('kind'), '?')}"
+            f"{role}; {len(e.get('passages') or [])} passage(s); {retraction_words(e)}")
+
+
+# ---- the commands -------------------------------------------------------------------------------------------------------------
+def library_scope(a) -> tuple:
+    """(the library written, the Study or None): the study's when --study names one, else yours."""
+    if getattr(a, "study", None):
+        study = Study(a.study)
+        if not study.log.is_file():
+            raise Refused(f"{study.d} is not a started study (no study log): start it with `sf.py start`, then add to its library")
+        return Library.of_study(study.d), study
+    return Library.yours(), None
+
+
+def actor_for_library(a, study) -> str | None:
+    """The actor and its model checked as an event's would be; the model is returned for an agent."""
+    Study.check_actor(a.by)
+    if PLATFORM_ACTOR.fullmatch(a.by or ""):
+        raise Refused("a library is written by human:<id> or agent:<id>")
+    if str(a.by).startswith("agent:"):
+        model = getattr(a, "model", None) or Study.default_model
+        if not model:
+            raise Refused(NO_MODEL)
+        why = model_problem(model)
+        if why:
+            raise Refused(f"--model `{model}`: {why}")
+        return model
+    return None
+
+
+def told_words(a) -> tuple:
+    """(told_by, in_words) when the scientist's word is told to the agent; (None, None) when neither is given."""
+    told_by, in_words = " ".join(str(getattr(a, "told_by", None) or "").split()), " ".join(str(getattr(a, "in_words", None) or "").split())
+    if not told_by and not in_words:
+        return None, None
+    if not str(a.by).startswith("agent:"):
+        raise Refused("`--told-by` and `--in-words` are the scientist's word told to the agent, which records it under agent:<its name>")
+    if not told_by or re.match(r"(?i)(human|agent|platform):", told_by):
+        raise Refused("`--told-by` is the scientist's name or login in words, as they gave it: it is shown as given and checked by nothing, so it is no actor's id")
+    if len(in_words.split()) < 3:
+        raise Refused("`--in-words` is what the scientist said, in their own words, as they said it")
+    return told_by, in_words
+
+
+def passages_given(a) -> list:
+    at, text = list(getattr(a, "passage_at", None) or []), list(getattr(a, "passage", None) or [])
+    if len(at) != len(text):
+        raise Refused("each `--passage` has its `--passage-at` (the page or section it is on), in the same order")
+    out = []
+    for loc, t in zip(at, text):
+        loc, t = " ".join(str(loc).split()), " ".join(str(t).split())
+        if not loc or not t:
+            raise Refused("a passage has its words and where it is (a page or a section)")
+        if word_count(t) > PASSAGE_WORDS or len(t) > PASSAGE_CHARS:
+            raise Refused(f"a passage is short: at most {PASSAGE_WORDS} words and {PASSAGE_CHARS} characters, located (this one has "
+                          f"{word_count(t)} words, {len(t)} characters). A repository holds located passages, never a full text")
+        out.append({"at": loc, "text": t, "sha256": passage_sha(t)})
+    return out
+
+
+def work_words_problem(passages: list) -> str | None:
+    n = sum(word_count(x.get("text")) for x in passages)
+    return (f"the passages of one work add up to at most {WORK_WORDS} words, a fair quotation (these would hold {n}): quote what the study "
+            "relies on, never the paper") if n > WORK_WORDS else None
+
+
+def inside(path: Path, folder) -> bool:
+    try:
+        return bool(folder) and Path(path).resolve().is_relative_to(Path(folder).resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def repository_of(study) -> Path | None:
+    got = git("-C", str(study.d), "rev-parse", "--show-toplevel")
+    return Path(got.stdout.strip()) if got is not None and got.returncode == 0 and got.stdout.strip() else None
+
+
+def cmd_library(a) -> int:
+    return {"add": library_add, "list": library_list, "show": library_show, "role": library_role, "passage": library_passage,
+            "check": library_check}[a.what](a)
+
+
+def library_add(a) -> int:
+    """The one way in: a work by its DOI, or a file (a PDF or a text) for unpublished work, with its origin, its metadata read from the
+    DOI where there is network (and where there is none, that it could not be), its passages and, in a study, its proposed role."""
+    lib, study = library_scope(a)
+    model = actor_for_library(a, study)
+    told_by, in_words = told_words(a)
+    if getattr(a, "origin", None) not in (None, *ORIGINS):
+        raise Refused("--origin is one of " + ", ".join(ORIGINS))
+    if getattr(a, "origin", None) == "seeded":
+        raise Refused("a work seeded from the scientist's own work enters through `library seed`, a later round of the factory; add it as found or added")
+    what = str(a.what_to_add).strip()
+    doi, src = norm_doi(what), None
+    if not doi:
+        src = Path(what).expanduser()
+        if not src.is_file():
+            raise Refused(f"`{what}` is neither a DOI (10.xxxx/...) nor a file: add a work by its DOI, or a PDF or a text of an unpublished one")
+        doi = norm_doi(a.doi) if getattr(a, "doi", None) else None
+        if getattr(a, "doi", None) and not doi:
+            raise Refused(f"`--doi {a.doi}` is not a DOI (10.xxxx/...)")
+        if not doi and not getattr(a, "unpublished", False):
+            raise Refused("a file is added with the work's DOI (`--doi 10.xxxx/...`) when it is published, so its record and its retraction "
+                          "status can be asked; or, for a work that is not published, with `--unpublished`")
+        if study is not None and (inside(src, study.d) or inside(src, repository_of(study))):
+            raise Refused(f"{src} is inside the study's repository: a full text never goes in a repository. Move the file out (your library "
+                          "keeps it, on this machine) and add it from there")
+    file_sha = sha_file(src) if src else None
+    stable = " ".join(str(getattr(a, "stable_id", None) or "").split()) or (f"sha256:{file_sha}" if src and not doi else None)
+    if not doi and not stable:
+        raise Refused("a work without a DOI has another stable id (`--stable-id`: a handle, an arXiv id, a URL that will not move)")
+    if study is not None and (inside(your_library(), study.d) or inside(your_library(), repository_of(study))):
+        raise Refused(f"your library ({your_library()}) is inside the study's repository, and it keeps full texts: set SCIENCE_FACTORY_HOME "
+                      "to a folder outside any repository")
+    have = lib.entries()
+    for e in have:
+        same = (doi and e.get("doi") == doi) or (stable and e.get("stable_id") == stable) or (file_sha and (e.get("full_text") or {}).get("sha256") == file_sha)
+        if same:
+            raise Refused(f"{lib.name()} already holds this work as {e['id']}: a work enters once (add a passage with `library passage`, "
+                          "or change its role with `library role`)")
+    roles = getattr(a, "role", None)
+    if study is not None and not roles:
+        raise Refused("a work in a study's library has a role, proposed when it is added: --role " + "|".join(LIBRARY_ROLES) + " (docs/LIBRARY.md)")
+    if study is None and roles:
+        raise Refused("a role is a work's place in one study: give --role with --study, never in your library")
+    if study is not None and roles not in LIBRARY_ROLES:
+        raise Refused(f"--role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
+    mine = None
+    if study is not None:  # your library may hold the work already: its metadata and its text are taken from there
+        with contextlib.suppress(Refused):
+            mine = next((e for e in Library.yours().entries() if (doi and e.get("doi") == doi) or (stable and e.get("stable_id") == stable)
+                         or (file_sha and (e.get("full_text") or {}).get("sha256") == file_sha)), None)
+    meta, why_not = None, None
+    if doi and not getattr(a, "no_lookup", False):
+        meta, why_not = read_doi(doi)
+    elif doi:
+        why_not = "not asked (--no-lookup)"
+    given = {"title": " ".join(str(getattr(a, "title", None) or "").split()) or None, "authors": authors_of(getattr(a, "authors", None)),
+             "year": getattr(a, "year", None), "where": " ".join(str(getattr(a, "where", None) or "").split()) or None}
+    if meta:
+        source = {"from": "the DOI, read from Crossref", "at": now()[:10]}
+        differ = [k for k in ("title", "year") if given[k] and str(given[k]).lower() != str(meta[k]).lower()]
+        if differ:
+            print(f"note: the DOI's record differs from what was given ({', '.join(differ)}); the DOI's is kept", file=sys.stderr)
+        fields = {k: meta[k] or given[k] for k in ("title", "authors", "year", "where")}
+        retraction = meta["retraction"]
+    elif mine:
+        source = {"from": "your library", "at": now()[:10], **({"doi_not_read": why_not} if why_not else {})}
+        fields = {k: mine.get(k) for k in ("title", "authors", "year", "where")}
+        retraction = mine.get("retraction") or {"status": RETRACTION_NOT_CHECKED, "checked": None, "how": "never asked"}
+    else:
+        source = {"from": "given by whoever added it", "at": now()[:10]}
+        if doi:
+            source["doi_not_read"] = why_not
+        fields = given
+        retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None,
+                      "how": (f"the DOI could not be read: {why_not}" if doi else "an unpublished work has no DOI to ask")}
+    for e in have:  # the same work by another door: the same first author, year and title
+        if (fields.get("title") and str(e.get("title") or "").lower() == str(fields["title"]).lower() and e.get("year") == fields.get("year")
+                and str((e.get("authors") or [""])[0]).split(",")[0].lower() == str((fields.get("authors") or [""])[0]).split(",")[0].lower()):
+            raise Refused(f"{lib.name()} already holds this work as {e['id']} (the same first author, year and title): a work enters once")
+    if retraction.get("status") == RETRACTED:
+        raise Refused(f"the work is retracted ({retraction.get('how')}): a retracted work does not enter the library")
+    missing = [k for k in ("title", "authors", "year") if not fields.get(k)]
+    if missing:
+        raise Refused(("the DOI could not be read (" + str(why_not) + "), so " if doi and not meta else "")
+                      + "give " + ", ".join(f"--{k}" for k in missing) + " as the work itself gives them (--authors \"Family, Given; Family, Given\")")
+    if not (isinstance(fields["year"], int) and 1500 <= fields["year"] <= int(now()[:4]) + 1):
+        raise Refused("--year is the year the work appeared, four digits")
+    entry = {"id": (mine or {}).get("id") if mine and (mine or {}).get("id") not in {e["id"] for e in have} else
+             entry_key(fields["authors"], fields["year"], {e["id"] for e in have}),
+             "doi": doi, "stable_id": stable if not doi else (stable or None), "title": fields["title"], "authors": list(fields["authors"]),
+             "year": fields["year"], "where": fields.get("where"),
+             **{k: (meta or mine or {}).get(k) for k in ("journal", "volume", "pages") if (meta or mine or {}).get(k)}, "metadata": source}
+    kind = "added" if (told_by or str(a.by).startswith("human:")) else "found"
+    if getattr(a, "origin", None) and a.origin != kind:
+        raise Refused(f"the origin is {ORIGINS[kind]} here: " + ("a work the scientist asked for is added with --told-by and --in-words"
+                                                               if kind == "found" else "a work a person adds, or asks for, is added by the scientist"))
+    entry["origin"] = {"kind": kind, "in_words": ORIGINS[kind], "by": a.by, **({"model": model} if model else {}), "at": now(),
+                       **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else {})}
+    entry["passages"] = passages_given(a)
+    too_much = work_words_problem(entry["passages"])
+    if too_much:
+        raise Refused(too_much)
+    if study is not None:
+        proposal = {"role": roles, "by": a.by, **({"model": model} if model else {}), "at": now()}
+        entry["role"] = {"is": roles, "proposed": proposal, "confirmed": None, "history": [dict(proposal, kind="proposed")]}
+    entry["retraction"] = retraction
+    kept = None
+    if src:  # a full text stays on this machine, in your library, never in a repository
+        kept = keep_full_text(src, entry, file_sha, a.by, model)
+    entry["full_text"] = ({"in_your_library": True, "file": kept, "sha256": file_sha} if kept else
+                          {"in_your_library": bool(mine and (mine.get("full_text") or {}).get("in_your_library")), "sha256": file_sha})
+    problems = passage_problems(entry) if entry["passages"] else []
+    if problems:
+        raise Refused("; ".join(problems) + ". Nothing was added")
+    lib.save(have + [entry], a.by, model, f"added {entry['id']}" + (f", role {roles} proposed" if roles else ""))
+    said = ("read from the DOI" if meta else f"the DOI could not be read ({why_not}), so as given" if doi and not mine
+            else "from your library" if mine else "as given; an unpublished work has no DOI to ask")
+    print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({ORIGINS[kind]}; metadata {said}; "
+          f"{retraction_words(entry)})"
+          + (f"; role {roles}, proposed by {a.by}, for the scientist to confirm" if study is not None else "")
+          + (f"; {len(entry['passages'])} passage(s)" if entry["passages"] else "")
+          + ("; its full text is kept in your library, on this machine" if kept else ""))
+    return 0
+
+
+def keep_full_text(src: Path, entry: dict, sha: str, by: str, model) -> str | None:
+    """Copy a work's file into your library (texts/<id><suffix>), and its metadata with it once; the path kept, from your library's
+    folder. None when your folder cannot be written (inside the agent's sandbox): then no text is kept, which the entry says."""
+    yours = Library.yours()
+    try:
+        mine = yours.entries()
+        rel = f"texts/{entry['id']}{src.suffix.lower()}"
+        dest = your_library() / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.is_file() or sha_file(dest) != sha:
+            shutil.copyfile(src, dest)
+        if not any((entry.get("doi") and e.get("doi") == entry["doi"]) or (e.get("full_text") or {}).get("sha256") == sha for e in mine):
+            yours.save(mine + [{**{k: v for k, v in entry.items() if k not in ("role", "passages")}, "passages": [],
+                                "full_text": {"in_your_library": True, "file": rel, "sha256": sha}}], by, model, f"added {entry['id']}")
+        return rel
+    except (OSError, Refused) as e:
+        print(f"note: the full text was not kept in your library ({' '.join(str(e).split())[:120]}); the entry records its checksum only", file=sys.stderr)
+        return None
+
+
+def library_passage(a) -> int:
+    """A passage relied on, added to an entry: its words, where it is, and its checksum."""
+    lib, study = library_scope(a)
+    model = actor_for_library(a, study)
+    entries = lib.entries()
+    e = next((x for x in entries if x["id"] == a.id), None)
+    if e is None:
+        raise Refused(f"{lib.name()} has no entry {a.id}: add the work first (`sf.py library add`)")
+    a.passage_at, a.passage = [a.at], [a.text]
+    new = passages_given(a)[0]
+    if any(x.get("sha256") == new["sha256"] for x in e.get("passages") or []):
+        raise Refused(f"{a.id} already holds this passage")
+    new.update({"by": a.by, **({"model": model} if model else {}), "at_time": now()})
+    trial = dict(e, passages=list(e.get("passages") or []) + [new])
+    problems = passage_problems(trial) + [q for q in [work_words_problem(trial["passages"])] if q]
+    if problems:
+        raise Refused("; ".join(problems) + ". Nothing was added")
+    e["passages"] = trial["passages"]
+    lib.save(entries, a.by, model, f"a passage added to {a.id} ({new['at']})")
+    print(f"passage added to {a.id} in {lib.name()}: {new['at']}, checksum {new['sha256'][:12]}")
+    return 0
+
+
+def library_role(a) -> int:
+    """A work's role in a study: proposed by an agent, or the scientist's word told to the agent, recorded in their words with the
+    standing `told the agent`."""
+    if not getattr(a, "study", None):
+        raise Refused("a role is a work's place in one study: name it with --study")
+    lib, study = library_scope(a)
+    model = actor_for_library(a, study)
+    if a.role not in LIBRARY_ROLES:
+        raise Refused(f"the role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
+    told_by, in_words = told_words(a)
+    if str(a.by).startswith("human:"):
+        raise Refused("the scientist's confirmation of a role is their word to the agent, which records it with --told-by and --in-words "
+                      "(standing: told the agent)")
+    entries = lib.entries()
+    e = next((x for x in entries if x["id"] == a.id), None)
+    if e is None:
+        raise Refused(f"{lib.name()} has no entry {a.id}: add the work first (`sf.py library add`)")
+    r = dict(e.get("role") or {})
+    history = list(r.get("history") or ([dict(r["proposed"], kind="proposed")] if r.get("proposed") else []))
+    if told_by:
+        confirmed = {"role": a.role, "standing": TOLD, "told_by": told_by, "said": in_words, "by": a.by, "model": model, "at": now()}
+        r = {"is": a.role, "proposed": r.get("proposed"), "confirmed": confirmed, "history": history + [dict(confirmed, kind="confirmed")]}
+        said = f"{a.id} is {a.role}, as {told_by} told the agent (standing: {TOLD})"
+    else:
+        if (r.get("confirmed") or {}).get("role"):
+            raise Refused(f"{r['confirmed'].get('told_by') or 'the scientist'} confirmed {a.id} as {r['confirmed']['role']}: an agent proposes no other role over "
+                          "it; a change is the scientist's word, told to the agent (--told-by, --in-words)")
+        if r.get("is") in ("contradicts", *RELIED_ON) and a.role != r.get("is"):
+            raise Refused(f"{a.id} is {r['is']}: a work that contradicts the result, or one the analysis relied on, is moved to another role only "
+                          "on the scientist's word, told to the agent (--told-by, --in-words), even before they confirmed it")
+        proposal = {"role": a.role, "by": a.by, "model": model, "at": now()}
+        r = {"is": a.role, "proposed": proposal, "confirmed": None, "history": history + [dict(proposal, kind="proposed")]}
+        said = f"{a.id} proposed as {a.role} by {a.by}, for the scientist to confirm"
+    e["role"] = r
+    lib.save(entries, a.by, model, said)
+    print(f"{said}. {LIBRARY_ROLES[a.role][0]}: {LIBRARY_ROLES[a.role][1]}.")
+    return 0
+
+
+def library_list(a) -> int:
+    """Both libraries: yours, and with --study the study's, an entry a line (or as JSON)."""
+    yours = Library.yours().entries()
+    theirs = Library.of_study(Study(a.study).d).entries() if getattr(a, "study", None) else None
+    if getattr(a, "json", False):
+        print(json.dumps({"yours": {"file": str(Library.yours().path), "entries": yours},
+                          **({"study": {"file": str(Library.of_study(Study(a.study).d).path), "entries": theirs}} if theirs is not None else {})},
+                         indent=1, ensure_ascii=False))
+        return 0
+    print(f"Your library ({Library.yours().path}): " + (f"{len(yours)} work(s)" if yours else "empty"))
+    for e in yours:
+        print(entry_line(e, "yours", yours))
+    if theirs is not None:
+        print(f"The study's library ({Library.of_study(Study(a.study).d).path}): " + (f"{len(theirs)} work(s)" if theirs else "empty"))
+        for e in theirs:
+            print(entry_line(e, "the study's", theirs))
+    return 0
+
+
+def library_show(a) -> int:
+    """One entry in full, from the study's library where --study names one, else from yours."""
+    lib = Library.of_study(Study(a.study).d) if getattr(a, "study", None) else Library.yours()
+    e = lib.find(a.id)
+    if e is None:
+        raise Refused(f"{lib.name()} has no entry {a.id}")
+    print(f"# {e['id']}, in {lib.name()}\n" + yaml.safe_dump(e, sort_keys=False, allow_unicode=True, width=120).rstrip())
+    if e.get("role"):
+        where, must = LIBRARY_ROLES[e["role"]["is"]]
+        print(f"# As {e['role']['is']}: it goes in {where}; what must be said: {must}.")
+    return 0
+
+
+def library_check(a) -> int:
+    """Every entry checked: the file as the tool and the study log wrote it, each passage's checksum and, where your library holds the
+    text, the passage in it; each DOI's retraction status asked again and recorded with the date. Refused (2) when any fails; when a
+    status could not be asked, it says so with the date of the last check and ends 1, never that all is well."""
+    lib, study = library_scope(a)
+    entries = lib.entries()
+    if getattr(a, "no_lookup", False):
+        unchecked = [f"{e['id']}: not asked (--no-lookup); {retraction_words(e)}" for e in entries]
+    else:
+        model = actor_for_library(a, study)
+        unchecked = ask_retractions(lib, None, a.by, model)
+        entries = lib.entries()
+    problems = [q for e in entries for q in passage_problems(e) + retraction_problems(e)]
+    if problems:
+        raise Refused(f"{lib.name()}: " + "; ".join(problems))
+    if unchecked:
+        print(f"{lib.name()}: the files, the passages and the log hold for {len(entries)} work(s), and nothing is retracted as last "
+              f"checked; but the retraction status of {len(unchecked)} of {len(entries)} could not be checked now: " + "; ".join(unchecked))
+        return 1
+    print(f"{lib.name()}: {len(entries)} work(s) hold: the files, the passages and the log, and no work is retracted, each asked of Crossref today")
+    return 0
+
+
+def build_library_parser(p, by_help: str) -> None:
+    """`sf.py library add|list|show|role|passage|check`, under the parser sf.py made for `library`."""
+    lsub = p.add_subparsers(dest="what", required=True, metavar="<add|list|show|role|passage|check>")
+
+    def actor(q, required=True):
+        q.add_argument("--by", required=required, help=by_help)
+        q.add_argument("--model", default=None, help="the model that acts, when an agent does")
+
+    def scope(q, help_="the study whose library it is (studies/STUDY-n); left out, your library (~/.science-factory/library)"):
+        q.add_argument("--study", default=None, help=help_)
+    q = lsub.add_parser("add", allow_abbrev=False, description="add a work: by its DOI, or a PDF or text of an unpublished work; the only way in")
+    q.add_argument("what_to_add", metavar="DOI|PDF|PATH", help="a DOI (10.xxxx/..., doi:..., https://doi.org/...), or a file")
+    scope(q)
+    actor(q)
+    q.add_argument("--role", default=None, help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
+    q.add_argument("--passage", action="append", default=None, help=f"a passage relied on, its words as the work has them (at most {PASSAGE_WORDS}); repeatable")
+    q.add_argument("--passage-at", dest="passage_at", action="append", default=None, help="where each passage is: a page or a section; one for each --passage")
+    q.add_argument("--title", default=None, help="the title, when the DOI cannot be read or there is none")
+    q.add_argument("--authors", default=None, help='the authors, "Family, Given; Family, Given", when the DOI cannot be read or there is none')
+    q.add_argument("--year", type=int, default=None, help="the year it appeared, when the DOI cannot be read or there is none")
+    q.add_argument("--where", default=None, help="where it appeared (a journal, its volume and pages), optional")
+    q.add_argument("--doi", default=None, help="with a file: the work's DOI, when it has one")
+    q.add_argument("--unpublished", action="store_true", help="with a file that has no DOI: the work is not published (its retraction cannot be asked)")
+    q.add_argument("--stable-id", dest="stable_id", default=None, help="for unpublished work: a stable id (a handle, an arXiv id, a URL); a file's own checksum by default")
+    q.add_argument("--origin", default=None, help="left out, found (by an agent) or added (by a person, or told the agent)")
+    q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, when they asked the agent to add it")
+    q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
+    q.add_argument("--no-lookup", dest="no_lookup", action="store_true", help="do not ask for the DOI's record; the entry says it was not asked")
+    q = lsub.add_parser("list", allow_abbrev=False, description="both libraries: yours, and the study's")
+    scope(q, "a study: its library is listed after yours")
+    q.add_argument("--json", action="store_true", help="print both as JSON")
+    q = lsub.add_parser("show", allow_abbrev=False, description="one entry in full")
+    q.add_argument("id", help="the entry's id (its citation key), DOI or stable id")
+    scope(q)
+    q = lsub.add_parser("role", allow_abbrev=False, description="a work's role in a study: proposed by an agent, or confirmed as the scientist told the agent")
+    q.add_argument("id", help="the entry's id")
+    q.add_argument("role", help="one of " + ", ".join(LIBRARY_ROLES))
+    scope(q, "the study (required)")
+    actor(q)
+    q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it: their confirmation")
+    q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
+    q = lsub.add_parser("passage", allow_abbrev=False, description="a passage relied on, added to an entry")
+    q.add_argument("id", help="the entry's id")
+    scope(q)
+    actor(q)
+    q.add_argument("--at", required=True, help="where it is: a page or a section")
+    q.add_argument("--text", required=True, help=f"its words as the work has them (at most {PASSAGE_WORDS})")
+    q = lsub.add_parser("check", allow_abbrev=False, description="every entry checked; each DOI's retraction status asked again where there is network")
+    scope(q)
+    actor(q)
+    q.add_argument("--no-lookup", dest="no_lookup", action="store_true", help="ask no DOI again")
+    p.set_defaults(fn=cmd_library)
+
+
+# ---- what a plan and a paper draft take from the library ------------------------------------------------------------------------
+def plan_published_problems(v, study=None) -> list:
+    """A plan's `published`: each work named by its entry in the study's library, `{library: <id>, says: what it says that bears on
+    the question}`, or one of {none_found: ...} and {no_search: ...}. With a study, each entry is in its library and not retracted."""
+    if isinstance(v, dict) and len(v) == 1 and next(iter(v)) in common.PUBLISHED_NONE:
+        return common.published_problems(v)
+    shape = ("`published` names each work by its entry in the study's library, `{library: <id>, says: what it says that bears on the "
+             "question}` (add a work with `uv run tools/sf.py library add <doi> --study <dir> ...`), or is one of {none_found: what was "
+             "searched} and {no_search: that no search was to hand}")
+    if not isinstance(v, list) or not v:
+        return [shape]
+    p = []
+    for n, c in enumerate(v, 1):
+        if not isinstance(c, dict) or set(c) != {"library", "says"}:
+            return [f"citation {n}: " + shape]
+        if len(str(c["says"] or "").split()) < 3:
+            p.append(f"citation {n}: `says` says what the work says that bears on the question, in words")
+        elif word_count(c["says"]) > SAYS_WORDS:
+            p.append(f"citation {n}: `says` is a sentence or two, at most {SAYS_WORDS} words (a quotation belongs in a passage of the library)")
+    if p or study is None:
+        return p
+    try:
+        lib = Library.of_study(study.d)
+        have = {e["id"]: e for e in lib.entries()}
+    except Refused as r:
+        return [str(r)]
+    for n, c in enumerate(v, 1):
+        unknown = works_cited_in(str(c["says"]), list(have.values()))[1]
+        if unknown:
+            p.append(f"citation {n}: `says` cites {', '.join(unknown)}, which names no entry of the study's library")
+        e = have.get(str(c["library"]))
+        if e is None:
+            p.append(f"citation {n}: `{c['library']}` names no entry of the study's library ({lib.path}): add the work with "
+                     "`sf.py library add`, then name its id")
+        else:
+            p += retraction_problems(e)
+    return p
+
+
+def published_in_words(plan: dict, study) -> list:
+    """A plan's `published`, as Markdown lines for a person: each work from the study's library, with its link and what it says."""
+    v = plan.get("published")
+    if not isinstance(v, list):
+        return common.published_lines(v)
+    try:
+        have = {e["id"]: e for e in Library.of_study(study.d).entries()}
+    except Refused as r:
+        return [f"The study's library cannot be read: {r}"]
+    out = []
+    for c in v:
+        e = have.get(str((c or {}).get("library")))
+        if e is None:
+            out.append(f"- `{(c or {}).get('library')}`: no entry of the study's library")
+            continue
+        r = e.get("role") or {}
+        out.append(f"- {cited_forms(e, list(have.values()))[0]}, {e['title']}, <{link_of(e) or e.get('stable_id')}>: {' '.join(str(c.get('says')).split())}"
+                   + (f" (role: {r.get('is')}" + (", confirmed" if r.get("confirmed") else ", proposed") + f"; {retraction_words(e)})" if r else f" ({retraction_words(e)})"))
+    return out
+
+
+def study_library(study) -> list:
+    return Library.of_study(study.d).entries()
+
+
+def published_ids(plan: dict) -> list:
+    pub = plan.get("published")
+    return [str(c["library"]) for c in pub if isinstance(c, dict) and c.get("library")] if isinstance(pub, list) else []
+
+
+def ask_published_retractions(study, by: str) -> list:
+    """Before a request to register: each work the plan cites asked again, the answer recorded in the study's library (and its log);
+    returns the works that could not be asked, in words. Nothing is asked when the plan cites none."""
+    ids = published_ids(study.plan()) if study.plan_path.is_file() else []
+    if not ids:
+        return []
+    with contextlib.suppress(Refused):
+        return ask_retractions(Library.of_study(study.d), set(ids), by, study.model)
+    return []
+
+
+def retracted_now(study, plan: dict) -> list:
+    """At the registration: each work the plan cites with a DOI asked again, nothing written; a work Crossref now says is retracted is a
+    problem. A DOI that cannot be asked is no problem here: the request shows each work's status with the date of its last check."""
+    ids = set(published_ids(plan))
+    if not ids:
+        return []
+    try:
+        entries = study_library(study)
+    except Refused:
+        return []
+    out = []
+    for e in entries:
+        if e["id"] in ids and e.get("doi"):
+            meta, _ = read_doi(e["doi"])
+            if meta and meta["retraction"]["status"] == RETRACTED:
+                out.append(f"{e['id']}, which the plan cites, is retracted ({meta['retraction']['how']}, asked now)")
+    return out
+
+
+def library_since_registration(study, ev: list) -> list:
+    """For the request to sign off: every change to the study's library after the registration, from the study log, then each work's
+    role not yet confirmed and each work relied on whose retraction status is not checked; or a line saying there is none."""
+    reg = next((e for e in reversed(ev) if e["kind"] == "registration.recorded"), None)
+    out = [f"- {e['at'][:10]}, {e['actor']}: {e['data'].get('what')}" for e in ev if e["kind"] == LIBRARY_EVENT and reg and e["seq"] > reg["seq"]]
+    out = (["Changes to the study's library after the registration, as the study log records them:"] + out) if out else [
+        "The study log records no change to the study's library after the registration."]
+    try:
+        entries = study_library(study)
+    except Refused as r:
+        return out + [f"The study's library does not hold up: {r}"]
+    open_roles = [f"{e['id']} ({(e.get('role') or {}).get('is')})" for e in entries if e.get("role") and not e["role"].get("confirmed")]
+    unchecked = [f"{e['id']} ({retraction_words(e)})" for e in entries if (e.get("role") or {}).get("is") in RELIED_ON
+                 and (e.get("retraction") or {}).get("status") != NOT_RETRACTED]
+    if open_roles:
+        out.append("Roles proposed and not yet confirmed by you: " + ", ".join(open_roles) + ".")
+    if unchecked:
+        out.append("Works the analysis relied on whose retraction status is not checked: " + ", ".join(unchecked) + ".")
+    return out

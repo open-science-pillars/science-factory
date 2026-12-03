@@ -73,6 +73,13 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
                                   #   model may already know about this data and this question from its training; the registration request
                                   #   shows it first. Held-out data that does not exist yet is the one kind no model can know.
 
+# published:                      # for people, checked: the works the plan stands on, each by its entry in the study's library
+#   - library: smith2019          #   (studies/STUDY-n/library.yaml, docs/LIBRARY.md), which only `sf.py library add` writes;
+#     says: "the rise sped up after 1993 at this gauge"   # what it says that bears on the question, in words. A work that
+#                                 #   names no entry, or a retracted one, is refused. Or, with nothing to cite, one of
+#                                 #   {none_found: what was searched} and {no_search: that no search was to hand}. Left out,
+#                                 #   the registration request says plainly that the plan cites nothing.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

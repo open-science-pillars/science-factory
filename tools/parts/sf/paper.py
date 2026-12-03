@@ -34,104 +34,57 @@ def tex(s) -> str:
     return preliminary_result + out + trail if out else preliminary_result or trail
 
 
-# ---- citations: from the plan's record of what is published, never from memory ----------------------------------------------
-CITE = re.compile(r"^(?P<authors>[^()]+?)\s*\((?P<year>1[5-9]\d\d|20\d\d)[a-z]?\)\s*[,.:]?\s*(?P<rest>.*)$")
-JOURNAL = re.compile(r"^(?P<journal>[A-Z][A-Za-z&.' ]+?)\s+(?P<volume>\d+)(?:\s*\((?P<number>[^)]+)\))?,\s*(?P<pages>[A-Za-z]?\d[\w.-]*)$")
+# ---- citations: from the study's library, never from memory (factory version 0.53.0) ------------------------------------------
+def bib_entry(c: dict) -> str:
+    """One entry of references.bib from a library entry as the fact sheet gives it: @article when it appeared somewhere and has a
+    DOI, else @misc; the title in double braces so BibTeX keeps its capitals, the link as a url note, what it says in annote."""
+    kind = "article" if c.get("where") and str(c.get("link") or "").startswith("https://doi.org/") else "misc"
+    lines = [f"  author = {{{tex(c['authors'])}}}"] if c.get("authors") else []
+    lines += [f"  title = {{{{{tex(c['title'])}}}}}"] + ([f"  year = {{{c['year']}}}"] if c.get("year") else [])
+    if c.get("journal") and kind == "article":
+        lines += [f"  {k} = {{{tex(c[k])}}}" for k in ("journal", "volume", "pages") if c.get(k)]
+    elif c.get("where"):
+        lines.append(f"  {'journal' if kind == 'article' else 'howpublished'} = {{{tex(c['where'])}}}")
+    if c.get("link"):
+        lines.append(f"  note = {{\\url{{{str(c['link']).strip()}}}}}" if str(c["link"]).startswith("http") else f"  note = {{{tex(c['link'])}}}")
+    if c.get("says"):
+        lines.append(f"  annote = {{{tex(c['says'])}}}")
+    return f"@{kind}{{{c['key']},\n" + ",\n".join(lines) + "\n}"
 
 
-def cite_fields(c: dict) -> dict:
-    """The BibTeX fields of one citation from the plan's record of what is published (factory version 0.49.1): from a `cite` written as
-    `Authors (year), Title, where it appeared`, the author (joined by "and"), the year, the title and the rest as howpublished, or
-    as a journal, volume and pages when it reads so (0.50.0); a cite in another form is the title whole. The summary (`says`) goes in
-    `annote`, never in the title."""
-    cite = " ".join(str(c.get("cite") or "").split())
-    m = CITE.match(cite)
-    f = {}
-    if m and m.group("rest"):
-        names = [n for n in re.split(r"\s*(?:,|\band\b|&)\s*", re.sub(r"\s+et al\.?$", " and others", m.group("authors").strip())) if n]
-        f["author"] = " and ".join(names)
-        f["year"] = m.group("year")
-        title, _, where = m.group("rest").partition(", ")
-        f["title"] = title.strip().rstrip(".")
-        where = where.strip().rstrip(".")
-        j = JOURNAL.match(where)
-        if j:
-            f.update({k: v for k, v in j.groupdict().items() if v})
-        elif where:
-            if re.fullmatch(r"[A-Z][A-Za-z&.' ]+", where):
-                f["journal"] = where
-            else:
-                f["howpublished"] = where
-    else:
-        f["title"] = cite.rstrip(".")
-        y = re.findall(r"\b(1[5-9]\d\d|20\d\d)\b", cite)
-        if y:
-            f["year"] = y[0]
-        short = re.fullmatch(r"([A-Z][\w'. -]*?(?: and [A-Z][\w'.-]*)?(?: et al\.?)?),?\s*\(?(1[5-9]\d\d|20\d\d)\)?", cite)
-        if short:  # `Klemes 1986`: an author and a year, and no title (0.50.0: cited as Klemes (1986), not by its whole cite)
-            f["author"] = re.sub(r"\s+et al\.?$", " and others", short.group(1).strip())
-    if str(c.get("says") or "").strip():
-        f["annote"] = " ".join(str(c["says"]).split())
-    return f
-
-
-def bib_entry(key: str, c: dict) -> str:
-    """One entry: @article when the cite names a journal, else @misc; the title in double braces so BibTeX keeps its capitals,
-    the link as a url note, the summary in annote."""
-    f = cite_fields(c)
-    kind = "article" if f.get("journal") else "misc"
-    lines = [f"  author = {{{tex(f['author'])}}}"] if f.get("author") else []
-    lines += [f"  title = {{{{{tex(f['title'])}}}}}"] + ([f"  year = {{{f['year']}}}"] if f.get("year") else [])
-    for k in ("journal", "volume", "number", "pages", "howpublished"):
-        if f.get(k):
-            lines.append(f"  {k} = {{{tex(f[k])}}}")
-    lines.append(f"  note = {{\\url{{{str(c['link']).strip()}}}}}")
-    if f.get("annote"):
-        lines.append(f"  annote = {{{tex(f['annote'])}}}")
-    return f"@{kind}{{{key},\n" + ",\n".join(lines) + "\n}"
-
-
-def cite_key(c: dict, n: int) -> str:
-    words = re.findall(r"[A-Za-z]+", str(c.get("cite") or ""))
-    year = re.findall(r"\b(1[89]\d\d|20\d\d)\b", str(c.get("cite") or ""))
-    return f"{(words[0] if words else 'work').lower()}{year[0] if year else ''}{chr(96 + n) if n else ''}"
-
-
-def cited_as(f: dict) -> tuple:
-    """(in a sentence, in parentheses): `Foster and Rahmstorf (2011)` and `Foster and Rahmstorf, 2011`; three or more authors are
-    the first with et al."""
-    names = [n.split()[-1] if n != "others" else n for n in str(f.get("author") or "").split(" and ") if n]
-    names = [n for n in names if n != "others"] if "others" in names else names
-    if not names:
-        who = str(f.get("title") or "Anonymous")
-    elif len(names) == 1 and "others" not in str(f.get("author")):
-        who = names[0]
-    elif len(names) == 2 and "others" not in str(f.get("author")):
-        who = f"{names[0]} and {names[1]}"
-    else:
-        who = f"{names[0]} et al."
-    year = f.get("year") or "n.d."
-    return f"{who} ({year})", f"{who}, {year}"
-
-
-def paper_citations(plan: dict) -> list:
-    """The plan's record of what is published, each with its key, fields and how it is cited; [] when it holds none."""
+def paper_citations(study: Study, plan: dict) -> list:
+    """The study's library, each work with its key (its id in the library), how it is cited, its role, where the role puts it and what
+    must be said of it, its passages and what the plan says it says; a retracted work is left out and listed apart by the checks."""
     pub = plan.get("published")
-    cites = [c for c in pub if isinstance(c, dict)] if isinstance(pub, list) and not common.published_problems(pub) else []
-    out, seen = [], set()
-    for c in cites:
-        k, n = cite_key(c, 0), 0
-        while k in seen:
-            n += 1
-            k = cite_key(c, n)
-        seen.add(k)
-        f = cite_fields(c)
-        text, paren = cited_as(f)
-        out.append({"key": k, "authors": f.get("author"), "year": f.get("year"), "title": f.get("title"),
-                    "where": " ".join(str(f.get(x)) for x in ("journal", "volume", "pages", "howpublished") if f.get(x)) or None,
-                    "link": str(c.get("link") or "").strip(), "says": " ".join(str(c.get("says") or "").split()),
-                    "in_a_sentence": text, "in_parentheses": f"({paren})", "_cite": c})
+    says = {str(c.get("library")): " ".join(str(c.get("says") or "").split()) for c in pub if isinstance(c, dict) and c.get("library")} \
+        if isinstance(pub, list) else {}
+    out, entries = [], study_library(study)
+    for e in entries:
+        if (e.get("retraction") or {}).get("status") == RETRACTED:
+            continue
+        text, paren = cited_forms(e, entries)
+        r = e.get("role") or {}
+        role = r.get("is") if r.get("is") in LIBRARY_ROLES else "background"
+        first = (e.get("passages") or [{}])[0]
+        out.append({"key": e["id"], "authors": " and ".join(e.get("authors") or []), "year": e.get("year"), "title": e.get("title"),
+                    "where": e.get("where"), "link": link_of(e) or e.get("stable_id"),
+                    "says": says.get(e["id"]) or (f"\"{first['text']}\" ({first['at']})" if first.get("text") else None),
+                    "in_a_sentence": text, "in_parentheses": paren, "role": role, "goes_in": LIBRARY_ROLES[role][0], "must_say": LIBRARY_ROLES[role][1],
+                    "role_confirmed": bool(r.get("confirmed")), "passages": [{"at": x.get("at"), "text": x.get("text")} for x in e.get("passages") or []],
+                    "retraction": retraction_words(e), "year_label": paren[1:-1].rsplit(", ", 1)[-1],
+                    **{k: e[k] for k in ("journal", "volume", "pages") if e.get(k)}})
     return out
+
+
+def library_draft_problems(study: Study) -> list:
+    """What refuses any paper draft, from the study's library: a work relied on (method, data or comparison) that is retracted, and a
+    passage whose words no longer match its checksum or, where your library holds the work's text, are not in it."""
+    p = []
+    for e in study_library(study):
+        if ((e.get("role") or {}).get("is") in RELIED_ON):
+            p += retraction_problems(e)
+        p += passage_problems(e)
+    return p
 
 
 # ---- the fact sheet -------------------------------------------------------------------------------------------------------------
@@ -403,7 +356,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         result["verdict"] = common.outcome_words(outcomes.get(primary.get("id"), "no result"))
         result["decision_rule"] = rule_in_words(plan)
     result["output"] = numbers_at(out_rec, d)
-    cites = paper_citations(plan)
+    cites = paper_citations(study, plan)
     people, agents = who_did_what(study, factory)
     page = result_page_words(study, ev)
     variations = notebook_variations(study, d)
@@ -449,7 +402,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "sensitivity_not_preregistered": variations,
         "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
         "figures": figs,
-        "citations": [{k: v for k, v in c.items() if k != "_cite"} for c in cites],
+        "citations": cites,
         "contributions": {"people": people, "ai_agents": agents},
         "open_research": {
             "study": plan["study"], "definition": (registration or {}).get("data", {}).get("definition", {}).get("version") if registration else None,
@@ -555,7 +508,8 @@ def prose_problems(name: str, text: str, keys: set, facts_tokens: list) -> list:
         p.append(f"{name}: \"{w}\" is the record's word, not a paper's ({instead})")
     for k in [k for m in MARK_PAREN.finditer(text) for k in re.findall(r"@([\w:-]+)", m.group(1))] + MARK_TEXT.findall(MARK_PAREN.sub("", text)):
         if k not in keys:
-            p.append(f"{name}: @{k} is no citation the fact sheet holds (cite only what the work read)")
+            p.append(f"{name}: @{k} names no entry of the study's library (cite only what it holds; a work enters it through "
+                     "`sf.py library add`, and a retracted one is not cited)")
     bare = [k for k in keys if re.search(r"\[" + re.escape(k) + r"\]|\\cite[tp]?\{[^}]*" + re.escape(k), text)]
     if bare:
         p.append(f"{name}: a citation key stands bare ({', '.join(bare)}): cite as [@key] or @key inside a sentence")
@@ -587,7 +541,16 @@ def body_words(words: dict) -> int:
     return sum(common.counted_words(without_marks(words.get(k) or "")) for k in BODY_SLOTS)
 
 
-def paper_words_problems(words, facts: dict) -> list:
+def keys_cited(words: dict) -> set:
+    """Every citation key the words file cites, in any slot, key points and captions included."""
+    parts = [x for k in PAPER_SLOTS if k not in ("figures", "captions") for x in as_list(words.get(k))]
+    if isinstance(words.get("captions"), dict):
+        parts += [str(v) for v in words["captions"].values()]
+    text = " ".join(parts)
+    return {k for m in MARK_PAREN.finditer(text) for k in re.findall(r"@([\w:-]+)", m.group(1))} | set(MARK_TEXT.findall(MARK_PAREN.sub("", text)))
+
+
+def paper_words_problems(words, facts: dict, entries: list | None = None) -> list:
     """Why the agent's words file is not a draft the tool can assemble: slots unknown or missing, prose a paper would not print, the
     venue's lengths, figures the fact sheet does not hold."""
     if not isinstance(words, dict):
@@ -612,6 +575,17 @@ def paper_words_problems(words, facts: dict) -> list:
     for k in PROSE_SLOTS:
         if words.get(k):
             p += prose_problems(k, str(words[k]), keys, tokens)
+    cited = keys_cited(words)
+    texts = [(k, x) for k in PAPER_SLOTS if k not in ("figures", "captions") for x in as_list(words.get(k))]
+    texts += [(f"the caption of {k}", str(v)) for k, v in (words.get("captions") or {}).items()] if isinstance(words.get("captions"), dict) else []
+    for slot, x in texts:  # an author and year, a DOI or an arXiv id that names no entry of the study's library (0.53.0)
+        for u in works_cited_in(x, entries if entries is not None else [])[1]:
+            if not u.startswith("@"):
+                p.append(f"{slot}: {u} names no entry of the study's library (cite only what it holds, by its key; a work enters through `sf.py library add`)")
+    for c in facts.get("citations") or []:  # factory version 0.53.0: a work the analysis relied on appears in the paper
+        if c.get("role") in RELIED_ON and c["key"] not in cited:
+            p.append(f"@{c['key']} ({c['in_a_sentence']}) is a work the analysis relied on (role {c['role']}): cite it, in {c['goes_in']}, "
+                     f"saying {c['must_say']}")
     kp = as_list(words.get("key_points"))
     for i, x in enumerate(kp, 1):
         p += prose_problems(f"key point {i}", x, keys, tokens)
@@ -691,8 +665,10 @@ def evidence_lists(facts: dict) -> tuple:
         intro.append(f"The question as you asked it (question.as_asked): \"{q['as_asked']}\"")
     for r in q.get("the_scientist's_reasons") or []:
         intro.append(f"Your reasons for testing it, in your words (question.the_scientist's_reasons): \"{r}\"")
-    for c in facts.get("citations") or []:
-        intro.append(f"{c['in_a_sentence']}, {c['title']}, which says {c['says']} (cite as [@{c['key']}])")
+    for c in facts.get("citations") or []:  # each work in the study's library, by its role (docs/LIBRARY.md)
+        if c.get("role") in ("context", "background"):
+            intro.append(f"{c['in_a_sentence']}, {c['title']}, which says {c.get('says') or 'what its passages say'} (role {c['role']}: "
+                         f"{c['must_say']}; cite as [@{c['key']}])")
     if q.get("what_it_can_show"):
         intro.append(f"What the study can show (question.what_it_can_show): {q['what_it_can_show']}")
     if q.get("what_the_model_may_already_know"):
@@ -716,8 +692,15 @@ def evidence_lists(facts: dict) -> tuple:
         disc.append(f"What would overturn it (question.what_would_overturn_it): {q['what_would_overturn_it']}")
     for k, v in (facts.get("next_test") or {}).items():
         disc.append(f"The next test, as planned (next_test.{k}): {v}")
+    for x in facts.get("retraction_not_checked_now") or []:
+        disc.append(f"Not checked for retraction when this draft was written (retraction_not_checked_now): {x}")
     for c in facts.get("citations") or []:
-        disc.append(f"Set the result beside {c['in_a_sentence']}, which says {c['says']} (cite as [@{c['key']}])")
+        if c.get("role") == "comparison":
+            disc.append(f"Set the result beside {c['in_a_sentence']}, which says {c.get('says') or 'what its passages say'} (role comparison: "
+                        f"{c['must_say']}; cite as [@{c['key']}])")
+        elif c.get("role") == "contradicts":
+            disc.append(f"Discuss {c['in_a_sentence']}, which says {c.get('says') or 'what its passages say'}, in a paragraph of your own "
+                        f"(role contradicts: {c['must_say']}; cite as [@{c['key']}])")
     return intro, disc
 
 
@@ -831,7 +814,10 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None) -> list:
     if w.get("sensitivity") or facts.get("sensitivity_not_preregistered"):
         b.append(("h2", "Sensitivity analyses (not preregistered)"))
         b += [("p", x) for x in paragraphs(w.get("sensitivity"))] if w.get("sensitivity") else [("p", to_write("sensitivity_not_preregistered"))]
-    b += [("h1", "Discussion"), ("note", f"{FOR_YOU}: what the result means beside what is known, and what would settle it. The evidence the record holds for it:"), ("evidence", disc)]
+    against = [c["in_a_sentence"] for c in facts.get("citations") or [] if c.get("role") == "contradicts"]
+    b += [("h1", "Discussion"), ("note", f"{FOR_YOU}: what the result means beside what is known, and what would settle it."
+                                         + (f" A work that contradicts it is discussed here, in a paragraph, never only cited: {', '.join(against)}." if against else "")
+                                         + " The evidence the record holds for it:"), ("evidence", disc)]
     b.append(("h1", "Conclusions"))
     b += [("p", x) for x in paragraphs(w.get("conclusions"))] if w.get("conclusions") else [("p", to_write("results, the_result_in_words"))]
     b += [("h", "Open Research"), ("list", open_research_lines(facts, w.get("notice")))]
@@ -847,6 +833,15 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None) -> list:
 def names_in_words(authors) -> str:
     names = [n for n in str(authors or "").split(" and ") if n]
     return names[0] if len(names) == 1 else " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + ", and " + names[-1] if names else ""
+
+
+NO_REFERENCES = "No published work is cited: the study's library holds none."
+
+
+def reference_line(c: dict) -> str:
+    """One item of the References, as the tool writes it from the study's library."""
+    return (f"{names_in_words(c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {c['title']}." + (f" {c['where']}." if c.get("where") else "")
+            + f" <{c['link']}>")
 
 
 def render_md(blocks: list, facts: dict) -> str:
@@ -881,8 +876,7 @@ def render_md(blocks: list, facts: dict) -> str:
             out += [f"![Figure {x['n']}]({x['dest']})", "", f"**Figure {x['n']}.** {cite_md(x['caption'], cites)}", ""]
         elif kind == "references":
             out += ["## References", ""]
-            out += [f"- {names_in_words(c['authors']) or c['title']} ({c['year'] or 'n.d.'}). {c['title']}." + (f" {c['where']}." if c.get("where") else "")
-                    + f" <{c['link']}>" for c in facts.get("citations") or []] or ["No published work is cited: the plan's record of what is published holds none."]
+            out += [f"- {reference_line(c)}" for c in facts.get("citations") or []] or [f"- {NO_REFERENCES}"]
             out.append("")
     return "\n".join(out)
 
@@ -945,7 +939,7 @@ def render_tex(blocks: list, facts: dict) -> str:
             if cites:
                 t += [f"\\nocite{{{','.join(cites)}}}", f"\\bibliographystyle{{{venue['bst'] if venue['class_installed'] else 'plainnat'}}}", "\\bibliography{references}", ""]
             else:
-                t += ["\\section*{References}", "No published work is cited: the plan's record of what is published holds none.", ""]
+                t += ["\\section*{References}", NO_REFERENCES, ""]
     t += ["\\end{document}", ""]
     return "\n".join(t)
 
@@ -989,6 +983,9 @@ def words_template(facts: dict) -> str:
         lines += [f"key_points:    # 1 to {v['key_points']}, each at most {v['key_point_chars']} characters, no abbreviations", "  - \"\""]
     lines.append(f"plain_summary: \"\"   # {'needed' if v['plain_summary'] else 'optional'}, at most {v['plain_summary_words']} words, for a reader outside the field")
     lines.append(f"abstract: \"\"   # {('at most ' + str(v['abstract']) + ' words') if v['abstract'] else 'no limit stated by the venue'}")
+    relied = [f"@{c['key']} ({c['role']}, in {c['goes_in']}: {c['must_say']})" for c in facts.get("citations") or [] if c.get("role") in RELIED_ON]
+    if relied:
+        lines += ["# The works the analysis relied on, from the study's library: each is cited, or the draft is refused:"] + [f"#   {x}" for x in relied]
     lines += ["data: \"\"   # the data and their provenance: products, releases, versions, the change between them, the windows",
               "methods: \"\"   # past tense: the quantity, the estimator, the interval, when it was preregistered and analysed"]
     if has_sim:
@@ -1020,6 +1017,9 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
         ("Follow the voice of the scientist's own writing in " + str(sample) + ": flag a line that does not sound like it.") if sample else
         "No sample of the scientist's own writing is set (outputs.paper_draft.writing_sample); judge the voice by the field's register.",
         "",
+        *([f"The study's library marks {', '.join(c['in_a_sentence'] for c in facts.get('citations') or [] if c.get('role') == 'contradicts')} "
+           "as contradicting the result: in the Discussion, is each discussed (why the results differ), or only named? Flag a work only named "
+           "as not-in-the-record.", ""] if any(c.get("role") == "contradicts" for c in facts.get("citations") or []) else []),
         f"Write your report in {out / 'referee'}/REPORT.md and record it with "
         f"`uv run tools/sf.py referee --study {study.d} --file {out / 'referee'}/REPORT.md --by agent:review --model <your model>`.",
         ""])
@@ -1042,10 +1042,16 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     """Write the paper draft beside the studies (paper-drafts/<STUDY>/): the fact sheet, and the whole outline as draft.md, draft.tex
     and references.bib; with the analyst's words file, the draft in full once its prose passes the checks; without it, the
     skeleton with what to write in each part. It never edits the finding."""
-    ev = study.events()
     plan = study.plan()
+    paper_facts(study, plan, study.events(), factory)  # refused before the unblinding, before anything is asked or written
+    unchecked = ask_retractions(Library.of_study(study.d), None, by, study.model) if by and study_library(study) else []  # 0.53.0: asked again before a draft
+    ev = study.events()
     facts = paper_facts(study, plan, ev, factory)
+    facts["retraction_not_checked_now"] = unchecked
     out = paper_out(study, out)
+    held = library_draft_problems(study)
+    if held:
+        raise Refused("the study's library does not hold up: " + "; ".join(held) + ". Nothing was written")
     words = None
     if words_file:
         src = Path(words_file).resolve()
@@ -1053,7 +1059,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
             words = yaml.safe_load(src.read_text())
         except (OSError, yaml.YAMLError) as e:
             raise Refused(f"the words file {words_file} cannot be read as YAML ({' '.join(str(e).split())[:120]})")
-        problems = paper_words_problems(words, facts)
+        problems = paper_words_problems(words, facts, [e for e in study_library(study) if (e.get("retraction") or {}).get("status") != RETRACTED])
         if problems:
             raise Refused("the draft's words are not yet a paper's: " + "; ".join(problems) + ". Nothing was written")
     folder_to_write(out, "paper draft")
@@ -1068,9 +1074,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     blocks = draft_blocks(facts, words, writer)
     (out / "draft.md").write_text(render_md(blocks, facts))
     (out / "draft.tex").write_text(render_tex(blocks, facts))
-    cites = facts["citations"]
-    raw = {c["key"]: c for c in paper_citations(plan)}
-    (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c["key"], raw[c["key"]]["_cite"]) for c in cites]) + "\n")
+    (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c) for c in facts["citations"]]) + "\n")
     problems = tex_problems((out / "draft.tex").read_text())
     if problems:
         raise Refused("the LaTeX draft is not well formed: " + "; ".join(problems))
@@ -1104,11 +1108,240 @@ def compile_draft(out: Path) -> str:
     return " No TeX is installed here, so it was not compiled."
 
 
+# ---- the draft as it stands, checked against the study's library (factory version 0.53.0) ---------------------------------------
+NOT_AUTHORS = set(MONTHS) | {"In", "Since", "From", "Until", "Before", "After", "By", "To", "Of", "The", "Figure", "Figures", "Fig", "Table",
+                             "Tables", "Section", "Sections", "Version", "Release", "Supplement", "Equation", "Step", "Page", "Summer", "Winter"}
+CITE_NAME = r"[A-Z][\w'\u00c0-\u024f-]+"
+CITE_WHO = rf"{CITE_NAME}(?: et al\.?| (?:and|&) {CITE_NAME})?"
+CITE_YEAR = r"((?:1[5-9]\d\d|20\d\d)[a-z]?)"
+CITE_MORE = r"(?:,\s*(?:pp?\.\s*[\d\u2013-]+|(?:1[5-9]\d\d|20\d\d)[a-z]?))*"
+CITED_IN_TEXT = re.compile(rf"({CITE_WHO}) [(\[]{CITE_YEAR}{CITE_MORE}[)\]]")
+CITED_IN_PARENS = re.compile(rf"({CITE_WHO}),? {CITE_YEAR}{CITE_MORE}(?=\s*[;)\]])")
+CITED_BARE = re.compile(rf"({CITE_NAME}(?: et al\.?| (?:and|&) {CITE_NAME})),? {CITE_YEAR}\b")
+CITED_AS_REFERENCE = re.compile(rf"({CITE_NAME}), (?:[A-Z]\.\s?-?)+[^()]{{0,200}}?\({CITE_YEAR}\)")
+DOI_IN_TEXT = re.compile(r"(?<![\w/.])(?:https?://(?:dx\.)?doi\.org/|doi:\s*|DOI\s+)?(10\.\d{4,9}/[^\s)>\],;}]+)")
+ARXIV_IN_TEXT = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5})", re.I)
+CITE_COMMAND = re.compile(r"\\(no)?cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}")
+
+
+def tool_texts(facts: dict) -> set:
+    """The notes and the evidence lists the tool writes into a draft, as plain words: a block that is one of them is the tool's, and
+    neither counts as the scientist's paragraph nor is read for citations."""
+    out = set()
+    for kind, x in draft_blocks(facts, None, None):
+        for t in ([x] if kind == "note" else x if kind == "evidence" else []):
+            out.add(plain_words(t))
+    return out
+
+
+def plain_words(t: str) -> str:
+    t = re.sub(r"^\s*(?:[-*+]\s+|\\item\s+)", "", str(t))
+    return " ".join(t.strip().strip("*").split()).lower()
+
+
+def tex_as_blocks(tex_text: str) -> str:
+    """A LaTeX draft as Markdown blocks the same check reads: sections as headings, items as a list, citation commands as keys
+    ([@a; @b], @a for \\citet), \\nocite as a list of keys, the other commands left out and their words kept."""
+    t = re.sub(r"(?m)(?<!\\)%.*$", "", tex_text)
+
+    def cite(m):
+        keys = [k.strip() for k in m.group(2).split(",") if k.strip()]
+        marks = "; ".join(f"@{k}" for k in keys)
+        if m.group(1):
+            return "\n\n- [" + marks + "]\n\n"
+        return f"@{keys[0]}" if m.group(0).startswith("\\citet") and len(keys) == 1 else f"[{marks}]"
+    t = CITE_COMMAND.sub(cite, t)
+    t = re.sub(r"\\(?:sub)*section\*?\{([^}]*)\}", lambda m: "\n\n## " + m.group(1) + "\n\n", t)
+    t = re.sub(r"\\(?:begin|end)\{[^}]*\}", "\n\n", t)
+    t = re.sub(r"\\item\s*", "\n- ", t)
+    t = re.sub(r"\\url\{([^}]*)\}", r"\1", t)
+    for k, v in TEX_SPECIAL.items():
+        t = t.replace(v, k)
+    t = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?", "", t)
+    return t.replace("{", "").replace("}", "")
+
+
+def draft_blocks_of(md: str) -> list:
+    """(section, kind, text) for each block of a Markdown draft: kind `paragraph`, `list`, `heading` or `other` (a table, a quote, a
+    figure). The section is the `##` heading it sits under, its number left off."""
+    out, section = [], ""
+    for block in re.split(r"\n\s*\n", md):
+        b = block.strip()
+        if not b:
+            continue
+        first = b.splitlines()[0]
+        if first.startswith("## "):
+            section = re.sub(r"^\d+(?:\.\d+)*\s+", "", first[3:].strip())
+            kind = "heading"
+        elif first.startswith("#"):
+            kind = "heading"
+        elif re.match(r"\s*(?:[-*+]\s|\d+[.)]\s)", first):
+            kind = "list"
+        elif first.startswith(("|", ">", "![")):
+            kind = "other"
+        else:
+            kind = "paragraph"
+        out.append((section, kind, " ".join(b.split())))
+    return out
+
+
+def cite_forms_of(entries: list) -> dict:
+    forms = {}
+    for e in entries:
+        text_form, paren = cited_forms(e, entries)
+        for f in (text_form, paren[1:-1]):
+            forms[" ".join(f.replace("&", "and").replace("et al ", "et al. ").split())] = e["id"]
+    return forms
+
+
+def works_cited_in(text: str, entries: list) -> tuple:
+    """(the ids of the library's entries the text cites, the citations in it that name no entry): by key (@key, [@key], \\cite{key}),
+    by author and year as a paper writes them (Foster and Rahmstorf (2011), (Foster and Rahmstorf, 2011; Ruiz, 2020, p. 4), Nobody et
+    al., 2020, Nobody [2020]), as a reference list writes them (Nobody, A. (2020)), by DOI with or without its prefix, and by arXiv id.
+    An author and year match an entry only together."""
+    found, unknown = set(), []
+    forms, keys = cite_forms_of(entries), {e["id"] for e in entries}
+    text = CITE_COMMAND.sub(lambda m: "[" + "; ".join("@" + k.strip() for k in m.group(2).split(",") if k.strip()) + "]", str(text))
+    for k in [k for m in MARK_PAREN.finditer(text) for k in re.findall(r"@([\w:-]+)", m.group(1))] + MARK_TEXT.findall(MARK_PAREN.sub("", text)):
+        (found.add(k) if k in keys else unknown.append(f"@{k}"))
+    bare = MARK_TEXT.sub("", MARK_PAREN.sub("", text))
+    seen_at = set()
+    for rx, as_text in ((CITED_IN_TEXT, True), (CITED_IN_PARENS, False), (CITED_BARE, False)):
+        for m in rx.finditer(bare):
+            if any(m.start() < e_ and s_ < m.end() for s_, e_ in seen_at):
+                continue
+            who = " ".join(m.group(1).replace("&", "and").split())
+            who = re.sub(r" et al$", " et al.", who)
+            if " " not in who and who in NOT_AUTHORS:
+                continue
+            seen_at.add((m.start(), m.end()))
+            year = m.group(2)
+            got = forms.get(f"{who} ({year})") or forms.get(f"{who}, {year}")
+            (found.add(got) if got else unknown.append(f"{who} ({year})" if as_text else f"({who}, {year})"))
+    for m in CITED_AS_REFERENCE.finditer(bare):
+        fam, year = m.group(1), m.group(2)
+        got = [e["id"] for e in entries if str((e.get("authors") or [""])[0]).split(",")[0].strip() == fam and str(e.get("year")) == year[:4]]
+        (found.update(got) if got else unknown.append(f"{fam} ({year})"))
+    dois = {e.get("doi"): e["id"] for e in entries if e.get("doi")}
+    for m in DOI_IN_TEXT.finditer(text):
+        d = m.group(1).rstrip(".,;").lower()
+        (found.add(dois[d]) if d in dois else unknown.append(f"doi:{d}"))
+    for m in ARXIV_IN_TEXT.finditer(text):
+        got = [e["id"] for e in entries if m.group(1) in str(e.get("stable_id") or "")]
+        (found.update(got) if got else unknown.append(f"arXiv:{m.group(1)}"))
+    return found, list(dict.fromkeys(unknown))
+
+
+def strip_citations(sentence: str, entries: list) -> str:
+    out = CITE_COMMAND.sub(" ", MARK_TEXT.sub(" ", MARK_PAREN.sub(" ", sentence)))
+    for f in sorted(cite_forms_of(entries), key=len, reverse=True):
+        out = out.replace(f, " ")
+    return re.sub(r"[()\[\];,]", " ", out)
+
+
+DISCUSSED_WORDS = 8  # a sentence that cites a contradicting work says at least this much about it, besides the citation
+
+
+def draft_library_problems(md: str, entries: list, tool: set = frozenset(), expected_refs: dict | None = None, where: str = "draft.md") -> list:
+    """Why a paper draft, as it stands (the Introduction and the Discussion written in), does not hold to the study's library: a
+    citation anywhere (the References and the headings too) that names no entry; a References item the tool did not write from the
+    library, or a second References section; a work the analysis relied on (method, data, comparison) in no paragraph; a work marked
+    contradicts that no Discussion paragraph engages with (a sentence that cites it and says at least eight words more; a list, a bare key
+    or the tool's own line is not a discussion); a retracted work cited; a passage whose checksum or text does not hold."""
+    p, refs_seen = [], 0
+    in_paragraphs, engaged, cited_anywhere = set(), set(), set()
+    for section, kind, text in draft_blocks_of(md):
+        if kind == "heading" and section == "References" and text.startswith("## "):
+            refs_seen += 1
+            if refs_seen > 1:
+                p.append(f"{where}: a second References section: the draft has one, which the tool writes from the library")
+        if plain_words(text) in tool:
+            continue
+        if section == "References" and kind != "heading" and expected_refs is not None:
+            items = [x.strip() for x in re.split(r"(?:^|\s)- ", text) if x.strip()] if kind == "list" else [text]
+            for it in items:
+                if " ".join(it.split()) in expected_refs:
+                    cited_anywhere.add(expected_refs[" ".join(it.split())])
+                else:
+                    p.append(f"{where}, References: \"{it[:80]}\" is not a reference the tool wrote from the study's library (add the work with "
+                             "`sf.py library add` and write the draft again)")
+            continue
+        found, unknown = works_cited_in(text, entries)
+        cited_anywhere |= found
+        p += [f"{where}, {section or 'the head'}: {u} names no entry of the study's library (add the work with `sf.py library add`, or take "
+              "the citation out)" for u in unknown]
+        if kind == "paragraph":
+            in_paragraphs |= found
+            if section.startswith("Discussion"):
+                for sentence in SENTENCE_END.split(text):
+                    got = works_cited_in(sentence, entries)[0]
+                    if got and word_count(strip_citations(sentence, entries)) >= DISCUSSED_WORDS:
+                        engaged |= got
+    for e in entries:
+        role = (e.get("role") or {}).get("is")
+        text_form = cited_forms(e, entries)[0]
+        if role in RELIED_ON and e["id"] not in in_paragraphs:
+            p.append(f"{where}: {text_form} ({e['id']}) is a work the analysis relied on (role {role}) and appears in no paragraph: "
+                     f"cite it in {LIBRARY_ROLES[role][0]}, saying {LIBRARY_ROLES[role][1]}")
+        if role == "contradicts" and e["id"] not in engaged and (e.get("retraction") or {}).get("status") != RETRACTED:
+            p.append(f"{where}: {text_form} ({e['id']}) contradicts the result and is not discussed: write about it in a paragraph of the "
+                     f"Discussion, a sentence that cites it and says {LIBRARY_ROLES['contradicts'][1]} (a list, a bare citation or a passing mention is not a discussion)")
+        if e["id"] in cited_anywhere:
+            p += retraction_problems(e) + passage_problems(e)
+    return list(dict.fromkeys(p))
+
+
+def bib_problems(bib: str, entries: list) -> list:
+    """references.bib: every entry's key is an entry of the study's library, and a DOI it gives is that entry's."""
+    by_id, p = {e["id"]: e for e in entries}, []
+    for m in re.finditer(r"@\w+\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@|\Z)", re.sub(r"(?m)^%.*$", "", bib), re.S):
+        key, body = m.group(1), m.group(2)
+        if key not in by_id:
+            p.append(f"references.bib: @{key} names no entry of the study's library")
+            continue
+        for d in DOI_IN_TEXT.findall(body):
+            if d.rstrip(".,;}").lower() != by_id[key].get("doi"):
+                p.append(f"references.bib: @{key} gives the DOI {d}, and the study's library holds {by_id[key].get('doi') or 'none'} for it")
+    return p
+
+
+def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
+    """`sf.py paper-draft --check`: the draft as it stands, in every form the tool wrote (draft.md, draft.tex and references.bib), held to
+    the study's library, each cited work's retraction asked again; refused when it fails."""
+    missing = [n for n in ("draft.md", "draft.tex", "references.bib", FACTS_FILE) if not (out / n).is_file()]
+    if missing:
+        raise Refused(f"the paper draft in {out} lacks {', '.join(missing)}: write it with `sf.py paper-draft`, and keep each form it wrote")
+    facts = yaml.safe_load((out / FACTS_FILE).read_text()) or {}
+    lib = Library.of_study(study.d)
+    entries = lib.entries()
+    tool = tool_texts(facts)
+    md, tx, bib = ((out / n).read_text(errors="replace") for n in ("draft.md", "draft.tex", "references.bib"))
+    cited = works_cited_in(md + "\n" + tex_as_blocks(tx) + "\n" + " ".join("@" + k for k in re.findall(r"@\w+\s*\{\s*([^,\s]+)", bib)), entries)[0]
+    unchecked = ask_retractions(lib, cited, by, study.model) if by and cited else []
+    entries = lib.entries()
+    expected = {" ".join(reference_line(c).split()): c["key"] for c in paper_citations(study, study.plan())}
+    p = draft_library_problems(md, entries, tool, expected, "draft.md")
+    p += draft_library_problems(tex_as_blocks(tx), entries, tool, None, "draft.tex")
+    p += bib_problems(bib, entries)
+    p = list(dict.fromkeys(p))
+    if p:
+        raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p))
+    relied = sum(1 for e in entries if (e.get("role") or {}).get("is") in RELIED_ON)
+    return (f"the paper draft in {out} (draft.md, draft.tex and references.bib) holds to the study's library: every citation names an "
+            f"entry, the {relied} work(s) the analysis relied on appear in its paragraphs, every work that contradicts it is discussed in "
+            "the Discussion, and nothing cited is retracted as last checked"
+            + (f". The retraction status of {len(unchecked)} could not be checked now: " + "; ".join(unchecked) if unchecked else
+               ", each asked of Crossref now" if cited else "") + ". The finding is unchanged.")
+
+
 def cmd_paper_draft(study: Study, a) -> None:
     """Write the paper draft on demand: the fact sheet and the skeleton of the whole outline; with `--words`, the analyst's
     prose checked and the draft in full, as Markdown and LaTeX (.tex and .bib). It never edits the finding."""
     study.check_actor(a.by)
     study.check_writer(a.by)
+    if getattr(a, "check", False):
+        print(check_paper_draft(study, paper_out(study, getattr(a, "out", None)), a.by))
+        return
     factory = getattr(a, "factory", None)
     words = getattr(a, "words", None)
     out = write_paper_draft(study, factory, getattr(a, "out", None), words, a.by)
@@ -1116,12 +1349,18 @@ def cmd_paper_draft(study: Study, a) -> None:
     facts = yaml.safe_load((out / FACTS_FILE).read_text())
     v = facts["venue"]
     cls = "" if v["class_installed"] else f" The venue's class ({v['class']}) is not installed here, so the .tex uses the plain article class."
+    nc = facts.get("retraction_not_checked_now") or []
+    cls += (f" The retraction status of {len(nc)} work(s) could not be checked now, and the Discussion's evidence list says which, with "
+            "the date of each one's last check." if nc else "")
     if words:
         n = last_written(out)["words"]
         left = f"; {v['words'] - n} words are left for the Introduction and the Discussion" if v["words"] else ""
+        against = [c["in_a_sentence"] for c in facts.get("citations") or [] if c.get("role") == "contradicts"]
         print(f"paper draft written for {v['name']}: {out}/draft.md, draft.tex and references.bib, the fact sheet {FACTS_FILE} beside "
               f"them ({n} words written{left}).{built}{cls} The Introduction and the Discussion are marked for you to write, with "
-              f"their evidence lists. The referee pass: give {out / TASK_FILE} to the review agent in a fresh context. The finding is unchanged.")
+              f"their evidence lists" + (f"; the Discussion must discuss, not only cite, {', '.join(against)}" if against else "")
+              + f". Once they are written, `sf.py paper-draft --check` holds the draft to the study's library. The referee pass: give "
+              f"{out / TASK_FILE} to the review agent in a fresh context. The finding is unchanged.")
     else:
         print(f"paper draft started for {v['name']}: the fact sheet {out / FACTS_FILE} and the skeleton of the whole outline (draft.md, "
               f"draft.tex, references.bib).{built}{cls} Next, the analyst writes the prose from the fact sheet into a copy of "
