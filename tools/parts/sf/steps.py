@@ -536,7 +536,7 @@ def cmd_criteria_change(study: Study, a) -> None:
     reason = " ".join(str(a.reason or "").split())
     if len(reason.split()) < 5:
         raise Refused("`--reason` says, in a sentence of five words or more, why the criteria changed after the simulation study ran; "
-                      "the registration request shows it at its top and the finding shows it beside the factory's usual values")
+                      "the registration request shows it at its top and the finding shows it beside the usual values")
     diffs = criteria_differences(plan, ev, study)
     if not diffs:
         raise Refused("nothing to record: the plan's criteria are the ones in force (fixed at the first run of the simulation study, "
@@ -545,7 +545,7 @@ def cmd_criteria_change(study: Study, a) -> None:
                                             "told_by": told_by or None})
     print("criteria changed, on the record: " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']} (usual {d['usual']})"
                                                           for d in diffs) + ". The registration request shows it at its top, and the finding beside "
-          "the factory's usual values. The tests run again on the plan as it is now")
+          "the usual values. The tests run again on the plan as it is now")
 
 
 def study_seed(ev: list) -> int | None:

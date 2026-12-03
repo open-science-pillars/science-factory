@@ -1404,6 +1404,9 @@ def main() -> int:
     print("check-factory: what this tool cannot check, whatever the result:")
     for q in CANNOT_CHECK:
         print(f"  {q}")
+    you = settings.files_of(Path(a.root) if a.root else HERE.parent / "factory")["you"]
+    print(f"  your own layer of the settings is read from {you} on this machine ({'there' if you.is_file() else 'none there'}); "
+          "another machine reads its own, so a result here can differ there")
     if code == 0:
         t = tree_checksum(a.root)
         print(f"check-factory: VALID ({t['files']} files; sha256 {t['sha256']})")

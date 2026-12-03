@@ -646,7 +646,9 @@ def cmd_attach(study: Study, a) -> None:
             out.write("\n\n## The estimate registered in advance, from the output record\n\n" + ESTIMATE_WORDS + "\n\n"
                       + "\n".join("- " + re.sub(r"^(\S+) (\S+) \((.*)\)$", r"\1: \2, \3", estimates_in_words({k: v}))  # 0.49.1: at the page's digits
                                   for k, v in sorted(got.items())) + ("" if got else "- no estimate was reported") + "\n")
-        out.write("\n\n## The criteria, beside the factory's usual values\n\n" + "\n".join(criteria_in_the_finding(plan, ev, study)) + "\n")
+        head = ("the factory's usual values" if all(usual_label_of(study, f) == "the factory's usual value" for f in usual_for(plan))
+                else "the usual values in force")
+        out.write(f"\n\n## The criteria, beside {head}\n\n" + "\n".join(criteria_in_the_finding(plan, ev, study)) + "\n")
         out.write("\n\n## Who did what, from the logs\n\n" + c["paragraph"] + "\n\n" + c["cannot_show"] + "\n")
     study.append(a.by, "finding.attached", {"file": f"finding/{dest.name}", "sha": sha_file(dest)})
     said = study_overclaiming(study, Path(getattr(a, "factory", None) or FACTORY))
@@ -713,7 +715,7 @@ def criteria_in_the_finding(plan: dict, ev: list, study=None) -> list:
     for r in items_of(plan):
         for c in evidence_of(r).get("require") or []:
             u = usual.get(c["field"])
-            out.append(f"- {r['id']}: {common.rate_name(c['field'])} {bound(c['op'], c['value'])} (" + (f"the factory's usual value: {bound(*u)}" if u else
+            out.append(f"- {r['id']}: {common.rate_name(c['field'])} {bound(c['op'], c['value'])} (" + (f"{usual_label_of(study, c['field'])}: {bound(*u)}" if u else
                                                                                                     "the plan's own criterion") + ")")
         for w in evidence_of(r).get("waived") or []:
             out.append(f"- {r['id']}: {common.rate_name(w['criterion'])} WAIVED: {' '.join(str(w['reason']).split())}")
@@ -1155,7 +1157,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     plain = [common.plain_standing(named[n], acts[n].get("standing"), one, acts[n].get("approved_by") or ()) if isinstance(acts[n], dict)
              else f"{named[n]}: {acts[n]}" for n in ("registration", "sign-off")]
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
-            "audience": "one-scientist" if one else "group", "in_plain_words": plain,
+            "audience": "one-scientist" if one else "group", "in_plain_words": plain, "settings": settings_standing(study),
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
             "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **result_page_status(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
@@ -1257,12 +1259,26 @@ def status_in_plain_words(st: dict) -> list:
         out.append(f"  Why not yet ({NEEDS_WORDS.get(n, n)}): " + ("; ".join(why) if isinstance(why, list) else str(why)))
     for line in st.get("in_plain_words") or []:
         out.append(status_in_words(line[0].upper() + line[1:]).rstrip(".") + ".")
+    if st.get("settings"):
+        out.append(str(st["settings"]))
     if st.get("fit"):
         out.append("Fit note: " + str(st["fit"]).replace("**", ""))
     if st.get("result_page"):
         out.append("The result page: " + re.sub(r"\s*\([^)]*\)", "", str(st["result_page"])).replace("`", "").rstrip(".") + ".")
     out.append("Open notes: " + (", ".join(st.get("open_notes") or []) or "none") + ".")
     return out
+
+
+def settings_standing(study: Study) -> str | None:
+    """How the study's science settings stand, in a sentence (factory version 0.52.0): frozen at its registration, or, for a study
+    registered before 0.52.0, not frozen at all; nothing before a registration."""
+    reg = study.last("registration.recorded")
+    if not reg:
+        return None
+    if "settings" not in (reg.get("data") or {}):
+        return ("Its science settings were not frozen: it was registered before factory version 0.52.0, which froze none, so the usual "
+                "criteria it shows are read from the settings as they stand now (docs/SETTINGS.md).")
+    return "Its science settings are frozen as its registration recorded them; sf.py settings --study shows each."
 
 
 def fit_of_the_study(study: Study) -> str:
@@ -1937,6 +1953,9 @@ def main() -> int:
         if a.cmd == "selftest":
             return selftest()
         SETTINGS_CLI[:] = list(getattr(a, "set", None) or [])  # the command line's layer of the settings (factory version 0.52.0)
+        twice = sorted({w.split("=", 1)[0] for w in SETTINGS_CLI if [x.split("=", 1)[0] for x in SETTINGS_CLI].count(w.split("=", 1)[0]) > 1})
+        if twice:
+            print("note: --set gives " + ", ".join(twice) + " more than once; the last one counts", file=sys.stderr)
         if a.cmd == "settings":
             return cmd_settings(a)
         if a.cmd in PLAIN_ACTS:

@@ -3591,7 +3591,10 @@ def selftest() -> int:
             except Exception as e:  # noqa: BLE001
                 check(f"0.52 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
             finally:
-                os.environ["SCIENCE_FACTORY_HOME"] = kept_home or ""
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
     with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
         _selftest_seeds(Path(t).resolve(), check)
@@ -5207,8 +5210,151 @@ def _selftest_052_request(tmp: Path, check) -> None:
     check("0.52 the registration request carries the science settings with their layers, shows them to the person, and is read from the "
           "request on a machine that has not your layer",
           manifest["settings"]["values"]["criteria.power_to_refute_when_false"] == 0.88 and manifest["settings"]["layers"]["criteria.power_to_refute_when_false"] == "you"
-          and "`criteria.power_to_refute_when_false` = 0.88, from you" in evidence and here == [] and elsewhere == []
+          and "- power, at least 0.88: your own value (`criteria.power_to_refute_when_false`)" in evidence and here == [] and elsewhere == []
           and carried["values"]["criteria.power_to_refute_when_false"] == 0.88 and str(study.d) not in SETTINGS_FROM_REQUEST)
 
 
-ROUND_052 = (_selftest_052_layers, _selftest_052_command, _selftest_052_frozen, _selftest_052_request)
+def _selftest_052_carried(tmp: Path, check) -> None:
+    """0.52.0, after the review: the science settings a registration request carries are bound. Edited after the request was written,
+    loosened past the floors, given a method value the layers do not give, or said to come from another layer, they are refused by the
+    check of the request in the work tree and by the check of a merged request alike; so are values that are not the ones EVIDENCE.md shows."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "carried")
+    _layer(tmp / "home" / "settings.yaml", {"criteria": {"power_to_refute_when_false": 0.88}})
+    (fac / "settings.yaml").write_text("method:\n  cases: 400\n")
+    plan = json.loads(json.dumps(PLAN))
+    plan["tests"]["simulation-study"]["command"] += ["--cases", "{method.cases}"]
+    study = _fresh(tmp / "studies", "STUDY-C2", plan=plan)
+    study.factory = str(fac)
+    (study.d / "toy.py").write_text(METHOD_TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating", factory=str(fac)))
+    mf = study.d / "registration-request" / "manifest.json"
+    kept = mf.read_text()
+    clean = request_problems(study, "registration", fac)
+
+    def edited(change, resum: bool = False) -> tuple:
+        m = json.loads(kept)
+        change(m["settings"])
+        if resum:
+            m["settings"]["sha256"] = st.sha_of(m["settings"]["values"])
+        mf.write_text(json.dumps(m))
+        try:
+            return "; ".join(request_problems(study, "registration", fac)), "; ".join(request_problems(study, "registration", fac, merged=m))
+        finally:
+            mf.write_text(kept)
+    loose = edited(lambda c: c["values"].update({"criteria.power_to_refute_when_false": 0.10, "criteria.false_confirm_at_edge_max": 0.9}))
+    ghost = edited(lambda c: (c["values"].update({"method.cases": 9, "method.ghost": 1}), c["layers"].update({"method.ghost": "study"})), resum=True)
+    layer = edited(lambda c: c["layers"].update({"criteria.power_to_refute_when_false": "group"}), resum=True)
+    shown_ = edited(lambda c: c["values"].update({"criteria.power_to_refute_when_false": 0.95}), resum=True)
+    check("0.52 review H1: the request as written checks out, the home layer's value carried with its layer",
+          clean == [] and json.loads(kept)["settings"]["layers"]["criteria.power_to_refute_when_false"] == "you")
+    check("0.52 review H1: science settings loosened past the floors in the request are refused, in the work tree and as merged",
+          all("`criteria.power_to_refute_when_false` is at least 0.8" in x and "they were edited" in x for x in loose))
+    check("0.52 review H1: a method value the layers do not give, and one the plan does not read, are refused, in the work tree and as merged",
+          all("`method.cases` = 9 came from the study layer, which here gives 400" in x and "the plan does not read: `method.ghost`" in x for x in ghost))
+    check("0.52 review H1: a value said to come from another layer than the one that gives it is refused, in the work tree and as merged",
+          all("came from the group layer, which here gives nothing" in x for x in layer))
+    check("0.52 review H1: carried values that are not the ones EVIDENCE.md shows are refused, even with their checksum made right",
+          all("not the ones its evidence summary shows" in x for x in shown_))
+
+
+def _selftest_052_method_file(tmp: Path, check) -> None:
+    """0.52.0, after the review: a file a command names through `{method.NAME}` is bound by its bytes, as the same word written out is."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "method-file")
+    (fac / "settings.yaml").write_text("method:\n  cfg: cfg.json\n  cases: 400\n")
+    plan = json.loads(json.dumps(PLAN))
+    plan["tests"]["simulation-study"]["command"] += ["--cases", "{method.cases}", "{study}/{method.cfg}"]
+    study = _fresh(tmp / "studies", "STUDY-M2", plan=plan)
+    study.factory = str(fac)
+    (study.d / "toy.py").write_text(METHOD_TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+    (study.d / "cfg.json").write_text('{"alpha": 0.05}')
+    bound = study.code_hashes(study.plan())
+    (study.d / "cfg.json").write_text('{"alpha": 0.5}')
+    moved = study.code_hashes(study.plan()) != bound
+    (study.d / "cfg.json").write_text('{"alpha": 0.05}')
+    _to_registration(study, by="human:throwaway-placeholder")
+    before = stage_checks(study)[0]["registered"]
+    (study.d / "cfg.json").write_text('{"alpha": 0.5}')
+    check("0.52 review H2: a file named through {method.NAME} is bound with the code: a change before the registration moves the tests, "
+          "and one after it is a change to what was registered",
+          "{study}/{method.cfg}" in bound and moved and before and not stage_checks(study)[0]["registered"])
+
+
+def _selftest_052_group_bounds(tmp: Path, check) -> None:
+    """0.52.0, after the review: a group's usual criteria bind its studies as the floors do: a study or a plan may be stricter, never
+    looser; a key the group fixed is changed by no layer below, in either direction; the bound is named as the group's."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    fac = _settings_repo(tmp, "group-bounds")
+    group = fac.parent / "group-settings.yaml"
+    _layer(group, {"criteria": {"power_to_refute_when_false": 0.95}})
+    _layer(fac / "settings.local.yaml", {"criteria": {"power_to_refute_when_false": 0.97}})
+    stricter = st.resolve(fac)
+    _layer(fac / "settings.local.yaml", {"criteria": {"power_to_refute_when_false": 0.90}})
+    looser = st.resolve(fac)["problems"]
+    _layer(group, {"criteria": {"power_to_refute_when_false": 0.95}, "fixed": ["criteria.power_to_refute_when_false"]})
+    _layer(fac / "settings.local.yaml", {"criteria": {"power_to_refute_when_false": 0.97}})
+    fixed = st.resolve(fac)["problems"]
+    check("0.52 review M1: a study may be stricter than its group's criterion, and its value counts; never looser; and a key the group "
+          "fixed is changed by no layer below, stricter included",
+          not stricter["problems"] and stricter["keys"]["criteria.power_to_refute_when_false"]["value"] == 0.97
+          and stricter["keys"]["criteria.power_to_refute_when_false"]["layer"] == "study, personal"
+          and any("your group's value" in q and "never looser" in q for q in looser)
+          and any("fixed by the group" in q and "stricter or looser" in q for q in fixed))
+    (fac / "settings.local.yaml").unlink()
+    _layer(group, {"criteria": {"power_to_refute_when_false": 0.85}})
+    study = _fresh(tmp / "studies", "STUDY-G")  # its plan requires power at least 0.8
+    study.factory = str(fac)
+    refused = _refusal(cmd_test, study, A(what="simulation-study", by="agent:analyst"))
+    plan = json.loads(json.dumps(PLAN))
+    plan["rules"][0]["power_evidence"]["require"][0]["value"] = 0.85
+    ok = _fresh(tmp / "studies", "STUDY-G2", plan=plan)
+    ok.factory = str(fac)
+    cmd_test(ok, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(ok, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(ok, A(by="agent:coordinating", factory=str(fac)))
+    asked = (ok.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.52 review M1: a plan looser than its group's criterion is refused; one that meets it goes on, and the request names the bound "
+          "as the group's, never the factory's",
+          "looser than your group's value, at least 0.85" in refused and "your group's value 0.85" in asked
+          and "the factory's usual value 0.85" not in asked and "- power, at least 0.85: your group's value" in asked)
+
+
+class _OlderStudy:
+    """A study whose registration was recorded before factory version 0.52.0: its event holds no `settings`."""
+    def last(self, kind, **_):
+        return {"kind": kind, "data": {"plan_sha": "x"}} if kind == "registration.recorded" else None
+
+
+def _selftest_052_older_and_small(tmp: Path, check) -> None:
+    """0.52.0, after the review: a study registered before 0.52.0 says its science settings were not frozen; a broken science key in a
+    layer does not block a registered study; yes and no stay words; a problem names the layer and the whole path."""
+    st = settings_tool()
+    os.environ[st.HOME_VARIABLE] = str(tmp / "home")
+    check("0.52 review M2: the status of a study registered before 0.52.0 says plainly that its science settings were not frozen",
+          "were not frozen: it was registered before factory version 0.52.0" in settings_standing(_OlderStudy()))
+    fac = _settings_repo(tmp, "small")
+    study = _fresh(tmp / "studies", "STUDY-S")
+    study.factory = str(fac)
+    _to_registration(study, by="human:throwaway-placeholder")
+    _layer(tmp / "home" / "settings.yaml", {"criteria": {"power_to_refute_when_false": 0.5}})
+    still = usual_for(study.plan(), study)["power_to_refute_when_false"] == (">=", 0.8)
+    problems = st.resolve(fac)["problems"]
+    check("0.52 review L1, L2: a science key past a floor in a layer no longer read does not block a registered study; the problem names "
+          "the layer and the whole path of its file",
+          still and "frozen as its registration recorded" in str(settings_standing(study))
+          and any(f"the you layer, {tmp / 'home' / 'settings.yaml'}: `criteria.power_to_refute_when_false`" in q for q in problems))
+    _layer(tmp / "home" / "settings.yaml", {"method": {"region": "NO"}})
+    (tmp / "home" / "settings.yaml").write_text("method:\n  region: NO\n  on: yes\n  wet: true\n")
+    got = st.values_of(st.resolve(fac))
+    check("0.52 review L3: a method's value spelled yes, no, on or off stays a word; only true and false are true and false",
+          got["method.region"] == "NO" and got["method.on"] == "yes" and got["method.wet"] is True)
+
+
+ROUND_052 = (_selftest_052_layers, _selftest_052_command, _selftest_052_frozen, _selftest_052_request, _selftest_052_carried,
+             _selftest_052_method_file, _selftest_052_group_bounds, _selftest_052_older_and_small)

@@ -153,6 +153,11 @@ def _load(text: str):
         return yaml.SafeLoader.construct_mapping(loader, node, deep)
 
     _Once.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+    # true or false only as `true` or `false`: YAML 1.1 reads yes, no, on and off as true or false too, which would change a
+    # method's word (`region: NO`) without a word said; here they stay words
+    _Once.yaml_implicit_resolvers = {k: [(tag, rx) for tag, rx in v if tag != "tag:yaml.org,2002:bool"]
+                                     for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+    _Once.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
     return yaml.load(text, Loader=_Once)
 
 
@@ -241,10 +246,10 @@ def read_layer(layer: str, path: Path, group_too: bool = False) -> dict:
     try:
         data = _load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as e:
-        out["problems"].append(f"{path.name} cannot be read ({e.__class__.__name__})")
+        out["problems"].append(f"the {layer} layer, {path}: cannot be read ({e.__class__.__name__})")
         return out
     except Exception as e:  # yaml.YAMLError, imported where it is read
-        out["problems"].append(f"{path.name} does not parse ({' '.join(str(e).split())[:160]})")
+        out["problems"].append(f"the {layer} layer, {path}: does not parse ({' '.join(str(e).split())[:160]})")
         return out
     if path.name == HUB_FILE:
         data = (data or {}).get("settings") if isinstance(data, dict) else None
@@ -252,7 +257,7 @@ def read_layer(layer: str, path: Path, group_too: bool = False) -> dict:
             out["present"] = False
             return out
     data = {} if data is None else data
-    got = block_values(data, path.name, group_too)
+    got = block_values(data, f"the {layer} layer, {path}", group_too)
     out.update(values=got["values"], fixed=got["fixed"], problems=out["problems"] + got["problems"])
     return out
 
@@ -349,6 +354,17 @@ def resolve(factory, cli=()) -> dict:
                         value.append(x)
                         items.append({"item": x, "layer": s["layer"], "file": s["file"]})
             entry.update(value=value, layer=(set_by[0]["layer"] if set_by else "default"), file=(set_by[0]["file"] if set_by else None), items=items)
+        elif set_by and key in BOUNDED and set_by[0]["layer"] == "group":
+            # a usual criterion: the group's value is a bound for every layer below, as the floors are (factory version 0.52.0): a
+            # lower layer may be stricter, and its value then counts; never looser
+            group_value = set_by[0]["value"]
+            lower = set_by[1:] if key not in fixed else []
+            pick = lower[0] if lower else set_by[0]
+            entry.update(value=pick["value"], layer=pick["layer"], file=pick["file"], group_bound=group_value)
+            for s in lower:
+                if not stricter_or_same(key, s["value"], group_value):
+                    problems.append(f"{where_set(s)}: `{key}` is {KEYS[key]['floor'][0]} {group_value:g}, your group's value "
+                                    f"({layers[0]['file']}), which a layer below may make stricter, never looser; {s['value']!r} is not")
         elif set_by:
             entry.update(value=set_by[0]["value"], layer=set_by[0]["layer"], file=set_by[0]["file"])
         else:
@@ -356,10 +372,26 @@ def resolve(factory, cli=()) -> dict:
         if key in fixed:
             for s in set_by:
                 if s["layer"] != "group":
-                    problems.append(f"{Path(s['file']).name if s['file'] != '--set' else '--set'}: `{key}` is fixed by the group "
-                                    f"({layers[0]['file']}), so no layer below it sets it")
+                    problems.append(f"{where_set(s)}: `{key}` is fixed by the group ({layers[0]['file']}), so no layer below it sets it, "
+                                    "stricter or looser")
         out[key] = entry
     return {"keys": out, "problems": problems, "layers": [{k: L[k] for k in ("layer", "file", "present")} for L in layers]}
+
+
+BOUNDED = tuple(k for k in KEYS if k.startswith("criteria."))  # the keys whose group value bounds the layers below it
+
+
+def stricter_or_same(key: str, value, than) -> bool:
+    """Is `value` of a usual criterion at least as strict as `than`?"""
+    try:
+        side = KEYS[key]["floor"][0]
+        return float(value) <= float(than) if side == "at most" else float(value) >= float(than)
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+def where_set(s: dict) -> str:
+    return "--set" if s["file"] == "--set" else f"the {s['layer']} layer, {s['file']}"
 
 
 def values_of(resolved: dict) -> dict:
@@ -371,13 +403,80 @@ def values_of(resolved: dict) -> dict:
 
 
 # ---------------------------------------------------------------- frozen at the registration
-def freeze(resolved: dict) -> dict:
-    """What the registration writes into the record: the value in force of every setting that touches the science, with the
-    layer that set it, and the checksum of the values. Refused (ValueError) when the settings break a rule."""
+def freeze(resolved: dict, method_names=None) -> dict:
+    """What the registration writes into the record: the value in force of every setting that touches the science (the usual
+    criteria, and the method's settings the plan's commands read, `method_names`; all of them when it is None), with the layer
+    that set it, and the checksum of the values. Refused (ValueError) when the settings break a rule."""
     values = values_of(resolved)
-    science = {k: values[k] for k in sorted(values) if is_science(k)}
-    return {"values": science, "layers": {k: resolved["keys"][k]["layer"] for k in science},
-            "sha256": hashlib.sha256(json.dumps(science, sort_keys=True).encode()).hexdigest()}
+    science = {k: values[k] for k in sorted(values) if is_science(k)
+               and (method_names is None or not is_method_key(k) or k.split(".", 1)[1] in method_names)}
+    return {"values": science, "layers": {k: resolved["keys"][k]["layer"] for k in science}, "sha256": sha_of(science)}
+
+
+def sha_of(values: dict) -> str:
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+COMMITTED = ("group", "study")  # the layers a repository carries, so every machine that checks a request reads them too
+ABOVE = {"you": ("group", "study"), "study, personal": ("group",), "command line": ("group",)}  # the committed layers above each other one
+
+
+def carried_problems(carried, resolved: dict, method_names, full: bool) -> list:
+    """Why the science settings a registration request carries are not ones to freeze, in words; [] when they are (factory version
+    0.52.0). The request is written by an agent, and what it carries is held to the layers this machine has: every key known and its
+    value within the floors and within the group's bound, its layer a layer, the checksum the values', the set of keys the one the plan
+    reads; a value from a committed layer (the group, the study) or the default is the value that layer gives here; a value from a
+    layer only the writing machine has (yours, the study's personal one, the command line) is set by no committed layer above it.
+    With `full` (local mode, where the person's terminal reads every layer the agent's did) every value and layer is compared."""
+    if not isinstance(carried, dict) or not isinstance(carried.get("values"), dict) or not isinstance(carried.get("layers"), dict):
+        return ["the request carries no science settings (`settings` with values, layers and their checksum): write it again"]
+    out, values, layers = [], carried["values"], carried["layers"]
+    if set(values) != set(layers):
+        out.append("the science settings it carries name a layer for some keys and not others")
+    if carried.get("sha256") != sha_of(values):
+        out.append("the checksum of the science settings it carries is not the checksum of their values: they were edited")
+    want = {k for k in KEYS if is_science(k)} | {f"{METHOD}.{n}" for n in method_names or ()}
+    if method_names is not None and set(values) - want:
+        out.append("it carries science settings the plan does not read: " + ", ".join(f"`{k}`" for k in sorted(set(values) - want)))
+    if method_names is not None and want - set(values):
+        out.append("it does not carry science settings the plan reads: " + ", ".join(f"`{k}`" for k in sorted(want - set(values))))
+    for k in sorted(values):
+        v, L = values[k], layers.get(k)
+        if not is_science(k):
+            out.append(f"`{k}` is not a setting that touches the science")
+            continue
+        out += [f"it carries {q}" for q in value_problems(k, v)]
+        if L not in SETTABLE + ("default",):
+            out.append(f"it says `{k}` came from `{L}`, which is not a layer ({', '.join(SETTABLE + ('default',))})")
+            continue
+        here = resolved["keys"].get(k) or {}
+        by = {s["layer"]: s["value"] for s in here.get("set_by", [])}
+        if k in BOUNDED and "group" in by and not stricter_or_same(k, v, by["group"]):
+            out.append(f"it carries `{k}` = {v!r}, looser than your group's value {by['group']!r}")
+        if here.get("fixed") and L != "group":
+            out.append(f"it carries `{k}` from {L}, and the group fixed it")
+        if L in COMMITTED and by.get(L) != v:
+            out.append(f"it says `{k}` = {v!r} came from the {L} layer, which here gives " + (repr(by[L]) if L in by else "nothing"))
+        elif L == "default" and (any(c in by for c in COMMITTED) or v != (KEYS.get(k) or {}).get("default", object())):
+            out.append(f"it says `{k}` = {v!r} is the default, and here it is " + shown(here.get("value")) + f" from {here.get('layer')}")
+        elif L in ABOVE and any(c in by for c in ABOVE[L]) and not (k in BOUNDED and c_group_only(by, L) and stricter_or_same(k, v, by["group"])):
+            out.append(f"it says `{k}` came from {L}, and a committed layer above it sets it here ("
+                       + ", ".join(c for c in ABOVE[L] if c in by) + ")")
+    if full and not out:
+        mine = {"values": {k: e["value"] for k, e in resolved["keys"].items() if k in want},
+                "layers": {k: e["layer"] for k, e in resolved["keys"].items() if k in want}}
+        for k in sorted(set(mine["values"]) | set(values)):
+            if layers.get(k) == "command line":
+                continue  # `--set` on the command that wrote the request is not on this one
+            if (mine["values"].get(k), mine["layers"].get(k)) != (values.get(k), layers.get(k)):
+                out.append(f"`{k}` is carried as {shown(values.get(k))} from {layers.get(k)}, and the layers here give "
+                           f"{shown(mine['values'].get(k))} from {mine['layers'].get(k)}")
+    return out
+
+
+def c_group_only(by: dict, layer: str) -> bool:
+    """Only the group, of the committed layers above `layer`, sets the key (its value is then a bound a lower one may tighten)."""
+    return all(c == "group" for c in ABOVE[layer] if c in by)
 
 
 def in_force(resolved: dict, frozen: dict | None) -> dict:
@@ -391,7 +490,20 @@ def in_force(resolved: dict, frozen: dict | None) -> dict:
         keys[k] = {"kind": spec["kind"], "science": True, "means": spec["means"], "value": v, "layer": "frozen at the registration",
                    "frozen_from": (frozen.get("layers") or {}).get(k), "file": None, "set_by": [], "floor": None, "fixed": False,
                    "now": resolved["keys"].get(k, {}).get("value")}
-    return {"keys": keys, "problems": [q for q in resolved["problems"]], "layers": resolved["layers"], "frozen": True}
+    replaced = [k for k in (frozen.get("values") or {})] + [k for k in resolved["keys"] if resolved["keys"][k]["science"]]
+    kept = [q for q in resolved["problems"] if not any(f"`{k}`" in q for k in replaced)]  # a science key no longer read cannot block the study
+    return {"keys": keys, "problems": kept, "layers": resolved["layers"], "frozen": True}
+
+
+LAYER_WORDS = {"default": "the factory's usual value", "group": "your group's value", "study": "the study's value",
+               "study, personal": "your value for this study", "you": "your own value", "command line": "the command line's value"}
+
+
+def usual_label(entry: dict | None) -> str:
+    """Whose a usual value is, in words, by the layer that set it (or set it at the registration)."""
+    e = entry or {}
+    layer = e.get("frozen_from") if e.get("layer") == "frozen at the registration" else e.get("layer")
+    return LAYER_WORDS.get(layer or "default", "the usual value")
 
 
 def outputs(values: dict) -> dict:

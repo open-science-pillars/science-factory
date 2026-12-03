@@ -12,6 +12,7 @@ NOT_INTO_A_COPY = ("study-log.jsonl", "notes", "verdicts", "__pycache__", "regis
 
 # ---- the settings in layers (factory version 0.52.0, tools/settings.py) -----------------------------------------------------
 SETTINGS_CLI = []  # the command line layer: the `--set KEY=VALUE` words of the command running (main sets them)
+SETTINGS_SAID = {}  # the studies told, in this command, that a --set of a frozen setting changes nothing for them
 SETTINGS_FROM_REQUEST = {}  # {a study's folder: the science settings of the merged request being recorded}; see record_merged_act
 
 
@@ -36,7 +37,14 @@ def settings_resolved(factory=None, study=None, live: bool = False) -> dict:
     with a registered study's science settings as frozen at its registration (unless `live`)."""
     st = settings_tool()
     got = st.resolve(Path(factory or getattr(study, "factory", None) or FACTORY), SETTINGS_CLI)
-    return got if live else st.in_force(got, frozen_settings(study))
+    if live:
+        return got
+    frozen = frozen_settings(study)
+    ignored = sorted(k for k in (frozen or {}).get("values", {}) if any(str(w).split("=", 1)[0].strip() == k for w in SETTINGS_CLI))
+    if ignored and not SETTINGS_SAID.get(str(study.d)):
+        SETTINGS_SAID[str(study.d)] = True
+        print(f"note: --set {', '.join(ignored)} changes nothing for {study.d.name}: its registration froze it", file=sys.stderr)
+    return st.in_force(got, frozen)
 
 
 def settings_values(factory=None, study=None, live: bool = False) -> dict:
@@ -53,9 +61,33 @@ def science_settings(study, factory=None) -> dict:
     if str(study.d) in SETTINGS_FROM_REQUEST:
         return SETTINGS_FROM_REQUEST[str(study.d)]
     try:
-        return settings_tool().freeze(settings_resolved(factory, study, live=True))
+        return settings_tool().freeze(settings_resolved(factory, study, live=True), method_names_of(study))
     except ValueError as e:
         raise Refused(f"{e}. Nothing that touches the science is frozen into a registration from settings that break a rule")
+
+
+def method_names_of(study) -> list | None:
+    """The method's settings the study's plan reads, or None when there is no plan to read."""
+    try:
+        return study.method_names(study.plan())
+    except (Refused, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def carried_settings_problems(study, manifest: dict, text: str, factory) -> list:
+    """Why the science settings a registration request carries cannot be frozen, in words (factory version 0.52.0): they must be the
+    ones its EVIDENCE.md shows, word for word; within the floors and the group's bounds; each from a layer that gives it here, or from
+    one only the writing machine has and that no committed layer above overrides; and, in local mode, where this machine has every
+    layer the agent's did, the ones the layers give here."""
+    if not isinstance(manifest, dict) or manifest.get("act") != "registration" or "settings" not in manifest:
+        return []
+    carried = manifest.get("settings")
+    out = ["the request's science settings: " + q for q in settings_tool().carried_problems(
+        carried, settings_resolved(factory, study, live=True), method_names_of(study), full=local_declared(factory))]
+    if isinstance(carried, dict) and "\n".join(frozen_in_words(carried)) not in str(text):
+        out.append("the request's science settings are not the ones its evidence summary shows (EVIDENCE.md): the summary is drawn "
+                   "from them, and one of the two was changed")
+    return out
 
 
 def cmd_settings(a) -> int:

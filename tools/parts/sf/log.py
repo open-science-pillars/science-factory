@@ -185,6 +185,10 @@ class Study:
     def reads_method_settings(self, plan: dict) -> bool:
         return any("{method." in str(w) for _, argv in self.commands(plan) for w in argv)
 
+    def method_names(self, plan: dict) -> list:
+        """The names of the method's settings the plan's commands read (`{method.NAME}`), sorted, each once."""
+        return sorted({m for _, argv in self.commands(plan) for w in argv for m in re.findall(r"\{method\.([A-Za-z0-9_]+)", str(w))})
+
     def word(self, token, plan: dict) -> Path:
         """What a word of a command points at. A relative word is read from the study directory, where the
         command will run, and never from the directory the tool was called from."""
@@ -299,12 +303,14 @@ class Study:
             for word in argv:
                 word = str(word)
                 for tok in ([word] + ([word.split("=", 1)[1]] if word.startswith("-") and "=" in word else [])):
-                    if tok in tokens or tok == "{python}" or "{seed}" in tok or "{method." in tok or not tok:
-                        continue  # the seed is a number the tool gives, never a file; a setting of the method is bound below
+                    if tok in tokens or tok == "{python}" or "{seed}" in tok or not tok:
+                        continue  # the seed is a number the tool gives, never a file
                     f = self.word(tok, plan)
                     if f.resolve() in outputs:
                         continue
-                    rooted = tok.startswith("{") and not tok.startswith("{study}")
+                    # a word that reads a setting of the method is bound when it names a file, as the same word written out would be
+                    # (factory version 0.52.0): the values are bound below, and a file one names is bound by its bytes
+                    rooted = tok.startswith("{") and not tok.startswith(("{study}", "{method."))
                     # a file is bound; a path under one of the plan's roots that does not exist is bound as missing,
                     # so the identity never changes silently with what happens to be checked out
                     if f.is_file() or (rooted and not f.exists()):
@@ -313,7 +319,8 @@ class Study:
         # the code that evaluates the rules is registered with them: this file, and the sandbox it runs every command through
         out["(the study tool)"] = f"{sha_file(TOOL)}+sandbox:{sha_file(SANDBOX)}"
         if self.reads_method_settings(plan):  # the method's settings a command reads, bound like its code: a change moves the tests and the registration
-            out[METHOD_SETTINGS_KEY] = sha_text(json.dumps(self.method_settings(), sort_keys=True))
+            values = self.method_settings()
+            out[METHOD_SETTINGS_KEY] = sha_text(json.dumps({n: values.get(n) for n in self.method_names(plan)}, sort_keys=True))
         if uses_uv(plan):
             for key, sha in self.uv_picks_up().items():
                 out.setdefault(key, sha)

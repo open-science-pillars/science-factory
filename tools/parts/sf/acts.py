@@ -831,7 +831,7 @@ def registration_evidence(study: Study, a) -> dict:
             usual = usual_for(plan, study).get(c["field"])
             was = changed.get((r["id"], c["field"]))
             shown.append(f"    {common.rate_in_words(c['field'], block.get(c['field']), c['op'], c['value'])}, measured by the simulation study"
-                         + (f"; the factory's usual value {float(usual[1]):.2f}" if usual else "")
+                         + (f"; {usual_label_of(study, c['field'])} {float(usual[1]):.2f}" if usual else "")
                          + (f"; CHANGED after the simulation study first ran, from {was[1]['was']}, on {was[0]['at'][:10]} by "
                             f"{was[0]['actor']}" + (f" (asked by {was[0]['data']['told_by']})" if was[0]['data'].get('told_by') else "")
                             + f": {was[0]['data']['reason']}" if was else "") + need)
@@ -997,7 +997,7 @@ def criteria_alert(ev: list) -> str:
     more = len(changes) - 1
     name = common.rate_name(c["field"])
     return (f"**Changed after the simulation study first ran.** The {name} criterion of "
-            f"{c['item']}: the factory's usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
+            f"{c['item']}: the usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
             f"{c['now'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, changed on {e['at'][:10]} because "
             f"{words_of(e['data']['reason'], 16).rstrip('.')}." + (f" And {more} more, in the details." if more else ""))
 
@@ -1006,11 +1006,17 @@ RUN_WORDS = {"simulation-study": "the simulation study", "working-data": "the ru
 
 
 def frozen_in_words(frozen: dict | None) -> list:
-    """The science settings a registration freezes, one line each with the layer that set it, for the person who approves it."""
+    """The science settings a registration freezes, one line each in words, with whose value it is, for the person who approves it."""
     if not frozen or not frozen.get("values"):
         return ["None: this registration freezes no setting."]
     st = settings_tool()
-    return ([f"- `{k}` = {st.shown(v)}, from {(frozen.get('layers') or {}).get(k, 'default')}" for k, v in sorted(frozen["values"].items())]
+
+    def line(k, v):
+        whose = st.LAYER_WORDS.get((frozen.get("layers") or {}).get(k), str((frozen.get("layers") or {}).get(k)))
+        if k in st.KEYS and k.startswith("criteria."):
+            return f"- {common.rate_name(k.split('.', 1)[1])}, {st.KEYS[k]['floor'][0]} {st.shown(v)}: {whose} (`{k}`)"
+        return f"- the method's setting {k.split('.', 1)[1]}, {st.shown(v)}: {whose} (`{k}`)"
+    return ([line(k, v) for k, v in sorted(frozen["values"].items())]
             + ["", "Registering fixes these values for this study: a later change in any layer of the settings does not move it "
                "(`sf.py settings --study ... --why KEY` shows each)."])
 
@@ -1302,9 +1308,14 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     if act == RETRY_ACT:
         return retry_request_problems(study, merged)
     if merged is not None:
+        try:
+            text = (study.d / folder / "EVIDENCE.md").read_text()
+        except OSError:
+            text = ""
+        carried = carried_settings_problems(study, merged, text, factory)
         with settings_of_the_request(study, merged):
             here = manifest_now(study, checked_plan(study), study.events(), factory, act)
-        return manifest_difference({k: v for k, v in merged.items() if k in here}, here)
+        return carried + manifest_difference({k: v for k, v in merged.items() if k in here}, here)
     try:
         asked = json.loads((study.d / folder / "manifest.json").read_text())
         text = (study.d / folder / "EVIDENCE.md").read_text()
@@ -1313,9 +1324,10 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     if asked.get("evidence_summary_sha") != sha_text(text):
         return ["the evidence summary (EVIDENCE.md) is not the one the manifest names: it was edited after the request was prepared"]
     plan = checked_plan(study)
+    carried = carried_settings_problems(study, asked, text, factory)
     with settings_of_the_request(study, asked):
         here = manifest_now(study, plan, study.events(), factory, act)
-    return manifest_difference({k: v for k, v in asked.items() if k in here}, here)
+    return carried + manifest_difference({k: v for k, v in asked.items() if k in here}, here)
 
 
 @contextlib.contextmanager
