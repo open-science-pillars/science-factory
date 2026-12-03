@@ -6316,6 +6316,51 @@ def _selftest_054_recheck_figures(tmp: Path, check) -> None:
           and "Figure 1 (the-result) was drawn by free code, values not checked" in task)
 
 
+def _selftest_054_recheck_two(tmp: Path, check) -> None:
+    """0.54.0, the second recheck (1 to 4): a replacement refused in part changes nothing and the log names only what you deleted; a
+    paragraph you deleted does not come back merged into another; your sentences pasted into a writer's unit are yours; a figure drawn by
+    free code carries the mark in its image and at the end of its caption."""
+    study2, out2 = _writer_study(tmp / "free", git_repo=False)
+    said = _plan_figures(tmp / "free", study2, out2, FIGURE_PLAN_FREE)
+    drawn = [e["data"] for e in Manuscript(out2).events() if e["kind"] == "figure.drawn"]
+    check("0.54 recheck 2, 4: a figure drawn by free code is marked in its image" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(drawn) == 3 and all(d.get("image_mark") == FREE_CODE for d in drawn)
+          and all(sha_file(out2 / d["file"]) == d["sha256"] for d in drawn))
+    study, out = _writer_study(tmp, git_repo=True)
+    second = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    w = dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + second)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t0", w)))
+    _git_commit(tmp, "The Writer Agent")
+    mine = "We chose a synthetic year because no real record of the toy method exists, and said so to every reader."
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("\n\n" + second, "\n\n" + mine))
+    _git_commit(tmp, "Ada Scientist")
+    methods = PAPER_WORDS_GOOD["methods"]
+    into_methods = dict(PAPER_WORDS_GOOD, methods=methods + " " + second.replace("drawn once", "drawn one time"))
+    said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t1", into_methods)))
+    md, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    check("0.54 recheck 2, 1: a replacement refused because it would put back what you deleted changes nothing, and the log names only "
+          "what you deleted" + (f" (said: {said[:200]}; not applied: {na})" if said else ""),
+          not said and "We estimated the gain with a 95 percent interval" in md and "drawn one time" not in md
+          and any(second[:40] in x for x in na) and not any(x.startswith("you deleted") and "We estimated" in x for x in na))
+    for n, data in enumerate([PAPER_WORDS_GOOD["data"] + " " + second, second + " " + PAPER_WORDS_GOOD["data"],
+                              PAPER_WORDS_GOOD["data"] + " " + second.split(", from")[0] + "."]):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, f"t2{n}", dict(PAPER_WORDS_GOOD, data=data))))
+        md = (out / "draft.md").read_text()
+        check(f"0.54 recheck 2, 2: a paragraph you deleted does not come back merged into another writer paragraph ({n + 1} of 3)"
+              + (f" (said: {said[:200]}; {[x[:200] for x in md.split(chr(10)*2) if 'The withheld values' in x]}; {(last_written(out) or {}).get('not_applied')})"
+                 if said or "The withheld values" in md else ""), not said and "The withheld values" not in md and PAPER_WORDS_GOOD["data"] in md)
+    pasted = dict(PAPER_WORDS_GOOD, simulation=PAPER_WORDS_GOOD["simulation"] + " " + mine.replace("We chose", "We picked"))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t3", pasted)))
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    got = [p for p in provenance_of(out, (out / "draft.md").read_text(), facts, entries=study_library(study))["paragraphs"] if "We picked" in p["text"]]
+    check("0.54 recheck 2, 3: your sentence pasted inside a writer's paragraph is yours, not drafted from facts" + (f" (said: {said[:200]})" if said else ""),
+          not said and got and got[0]["origin"] != DRAFTED and got[0].get("your_sentences"))
+    stale = "the gain, so it is not drawn by free code, values not checked here being a stale note."
+    check("0.54 recheck 2, 4: the tool's note stands last in a caption, whatever the caption says",
+          with_free_code_note({"drawn_by": FREE_CODE}, stale).endswith("stale note. Drawn by free code, values not checked.")
+          and with_free_code_note({"drawn_by": FREE_CODE}, "A. Drawn by free code, values not checked.") == "A. Drawn by free code, values not checked.")
+
+
 def paper_words_problems_text(words: dict) -> None:
     """For the self-test: the problems of a words file against a small fact sheet, raised as a refusal so _refusal reads them."""
     facts = {"venue": dict(common.VENUES["plain"], key="plain"), "citations": [{"key": "klemes1986", "role": "context", "in_a_sentence": "Klemes (1986)"},
@@ -6329,4 +6374,4 @@ def paper_words_problems_text(words: dict) -> None:
 
 ROUND_054 = (_selftest_054_log_and_place, _selftest_054_figures, _selftest_054_draft_plan_and_genre, _selftest_054_repetition,
              _selftest_054_provenance, _selftest_054_citations, _selftest_054_check_follows, _selftest_054_review_attacks,
-             _selftest_054_recheck, _selftest_054_recheck_figures)
+             _selftest_054_recheck, _selftest_054_recheck_figures, _selftest_054_recheck_two)

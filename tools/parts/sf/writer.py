@@ -905,12 +905,64 @@ def manuscript_draw(study: Study, a) -> None:
         if not f.get("script") or not script.is_file() or not script.resolve().is_relative_to(out.resolve()):
             raise Refused(f"figure {f['id']} names no script in the draft's folder (`script:` in the plan, such as {FIGURE_SCRIPTS}/{f['id']}.py)")
         draw_one(study, out, script, data, dest)  # free code: run in the sandbox with its data alone, its values not checked
-        drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "drawn_by": FREE_CODE,
+        stamp_free_code(study, out, dest)
+        drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "drawn_by": FREE_CODE, "image_mark": FREE_CODE,
                       "script": script.relative_to(out).as_posix(), "script_sha": sha_file(script), "data_sha": f["data_sha"]})
     for d in drawn:
         m.append(a.by, model, "figure.drawn", d)
     print(f"{len(drawn)} figure(s) drawn in the sandbox from their data alone: " + ", ".join(f"{d['file']} ({d['drawn_by']})" for d in drawn)
           + ". Next, the words of the draft (`sf.py paper-draft --words`).")
+
+
+STAMP = '''# /// script
+# requires-python = ">=3.11"
+# dependencies = ["matplotlib"]
+# ///
+"""The tool's mark on a figure drawn by free code (sf.py manuscript draw, factory version 0.54.0): the figure as drawn, with the mark
+in its lower right corner, where no caption can take it away."""
+import sys
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.image as mi
+import matplotlib.pyplot as plt
+
+img = mi.imread(sys.argv[1])
+h, w = img.shape[:2]
+fig = plt.figure(figsize=(w / 200, h / 200), dpi=200)
+ax = fig.add_axes([0, 0, 1, 1])
+ax.imshow(img)
+ax.axis("off")
+fig.text(0.995, 0.005, sys.argv[3], ha="right", va="bottom", fontsize=6, color="#b4453a",
+         bbox={"facecolor": "white", "edgecolor": "#b4453a", "linewidth": 0.5, "pad": 1.5})
+fig.savefig(sys.argv[2], format="png", dpi=200)
+'''
+
+
+def stamp_free_code(study: Study, out: Path, dest: Path) -> None:
+    """Mark a figure drawn by free code in the image itself: the tool's own script, run in the sandbox on the drawn PNG alone, writes
+    "drawn by free code, values not checked" into its corner; refused when the mark is not among the texts the new image shows."""
+    scratch = sandbox.make_scratch("sf-stamp-")
+    try:
+        work = scratch / "work"
+        (work / "stamp.py").write_text(STAMP + TEXT_FOOTER)
+        shutil.copyfile(dest, work / "drawn.png")
+        try:
+            ready = sandbox.Prepared(["uv", "run"], work / "stamp.py", scratch, pin=scripts_pin(), untrusted=[out, study.d],
+                                     mark=("SF_INSIDE_A_STEP", "figure"))
+            ran = ready.run([str(work / "stamp.py"), "drawn.png", "figure.png", FREE_CODE], work, never_read=[str(study.d), str(out)],
+                            never_write=[str(study.d), str(out)])
+        except sandbox.Cannot as why:
+            raise Refused(f"the figure drawn by free code could not be marked: {why}")
+        texts = None
+        with contextlib.suppress(OSError, ValueError):
+            texts = json.loads((work / FIGURE_TEXTS).read_text())
+        if ran["code"] != 0 or not (work / "figure.png").is_file() or FREE_CODE not in (texts or []):
+            dest.unlink(missing_ok=True)
+            raise Refused(f"the figure {dest.name}, drawn by free code, could not be marked \"{FREE_CODE}\" in its image, so it was not kept: "
+                          + norm(str(ran.get("err") or ""))[-300:])
+        shutil.copyfile(work / "figure.png", dest)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 def draw_one(study: Study, out: Path, script: Path | None, data: Path, dest: Path) -> list:
@@ -972,9 +1024,12 @@ def plan_figures_for_draft(out: Path) -> list | None:
 def with_free_code_note(fig: dict, caption: str) -> str:
     """A caption with the note a figure drawn by free code carries, in the tool's words, whoever wrote the rest (factory version 0.54.0)."""
     caption = " ".join(str(caption or "").split())
-    if fig.get("drawn_by") != FREE_CODE or FREE_CODE in caption.lower():
+    if fig.get("drawn_by") != FREE_CODE:
         return caption
-    return (caption.rstrip(".") + ". " if caption else "") + FREE_CODE[0].upper() + FREE_CODE[1:] + "."
+    note = FREE_CODE[0].upper() + FREE_CODE[1:] + "."
+    while caption.endswith(note):  # the tool's own sentence, always last: words elsewhere in the caption never stand for it
+        caption = caption[: -len(note)].rstrip()
+    return (caption.rstrip(".") + ". " if caption else "") + note
 
 
 # ---- the genre --------------------------------------------------------------------------------------------------------------------
@@ -1157,7 +1212,7 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
     holds the unit (never against what the writer wrote after you): one most of whose words come from the writer's sentences (an edit
     within a sentence, a split, a merge, a move) was edited by you from a draft; one most of whose words are new was written by you. Who
     and when come from the first version that holds the unit."""
-    first_writer, first_yours, corpus = {}, {}, []
+    first_writer, first_yours, corpus, yours = {}, {}, [], {}
     for n, (whose, meta, text) in enumerate(versions):
         for u in md_units(text):
             k = norm(u["text"])
@@ -1166,12 +1221,35 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
                 corpus += [(n, norm(x)) for x in sentences_of(u["text"])]
             else:
                 first_yours.setdefault(k, (n, meta))
+                if counted(u, tool):  # your own sentences: in a version of yours, and no sentence the writer had written before it
+                    before_n = {x for m, x in corpus if m < n}
+                    for x in sentences_of(u["text"]):
+                        if len(low_words(x)) >= 5 and norm(x) not in yours and not from_the_writer(x, before_n):
+                            yours[norm(x)] = meta
+
+    def your_sentence(x):  # a sentence of yours, or one at least 60 percent like it, wherever it stands (the second recheck's 3)
+        if norm(x) in yours:
+            return yours[norm(x)]
+        w = low_words(x)
+        return next((m for y, m in yours.items() if len(w) >= 5 and difflib.SequenceMatcher(None, low_words(y), w, autojunk=False).ratio() >= 0.6), None)
     out = []
     for u in md_units(md):
         if not counted(u, tool):
             continue
         k = norm(u["text"])
         fw, fy = first_writer.get(k), first_yours.get(k)
+        pasted = [(x, your_sentence(x)) for x in sentences_of(u["text"])] if fw and (not fy or fw[0] < fy[0]) and yours else []
+        pasted = [(x, m) for x, m in pasted if m is not None]
+        if pasted:  # the writer's unit holds sentences of yours: those are yours, and the unit is judged by its words
+            sents = sentences_of(u["text"])
+            total = sum(len(x.split()) for x in sents) or 1
+            new = sum(len(x.split()) for x, _ in pasted)
+            m = pasted[0][1]
+            origin = YOURS if new / total > 0.5 else EDITED
+            out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": origin, "author": m.get("author"), "at": m.get("at"),
+                        "new_words_share": round(new / total, 2), "your_sentences": [norm(x) for x, _ in pasted],
+                        **({"facts": fact_ids_of(k, facts)} if origin == EDITED else {})})
+            continue
         if fw and (not fy or fw[0] < fy[0]):
             m = fw[1]
             out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": DRAFTED, "by": m.get("by"),
@@ -1414,7 +1492,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped = {}, set(), []
+    put, drop, skipped, groups = {}, set(), [], {}
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -1427,6 +1505,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             drop.update(here)
             if tag == "replace":
                 put.setdefault(("at", here[0]), []).extend(nw[j1:j2])
+                groups.setdefault(here[0], set()).update(here)
             continue
         anchor = pos.get(i1 - 1)
         if anchor is not None:
@@ -1437,15 +1516,23 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
     gone = deleted - {norm(r["text"]) for r in release}
 
-    def kept(units):  # a unit you deleted is not put back, moved or reworded (factory version 0.54.0, the recheck's R1)
+    def kept(units):  # a unit you deleted is not put back, moved, reworded or merged into another (0.54.0, the rechecks' R1 and 2)
         out = []
         for u in units:
             k = norm(u["text"])
-            if k in gone or (k not in earlier and u["kind"] != "heading" and near(k, gone)):
-                skipped.append(f"you deleted \"{k[:60]}\"")
+            hit = k if k in gone else (deleted_inside(k, gone) if k not in earlier and u["kind"] != "heading" else None)
+            if hit:
+                skipped.append(f"the writer's \"{k[:50]}\" would put back what you deleted, \"{hit[:60]}\"")
                 continue
             out.append(u)
         return out
+    undo = set()  # a replacement refused in part is refused whole: the units it would have replaced stay (the second recheck's 1)
+    for i, g in groups.items():
+        if len(kept(list(put[("at", i)]))) < len(put[("at", i)]):
+            undo |= g
+            put[("at", i)] = []
+    drop -= undo
+    skipped = list(dict.fromkeys(skipped))
     merged = []
     for i, u in enumerate(lat):
         merged += kept(put.get(("before", i), []))
@@ -1453,9 +1540,25 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if i not in drop:
             merged.append(u)
         merged += kept(put.get(("after", i), []))
+    skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
     return units_md(merged), skipped
+
+
+def deleted_inside(text: str, gone) -> str | None:
+    """The unit you deleted that a writer's unit would put back: one it is a near copy of, one that stands inside it, or one with a
+    sentence of five words or more standing, at least 80 percent of its words in order, inside it (merged into another paragraph)."""
+    hit = near(text, gone)
+    if hit:
+        return hit
+    words = low_words(text)
+    for g in gone:
+        for x in sentences_of(g):
+            xw = low_words(x)
+            if len(xw) >= 5 and in_order_share(xw, words) >= 0.8:
+                return g
+    return None
 
 
 def deleted_in(m, history: list) -> set:
