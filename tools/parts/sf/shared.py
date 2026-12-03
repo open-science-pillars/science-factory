@@ -55,8 +55,9 @@ def record_fit(log_owner, ev: list, by: str, file: str) -> dict:
     problems = fit_problems(fit)
     if problems:
         raise Refused("the fit note is not complete: " + "; ".join(problems))
-    return {**{k: " ".join(str(fit[k]).split()) for k in FIT_KEYS}, "file_sha256": sha_file(Path(file)),
-            "is": "advice to the person from intake; it blocks nothing"}
+    seeded = seeded_papers()  # factory version 0.55.0: your own works in your library, named whether or not the note names them
+    return {**{k: " ".join(str(fit[k]).split()) for k in FIT_KEYS}, **({"seeded_papers": seeded} if seeded else {}),
+            "file_sha256": sha_file(Path(file)), "is": "advice to the person from intake; it blocks nothing"}
 
 
 def fit_in_words(e: dict | None) -> list:
@@ -68,9 +69,16 @@ def fit_in_words(e: dict | None) -> list:
     return [f"**{common.fit_label(d['verdict'])}**, noted by {e['actor']}" + (f" (model {e['model']} as declared)" if e.get("model") else "") + f": {why}",
             f"The answer is {d['answer_is']}; the data is at hand: {d['data_at_hand']}; the work is mostly {d['mostly']}.",
             f"What a person has to supply: {d['person_must_supply']}", f"The taste or expertise the work will need from a person: {d['taste_needed']}",
-            *([f"What the model may already know from training: {d['model_may_already_know']}"] if d.get("model_may_already_know") else
-              ["What the model may already know from training: the note does not say (written before factory version 0.46.0)."]),
+            *([f"What the model may already know from training: {d['model_may_already_know']}" + seeded_in_words(d)] if d.get("model_may_already_know") else
+              ["What the model may already know from training: the note does not say (written before factory version 0.46.0)." + seeded_in_words(d)]),
             "This is advice from intake; it blocked nothing."]
+
+
+def seeded_in_words(d: dict) -> str:
+    """The fit note's line on what the model may already know names your own works seeded in your library (factory version 0.55.0)."""
+    if not d.get("seeded_papers"):
+        return ""
+    return (" Your own works, seeded in your library, which a model may have read if they are published: " + "; ".join(d["seeded_papers"]) + ".")
 
 
 def cmd_fit(study: Study, a) -> None:

@@ -906,7 +906,7 @@ def sign_off_top(study: Study, plan: dict, ev: list, rep: dict, att, decision: s
     return common.layered_summary(local=("sign-off" if signs else "decline") if local else False,
         title=f"Request to sign off: {plan['study']}",
         deciding=sign_off_deciding(plan, rep, hv, signs),
-        alert=criteria_alert(ev), recommend=recommend, why=why,
+        alert=" ".join(x for x in (criteria_alert(ev), own_claim_alert(ev)) if x), recommend=recommend, why=why,
         leads_to={"merge": (("Signed off on this machine, labelled local; the study can close as a local signed finding." if local else
                              f"Signed off, {common.approved_phrase(one_scientist(study))}; the study can close as signed.") if signs else
                             "Your decision not to sign off is recorded; the study closes unsigned."),
@@ -1180,7 +1180,7 @@ def stage_of(study: Study, factory: Path) -> dict:
     return {"study": study.d.name, "definition": stamp, "models": models_report(study.events(), stamp), "acts": acts,
             "audience": "one-scientist" if one else "group", "in_plain_words": plain, "settings": settings_standing(study),
             "awaiting_verification": [act for act, st in standings(study.events(), live).items() if st == MERGE_FOUND],
-            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **result_page_status(study),
+            "done": done, **(here or {"stage": "complete"}), "fit": fit_of_the_study(study), **own_claim_status(study.events()), **result_page_status(study),
             "open_notes": sorted(e["data"]["id"] for e in open_notes(study.events()))}
 
 
@@ -1882,6 +1882,9 @@ def build_parser() -> argparse.ArgumentParser:
     held_out = (["--test"], {"default": "held-out", "help": "which test on held-out data (default: held-out)"})
     add("start", cmd_start, (["--id"], {"required": True}), (["--question"], {"required": True}), by,
         (["--request"], {"default": None, "help": "the request this study answers; bound by checksum, and by the registration with the plan"}),
+        (["--from-own-claim"], {"default": None, "dest": "from_own_claim", "metavar": "ENTRY:CANDIDATE",
+                                "help": "the question tests a claim of your own work, confirmed in your library (`library confirm`): the request and the "
+                                        "start record it, and the result page, the request to sign off and the reviews say so"}),
         (["--asked-by"], {"default": None, "dest": "asked_by", "help": "the person who asked, as human:<id>"}),
         (["--held-out-data"], {"default": None, "dest": "held_out_data",
                             "help": "a proposal of the next release (tools/held_out.py): its cut-off is bound at the start. Not with a hand-over, "

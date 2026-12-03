@@ -1127,6 +1127,11 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
         *([f"The study's library marks {', '.join(c['in_a_sentence'] for c in facts.get('citations') or [] if c.get('role') == 'contradicts')} "
            "as contradicting the result: in the Discussion, is each discussed (why the results differ), or only named? Flag a work only named "
            "as not-in-the-record.", ""] if any(c.get("role") == "contradicts" for c in facts.get("citations") or []) else []),
+        *([f"This study tests a claim of the scientist's own work, {own_claim_of(study.events())['cited']} "
+           f"({own_claim_of(study.events())['candidate']}): \"{own_claim_of(study.events())['claim']}\" Ask whether the draft reads the result "
+           "more kindly to that claim than the record allows, and whether it says plainly that the claim was the authors' own: look for "
+           "confirmation bias, and say in your report, in a line that names confirmation bias, what you found.", ""]
+          if own_claim_of(study.events()) else []),
         f"Write your report in {out / 'referee'}/REPORT.md and record it with "
         f"`uv run tools/sf.py referee --study {study.d} --file {out / 'referee'}/REPORT.md --by agent:review --model <your model>`.",
         ""])
@@ -1717,6 +1722,9 @@ def cmd_referee(study: Study, a) -> None:
                       "`sf.py manuscript revise`, or write it again with `sf.py paper-draft --words`, then referee that")
     text = Path(a.file).read_text(errors="replace")
     flags, problems = referee_flags(text)
+    bias = bias_review_problem(study.events(), text)  # factory version 0.55.0: the referee of the scientist's own claim speaks to confirmation bias
+    if bias:
+        problems.append(bias)
     draft = " ".join((out / "draft.md").read_text(errors="replace").split())
     problems += [f"the flag quotes a line the draft does not have: \"{f['line'][:60]}\"" for f in flags if " ".join(f["line"].split()) not in draft]
     if problems:

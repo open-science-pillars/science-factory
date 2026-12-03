@@ -867,14 +867,15 @@ def own_claim_for(spec: str) -> dict:
         raise Refused(f"{e['id']} has no claim {cid}: its claims are " + (", ".join(x["id"] for x in e.get("candidates") or [] if x["kind"] == "claim") or "none"))
     if not c.get("confirmed"):
         raise Refused(f"{cid} of {e['id']} is not confirmed: the scientist confirms a claim, told to the agent (`library confirm`), before it starts anything")
-    return {"library": e["id"], "cited": cited_forms(e, entries)[0], "title": e.get("title"), "link": link_of(e) or e.get("stable_id"),
+    return {"library": e["id"], "cited": cited_forms(e, entries)[0], "title": e.get("title"),
+            "link": link_of(e) or (e.get("stable_id") if not str(e.get("stable_id") or "").startswith("sha256:") else None),
             "published": bool(e.get("doi")), "candidate": cid, "claim": c["says"], "passage": dict(c["passage"]),
             "confirmed": {k: c["confirmed"].get(k) for k in ("told_by", "standing", "at")}}
 
 
 def own_claim_paragraph(c: dict) -> str:
     """The tool's paragraph at the end of the request of a question that tests the scientist's own claim."""
-    return (f"{OWN_CLAIM_HEAD} This question tests a claim of your own work, {c['cited']}, \"{c['title']}\" ({c['link']}), in your "
+    return (f"{OWN_CLAIM_HEAD} This question tests a claim of your own work, {c['cited']}, \"{c['title']}\" ({c.get('link') or ('published' if c.get('published') else 'not published')}), in your "
             f"library as {c['library']}, its {c['candidate']} as {c['confirmed']['told_by']} confirmed it to the agent: \"{c['claim']}\" The "
             f"passage it rests on ({c['passage']['at']}): \"{c['passage']['text']}\" Testing your own claim invites confirmation bias, so the "
             "reviewer and the referee are told the claim is yours and asked to look for it, and the held-out data must be data that work did not use.")
@@ -891,6 +892,13 @@ def own_claim_alert(ev: list) -> str:
     return (f"**This tests your own claim.** It started from {c['cited']}, {c['candidate']}: \"{words_of(c['claim'], 30)}\" Ask yourself "
             "whether you would accept this result as readily if it went against you: testing your own claim invites confirmation bias, "
             "and the reviewer was asked to look for it.") if c else ""
+
+
+def own_claim_status(ev: list) -> dict:
+    """For `status`: that the work tests the scientist's own claim, and what a review of it must say."""
+    c = own_claim_of(ev)
+    return {"own_claim": (f"this tests the scientist's own claim, {c['cited']} ({c['candidate']}): \"{c['claim']}\"; a review and a referee's "
+                          "report of it say what they found of confirmation bias, in a line that names it")} if c else {}
 
 
 def bias_review_problem(ev: list, text: str) -> str | None:

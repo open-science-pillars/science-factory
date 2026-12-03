@@ -1189,7 +1189,7 @@ def registration_top(study: Study, got: dict, recommend: str, why: str, asked: l
                      f"Registered, its held-out data ({what}) is unblinded once, "
                      + ("and the estimate registered in advance is reported with its interval, with no verdict." if is_estimate(plan) else
                         "judged by fixed rules."))),
-        alert=criteria_alert(ev), model_knows=plan.get("model_may_already_know") or "",
+        alert=" ".join(x for x in (criteria_alert(ev), own_claim_alert(ev)) if x), model_knows=plan.get("model_may_already_know") or "",
         recommend=recommend, why=why,
         leads_to={"merge": ("Registered here, in a record the agent cannot write; " if local else "Registered; ")
                            + "the held-out data is unblinded when available; you are told the "
@@ -2182,6 +2182,9 @@ def cmd_review(study: Study, a) -> None:
     if not f.is_file():
         raise Refused("the verdict file does not exist")
     text = f.read_text(errors="replace")
+    bias = bias_review_problem(ev, text)  # factory version 0.55.0: a review of the scientist's own claim speaks to confirmation bias
+    if bias:
+        raise Refused(bias + ". Nothing was recorded")
     points = None
     if common.POINTS_SANDBOX in [ln.strip() for ln in text.splitlines()]:  # a study's review may sort its points by consequence, as a preliminary result's must
         points, problem = common.review_points(text)
