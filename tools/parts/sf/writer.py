@@ -650,6 +650,7 @@ import json, re, sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 d = json.load(open(sys.argv[1]))
 spec = d["draw"]
@@ -719,6 +720,9 @@ for ax, p in zip(axes[0], panels):
     ax.set_ylabel(text(p.get("y_label")), fontsize=8)
     if p.get("y_scale") == "log":
         ax.set_yscale("log")
+        ax.yaxis.set_major_locator(LogLocator(subs=(1.0, 2.0, 5.0)))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: format(v, "g")))
+        ax.yaxis.set_minor_formatter(NullFormatter())
     ax.spines[["top", "right"]].set_visible(False)
     ax.tick_params(labelsize=7.5)
     if any(m.get("label") for m in p.get("marks") or []):
