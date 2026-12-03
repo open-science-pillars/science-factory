@@ -25,6 +25,11 @@ def cmd_start(study: Study, a) -> None:
     study.d.mkdir(parents=True, exist_ok=True)
     if src is not None:
         text = src.read_text()
+        if own is None and OWN_CLAIM_HEAD in text:
+            raise Refused("this request says it tests your own claim, and the start names none: start with `--from-own-claim ENTRY:CANDIDATE`, "
+                          "so the reviewer and the result page say so too")
+        if own is None and confirmed_claims_hint():
+            print(confirmed_claims_hint(), file=sys.stderr)
         if own and OWN_CLAIM_HEAD not in text:  # the request says the question tests the scientist's own claim, in the tool's words
             text = text.rstrip() + "\n\n" + own_claim_paragraph(own) + "\n"
         if src.is_relative_to(study.d):

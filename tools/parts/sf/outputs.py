@@ -282,7 +282,7 @@ def page_figures(study: Study, ev: list) -> list:
 def own_claim_page_line(ev: list) -> list:
     """The result page's line for a study that tests the scientist's own claim (factory version 0.55.0); none for any other."""
     c = own_claim_of(ev)
-    return [f"{OWN_CLAIM_LINE} This study tests a claim of your own work, {c['cited']} ({c['candidate']}): \"{c['claim']}\" A test of "
+    return [f"{OWN_CLAIM_LINE} This study tests a claim of your own work, {c['cited']} ({c['candidate']}): \"{c['claim'].rstrip('.')}.\" A test of "
             "one's own claim invites confirmation bias; the reviewer was told it is yours and asked to look for it.", ""] if c else []
 
 

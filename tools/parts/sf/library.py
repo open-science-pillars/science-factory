@@ -40,6 +40,13 @@ HELD_OUT_RECORD = "held-out-proposals.jsonl"  # that record, beside the studies 
 OWN_CLAIM_HEAD = "**Started from your own claim.**"  # the tool's paragraph in the request of a question that tests the scientist's own claim
 OWN_CLAIM_LINE = "**Your own claim.**"  # the tool's line on the result page of such a study
 BIAS_WORDS = "confirmation bias"  # what a review or a referee's report of such a study must speak to
+WITHDRAWN_KIND = "working-data.already-analysed.withdrawn"  # a confirmed dataset the scientist took back (held_out.py's WITHDRAWN)
+BIAS_LINE = re.compile(r"(?im)^[ \t>*_-]*confirmation[ -]bias[*_]*\s*:[*_]*[ \t]*(.*)$")  # the review's own line on it
+BIAS_LINE_WORDS = 15  # of the reviewer's own words, the tool's phrases taken out
+TOOL_BIAS_PHRASES = ("testing your own claim invites confirmation bias", "a test of one's own claim invites confirmation bias",
+                     "choices that favour the claim", "a hold-out the claim's work saw", "a reading kinder to it than the record allows",
+                     "a reading kinder to the claim than the record allows", "the reviewer was told it is yours and asked to look for it",
+                     "the reviewer and the referee are told the claim is yours and asked to look for it")
 PASSAGE_WORDS, PASSAGE_CHARS = 60, 400  # a passage is short: a repository holds located passages, never a full text
 WORK_WORDS = 300  # and the passages of one work add up to a fair quotation at most, never to the paper
 SAYS_WORDS = 60  # what a plan says a work says, in a sentence or two
@@ -706,15 +713,33 @@ def library_seed(a) -> int:
     else. An agent seeds only on the scientist's word that the work is theirs (--told-by, --in-words)."""
     if getattr(a, "study", None):
         raise Refused("a work of your own is seeded into your library, where its full text stays on this machine; a study takes what it "
-                      "uses from there with `library add <its DOI or stable id> --study ...`, which keeps that it is yours")
+                      "uses from there with `library add --study ...`, by its DOI or by the file your library keeps (texts/ in your library), "
+                      "which keeps that it is yours")
     if str(a.by).startswith("agent:") and not (getattr(a, "told_by", None) and getattr(a, "in_words", None)):
         raise Refused("an agent seeds a work only on the scientist's word that it is their own: give --told-by (their name in words) and "
                       "--in-words (what they said)")
+    src = Path(str(a.what_to_add)).expanduser()
+    for what, where in (("the file", src.parent if src.is_file() else None), ("your library", your_library())):
+        top = git_working_tree(where) if where is not None else None
+        if top is not None:
+            raise Refused(f"{what} ({src if what == 'the file' else your_library()}) is inside a git repository ({top}): a full text never goes "
+                          + ("in a repository. Move the file out first (your library keeps a copy, on this machine) and seed it from there"
+                             if what == "the file" else "in a repository. Set SCIENCE_FACTORY_HOME to a folder outside any repository"))
     a.study, a.role, a.origin = None, None, None
     code = library_add(a, seeding=True)
     print("Next: the analyst reads it and records its claims, methods and datasets as candidates, each with its passage (`sf.py library "
           "candidate`, the skill seed-from-your-work). Nothing from it is used until you confirm it, told to the agent (`library confirm`).")
     return code
+
+
+def git_working_tree(folder) -> Path | None:
+    """The top of the git working tree a folder is in, or None (not in one, or no git). The folder need not exist yet: its nearest
+    existing parent is asked."""
+    f = Path(folder).expanduser()
+    while not f.exists() and f != f.parent:
+        f = f.parent
+    got = git("-C", str(f), "rev-parse", "--show-toplevel")
+    return Path(got.stdout.strip()) if got is not None and got.returncode == 0 and got.stdout.strip() else None
 
 
 def seeded_entry(entries: list, key: str) -> dict:
@@ -812,9 +837,12 @@ def put_on_held_out_record(studies, line: dict) -> Path | None:
     if not folder.is_dir():
         raise Refused(f"there is no folder of studies at {folder}: name the one whose held-out data this bears on (--studies)")
     rec = folder / HELD_OUT_RECORD
+    last = None
     for ln in common.json_lines(rec, keep_unreadable=False) if rec.is_file() else []:
-        if ln.get("kind") == ANALYSED_KIND and ln.get("library") == line["library"] and ln.get("candidate") == line["candidate"]:
-            return None
+        if ln.get("kind") in (ANALYSED_KIND, WITHDRAWN_KIND) and ln.get("library") == line["library"] and ln.get("candidate") == line["candidate"]:
+            last = ln
+    if (last or {}).get("kind") == line["kind"] or (last is None and line["kind"] == WITHDRAWN_KIND):
+        return None
     with rec.open("a") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
     return rec
@@ -834,6 +862,8 @@ def library_confirm(a) -> int:
     c = next((x for x in e.get("candidates") or [] if x["id"] == a.candidate), None)
     if c is None:
         raise Refused(f"{e['id']} has no candidate {a.candidate}: " + (", ".join(x["id"] for x in e.get("candidates") or []) or "none is recorded"))
+    if getattr(a, "withdraw", False):
+        return withdraw_candidate(lib, entries, e, c, a, model, told_by, in_words)
     if c.get("confirmed"):
         if c["kind"] != "dataset" or not getattr(a, "studies", None):
             raise Refused(f"{c['id']} of {e['id']} is confirmed already ({c['confirmed']['told_by']} told the agent on {c['confirmed']['at'][:10]})")
@@ -844,6 +874,8 @@ def library_confirm(a) -> int:
     if not told_by:
         raise Refused("a confirmation is the scientist's word told to the agent: give --told-by (their name in words) and --in-words (what they said)")
     c["confirmed"] = {"standing": TOLD, "told_by": told_by, "said": in_words, "by": a.by, "model": model, "at": now()}
+    c.pop("withdrawn", None)
+    c["history"] = list(c.get("history") or []) + [dict(c["confirmed"], kind="confirmed")]
     rec = None
     if c["kind"] == "dataset":
         rec = put_on_held_out_record(getattr(a, "studies", None) or "studies", analysed_line(e, c, entries))
@@ -853,6 +885,41 @@ def library_confirm(a) -> int:
           + (f". It is working data now, already analysed ({dataset_in_words(c)}), on the record {c['on_record'][0]}: a hold-out that "
              "overlaps it is refused" if c["kind"] == "dataset" else ""))
     return 0
+
+
+def withdraw_candidate(lib, entries: list, e: dict, c: dict, a, model, told_by, in_words) -> int:
+    """The scientist takes back a confirmed candidate, told to the agent: a dataset leaves the working data already analysed (a withdrawn
+    line on each record it was put on, and on --studies), the history keeps both. A corrected one is recorded as a new candidate."""
+    if not told_by:
+        raise Refused("a withdrawal is the scientist's word told to the agent: give --told-by (their name in words) and --in-words (what they said)")
+    if not c.get("confirmed"):
+        raise Refused(f"{c['id']} of {e['id']} is not confirmed, so there is nothing to withdraw: it is not used")
+    done = {"standing": TOLD, "told_by": told_by, "said": in_words, "by": a.by, "model": model, "at": now()}
+    records = []
+    if c["kind"] == "dataset":
+        for folder in dict.fromkeys([str(Path(r).parent) for r in c.get("on_record") or []] + ([a.studies] if getattr(a, "studies", None) else [])):
+            if Path(folder).is_dir():
+                line = {**analysed_line(e, c, entries), "kind": WITHDRAWN_KIND, "withdrawn": {k: done[k] for k in ("told_by", "said", "at")}}
+                if put_on_held_out_record(folder, line):
+                    records.append(str(Path(folder) / HELD_OUT_RECORD))
+    c["history"] = list(c.get("history") or [dict(c["confirmed"], kind="confirmed")]) + [dict(done, kind="withdrawn")]
+    c["confirmed"], c["withdrawn"] = None, done
+    lib.save(entries, a.by, model, f"candidate {c['id']} of {e['id']} withdrawn, as {told_by} told the agent")
+    print(f"{c['id']} of {e['id']} withdrawn, as {told_by} told the agent (standing: {TOLD}); it is no longer used"
+          + (f". It is no longer working data already analysed on {', '.join(records) or 'any record'}; record the corrected dataset as a new "
+             "candidate and confirm that" if c["kind"] == "dataset" else ""))
+    return 0
+
+
+def confirmed_claims_hint() -> str:
+    """For a start that names no claim of the scientist's: their confirmed claims, so a question that tests one is said to (M3)."""
+    try:
+        mine = Library.yours().entries()
+    except Refused:
+        return ""
+    got = [f"{e['id']}:{c['id']}" for e in mine if e.get("own") for c in e.get("candidates") or [] if c["kind"] == "claim" and c.get("confirmed")]
+    return ("note: your library holds confirmed claims of your own work (" + ", ".join(got[:6]) + "): if this question tests one, ask the "
+            "scientist and start again with --from-own-claim, so the reviewer is told") if got else ""
 
 
 def own_claim_for(spec: str) -> dict:
@@ -924,19 +991,29 @@ def own_claim_alert(ev: list) -> str:
 def own_claim_status(ev: list) -> dict:
     """For `status`: that the work tests the scientist's own claim, and what a review of it must say."""
     c = own_claim_of(ev)
-    return {"own_claim": (f"this tests the scientist's own claim, {c['cited']} ({c['candidate']}): \"{c['claim']}\"; a review and a referee's "
-                          "report of it say what they found of confirmation bias, in a line that names it")} if c else {}
+    return {"own_claim": (f"this tests the scientist's own claim, {c['cited']} ({c['candidate']}): \"{c['claim']}\". The tool checked the held-out "
+                          "data against the scientist's seeded datasets (product, version, period and region); a review and a referee's report "
+                          f"of it carry a line that begins `Confirmation bias:`, in at least {BIAS_LINE_WORDS} words of their own, on the choices that "
+                          "favour the claim and a reading kinder to it than the record allows")} if c else {}
 
 
 def bias_review_problem(ev: list, text: str) -> str | None:
     """A review or a referee's report of work that tests the scientist's own claim speaks to confirmation bias; None when it does or
     when the work tests no claim of theirs."""
     c = own_claim_of(ev)
-    if not c or BIAS_WORDS in " ".join(str(text or "").split()).casefold():
+    if not c:
         return None
-    return (f"this work tests the scientist's own claim ({c['cited']}, {c['candidate']}), and the report does not speak to confirmation "
-            "bias: say what you found of it (choices that favour the claim, a hold-out the claim's work saw, a reading kinder to it than "
-            "the record allows), in a line that names confirmation bias")
+    lines = [m.group(1) for m in BIAS_LINE.finditer(str(text or ""))]
+    own = " ".join(" ".join(x.split()) for x in lines).casefold()
+    tool_lines = [own_claim_paragraph(c), *own_claim_page_line([{"kind": "study.started", "data": {"own_claim": c}}])[:1], own_claim_alert([{"kind": "study.started", "data": {"own_claim": c}}])]
+    for phrase in tuple(" ".join(t.split()).casefold() for t in tool_lines if t) + TOOL_BIAS_PHRASES:  # the tool's own words first, whole
+        own = own.replace(phrase, " ")
+    if word_count(own) >= BIAS_LINE_WORDS:
+        return None
+    return (f"this work tests the scientist's own claim ({c['cited']}, {c['candidate']}), and the report has no line of its own on confirmation "
+            f"bias: write a line that begins `Confirmation bias:` with at least {BIAS_LINE_WORDS} words of your own, on what the tool cannot "
+            "check: (a) the choices that favour the claim, and (b) a reading kinder to the claim than the record allows. The tool already "
+            "checked the held-out data against the scientist's seeded datasets")
 
 
 def seeded_papers() -> list:
@@ -945,7 +1022,9 @@ def seeded_papers() -> list:
         mine = Library.yours().entries()
     except Refused:
         return []
-    return [f"{cited_forms(e, mine)[0]}, \"{e.get('title')}\" ({'published' if e.get('doi') else 'not published'})" for e in mine if e.get("own")]
+    named = [f"{cited_forms(e, mine)[0]}, \"{e.get('title')}\" (published)" for e in mine if e.get("own") and e.get("doi")]
+    hidden = sum(1 for e in mine if e.get("own") and not e.get("doi"))  # an unpublished title stays home: a model cannot have read it
+    return named + ([f"and {hidden} unpublished work(s) of yours, not named here, which a model cannot have read unless they were shared"] if hidden else [])
 
 
 def build_library_parser(p, by_help: str) -> None:
@@ -999,6 +1078,8 @@ def build_library_parser(p, by_help: str) -> None:
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it")
     q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
     q.add_argument("--studies", default=None, help="a dataset: the folder of studies whose record it goes on, as working data already analysed (default: studies)")
+    q.add_argument("--withdraw", action="store_true", help="the scientist takes a confirmed candidate back (a dataset leaves the working data already analysed); "
+                   "the history keeps both, and a corrected one is a new candidate")
     q = lsub.add_parser("add", allow_abbrev=False, description="add a work: by its DOI, or a PDF or text of an unpublished work; the only way in")
     q.add_argument("what_to_add", metavar="DOI|PDF|PATH", help="a DOI (10.xxxx/..., doi:..., https://doi.org/...), or a file")
     scope(q)

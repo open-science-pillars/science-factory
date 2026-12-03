@@ -2753,13 +2753,19 @@ def _selftest_055_own_claim(tmp: Path, ok) -> None:
         ok("0.55 own claim: an exploratory study started from the scientist's own claim records it in its request and its start, and status says so",
            sf.OWN_CLAIM_HEAD in (x.d / "request.md").read_text() and start["data"]["own_claim"]["candidate"] == "claim-1"
            and start["data"]["request"]["sha"] == sf.sha_file(x.d / "request.md") and "own claim" in stage_of(x).get("own_claim", ""))
+        copied = tmp / "copied-request.md"
+        shutil.copyfile(x.d / "request.md", copied)
+        other = Exploration(x.d.parent / "E-COPY")
+        ok("0.55 review M2: a copied request that says it tests your own claim cannot start an exploratory study without the claim",
+           "says it tests your own claim" in said(_start_typed, other, A(request=str(copied), id="E-COPY", subject="reach_id=R-C,gauge=G-C"))
+           and not other.log.exists())
         _rc_ready(x, quiet)
         quiet(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf)))
         RA = lambda **kw: A(**{"by": "agent:tester-review", "read_preliminary_result": sf.sha_file(x.d / "preliminary-result.json"), **kw})  # noqa: E731
         plain = _rc_review(tmp, '- minor: "in 6 rows" reads as a share; say how many of the 42', "plain.md")
         ok("0.55 own claim: a review of an exploratory study of the scientist's own claim that does not speak to confirmation bias is refused",
            "confirmation bias" in said(cmd_review, x, RA(verdict="no-holes-found", file=plain)) and not count(x.events(), "review.verdict"))
-        (tmp / "bias.md").write_text("# Review (exploring)\n\nConfirmation bias: no choice favours the 2019 claim that I can find.\n\n```points\n"
+        (tmp / "bias.md").write_text("# Review (exploring)\n\nConfirmation bias: no recorded choice favours the 2019 claim, and the preliminary result reads the interval no more kindly than the record allows.\n\n```points\n"
                                      '- minor: "in 6 rows" reads as a share; say how many of the 42\n```\n')
         quiet(cmd_review, x, RA(verdict="no-holes-found", file=str(tmp / "bias.md")))
         ok("0.55 own claim: a review that speaks to confirmation bias is recorded", count(x.events(), "review.verdict") == 1)

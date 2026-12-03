@@ -1129,8 +1129,10 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
            "as not-in-the-record.", ""] if any(c.get("role") == "contradicts" for c in facts.get("citations") or []) else []),
         *([f"This study tests a claim of the scientist's own work, {own_claim_of(study.events())['cited']} "
            f"({own_claim_of(study.events())['candidate']}): \"{own_claim_of(study.events())['claim']}\" Ask whether the draft reads the result "
-           "more kindly to that claim than the record allows, and whether it says plainly that the claim was the authors' own: look for "
-           "confirmation bias, and say in your report, in a line that names confirmation bias, what you found.", ""]
+           "more kindly to that claim than the record allows, and whether it says plainly that the claim was the authors' own. The tool "
+           "checked the held-out data against the scientist's seeded datasets; what it cannot check is yours: write a line that begins "
+           f"`Confirmation bias:`, in at least {BIAS_LINE_WORDS} words of your own, on the choices that favour the claim and a reading kinder "
+           "to it than the record allows.", ""]
           if own_claim_of(study.events()) else []),
         f"Write your report in {out / 'referee'}/REPORT.md and record it with "
         f"`uv run tools/sf.py referee --study {study.d} --file {out / 'referee'}/REPORT.md --by agent:review --model <your model>`.",

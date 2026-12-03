@@ -71,31 +71,29 @@ The role says where a work goes in a paper and what must be said of it. The agen
 
 ## Seeding with your own work
 
-Your own papers, drafts and notes tell the factory what you have already claimed, how you worked and which data you have already analysed. You seed them one at a time, into your library only, where their full texts stay on your machine:
+Your own papers, drafts and notes tell the factory what you have claimed, how you worked and which data you have already analysed. Give Claude one at a time. It goes into your library only, marked as yours, and its full text stays on your machine (a file inside a git repository is refused: move it out first). Unpublished work is welcome.
 
 ```
 uv run tools/sf.py library seed ~/papers/my-2019.pdf --doi 10.xxxx/... --by <who>
 uv run tools/sf.py library seed ~/drafts/notes.md --unpublished --title "..." --authors "Family, Given" --year 2026 --by <who>
 ```
 
-A seeded work is marked as your own; an agent seeds only on your word that it is yours (`--told-by`, `--in-words`). Unpublished work is welcome: it takes a stable id (`--stable-id`, or its file's checksum). The analyst then reads it, following the skill `seed-from-your-work`, and records what it holds as **candidates**, each linked to the passage it is read from (checked against the text kept in your library):
+Claude then reads it (the skill `seed-from-your-work`) and shows you its **candidates** one by one: each claim, method and dataset, with the passage it comes from. Nothing is used until you confirm it, and you can take a confirmation back later (`library confirm ... --withdraw`, with your words); a corrected dataset is a new candidate.
+
+**A dataset you confirm is data you have already analysed.** Its product, version, period and region go on the record of the repository you name (`--studies`), and the held-out tool also reads them from your library, so a second repository is checked too. A hold-out of the same product (any version: a reprocessing of the same years is still those years, fit for a robustness check, never for held-out data), an overlapping period and a region that meets it (global meets every region) is refused, with what would do instead. What the names cannot decide (a near name, regions the tool cannot compare, another record of the same years) is not refused but put to you at the registration. For example, a paper of yours that used global GISTEMP version 4 from 1970 to 2016:
 
 ```
-uv run tools/sf.py library candidate <entry> --kind claim|method|dataset --says "..." --at "<page or section>" --text "<the words>" --by agent:analyst --model <model>
-    a dataset also gives --product, --version, --from, --until and --region; a method may give --code
-uv run tools/sf.py library confirm <entry> <candidate> --by agent:analyst --model <model> --told-by "<your name>" --in-words "<what you said>" [--studies studies]
+held_out.py propose --kind later-period --from 2010-01-01 ...   refused: GISTEMP 2010 to 2016 is data your 2019 work already analysed
+held_out.py propose --kind next-release ...                       accepted: the months after 2016, checked against your work's data
 ```
 
-Nothing from a candidate is used until you confirm it, your word told to the agent (standing `told the agent`). Then:
+So the GISTEMP months from 2017 on are the only global GISTEMP you can hold out.
 
-- **A dataset becomes working data, already analysed.** Everything the work used (its product, version or release, period and region) goes on the record beside the studies that the held-out tool reads (`studies/held-out-proposals.jsonl`). `held_out.py propose` refuses held-out data that overlaps it, and says in words what would not overlap: a later release, a later period, another region, another record. A proposal written before the work was seeded is refused by its check once the work's data is on the record. If a paper of yours used GISTEMP version 4 from 1970 to 2016, the GISTEMP months from 2017 on are the only GISTEMP you can hold out.
-- **A claim can start a question.** `explore.py start` and `sf.py start` take `--from-own-claim <entry>:<claim>` ("Does the 2019 result hold in the newer data?"). The tool adds a paragraph to the request naming the work, the claim and its passage, and the start records them.
-- **A method's code can become a method.** Run it as an analysis; `explore.py promote ... --from-library <entry>:<method>` records where it came from, in `method.json` and its README, and it gets the same simulation study as any other method.
-- **The wiki.** The curating agent may draft knowledge pages from your seeded works (`drafted_from: {library: <entry>}`, a paragraph that begins **From your own work.**), as drafts for you to sign, as any other.
+**A claim you confirm can start a question** ("Does the 2019 result hold in the newer data?"): `explore.py start` or `sf.py start` with `--from-own-claim <entry>:<claim>`. The request then names the work, the claim and its passage, and a copy of that request cannot start a study without it. **A method's code** can become a method with its source recorded (`explore.py promote --from-library`), under the same simulation study as any other. **The curating agent** may draft wiki pages from your seeded works, as drafts for you to sign.
 
-**Testing your own claim invites confirmation bias**, so a study started from one says so on its result page, at the top of the requests to register the plan and to sign off, in `status`, and in the referee's task. The review agent and the referee are told the claim is yours and asked to look for it: `sf.py review`, `explore.py review` and `sf.py referee` refuse a verdict or a report of such work that does not speak to confirmation bias. **A model may already know your published work**: the fit note's line on what the model may already know names every work seeded in your library, whether or not the agent mentions it.
+**Testing your own claim invites confirmation bias.** Such a study says so on its result page, at the top of the requests to register and to sign off, and to the reviewer and the referee, who must each write a line that begins `Confirmation bias:` in their own words on what the tool cannot check: the choices that favour the claim, and a reading kinder to it than the record allows. **A model may already know your published work**, so the fit note names your published seeded works (the unpublished ones only as a count).
 
-Onboarding from the whole of a scientist's work (found by ORCID, with its data and code) is a later design; this is one work at a time.
+Onboarding from the whole of a scientist's work is a later design; this is one work at a time.
 
 ## What is checked of a retraction, and what is not
 

@@ -721,6 +721,11 @@ def cmd_start(x: Exploration, a) -> None:
         (x.d / sub).mkdir(exist_ok=True)
     dest = x.d / "request.md"
     text = request.read_text()
+    if own is None and sf.OWN_CLAIM_HEAD in text:
+        raise Refused("this request says it tests your own claim, and the start names none: start with `--from-own-claim ENTRY:CANDIDATE`, "
+                      "so the reviewer is told. Nothing was started")
+    if own is None and sf.confirmed_claims_hint():
+        print(sf.confirmed_claims_hint(), file=sys.stderr)
     if own and sf.OWN_CLAIM_HEAD not in text:  # the request says the question tests the scientist's own claim, in the tool's words
         text = text.rstrip() + "\n\n" + sf.own_claim_paragraph(own) + "\n"
     if request != dest:

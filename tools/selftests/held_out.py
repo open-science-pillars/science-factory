@@ -379,6 +379,79 @@ def selftest() -> int:
             f.write(json.dumps(seen) + "\n")
         check("0.55 already analysed: a proposal written before the work was seeded is refused by the check once the work's data is on the record",
               not clean and any("already analysed" in q for q in problems(pfile, early)))
+        # factory version 0.55.0, after the review: names, versions, regions, withdrawals, your library, and what is only noted
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "r55-home")
+        try:
+            def meta_of(name, series, region=None, years=range(2000, 2017), extra=None):
+                its = [{"id": f"{sr}-{y}", "series": sr, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 12, **({"region": region} if region else {}),
+                        **(extra or {})} for sr in series for y in years]
+                return _stac().as_stac(tmp / name, {"what": "test records", "subject": {"record": name}, "items": its})
+
+            def rec(folder, **line):
+                folder.mkdir(parents=True, exist_ok=True)
+                with (folder / RECORD).open("a") as f:
+                    f.write(json.dumps({**seen, **line}) + "\n")
+                return dict(what="w", why="y", unfair="u", studies=str(folder))
+            r1 = rec(tmp / "r55a", product="ERA5", version=None, region=None, **{"from": "2000-01-01", "until": "2016-12-31"})
+            era_land = propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-era", ["ERA5-Land"])), **r1))["proposal"]
+            check("0.55 review H1: a seeded ERA5 does not refuse ERA5-Land (another product by its whole name), and the near match is put to the scientist",
+                  "near match" in " ".join(era_land["already_analysed"]["notes"]))
+            check("0.55 review H1: SST does not refuse HadSST, nor CRU HadCRUT5",
+                  bool(propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-sst", ["HadSST"])), **rec(tmp / "r55b", product="SST", **{"from": "2000-01-01", "until": "2016-12-31"}))))
+                  and bool(propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-cru", ["HadCRUT5"])), **rec(tmp / "r55c", product="CRU", **{"from": "2000-01-01", "until": "2016-12-31"})))))
+            r2 = rec(tmp / "r55d", product="HadCRUT4", version=None, region="global", **{"from": "1970-01-01", "until": "2016-12-31"})
+            said = refused(propose, A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-had", ["HadCRUT5"])), **r2))
+            check("0.55 review H2: a later version of the same years (HadCRUT5 over a seeded HadCRUT4) is refused as already analysed, a robustness check and never held-out data",
+                  "reprocesses years" in said and "robustness check" in said and "version 5" in said)
+            r3 = rec(tmp / "r55e", product="GISTEMP v4", version=None, **{"from": "1970-01-01", "until": "2016-12-31"})
+            check("0.55 review H2: GISTEMP v4 seeded refuses GISTEMPv5 for the same years",
+                  "reprocesses years" in refused(propose, A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-gv5", ["GISTEMPv5"])), **r3)))
+            r4 = rec(tmp / "r55f", product="HadCRUT", region="Europe", **{"from": "1970-01-01", "until": "2016-12-31"})
+            check("0.55 review H3: a global hold-out over a work's regional data is refused: global contains every region",
+                  "already analysed" in refused(propose, A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-glob", ["HadCRUT"], region="global")), **r4)))
+            r5 = rec(tmp / "r55g", product="HadCRUT", region="Arctic", **{"from": "1970-01-01", "until": "2016-12-31"})
+            sv = propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-sv", ["HadCRUT"], region="Svalbard")), **r5))["proposal"]
+            check("0.55 review H3: regions the names cannot compare (Arctic and Svalbard) are said plainly, for the scientist to judge",
+                  "could not be compared" in " ".join(sv["already_analysed"]["notes"]) and "For the scientist to judge" in " ".join(in_words(sv)))
+            r6 = rec(tmp / "r55h", product="HadCRUT", region=None, **{"from": "1970-01-01", "until": "2016-12-31"})
+            rec(tmp / "r55h", kind=WITHDRAWN, product="HadCRUT", region=None, **{"from": "1970-01-01", "until": "2016-12-31"})
+            check("0.55 review H1: a dataset the scientist withdrew is no longer working data",
+                  bool(propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-wd", ["HadCRUT"])), **r6))["proposal"]))
+            lib = tmp / "r55-home" / "library"
+            lib.mkdir(parents=True)
+            entry = {"id": "placeholder2019", "title": "A made-up note", "authors": ["Placeholder, Pat"], "year": 2019, "own": {"is": "own"},
+                     "candidates": [{"id": "dataset-1", "kind": "dataset", "product": "HadCRUT", "version": "5", "from": "1970-01-01", "until": "2016-12-31",
+                                     "region": None, "confirmed": {"told_by": "the scientist"}}]}
+            (lib / "library.yaml").write_text(yaml.safe_dump({"entries": [entry]}))
+            fresh_folder = tmp / "r55-second-repository"
+            said = refused(propose, A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-lib", ["HadCRUT"])), what="w", why="y", unfair="u", studies=str(fresh_folder)))
+            check("0.55 review H4: a second repository, whose record holds nothing, is still checked against the confirmed datasets in your library",
+                  "already analysed" in said and "Placeholder (2019)" in said)
+            entry["candidates"][0]["product"] = "CRUTEM"
+            (lib / "library.yaml").write_text(yaml.safe_dump({"entries": [entry]}))
+            gc = propose(A(kind="later-period", from_="2010-01-01", metadata=str(meta_of("r55-other", ["HadCRUT"])), what="w", why="y", unfair="u", studies=str(fresh_folder)))["proposal"]
+            notes = " ".join(gc["already_analysed"]["notes"])
+            check("0.55 review M5, M6, H4: another record of the years your work analysed is accepted with a note that it checks the record, a product named "
+                  "nowhere in the held-out data is said, and datasets of your library not on this record are named",
+                  "checks the record, not that the claim holds" in notes and "is named nowhere in the held-out data" in notes and "not on this record" in notes)
+            (lib / "library.yaml").write_text(yaml.safe_dump({"entries": []}))
+            gap = reach_of("contrasting-conditions", [], [{"id": "a", "series": "X", "start": "2000-01-01", "end": "2000-12-31"},
+                                                        {"id": "b", "series": "X", "start": "2010-01-01", "end": "2010-12-31"}], {}, {"subject": {}})
+            check("0.55 review L3: two separate periods of one series stay two spans; spans that touch are merged", len(gap) == 2 and len(reach_of(
+                "later-period", [], [{"id": "a", "series": "X", "start": "2000-01-01", "end": "2000-12-31"}, {"id": "b", "series": "X", "start": "2001-01-01", "end": "2001-12-31"}],
+                {}, {"subject": {}})) == 1)
+            old_p = tmp / "old-proposal.yaml"
+            body = yaml.safe_load(pfile.read_text())
+            body.pop("held_out_reach", None)
+            old_p.write_text(yaml.safe_dump(body))
+            check("0.55 review L4: a proposal written before 0.55.0 (no reach) is asked to be proposed again once your work's data is on the record",
+                  any("before factory version 0.55.0" in q for q in problems(old_p, early)))
+        finally:
+            if kept_home is None:
+                os.environ.pop("SCIENCE_FACTORY_HOME", None)
+            else:
+                os.environ["SCIENCE_FACTORY_HOME"] = kept_home
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)
