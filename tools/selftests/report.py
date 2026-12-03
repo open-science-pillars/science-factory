@@ -67,7 +67,7 @@ def selftest() -> int:
         check("the time waiting on a person is the registration and the sign-off requests' time, and nothing else",
               done["waiting_on_a_person_seconds"] == sum(p["seconds"] for p in done["periods"] if p["stage"].endswith("(waiting on people)")))
         check("the models recorded at each stage are counted, and the factory's declared models are shown beside them",
-              done["models"]["test"] == {"selftest-model": 2} and set(rep["totals"]["models_declared"]) == {"analyst", "coordinating", "curating", "review"})
+              done["models"]["test"] == {"selftest-model": 2} and set(rep["totals"]["models_declared"]) == {"analyst", "coordinating", "curating", "review", "writer"})
         check("the cost declared on agent events is summed by stage, and only those events count",
               done["cost"] == {"test": {"input_tokens": 1500, "output_tokens": 200, "cost_usd": 0.02}}
               and rep["totals"]["cost_by_stage"] == {"study: test": {"input_tokens": 1500, "output_tokens": 200, "cost_usd": 0.02}}
