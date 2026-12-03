@@ -346,6 +346,39 @@ def selftest() -> int:
               and "**What would make it unfair.** Already a sentence! The tool adds" in " ".join(in_words({**due, "what_would_make_it_unfair": "Already a sentence!"})))
         check("0.48.1 words: the proposal is headed in the scientist's words, the kind of held-out data",
               "**What kind of held-out data.**" in due_words)
+        # factory version 0.55.0: working data a seeded work already analysed is never held out
+        items = [{"id": f"{sr}-{y}", "series": sr, "start": f"{y}-01-01", "end": f"{y}-12-31", "count": 12} for sr in ("GCAG", "GISTEMP") for y in range(1960, 2017)]
+        warm = _stac().as_stac(tmp / "warming", {"what": "monthly global anomalies, GCAG and GISTEMP", "subject": {"record": "global-temperature"},
+                                                  "items": items, "releases": [{"name": "next-monthly-update", "cadence": "monthly", "after": "2016-12-31", "date": "2026-11-01"}]})
+        s55 = tmp / "s55"
+        s55.mkdir()
+        seen = {"kind": ANALYSED, "product": "GISTEMP", "version": "v4", "from": "1970-01-01", "until": "2016-12-31", "region": "global",
+                "library": "placeholder2019", "cited": "Placeholder (2019)", "title": "A made-up note", "candidate": "dataset-1",
+                "in_words": "GISTEMP v4, 1970-01-01 to 2016-12-31, global", "confirmed": {"told_by": "the scientist", "standing": "told the agent"}}
+        (s55 / RECORD).write_text(json.dumps(seen) + "\n")
+        wb = dict(metadata=str(warm), what="w", why="y", unfair="u", studies=str(s55))
+        said = refused(propose, A(kind="later-period", from_="2010-01-01", **wb))
+        check("0.55 already analysed: a later period that holds data a seeded work used is refused in plain words, naming the work and what would do",
+              "already analysed" in said and "Placeholder (2019)" in said and "GISTEMP from 2010-01-01 to 2016-12-31" in said and "from 2017-01-01 on" in said)
+        nxt = propose(A(kind="next-release", release="next-monthly-update", **wb))["proposal"]
+        check("0.55 already analysed: on the warming case, the months after 2016 (the next release) are a hold-out the seeded work did not see",
+              nxt["already_analysed"]["overlaps"] == "none" and "Working data your own work already analysed" in " ".join(in_words(nxt)))
+        check("0.55 already analysed: another record of the same months is not the product the work used, and may be held out",
+              bool(propose(A(kind="another-record", records="GCAG", **wb))["proposal"]))
+        check("0.55 already analysed: a random hold-out that could draw data the work used is refused",
+              "already analysed" in refused(propose, A(kind="random", draw_over="id", **wb)))
+        (s55 / RECORD).write_text(json.dumps({**seen, "product": "synthetic", "from": "2023-01-01", "until": "2024-12-31", "region": "north"}) + "\n")
+        check("0.55 already analysed: a region the work did not cover may be held out, and the one it covered may not",
+              bool(propose(A(kind="another-site", regions="south", metadata=str(meta), what="w", why="y", unfair="u", studies=str(s55)))["proposal"])
+              and "already analysed" in refused(propose, A(kind="another-site", regions="north", metadata=str(meta), what="w", why="y", unfair="u", studies=str(s55))))
+        early = tmp / "s55b"
+        pfile = tmp / "early-proposal.yaml"
+        cmd_propose(A(kind="later-period", from_="2010-01-01", out=str(pfile), **{**wb, "studies": str(early)}))
+        clean = problems(pfile, early)
+        with (early / RECORD).open("a") as f:
+            f.write(json.dumps(seen) + "\n")
+        check("0.55 already analysed: a proposal written before the work was seeded is refused by the check once the work's data is on the record",
+              not clean and any("already analysed" in q for q in problems(pfile, early)))
     finally:
         quiet.__exit__(None, None, None)
         shutil.rmtree(tmp, ignore_errors=True)

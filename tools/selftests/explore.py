@@ -2119,7 +2119,7 @@ def selftest() -> int:
         for check in ROUND_048:  # factory version 0.48.0: two vocabularies, and plain output
             (tmp / check.__name__).mkdir()
             check(tmp / check.__name__, ok)
-        for check in globals().get("ROUND_049", ()) + globals().get("ROUND_0491", ()):  # 0.49.0 the final outputs, 0.49.1 its fix round; a check that cannot run fails, and says why
+        for check in globals().get("ROUND_049", ()) + globals().get("ROUND_0491", ()) + globals().get("ROUND_055", ()):  # 0.49.0 the final outputs, 0.49.1 its fix round; a check that cannot run fails, and says why
             (tmp / check.__name__).mkdir()
             try:
                 check(tmp / check.__name__, ok)
@@ -2141,7 +2141,7 @@ def selftest() -> int:
 RC_PERSON = "Throwaway Placeholder"  # the person's name as an agent is told it, in a scratch folder: no one
 
 
-def _rc_fixture(tmp: Path, name: str, quiet):
+def _rc_fixture(tmp: Path, name: str, quiet, own: str | None = None):
     """(the exploratory study, its preliminary result as a mapping, the preliminary result file) in a workspace of its own under `tmp`."""
     work = tmp / f"work-{name}"
     (work / "explorations").mkdir(parents=True, exist_ok=True)
@@ -2158,7 +2158,7 @@ def _rc_fixture(tmp: Path, name: str, quiet):
     data.write_text(json.dumps({"window": {"start": "2024-01-01", "end": "2024-12-31"},
                                 "rows": [{"time": f"2024-{m:02d}-15T00:00:00Z", "a": m * 1.0} for m in range(1, 13)]}))
     x = Exploration(work / "explorations" / name)
-    quiet(_start_typed, x, A(request=str(req), id=name, working_data=[str(data)], subject=f"reach_id=R-{name},gauge=G-{name}"))
+    quiet(_start_typed, x, A(request=str(req), id=name, working_data=[str(data)], subject=f"reach_id=R-{name},gauge=G-{name}", from_own_claim=own))
     quiet(cmd_reviewer, x, A(by="agent:tester-coordinating", reviewer="agent:tester-review"))
     quiet(cmd_known, x, A(bundle=[str(wiki)], question=None))
     quiet(cmd_read, x, A(concept=str(page), takes="score changes, not levels"))
@@ -2730,3 +2730,56 @@ def _selftest_0491_trail_and_early(tmp: Path, ok) -> None:
 
 
 ROUND_0491 = (_selftest_0491_trail_and_early,)
+
+
+# ---- factory version 0.55.0: an exploratory study started from the scientist's own claim ------------------------------------------
+def _selftest_055_own_claim(tmp: Path, ok) -> None:
+    import io
+
+    def quiet(fn, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args)
+
+    def said(fn, *args) -> str:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return _refusal(fn, *args)
+
+    kept = os.environ.get("SCIENCE_FACTORY_HOME")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            sf._selftests()["_seed_home"](tmp, studies=tmp / "work-E-OWN" / "studies")
+        x, preliminary_result, lf = _rc_fixture(tmp, "E-OWN", quiet, own="placeholder2019:claim-1")
+        start = x.started()
+        ok("0.55 own claim: an exploratory study started from the scientist's own claim records it in its request and its start, and status says so",
+           sf.OWN_CLAIM_HEAD in (x.d / "request.md").read_text() and start["data"]["own_claim"]["candidate"] == "claim-1"
+           and start["data"]["request"]["sha"] == sf.sha_file(x.d / "request.md") and "own claim" in stage_of(x).get("own_claim", ""))
+        _rc_ready(x, quiet)
+        quiet(cmd_preliminary_result, x, A(by="agent:tester-analysis", file=str(lf)))
+        RA = lambda **kw: A(**{"by": "agent:tester-review", "read_preliminary_result": sf.sha_file(x.d / "preliminary-result.json"), **kw})  # noqa: E731
+        plain = _rc_review(tmp, '- minor: "in 6 rows" reads as a share; say how many of the 42', "plain.md")
+        ok("0.55 own claim: a review of an exploratory study of the scientist's own claim that does not speak to confirmation bias is refused",
+           "confirmation bias" in said(cmd_review, x, RA(verdict="no-holes-found", file=plain)) and not count(x.events(), "review.verdict"))
+        (tmp / "bias.md").write_text("# Review (exploring)\n\nConfirmation bias: no choice favours the 2019 claim that I can find.\n\n```points\n"
+                                     '- minor: "in 6 rows" reads as a share; say how many of the 42\n```\n')
+        quiet(cmd_review, x, RA(verdict="no-holes-found", file=str(tmp / "bias.md")))
+        ok("0.55 own claim: a review that speaks to confirmation bias is recorded", count(x.events(), "review.verdict") == 1)
+        rd = tmp / "method-readme.md"
+        rd.write_text("# break-line\n\n**What it computes.** The rate of A as one line through the months, printed once.\n\n"
+                      "**On what inputs.** One JSON file of working data with a list under `rows`.\n\n"
+                      "**Known limits.** It fits one straight line and reads nothing but the one file.\n")
+        methods = tmp / "methods"
+        ok("0.55 method: a method of your own work not confirmed gives no provenance", "is not a confirmed method" in said(
+            cmd_promote, x, A(by="agent:tester-analysis", analysis="A-001", name="break-line", readme=str(rd), methods=str(methods), from_library="placeholder2019:claim-1")))
+        quiet(cmd_promote, x, A(by="agent:tester-analysis", analysis="A-001", name="break-line", readme=str(rd), methods=str(methods), from_library="placeholder2019:method-1"))
+        mj = json.loads((methods / "break-line" / "method.json").read_text())
+        ok("0.55 method: a method promoted from your own work's code records where it came from, in method.json and its README, with the same simulation study",
+           mj["from_library"]["library"] == "placeholder2019" and mj["from_library"]["own"] and mj["from_library"]["candidate"] == "method-1"
+           and "in your library as placeholder2019" in (methods / "break-line" / "README.md").read_text() and (methods / "break-line" / "simulation_study.py").is_file())
+    finally:
+        if kept is None:
+            os.environ.pop("SCIENCE_FACTORY_HOME", None)
+        else:
+            os.environ["SCIENCE_FACTORY_HOME"] = kept
+
+
+ROUND_055 = (_selftest_055_own_claim,)
