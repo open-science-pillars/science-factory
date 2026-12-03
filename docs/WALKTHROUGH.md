@@ -1,6 +1,6 @@
 # One study, as a conversation
 
-The science factory is a set of tools and AI agents that take a question about data from exploring to a signed finding. The agents (coordinating, analyst, review and curating) do the work; you make the decisions, register the plan before the data that will check it is seen, and sign off the result. For the reference, see [For scientists](FOR-SCIENTISTS.md).
+The science factory is a set of tools and AI agents that take a question about data from exploring to a signed finding. The agents (coordinating, analyst, review and curating, and the writer for the paper) do the work; you make the decisions, register the plan before the data that will check it is seen, and sign off the result. For the reference, see [For scientists](FOR-SCIENTISTS.md).
 
 > **What this is.** A demonstration of the factory's real tools, on one Linux machine, on a real question and real public data: monthly global temperature anomalies, the GCAG and GISTEMP series of the datasets/global-temp package. Every number, figure and refusal is a tool's own, and the published works came from a real web search. The scientist's turns were played, in the real scientist's words where they exist. It is not a finding about the climate; do not cite it.
 >
