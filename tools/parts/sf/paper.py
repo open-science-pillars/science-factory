@@ -650,7 +650,7 @@ def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, 
         for k, para in enumerate(paras[:len(chosen)], 1):
             first = SENTENCE_END.split(without_marks(para))[0]
             if not re.search(rf"\bFigure {k}\b", first):
-                p.append(f"Results, paragraph {k}: it opens with what Figure {k} shows (its first sentence names Figure {k})")
+                p.append(f"Results, paragraph {k}: it begins with what Figure {k} shows (its first sentence names Figure {k})")
         for f in facts["figures"]:
             if f.get("not_preregistered") and "not preregistered" not in str(caps.get(f["id"]) or f["caption"]).lower():
                 p.append(f"the caption of {f['id']}: the figure draws on an analysis that was not preregistered, and its caption says so (not preregistered)")
