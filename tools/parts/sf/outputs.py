@@ -592,13 +592,14 @@ def rerun(in_notebook: bool = True) -> dict:
     return {"same": same, "said": said, "got": got, "copy": copy, "output_record": output_record}
 
 
-def log_variation(label: str, values: dict, note: str = "", figure: str | None = None, record: str | None = None) -> dict:
+def log_variation(label: str, values: dict, note: str = "", figure: str | None = None, record: str | None = None, inputs: list = ()) -> dict:
     \"\"\"Log a variation the notebook computed (factory version 0.50.0): what it is, in words, its numbers by name, and a figure it drew
     (a file beside this one, by its path from here). It is not registered, and the paper draft lists it under its sensitivity
     analyses as not preregistered, its figure among the draft's. `record` (factory version 0.54.0) is the variation's own output record, a
     JSON file beside this one, logged by checksum: a figure of the paper may be drawn from it, said to be not preregistered. Each line names
     the code that logged it (the file beside this one that called, else the notebook) and the line before it, by checksum, so a line put in
-    by hand is seen. Returns the logged line.\"\"\"
+    by hand is seen. `inputs` are the files the code read (the study apart); before its record feeds a figure, the tool runs the code
+    again on them and compares. Returns the logged line.\"\"\"
     flat = {str(k): v if isinstance(v, int) else float(v) for k, v in dict(values).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool)}  # a count stays whole
     line = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": "variation",
@@ -614,6 +615,13 @@ def log_variation(label: str, values: dict, note: str = "", figure: str | None =
             raise SystemExit(f"the output record {record} is not a file beside the notebook")
         json.loads(r.read_text())  # an output record is JSON
         line["record"] = {"file": r.relative_to(HERE).as_posix(), "sha256": hashlib.sha256(r.read_bytes()).hexdigest()}
+    if record:
+        line["inputs"] = []
+        for x in inputs:  # the files its code read, beside the study's own: the tool runs the code again on them before a figure uses it
+            f = (HERE / str(x)).resolve() if not Path(str(x)).is_absolute() else Path(str(x)).resolve()
+            if not f.is_file():
+                raise SystemExit(f"the input {x} is not a file")
+            line["inputs"].append({"path": str(f), "sha256": hashlib.sha256(f.read_bytes()).hexdigest()})
     caller = Path(inspect.stack()[1].filename).resolve()
     code = caller if caller.is_file() and caller.is_relative_to(HERE) else next(iter(sorted(HERE.glob("*-notebook.py"))), None)
     if code is not None:

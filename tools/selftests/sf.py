@@ -5798,14 +5798,21 @@ FIGURE_SCRIPT = ("# /// script\n# requires-python = \">=3.11\"\n# dependencies =
 FIGURE_PLAN_GOOD = {"figures": [
     {"id": "the-result", "message": "The gain sits well above nothing, with an interval that still reaches below zero.",
      "sources": [{"record": "output-records/held-out.json", "fields": ["gain.estimate", "gain.ci_low", "gain.ci_high"]}],
-     "script": "figure-scripts/the-result.py"},
+     "draw": {"panels": [{"title": "The gain on the withheld year", "x_label": "gain, times the reference", "marks": [
+         {"kind": "interval", "estimate": "gain.estimate", "low": "gain.ci_low", "high": "gain.ci_high", "label": "95 percent interval"},
+         {"kind": "reference", "x": 0, "color": "grey", "style": "dashed"}]}]}},
     {"id": "where-it-sits", "message": "The interval is wide beside the share the split-sample test holds out.",
      "sources": [{"record": "output-records/held-out.json", "fields": ["gain.ci_low", "gain.ci_high"]},
                  {"work": "klemes1986", "passage": "p. 13", "numbers": {"share": 30}}],
-     "script": "figure-scripts/where-it-sits.py"},
+     "draw": {"panels": [{"title": "The interval beside the share held out", "x_label": "value", "marks": [{"kind": "categories", "items": [
+         {"x": "gain.ci_low", "label": "low end of the interval"}, {"x": "gain.ci_high", "label": "high end of the interval"},
+         {"x": "share", "label": "share held out, percent", "color": "grey"}]}]}]}},
     {"id": "coverage", "message": "Simulations with the gain known covered it often enough to trust the interval.",
      "sources": [{"record": "output-records/simulation-study.json", "fields": ["estimates.e.coverage_when_true"]}],
-     "script": "figure-scripts/coverage.py"}]}
+     "draw": {"panels": [{"title": "Coverage in the simulations: {estimates.e.coverage_when_true}", "y_label": "coverage", "marks": [
+         {"kind": "reference", "y": "estimates.e.coverage_when_true", "label": "coverage when the gain is known"}]}]}}]}
+FIGURE_PLAN_FREE = {"figures": [{k: v for k, v in f.items() if k != "draw"} | {"script": f"figure-scripts/{f['id']}.py"}
+                                for f in FIGURE_PLAN_GOOD["figures"]]}
 PLAN_WORDS_GOOD = dict(PAPER_WORDS_GOOD, methods="We estimated the gain with its interval, in the spirit of the split-sample test of "
                        "[@klemes1986]. The interval was widened for autocorrelation as @foster2011 proposed.", results=(
     "Figure 1 shows the gain of the toy method on the withheld year: 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n"
@@ -5856,7 +5863,8 @@ def _plan_figures(tmp: Path, study: Study, out: Path, plan: dict = FIGURE_PLAN_G
         return said
     (out / "figure-scripts").mkdir(exist_ok=True)
     for fig in plan["figures"]:
-        (out / fig["script"]).write_text(FIGURE_SCRIPT)
+        if fig.get("script"):
+            (out / fig["script"]).write_text(FIGURE_SCRIPT)
     return _refusal(manuscript_draw, study, A(by="agent:writer"))
 
 
@@ -6172,16 +6180,8 @@ def _selftest_054_review_attacks(tmp: Path, check) -> None:
     check("0.54 review L2: a figure's message that gives a number its sources do not hold is refused",
           "its message gives 0.93" in _plan_figures(tmp, study, out, bad, approve=False))
     said = _plan_figures(tmp, study, out, approve=True)
-    (out / "figure-scripts" / "the-result.py").write_text(FIGURE_SCRIPT.replace("ax.plot(range(len(vals)), vals)",
-                                                                                 "ax.plot(range(len(vals)), vals)\nax.axhline(0.71)"))
-    check("0.54 review H5: a number written into the drawing code where data go is refused" + (f" (said: {said[:200]})" if said else ""),
-          "the number 0.71 is written into `axhline`" in _refusal(manuscript_draw, study, A(by="agent:writer")))
-    (out / "figure-scripts" / "the-result.py").write_text(FIGURE_SCRIPT.replace("ax.plot(range(len(vals)), vals)",
-                                                                                 "ax.plot(range(len(vals)), vals)\nax.text(0.5, 0.5, 'consensus: ' + str(round(sum(vals), 2)))"))
-    check("0.54 review H5: a figure that shows a number its data does not hold (a constant, or a computation) is refused",
-          "which its data does not hold" in _refusal(manuscript_draw, study, A(by="agent:writer")))
-    (out / "figure-scripts" / "the-result.py").write_text(FIGURE_SCRIPT)
-    _refusal(manuscript_draw, study, A(by="agent:writer"))
+    check("0.54 recheck R5: the tool draws each figure itself, from the plan's marks" + (f" (said: {said[:200]})" if said else ""),
+          not said and all(e["data"]["drawn_by"] == BY_THE_TOOL for e in Manuscript(out).events() if e["kind"] == "figure.drawn"))
     # H6 and item 4: what a work concludes; our own result credited to a work; a reversed conclusion; framing
     _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PLAN_WORDS_GOOD)))
     concl = {"b": [{"says": "No change is detected.", "direction": "no-change", "value": None}],
@@ -6252,6 +6252,70 @@ def _selftest_054_recheck(tmp: Path, check) -> None:
           got[mine[:30]]["origin"] == YOURS and got["But the interval includes zero"]["origin"] == EDITED)
 
 
+def _variation_notebook(tmp: Path, study: Study) -> Path:
+    """The study's notebook, with an input file and a variation's code beside it that reads the input, writes its output record and logs it."""
+    cmd_notebook(study, A(by="agent:analyst"))
+    nb = tmp / "notebooks" / "STUDY-PD"
+    (tmp / "series.json").write_text(json.dumps({"speedup": [0.4, 0.6]}))
+    (nb / "made.py").write_text("import json, pathlib\nimport registered\nHERE = pathlib.Path(__file__).resolve().parent\n"
+                                f"s = json.load(open({str(tmp / 'series.json')!r}))['speedup']\n"
+                                "(HERE / 'rec.json').write_text(json.dumps({'speedup': sum(s) / len(s)}))\n"
+                                f"registered.log_variation('the mean speedup', {{'speedup': sum(s) / len(s)}}, record='rec.json', inputs=[{str(tmp / 'series.json')!r}])\n")
+    return nb
+
+
+def _selftest_054_recheck_figures(tmp: Path, check) -> None:
+    """0.54.0, the recheck (R4, R5): a notebook variation feeds a figure only when the tool runs its code again on its logged inputs and
+    gets its record; the tool draws each figure from the plan's marks, and a figure drawn by free code is marked so everywhere."""
+    study, out = _writer_study(tmp, git_repo=True)
+    nb = _variation_notebook(tmp, study)
+    ran = subprocess.run(["uv", "run", "--no-config", "--no-project", str(nb / "made.py")], cwd=nb, capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, timeout=300)
+    got = _refusal(lambda: notebook_variation(study, "the mean speedup")["record_data"])
+    v = notebook_variation(study, "the mean speedup") if not got else {}
+    check("0.54 recheck R4: a variation logged with its code and inputs is drawable, from the record the tool's own run wrote"
+          + (f" (exit {ran.returncode}: {ran.stderr[-200:]}; said: {got})" if ran.returncode or got else ""),
+          ran.returncode == 0 and not got and v["record_data"] == {"speedup": 0.5})
+    (nb / "rec.json").write_text(json.dumps({"speedup": 0.93}))
+    lines = (nb / "runs.jsonl").read_text().splitlines()
+    forged = dict(json.loads(lines[-1]), label="the forged speedup", values={"speedup": 0.93},
+                  record={"file": "rec.json", "sha256": sha_file(nb / "rec.json")}, prev=sha_text(lines[-1]))
+    (nb / "runs.jsonl").write_text("\n".join(lines + [json.dumps(forged, sort_keys=True)]) + "\n")
+    check("0.54 recheck R4: a line chained correctly by hand to a record its code does not write is refused",
+          "is not what its code writes when the tool runs it again" in _refusal(notebook_variation, study, "the forged speedup"))
+    bare = dict(forged, label="no inputs", prev=sha_text(json.dumps(forged, sort_keys=True)))
+    bare.pop("inputs", None)
+    (nb / "runs.jsonl").write_text((nb / "runs.jsonl").read_text() + json.dumps(bare, sort_keys=True) + "\n")
+    check("0.54 recheck R4: a variation that names no inputs is refused", "names no inputs" in _refusal(notebook_variation, study, "no inputs"))
+    # R5: the tool's drawing
+    bad = copy_of(FIGURE_PLAN_GOOD)
+    bad["figures"][0]["draw"]["panels"][0]["marks"].append({"kind": "reference", "x": 0.71})
+    check("0.54 recheck R5: a number written into a mark is refused", "the number 0.71 is written into the drawing" in _plan_figures(tmp, study, out, bad, approve=False))
+    bad = copy_of(FIGURE_PLAN_GOOD)
+    bad["figures"][0]["draw"]["panels"][0]["title"] = "The gain, against a consensus of 0.93"
+    check("0.54 recheck R5: a number written into a text is refused", "the drawing's texts give 0.93" in _plan_figures(tmp, study, out, bad, approve=False))
+    bad = copy_of(FIGURE_PLAN_GOOD)
+    bad["figures"][0]["draw"]["panels"][0]["marks"][0]["kind"] = "bars"
+    bad["figures"][0]["draw"]["panels"][0]["marks"][1]["x"] = "gain.made_up"
+    said = _plan_figures(tmp, study, out, bad, approve=False)
+    check("0.54 recheck R5: a mark outside the fixed set, or a field the data do not hold, is refused", "a mark is one of" in said and "holds no field gain.made_up" in said)
+    bad = copy_of(FIGURE_PLAN_GOOD)
+    bad["figures"][0]["draw"]["panels"][0]["title"] = "The gain: -{gain.estimate}"
+    said = _plan_figures(tmp, study, out, bad)
+    check("0.54 recheck R5: a sign put before a field's value is refused when the figure is drawn" + (f" (said: {said[:300]})" if "shows -0.26, which" not in said else ""), "shows -0.26, which" in said)
+    said = _plan_figures(tmp, study, out, FIGURE_PLAN_FREE)
+    (out / "figure-scripts" / "the-result.py").write_text(FIGURE_SCRIPT.replace("ax.plot(range(len(vals)), vals)",
+                                                                                 "ax.plot(range(len(vals)), vals)\nk = 0.71\nax.axhline(k)\nax.text(0.5, 0.5, str(-vals[0]))"))
+    said = said or _refusal(manuscript_draw, study, A(by="agent:writer"))
+    drawn = [e["data"] for e in Manuscript(out).events() if e["kind"] == "figure.drawn"][-3:]
+    said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "free", PLAN_WORDS_GOOD)))
+    md, task = (out / "draft.md").read_text(), (out / TASK_FILE).read_text() if (out / TASK_FILE).is_file() else ""
+    check("0.54 recheck R5: a figure drawn by free code is drawn, and marked so in the manuscript log, its caption and the referee's task"
+          + (f" (said: {said[:300]})" if said else ""),
+          not said and all(d["drawn_by"] == FREE_CODE for d in drawn) and md.count("Drawn by free code, values not checked.") == 3
+          and "Figure 1 (the-result) was drawn by free code, values not checked" in task)
+
+
 def paper_words_problems_text(words: dict) -> None:
     """For the self-test: the problems of a words file against a small fact sheet, raised as a refusal so _refusal reads them."""
     facts = {"venue": dict(common.VENUES["plain"], key="plain"), "citations": [{"key": "klemes1986", "role": "context", "in_a_sentence": "Klemes (1986)"},
@@ -6265,4 +6329,4 @@ def paper_words_problems_text(words: dict) -> None:
 
 ROUND_054 = (_selftest_054_log_and_place, _selftest_054_figures, _selftest_054_draft_plan_and_genre, _selftest_054_repetition,
              _selftest_054_provenance, _selftest_054_citations, _selftest_054_check_follows, _selftest_054_review_attacks,
-             _selftest_054_recheck)
+             _selftest_054_recheck, _selftest_054_recheck_figures)

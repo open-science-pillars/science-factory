@@ -375,8 +375,51 @@ def notebook_variation(study: Study, label: str) -> dict:
         if not r.get("file") or not f.is_file() or sha_file(f) != r.get("sha256"):
             raise Refused(f"the variation \"{label}\" names no {'output record' if what == 'record' else 'code'} beside the notebook that "
                           "matches its logged checksum: a figure is drawn only from an output record a logged analysis wrote")
-    found["record_data"] = json.loads((log.parent / found["record"]["file"]).read_text())
+    inputs = found.get("inputs") if isinstance(found.get("inputs"), list) else None
+    if inputs is None:
+        raise Refused(f"the variation \"{label}\" names no inputs (`registered.log_variation(..., inputs=[...])`, factory version 0.54.0): the tool "
+                      "runs its code again on them before its record may feed a figure")
+    for x in inputs:
+        f = Path(str(x.get("path") or ""))
+        if not f.is_file() or sha_file(f) != x.get("sha256"):
+            raise Refused(f"the variation \"{label}\" read {f}, which is not the file it logged (its checksum differs)")
+    found["record_data"] = rerun_variation(study, log.parent, found)
     return found
+
+
+RERUNS = {}  # (code checksum, inputs' checksums, record): what the tool's own run of that code wrote, once per command
+
+
+def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
+    """The tool runs a variation's code itself, in the sandbox, in a scratch copy of the notebook's folder, reading only its logged inputs
+    and the study, and takes the values from the output record its own run writes. Refused when that differs from the record the line
+    names: a record written by hand, or a line chained by hand to another record, never feeds a figure (factory version 0.54.0, R4)."""
+    key = (found["code"]["sha256"], tuple(sorted(x.get("sha256") or "" for x in found["inputs"])), found["record"]["file"])
+    if key not in RERUNS:
+        scratch = sandbox.make_scratch("sf-variation-")
+        try:
+            work = scratch / "work" / "notebook"
+            shutil.copytree(folder, work, ignore=lambda d, names: [n for n in names if n in ("rerun", "__pycache__", "__marimo__")])
+            rec = work / found["record"]["file"]
+            rec.unlink(missing_ok=True)
+            code = work / found["code"]["file"]
+            try:
+                ready = sandbox.Prepared(["uv", "run"], code, scratch, pin=scripts_pin(), untrusted=[folder, study.d], mark=("SF_INSIDE_A_STEP", "notebook"))
+                ran = ready.run([str(code)], work, also_read=[str(Path(x["path"])) for x in found["inputs"]] + [str(study.d)],
+                                never_write=[str(folder), str(study.d)])
+            except sandbox.Cannot as why:
+                raise Refused(f"the variation's code was not run again: {why}")
+            if ran["code"] != 0 or not rec.is_file():
+                raise Refused(f"the variation's code, run again by the tool, wrote no {found['record']['file']} (exit {ran['code']}): "
+                              + norm(str(ran.get("err") or ""))[-300:])
+            RERUNS[key] = json.loads(rec.read_text())
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+    logged = json.loads((folder / found["record"]["file"]).read_text())
+    if json.dumps(RERUNS[key], sort_keys=True) != json.dumps(logged, sort_keys=True):
+        raise Refused(f"the output record {found['record']['file']} is not what its code writes when the tool runs it again on its inputs: a "
+                      "figure is drawn only from a record the tool can reproduce")
+    return RERUNS[key]
 
 
 NUMBER_IN_TEXT = re.compile(r"(?<![\w.(/])[-\u2212]?\d+(?:\.\d+)?(?![\w/])")  # a number as it stands; not the 3 of 0.27(3), not 2013/APR
@@ -499,11 +542,18 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=No
         loose = figure_text_problems([msg], [x["values"] for x in srcs])
         if loose:
             p.append(f"figure {n} ({fid}): its message gives {', '.join(loose)}, which its sources do not hold")
+        draw, script = f.get("draw"), str(f.get("script") or "") or None
+        if bool(draw) == bool(script):
+            p.append(f"figure {n} ({fid}): it is drawn either by the tool, from `draw` (its panels and marks, each from a field of its data), or "
+                     "by free code, from `script` (marked drawn by free code, values not checked); give one")
+        if draw and not missing:
+            merged = {k: v for x in srcs for k, v in x["values"].items()}
+            p += [f"figure {n} ({fid}): {q}" for q in spec_problems(draw, merged)]
         needs = " ".join(str(f.get("needs_analysis") or "").split())
         if missing and len(needs.split()) < 6:
             p.append(f"figure {n} ({fid}) needs {', '.join(missing)}, which no output record holds: say in `needs_analysis` what analysis would produce it")
         out.append({"id": fid, "n": n, "message": msg, "held": not missing, "missing": missing, "needs_analysis": needs or None,
-                    "not_preregistered": not_prereg, "script": str(f.get("script") or "") or None,
+                    "not_preregistered": not_prereg, "script": script, "draw": draw, "drawn_by": FREE_CODE if script else BY_THE_TOOL,
                     "sources": [{"from": s["from"], "sha256": s["sha256"], "fields": sorted(s["values"]), **({"values": s["values"]})} for s in srcs]})
     return out, p
 
@@ -542,6 +592,12 @@ def flat_numbers(v) -> list:
     return []
 
 
+def signed_backed(tok: str, have: list) -> bool:
+    """A number held by the data at its digits or fewer, its sign kept (number_backed drops it, as prose may say a fall of 0.13)."""
+    neg = tok.startswith("-")
+    return number_backed(tok, [h for h in have if str(h).startswith("-") == neg])
+
+
 def figure_text_problems(texts: list, values: list) -> list:
     """The numbers a figure's texts (or its message) give that its data does not hold: each number is one of the data's values at its
     digits or fewer, or one of them as a percentage; a year, a day before a month's name, 0 and the 95 of a 95 percent interval stand."""
@@ -555,7 +611,7 @@ def figure_text_problems(texts: list, values: list) -> list:
             whole = re.fullmatch(r"\d+", tok)
             if tok in ("0", "95") or (whole and 1850 <= int(tok) <= 2100) or (whole and int(tok) <= 31 and MONTH_AFTER.match(t, m.end())):
                 continue
-            if number_backed(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and number_backed(tok, pct)):
+            if signed_backed(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and signed_backed(tok, pct)):
                 continue
             out.append(tok)
     return list(dict.fromkeys(out))
@@ -580,8 +636,183 @@ def script_problems(script: Path) -> list:
     return out
 
 
+FREE_CODE = "drawn by free code, values not checked"
+BY_THE_TOOL = "drawn by the tool from the figure plan's data"
+MARKS = ("points", "line", "interval", "reference", "categories")
+COLOR_NAMES = ("dark", "red", "grey", "green")
+RENDERER = '''# /// script
+# requires-python = ">=3.11"
+# dependencies = ["matplotlib"]
+# ///
+"""The tool's own drawing of a figure (sf.py manuscript draw, factory version 0.54.0): the figure plan's marks, each from the figure's
+data by field, and nothing else; no number of its own but 0 for a reference line."""
+import json, re, sys
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+d = json.load(open(sys.argv[1]))
+spec = d["draw"]
+vals = {}
+for s in d["sources"]:
+    vals.update(s["values"])
+
+
+def get(f):
+    if isinstance(f, list):
+        return [get(x) for x in f]
+    if f == 0:
+        return 0
+    if f in vals:
+        return vals[f]
+    for k in sorted(vals, key=len, reverse=True):
+        if f.startswith(k + "."):
+            v = vals[k]
+            for part in f[len(k) + 1:].split("."):
+                v = v[int(part)] if isinstance(v, list) else v[part]
+            return v
+    raise SystemExit("no field " + str(f))
+
+
+def num(v):
+    """A value as the figure writes it: at most two decimals, and never more digits than the data hold."""
+    return format(v, ".2f").rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+
+
+def text(t):
+    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: format(get(m.group(1)), m.group(2)) if m.group(2) else num(get(m.group(1))),
+                  str(t or ""))
+
+
+COLORS = {"dark": "#1f3b57", "red": "#b4453a", "grey": "#7a7f85", "green": "#2a7f62"}
+panels = spec["panels"]
+fig, axes = plt.subplots(1, len(panels), figsize=tuple(spec.get("size") or (7.2, 3.8)), dpi=200, squeeze=False,
+                         gridspec_kw={"width_ratios": spec.get("widths") or [1] * len(panels)})
+for ax, p in zip(axes[0], panels):
+    for m in p.get("marks") or []:
+        c, lab, k = COLORS.get(m.get("color"), COLORS["dark"]), text(m.get("label")) or None, m["kind"]
+        ls = "--" if m.get("style") == "dashed" else "-"
+        if k == "points":
+            ax.plot(get(m["x"]), get(m["y"]), {"diamond": "D", "small": "."}.get(m.get("style"), "o"), color=c,
+                    ms={"small": 2.5}.get(m.get("style"), 6), label=lab, linestyle="none")
+        elif k == "line":
+            ax.plot(get(m["x"]), get(m["y"]), color=c, lw=1.6, ls=ls, marker="o" if m.get("points") else None, ms=4, label=lab)
+        elif k == "interval":
+            e, lo, hi = get(m["estimate"]), get(m["low"]), get(m["high"])
+            ax.errorbar([e], [0], xerr=[[e - lo], [hi - e]], fmt="o", color=c, ms=6, capsize=4, lw=1.6, label=lab)
+            ax.text(e, -0.25, num(e) + ", from " + num(lo) + " to " + num(hi), ha="center", fontsize=7, color=c)
+            ax.set_yticks([])
+            ax.set_ylim(-0.5, 0.5)
+        elif k == "reference":
+            (ax.axvline if "x" in m else ax.axhline)(get(m["x"] if "x" in m else m["y"]), color=c, lw=1.1, ls=ls, label=lab)
+        elif k == "categories":
+            items = m["items"]
+            for i, it in enumerate(items):
+                x, y = get(it["x"]), len(items) - 1 - i
+                ax.plot([x], [y], "o", color=COLORS.get(it.get("color"), c), ms=6)
+                ax.annotate(num(x), (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
+            ax.set_yticks(range(len(items)))
+            ax.set_yticklabels([text(it["label"]) for it in items][::-1], fontsize=7.5)
+            ax.set_ylim(-0.6, len(items) - 0.4)
+    ax.set_title(text(p.get("title")), fontsize=9, loc="left")
+    ax.set_xlabel(text(p.get("x_label")), fontsize=8)
+    ax.set_ylabel(text(p.get("y_label")), fontsize=8)
+    if p.get("y_scale") == "log":
+        ax.set_yscale("log")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(labelsize=7.5)
+    if any(m.get("label") for m in p.get("marks") or []):
+        ax.legend(frameon=False, fontsize=7, loc=p.get("legend") or "best")
+fig.tight_layout()
+fig.savefig(sys.argv[2], format="png")
+'''
+
+
+def field_value(values: dict, f):
+    """A field of a figure's data, as the tool's drawing reads it: a key of its values, or a dotted path inside one; 0 alone as a number."""
+    if f == 0:
+        return 0
+    if isinstance(f, list):
+        return [field_value(values, x) for x in f]
+    f = str(f)
+    if f in values:
+        return values[f]
+    for k in sorted(values, key=len, reverse=True):
+        if f.startswith(k + "."):
+            return field_of(values[k], f[len(k) + 1:])
+    raise KeyError(f)
+
+
+def spec_texts(spec: dict) -> list:
+    """Every text a drawing spec writes itself, its fields' placeholders left out."""
+    out = []
+    for p in spec.get("panels") or []:
+        out += [p.get(k) for k in ("title", "x_label", "y_label")]
+        for m in p.get("marks") or []:
+            out.append(m.get("label"))
+            out += [it.get("label") for it in m.get("items") or []]
+    return [re.sub(r"\{[^{}]*\}", " ", str(t)) for t in out if t]
+
+
+def spec_problems(spec, values: dict) -> list:
+    """Why a drawing spec cannot be drawn by the tool: a panel or a mark it does not know, a field the figure's data does not hold, a
+    number written into a mark (0 for a reference line apart) or into a text."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("panels"), list) or not 1 <= len(spec["panels"]) <= 3:
+        return ["`draw` holds one to three `panels`, each with its `marks`"]
+    p = []
+
+    def field(f, where):
+        if isinstance(f, bool) or (isinstance(f, (int, float)) and f != 0):
+            p.append(f"{where}: the number {f} is written into the drawing; a figure's values come from its data, by field")
+            return
+        try:
+            field_value(values, f)
+        except (KeyError, IndexError, TypeError, ValueError):
+            p.append(f"{where}: the figure's data holds no field {f}")
+    for n, panel in enumerate(spec["panels"], 1):
+        for i, m in enumerate(panel.get("marks") or [], 1):
+            where = f"panel {n}, mark {i}"
+            if not isinstance(m, dict) or m.get("kind") not in MARKS:
+                p.append(f"{where}: a mark is one of {', '.join(MARKS)}")
+                continue
+            if m.get("color") not in (None, *COLOR_NAMES):
+                p.append(f"{where}: a colour is one of {', '.join(COLOR_NAMES)}")
+            need = {"points": ("x", "y"), "line": ("x", "y"), "interval": ("estimate", "low", "high"), "categories": ("items",),
+                    "reference": ()}[m["kind"]]
+            for k in need:
+                if k not in m:
+                    p.append(f"{where}: a {m['kind']} mark gives `{k}`")
+            for k in ("x", "y", "estimate", "low", "high"):
+                if k in m and m["kind"] != "reference":
+                    for f in (m[k] if isinstance(m[k], list) else [m[k]]):
+                        if f == 0 and m["kind"] != "reference":
+                            p.append(f"{where}: the number 0 is written into a {m['kind']} mark; only a reference line may stand at 0")
+                        else:
+                            field(f, where)
+            if m["kind"] == "reference":
+                if ("x" in m) == ("y" in m):
+                    p.append(f"{where}: a reference line gives `x` or `y`")
+                else:
+                    field(m.get("x", m.get("y")), where)
+            for it in m.get("items") or []:
+                field(it.get("x"), where)
+        for t in re.findall(r"\{([^{}:]+)", " ".join(str(x) for x in [panel.get("title"), panel.get("x_label"), panel.get("y_label")]
+                                                    + [mm.get("label") for mm in panel.get("marks") or []]
+                                                    + [it.get("label") for mm in panel.get("marks") or [] for it in mm.get("items") or []] if x)):
+            field(t, f"panel {n}, a text")
+        for t in re.findall(r"\{[^{}:]+:([^{}]*)\}", " ".join(str(x) for x in [panel.get("title"), panel.get("x_label"), panel.get("y_label")]
+                                                           + [mm.get("label") for mm in panel.get("marks") or []]
+                                                           + [it.get("label") for mm in panel.get("marks") or [] for it in mm.get("items") or []] if x)):
+            if not re.fullmatch(r"\.\df", t):
+                p.append(f"panel {n}, a text: a field is written as {{field}} or {{field:.2f}}, not with the format {t}")
+    loose = figure_text_problems(spec_texts(spec), [values])
+    if loose:
+        p.append(f"the drawing's texts give {', '.join(loose)}, which the figure's data does not hold: write a value as a field, {{field:.2f}}")
+    return p
+
+
 def figure_data(fig: dict) -> dict:
-    return {"figure": fig["id"], "message": fig["message"], "not_preregistered": fig["not_preregistered"],
+    return {"figure": fig["id"], "message": fig["message"], "not_preregistered": fig["not_preregistered"], "draw": fig.get("draw"),
             "sources": [{"from": s["from"], "sha256": s["sha256"], "values": s["values"]} for s in fig["sources"]]}
 
 
@@ -653,37 +884,41 @@ def manuscript_draw(study: Study, a) -> None:
         raise Refused("the figures are drawn from an approved plan: propose it (`manuscript figures --file`) and record the scientist's approval")
     drawn = []
     for f in planned["data"]["figures"]:
-        script = out / str(f.get("script") or "")
-        if not f.get("script") or not script.is_file() or not script.resolve().is_relative_to(out.resolve()):
-            raise Refused(f"figure {f['id']} names no script in the draft's folder (`script:` in the plan, such as {FIGURE_SCRIPTS}/{f['id']}.py)")
         data = out / FIGURE_DATA / f"{f['id']}.json"
         if sha_file(data) != f.get("data_sha"):
             raise Refused(f"the data of figure {f['id']} is not what the plan recorded (its checksum differs): record the plan again")
         dest = out / "figures" / f"{f['id']}.png"
-        bad = script_problems(script)
-        if bad:
-            raise Refused("; ".join(bad) + ". Nothing was drawn")
-        texts = draw_one(study, out, script, data, dest)
-        loose = figure_text_problems(texts, [s["values"] for s in json.loads(data.read_text())["sources"]])
-        if loose:
-            dest.unlink(missing_ok=True)
-            raise Refused(f"figure {f['id']} shows {', '.join(loose)}, which its data does not hold: a figure shows only values of its output "
-                          "records. Nothing more was drawn")
-        drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "script": script.relative_to(out).as_posix(),
-                      "script_sha": sha_file(script), "data_sha": f["data_sha"]})
+        if f.get("draw"):  # the tool's own drawing: its marks, from the data by field (factory version 0.54.0, the recheck's R5)
+            texts = draw_one(study, out, None, data, dest)
+            loose = figure_text_problems(texts, [s["values"] for s in json.loads(data.read_text())["sources"]])
+            if loose:
+                dest.unlink(missing_ok=True)
+                raise Refused(f"figure {f['id']} shows {', '.join(loose)}, which its data does not hold. Nothing more was drawn")
+            drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "drawn_by": BY_THE_TOOL,
+                          "renderer_sha": sha_text(RENDERER), "data_sha": f["data_sha"]})
+            continue
+        script = out / str(f.get("script") or "")
+        if not f.get("script") or not script.is_file() or not script.resolve().is_relative_to(out.resolve()):
+            raise Refused(f"figure {f['id']} names no script in the draft's folder (`script:` in the plan, such as {FIGURE_SCRIPTS}/{f['id']}.py)")
+        draw_one(study, out, script, data, dest)  # free code: run in the sandbox with its data alone, its values not checked
+        drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "drawn_by": FREE_CODE,
+                      "script": script.relative_to(out).as_posix(), "script_sha": sha_file(script), "data_sha": f["data_sha"]})
     for d in drawn:
         m.append(a.by, model, "figure.drawn", d)
-    print(f"{len(drawn)} figure(s) drawn from their output records alone, each in the sandbox: " + ", ".join(d["file"] for d in drawn)
+    print(f"{len(drawn)} figure(s) drawn in the sandbox from their data alone: " + ", ".join(f"{d['file']} ({d['drawn_by']})" for d in drawn)
           + ". Next, the words of the draft (`sf.py paper-draft --words`).")
 
 
-def draw_one(study: Study, out: Path, script: Path, data: Path, dest: Path) -> list:
+def draw_one(study: Study, out: Path, script: Path | None, data: Path, dest: Path) -> list:
     """Run a figure's script in the sandbox with its data alone; the texts the figure shows (its tick labels apart), read by a footer the
     tool adds to the script's copy."""
     scratch = sandbox.make_scratch("sf-figure-")
     try:
         work = scratch / "work"
-        (work / script.name).write_text(script.read_text() + TEXT_FOOTER)
+        script = Path(script) if script else None
+        name = script.name if script else "the-tools-drawing.py"
+        (work / name).write_text((script.read_text() if script else RENDERER) + TEXT_FOOTER)
+        script = work / name
         shutil.copyfile(data, work / "figure-data.json")
         try:
             ready = sandbox.Prepared(["uv", "run"], work / script.name, scratch, pin=scripts_pin(), untrusted=[out, study.d],
@@ -725,8 +960,17 @@ def plan_figures_for_draft(out: Path) -> list | None:
             raise Refused(f"figure {f['id']} of the approved plan is not drawn as recorded: run `sf.py manuscript draw`")
         figs.append({"id": f["id"], "file": d["file"], "dest": d["file"], "caption": f["message"], "message": f["message"],
                      "source": "the figure plan", "not_preregistered": f["not_preregistered"],
-                     "values": [s["values"] for s in f["sources"]], "drawn_from": [s["from"] for s in f["sources"]]})
+                     "values": [s["values"] for s in f["sources"]], "drawn_from": [s["from"] for s in f["sources"]],
+                     "drawn_by": d.get("drawn_by") or FREE_CODE})
     return figs
+
+
+def with_free_code_note(fig: dict, caption: str) -> str:
+    """A caption with the note a figure drawn by free code carries, in the tool's words, whoever wrote the rest (factory version 0.54.0)."""
+    caption = " ".join(str(caption or "").split())
+    if fig.get("drawn_by") != FREE_CODE or FREE_CODE in caption.lower():
+        return caption
+    return (caption.rstrip(".") + ". " if caption else "") + FREE_CODE[0].upper() + FREE_CODE[1:] + "."
 
 
 # ---- the genre --------------------------------------------------------------------------------------------------------------------

@@ -880,11 +880,11 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
         paras = paragraphs(w.get("results")) if w.get("results") else []
         for n, fid in enumerate(shown, 1):
             b.append(("p", paras[n - 1] if n <= len(paras) else to_write(f"Figure {n}: {figs[fid]['message']}")))
-            b.append(("figure", {"n": n, **figs[fid], "caption": " ".join(str(caps.get(fid) or figs[fid]["caption"]).split())}))
+            b.append(("figure", {"n": n, **figs[fid], "caption": with_free_code_note(figs[fid], caps.get(fid) or figs[fid]["caption"])}))
     else:
         b += [("p", x) for x in paragraphs(w.get("results"))] if w.get("results") else [("p", to_write(f"results: {est}"))]
         for n, fid in enumerate(shown, 1):
-            b.append(("figure", {"n": n, **figs[fid], "caption": " ".join(str(caps.get(fid) or figs[fid]["caption"]).split())}))
+            b.append(("figure", {"n": n, **figs[fid], "caption": with_free_code_note(figs[fid], caps.get(fid) or figs[fid]["caption"])}))
     if (w.get("sensitivity") or facts.get("sensitivity_not_preregistered")) and not genre:
         b.append(("h2", "Sensitivity analyses (not preregistered)"))
         b += [("p", x) for x in paragraphs(w.get("sensitivity"))] if w.get("sensitivity") else [("p", to_write("sensitivity_not_preregistered"))]
@@ -1118,6 +1118,9 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
         "work concludes? And of the draft as a whole: does it set works against each other, or together, in a way their passages do not "
         "support? Flag each as not-in-the-record.",
         "",
+        *[x for n, f in enumerate(facts.get("figures") or [], 1) if f.get("drawn_by") == FREE_CODE
+          for x in (f"Figure {n} ({f['id']}) was {FREE_CODE}: the tool did not draw it, and did not check what it shows. Check every value, "
+                    "label and sign it shows against the output records its plan names, and flag each one they do not hold as not-in-the-record.", "")],
         ("Follow the voice of the scientist's own writing in " + str(sample) + ": flag a line that does not sound like it.") if sample else
         "No sample of the scientist's own writing is set (outputs.paper_draft.writing_sample); judge the voice by the field's register.",
         "",
@@ -1197,7 +1200,8 @@ def md_to_blocks(md: str, facts: dict) -> list:
                 cap = re.sub(r"^\*\*Figure \d+\.\*\*\s*", "", units[i]["text"])
                 i += 1
             if m:
-                out.append(("figure", {**figs.get(m.group(2), {}), "n": int(m.group(1)), "dest": m.group(2), "caption": keyed(norm(cap))}))
+                out.append(("figure", {**figs.get(m.group(2), {}), "n": int(m.group(1)), "dest": m.group(2),
+                                       "caption": with_free_code_note(figs.get(m.group(2), {}), keyed(norm(cap)))}))
         elif t.startswith("*") and t.endswith("*") and "\n" not in t:
             out.append(("note", t.strip("*")))
         else:
