@@ -106,6 +106,20 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **notebook**, **paper draft**, **what was tried**: on request, outside the record; none changes the finding (`sf.py notebook`, `notebooks/`; `sf.py paper-draft`, `paper-drafts/`; `explore.py trail`) | **sensitivity analyses, not preregistered**; the draft itself |
 | **system trial**: a study of the factory itself, on a sealed blind case | (not in a paper) |
 
+## The library
+
+| The one word | In a paper |
+|---|---|
+| **library**: the works a study stands on, kept with their source, passages and roles; every work enters through `sf.py library add`, and a plan's `published` and a paper draft's citations name its entries ([the library](LIBRARY.md); `tools/parts/sf/library.py`) | **the references**, **the literature** |
+| **your library**: yours, on your machine, with the full texts (`~/.science-factory/library/`, `library.yaml`, `texts/`) | (not in a paper) |
+| **the study's library**: the works one study uses, metadata and short located passages only (`studies/STUDY-n/library.yaml`) | **the references** |
+| **entry**: one work in a library, its id also its citation key (`foster2011`) | **a reference**, cited by author and year |
+| **origin**: found by the agent, added by the scientist, or seeded from the scientist's own work (`origin.kind`: `found`, `added`, `seeded`) | (not in a paper) |
+| **passage**: the words relied on, short, with where they are (a page or a section) and their checksum (`passages`, `--passage`, `--passage-at`, `sf.py library passage`) | **a quotation**, or what the work shows, cited |
+| **role**: where a work goes in the paper and what must be said of it, one of six: **method**, **data**, **comparison**, **context**, **contradicts**, **background** ([the six roles](LIBRARY.md#the-six-roles); `role.is`, `proposed`, `confirmed`, `sf.py library role`) | (not in a paper; the role is where the citation sits) |
+| **relied on**: a work of role method, data or comparison; it must appear in the paper | (it is cited where its role puts it) |
+| **retraction status**: not retracted, retracted or not checked, with the date checked; a retracted work is refused (`retraction`, `sf.py library check`) | (not in a paper; a retracted work is not cited) |
+
 ## Modes, the factory and measuring
 
 | The one word | In a paper |

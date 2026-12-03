@@ -22,7 +22,7 @@ The first says the factory is valid (a second). The second has the study tool te
 
 **A scientist starts with [For scientists](docs/FOR-SCIENTISTS.md)**: what to do in your first hour, on your own machine or on GitHub, what each request asks you, and how your decisions stand. To see a whole study first, read [one study, as a conversation](docs/WALKTHROUGH.md).
 
-The rest is reference, for agents and maintainers: [how it works](docs/HOW-IT-WORKS.md), [defining your own factory](docs/CREATE-A-FACTORY.md), [the first exploratory study](docs/FIRST-EXPLORATION.md) and [the first confirmatory study](docs/FIRST-STUDY.md) command by command, [using it from Claude](docs/USING-IT-FROM-CLAUDE.md), and [a hub for a group](docs/A-GROUP.md). To decide whether to trust it: [what is enforced](docs/WHAT-IS-ENFORCED.md), and by what, and [the review and attack register](docs/reviews/README.md). Also: [the words](docs/WORDS.md), [the settings](docs/SETTINGS.md), [proposals](docs/proposals/), [screenshots](docs/screenshots/README.md).
+The rest is reference, for agents and maintainers: [how it works](docs/HOW-IT-WORKS.md), [defining your own factory](docs/CREATE-A-FACTORY.md), [the first exploratory study](docs/FIRST-EXPLORATION.md) and [the first confirmatory study](docs/FIRST-STUDY.md) command by command, [using it from Claude](docs/USING-IT-FROM-CLAUDE.md), and [a hub for a group](docs/A-GROUP.md). To decide whether to trust it: [what is enforced](docs/WHAT-IS-ENFORCED.md), and by what, and [the review and attack register](docs/reviews/README.md). Also: [the words](docs/WORDS.md), [the settings](docs/SETTINGS.md), [the library](docs/LIBRARY.md), [proposals](docs/proposals/), [screenshots](docs/screenshots/README.md).
 
 ## The layout
 
