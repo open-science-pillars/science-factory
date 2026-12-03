@@ -448,6 +448,39 @@ def main() -> int:
                                        "taste_needed": "a person who looks at the dry run's figure before the registration",
                                        "model_may_already_know": "the blind case is made at its unblinding, so no model can know it from training"}))
         tool("sf.py", "fit", *S, "--by", coordinator, "--file", fit)
+        # the library (factory version 0.53.0, docs/LIBRARY.md): the work the plan stands on enters the study's library through the
+        # tool, and the plan's `published` names its entry. Here it is an unpublished note of the scientist's (no DOI to ask); its full
+        # text stays in your library, which is a folder in the scratch folder, never yours.
+        notes = work / "my-notes" / "second-sensor-notes.md"
+        notes.parent.mkdir()
+        notes.write_text("# Notes on the second sensor\n\n## 2 The screen\n\nReadings the sensor flags as degraded are left out before the "
+                         "gain is fitted, because one degraded reading at the low end can steer it.\n")
+        said = tool("sf.py", "library", "add", notes, "--study", trial, "--by", person, "--role", "method", "--title", "Notes on the second sensor",
+                    "--authors", "Scientist, A.", "--year", "2026", "--passage-at", "section 2",
+                    "--passage", "Readings the sensor flags as degraded are left out before the gain is fitted")
+        entry = yaml.safe_load((trial / "library.yaml").read_text())["entries"][0]
+        step("`sf.py library add` puts a work into the study's library with its origin, a located passage with its checksum and the role "
+             "proposed; the full text stays in your library, on this machine, and the study holds no copy",
+             "added to the study's library" in said and entry["origin"]["kind"] == "added" and entry["role"]["is"] == "method"
+             and entry["passages"][0]["at"] == "section 2" and len(entry["passages"][0]["sha256"]) == 64
+             and entry["retraction"]["status"] == "not checked" and (work / "your-settings" / "library" / entry["full_text"]["file"]).is_file()
+             and not any("can steer it" in f.read_text(errors="replace") for f in trial.rglob("*") if f.is_file()))
+        cited = dict(trial_plan, published=[{"library": "nobody2020", "says": "a degraded reading steers the gain"}])
+        (trial / "analysis-plan.yaml").write_text(yaml.safe_dump(cited, sort_keys=False))
+        step("a plan whose `published` names no entry of the study's library is refused by the plan check",
+             "names no entry of the study's library" in tool("sf.py", "check-plan", *S, expect=2))
+        cited["published"] = [{"library": entry["id"], "says": "a degraded reading at the low end steers the gain, so degraded readings are screened"}]
+        (trial / "analysis-plan.yaml").write_text(yaml.safe_dump(cited, sort_keys=False))
+        said = tool("sf.py", "library", "role", entry["id"], "method", "--study", trial, "--by", me, "--told-by", "the scientist",
+                    "--in-words", "yes, the screen in my notes is the method")
+        listed = tool("sf.py", "library", "list", "--study", trial, answer=True)
+        step("the scientist's confirmation of the role is recorded in their words with the standing told the agent, and `library list` "
+             "reads both libraries", "standing: told the agent" in said and "Your library" in listed and "The study's library" in listed
+             and "confirmed (standing: told the agent" in listed)
+        kept_library = (trial / "library.yaml").read_text()
+        (trial / "library.yaml").write_text(kept_library.replace("section 2", "section 3"))
+        step("a study's library edited by hand is refused", "edited by hand" in tool("sf.py", "check-plan", *S, expect=2))
+        (trial / "library.yaml").write_text(kept_library)
         step("a second study, a system trial on a synthetic record, is started and its plan is complete",
              "the analysis plan is complete" in tool("sf.py", "check-plan", *S))
         step("its unblinding is refused before the registration",
@@ -482,6 +515,8 @@ def main() -> int:
              and asked.index("## What you are deciding") < asked.index("## What you told the agent") < asked.index("## The five-minute version")
              < asked.index("## The full record") < asked.index("# The details")
              and "*What difference in the gain would matter to you?* Ten percent either side of one." in asked)
+        step("the registration request shows what is published from the study's library, with its role",
+             "Scientist (2026), Notes on the second sensor" in asked and "(role: method, confirmed)" in asked)
         (work / "registration-summary.md").write_text(top + "\n")
         step("the registration request shows the fit note from intake", "**Good fit for agents**, noted by agent:coordinating-a" in asked)
         step("the registration request shows the dry run's figure as a picture with its caption, asks the person to look at it, and binds it",
@@ -747,7 +782,8 @@ def main() -> int:
                                 notes/, preliminary-result.md (what was found, with the order of analyses and choices), review/ and
                                 verdicts/, hand-over/ (the request a study starts from)
   studies/STUDY-A/              a study started from that hand-over: study-log.jsonl and a plan, at the plan stage
-  studies/STUDY-B/              a study taken through its tests: analysis-plan.yaml, study-log.jsonl, output-records/ (the
+  studies/STUDY-B/              a study taken through its tests: analysis-plan.yaml, library.yaml (the study's library: the
+                                work the plan stands on, written by `sf.py library add`), study-log.jsonl, output-records/ (the
                                 simulation study, the working data, the dry run), registration-request/ (what a person
                                 would be asked to approve), and a practice registration, typed here because a scratch folder
                                 has no protected branch
@@ -767,7 +803,8 @@ def main() -> int:
   gauge-stac/                   a STAC description of a synthetic gauge record (Parquet)
   explorations/EXPLORATION-G/   an exploratory study held out from that description, with a DuckDB analysis over Parquet, a marimo
                                 notebook analysis with its page in figures/
-  data/, request.md             the synthetic record and the request the exploratory study began with""")
+  data/, request.md             the synthetic record and the request the exploratory study began with
+  your-settings/library/        your library: the scientist's note's full text, kept on this machine and never in a study""")
     print(f"stand-alone example: PASS ({len(steps)} of {len(steps)} steps)")
     return 0
 
