@@ -849,7 +849,7 @@ def library_confirm(a) -> int:
         rec = put_on_held_out_record(getattr(a, "studies", None) or "studies", analysed_line(e, c, entries))
         c["on_record"] = [str(rec or Path(getattr(a, "studies", None) or "studies") / HELD_OUT_RECORD)]
     lib.save(entries, a.by, model, f"candidate {c['id']} of {e['id']} confirmed, as {told_by} told the agent")
-    print(f"{c['id']} of {e['id']} confirmed, as {told_by} told the agent (standing: {TOLD}): \"{c['says'].rstrip(".")}\""
+    print(f"{c['id']} of {e['id']} confirmed, as {told_by} told the agent (standing: {TOLD}): \"{c['says'].rstrip('.')}\""
           + (f". It is working data now, already analysed ({dataset_in_words(c)}), on the record {c['on_record'][0]}: a hold-out that "
              "overlaps it is refused" if c["kind"] == "dataset" else ""))
     return 0

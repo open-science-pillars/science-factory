@@ -69,8 +69,17 @@ Commands.
             (`--local-value`), as the unblinding drew it, so anybody can check
             the members; a seed handed in is refused
   check     what a reviewer asks of a proposal: it is on the record, its
-            words are written, a random hold-out is still to be drawn, and it
+            words are written, a random hold-out is still to be drawn, it
+            overlaps no working data a seeded work already analysed, and it
             was written before the exploratory study or study it serves started
+
+Working data already analysed (factory version 0.55.0). A dataset a work of
+the scientist's own used (seeded with `sf.py library seed`, confirmed with
+`sf.py library confirm`) is a line of the record beside the studies, of the
+kind `working-data.already-analysed`: its product, version, period and
+region. A proposal whose held-out data overlaps one (the same product, an
+overlapping period, a region that meets it) is refused, in plain words, and
+the proposal keeps the reach it was checked by, so `check` asks again.
   selftest  the tool tests itself
 
 Usage: held_out.py <command> [...]; held_out.py selftest
@@ -195,6 +204,80 @@ def subject_key(subject) -> str:
     if not isinstance(subject, dict):
         return json.dumps(" ".join(str(subject).split()).casefold())
     return json.dumps({" ".join(str(k).split()).casefold(): " ".join(str(v).split()).casefold() for k, v in subject.items()}, sort_keys=True)
+
+
+# ---- working data a seeded work already analysed (factory version 0.55.0) --------------------
+ANALYSED = "working-data.already-analysed"  # the kind of line `sf.py library confirm` writes for a confirmed dataset of a seeded work
+EVERYWHERE = ("global", "world", "globe", "everywhere", "all")
+
+
+def name_key(text) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").casefold())
+
+
+def names_of(it: dict, meta: dict) -> list:
+    """What an Item is of, by name: its series or name; an Item with neither is of whatever the subject and the description say."""
+    own = [str(it[k]) for k in ("series", "name") if it.get(k)]
+    if own:
+        return own
+    subj = meta.get("subject")
+    return [str(v) for v in (subj.values() if isinstance(subj, dict) else [subj])] + ([str(meta["what"])] if meta.get("what") else [])
+
+
+def same_product(product, names) -> bool:
+    pk = name_key(product)
+    return bool(pk) and any(k and (k == pk or (len(pk) >= 3 and pk in k) or (len(k) >= 3 and k in pk)) for k in map(name_key, names))
+
+
+def reach_of(kind: str, items: list, fresh: list, rule: dict, meta: dict) -> list:
+    """What the held-out data reaches, by name, period and region: its Items, every Item a random hold-out may draw, and the window after a
+    release's cut-off or of forecasts, merged by name and region. The proposal keeps it, so a later check asks again."""
+    rows = []
+    for it in items if kind == "random" else fresh:
+        sp = span(it)
+        if sp:
+            rows.append((tuple(names_of(it, meta)), sp[0][:10], sp[1][:10], it.get("region") or it.get("site")))
+    window = None
+    if kind == "next-release" and rule.get("cut_off"):
+        window = ((dt.date.fromisoformat(str(rule["cut_off"])[:10]) + dt.timedelta(days=1)).isoformat(), (rule.get("periods") or {}).get("until"))
+    elif kind == "forecasts-scored-later" and rule.get("from"):
+        window = (rule["from"], rule.get("until"))
+    if window:
+        for names in dict.fromkeys(tuple(names_of(it, meta)) for it in items) or [tuple(names_of({}, meta))]:
+            rows.append((names, window[0], window[1], None))
+    merged = {}
+    for names, start, end, region in rows:
+        k = (names, region)
+        if k not in merged:
+            merged[k] = [start, end]
+        else:
+            merged[k][0] = min(merged[k][0], start)
+            merged[k][1] = None if merged[k][1] is None or end is None else max(merged[k][1], end)
+    return [{"names": list(k[0]), "start": v[0], "end": v[1], "region": k[1]} for k, v in merged.items()]
+
+
+def analysed_lines(studies) -> list:
+    return [ln for ln in record_lines(Path(studies)) if ln.get("kind") == ANALYSED] if studies and Path(studies).is_dir() else []
+
+
+def analysed_problems(reach: list, studies) -> list:
+    """Each overlap of the held-out data with working data a seeded work already analysed, in plain words."""
+    out = []
+    for ln in analysed_lines(studies):
+        for r in reach:
+            meets = (not ln.get("region") or name_key(ln["region"]) in EVERYWHERE or not r.get("region")
+                     or name_key(ln["region"]) == name_key(r["region"]))
+            if not (same_product(ln.get("product"), r["names"]) and meets and r["start"] <= str(ln.get("until"))
+                    and (r["end"] is None or r["end"] >= str(ln.get("from")))):
+                continue
+            first, last = max(r["start"], str(ln["from"])), min(r["end"] or str(ln["until"]), str(ln["until"]))
+            after = (dt.date.fromisoformat(str(ln["until"])) + dt.timedelta(days=1)).isoformat()
+            out.append(f"the held-out data would hold {', '.join(r['names'][:2])}{' in ' + r['region'] if r.get('region') else ''} from {first} to "
+                       f"{last}, which your own work {ln.get('cited')} (\"{ln.get('title')}\", {ln.get('library')} in your library) already analysed: "
+                       f"{ln.get('in_words')}, as {(ln.get('confirmed') or {}).get('told_by')} confirmed to the agent. Data a work of yours used is "
+                       "working data, already analysed, and cannot check that work's claims. Hold out what it did not use: for "
+                       f"{ln.get('product')}, the data from {after} on (a later period from {after}, or the next release), another region, or another record")
+    return list(dict.fromkeys(out))
 
 
 # ---- metadata, and nothing else ----------------------------------------------------
@@ -510,6 +593,14 @@ def propose(a) -> dict:
         "proposed": {"by": a.by, "model": a.model, "at": now(), "tool_sha256": sha_file(TOOL)},
     }
     proposal["stac"] = stac_block(a, got, rule, fresh, working, box)
+    proposal["held_out_reach"] = reach_of(a.kind, items, fresh, rule, meta)
+    studies = getattr(a, "studies", None)
+    overlap = analysed_problems(proposal["held_out_reach"], studies)
+    if overlap:
+        raise Refused("this hold-out overlaps working data already analysed: " + "; ".join(overlap) + ". Nothing was written")
+    seen = analysed_lines(studies)
+    if seen:
+        proposal["already_analysed"] = {"checked_against": [f"{ln.get('cited')}: {ln.get('in_words')}" for ln in seen], "overlaps": "none"}
     if a.kind == "random":
         size.update(held_out_Items=rule["k"], working_items=None, held_out_observations=None, working_observations=None,
                     to_be_drawn=f"{rule['k']} of {rule['of']} ({unit}s), drawn at the registration")
@@ -801,6 +892,8 @@ def problems(path, studies=None, seed=None) -> list:
     if p["kind"] == "next-release" and not DATE.fullmatch(str((p.get("rule") or {}).get("cut_off") or "")):
         out.append("this proposal of the next release fixes no cut-off: nothing binds the data as it stands, so the release could "
                    "arrive in the working data as plain dated rows. Propose again, from metadata that declares the release")
+    if studies is not None and p.get("held_out_reach"):  # a seeded work confirmed after the proposal was written is checked here too
+        out += analysed_problems(p["held_out_reach"], studies)
     if p["kind"] == "random":
         d = p.get("draw") or {}
         if p.get("members") or d.get("seed_sha256") or seed_path(Path(path)).exists() or seed is not None:
@@ -875,6 +968,9 @@ def in_words(p: dict, revealed: str | None = None, record: dict | None = None) -
                   + (f" In neither (they cross the boundary, and nothing protects them): {', '.join(size['items_in_neither'])}." if size.get("items_in_neither") else "")]
     lines += [f"Counted here: {size.get('computed_here')}. Not computed here: {size.get('not_computed_here')}.", ""]
     lines += [exists_yet(p)[1], ""]
+    if (p.get("already_analysed") or {}).get("checked_against"):
+        lines += ["**Working data your own work already analysed.** Checked against " + "; ".join(p["already_analysed"]["checked_against"])
+                  + ": the held-out data overlaps none of it.", ""]
     if p.get("kind") == "later-period":
         what = f"from {rule.get('from')}" + (f" to {rule.get('until')}" if rule.get("until") else " onward")
     elif p.get("kind") == "another-site":
