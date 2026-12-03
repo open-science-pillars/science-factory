@@ -15,6 +15,7 @@ may_call:
   - "tools/sf.py contribution"
   - "tools/knowledge.py about"
   - "tools/knowledge.py check-drafts"
+  - "tools/sf.py library"
   - "skill:draft-a-knowledge-page"
   - "skill:read-what-is-known"
 must_never_see:
@@ -25,6 +26,7 @@ reads:
   - "preliminary results, for their pitfalls and what they learned about the data"
   - "analysis output records and output records, as sources"
   - "the wiki (the knowledge base)"
+  - "the scientist's own works seeded in their library, with their confirmed candidates"
 writes:
   - "knowledge-queue/*.md"
   - "knowledge-queue/*/*.md"

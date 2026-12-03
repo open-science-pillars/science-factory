@@ -34,6 +34,7 @@ may_call:
   - "skill:explore-a-record"
   - "skill:write-up-a-preliminary-result"
   - "skill:write-the-result-page"
+  - "skill:seed-from-your-work"
 must_never_see:
   - "held-out data before it is unblinded"
   - "data an exploratory study held out"
@@ -44,6 +45,7 @@ reads:
   - "observation metadata the plan lists"
   - "output records"
   - "a review of its own work, when one is handed back"
+  - "the scientist's own works in their library, full texts included, on their machine, when seeding"
 writes:
   - "explorations/*/analyses/*.py"
   - "explorations/*/preliminary-result.yaml"

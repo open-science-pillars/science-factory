@@ -21,6 +21,10 @@ What work learned about the data goes back into the shared knowledge as pages a 
    - It is about this one piece of work and nobody else would need it: **decline**, with the reason.
    Several notes on one subject make one page.
 
+## From the scientist's own works
+
+The scientist may ask for pages from the works they seeded into their library (`uv run tools/sf.py library list` shows them; `library show <entry>` their confirmed candidates). Draft from what they confirmed and the passages it rests on, never from your memory of the paper: a pitfall they wrote about, a dataset's quirk, a method's limit. Such a page says `drafted_from: {library: <entry>, candidates: [claim-1, ...], by: <the name you act under>}`, names the work among its `sources` (its DOI as `doi:10...`, its address, or `library:<entry>` for an unpublished one), and has a paragraph that begins **From your own work.**: which work, which passages, and that nothing in it was tested here. It goes into the queue at status draft like any other, for the scientist to sign.
+
 ## Drafting
 
 Write each page into the queue in a folder named for its type, as the wiki is laid out (`<queue>/pitfalls/`, `<queue>/datasets/`, `<queue>/recipes/`), from `page-template.md` beside this skill, following the shape of two or three real pages of that type.
