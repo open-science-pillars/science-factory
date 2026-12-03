@@ -164,6 +164,14 @@ Commands, by stage. Each has one name.
                           Every command takes --set KEY=VALUE, the
                           command line's layer. What touches the science
                           is frozen at the registration (docs/SETTINGS.md)
+    library               the library: yours (~/.science-factory/library,
+                          where full texts stay on your machine) and each
+                          study's (library.yaml). `library add <doi|pdf|
+                          path>` is the only way in; `list`, `show`,
+                          `role` (proposed, or confirmed as the scientist
+                          told the agent), `passage`, `check`. A plan's
+                          `published` and a paper draft's citations name
+                          its entries (docs/LIBRARY.md)
 
 What a command is. Every command in a plan (a test, a fetch, a dry run
 step) is a launcher the tool knows, then a script file, then the script's
@@ -599,6 +607,7 @@ _part("shared")  # tools/parts/sf/shared.py: what explore.py uses too: the fit n
 
 _part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result page, the notebook after the unblinding
 _part("paper")  # tools/parts/sf/paper.py: the paper draft: the fact sheet, the agent's prose checked, the whole outline, the referee pass
+_part("library")  # tools/parts/sf/library.py: the library, yours and the study's: the one way in, roles, passages, retractions
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -1800,6 +1809,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'paper-draft': "on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the analyst's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains and the venue's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), the Introduction and Discussion marked for you to write, citations only from the plan's record of what is published, stamped as a draft with its standing in the header; it never edits the finding",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
     'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",
+    'library': "the library, yours (~/.science-factory/library, where full texts stay) and each study's (library.yaml): `add` a work by its DOI or a file, the only way in, with its origin, passages and proposed role; `list` both, `show` one, `role` proposed or confirmed as the scientist told the agent, `passage`, `check` (passages and retractions, asked again)",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
@@ -1827,7 +1837,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                                                                     "record-sign-off --local-practice", "record-retry --local-practice"]),
         ("For workflows (the jobs that follow a merged pull request):", ["check-request", "record-registration --record-merge", "record-sign-off --record-merge",
                                                                           "record-retry --record-merge"]),
-        ("For anyone:", ["settings"]),
+        ("For anyone:", ["settings", "library"]),
         ("For maintainers:", ["log-change", "selftest"])], DESCRIBE),
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<command>", parser_class=_Parser)
@@ -1941,6 +1951,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--why", default=None, metavar="KEY", help="one setting: its value, the layer that set it, and every other layer that set it")
     p.add_argument("--json", action="store_true", help="print every setting as JSON (schema science-factory/settings/v1)")
     p.add_argument(*settings_set[0], **settings_set[1])
+    build_library_parser(sub, "who acts: human:<id> or agent:<id> (an agent also gives --model)")
     sub.add_parser("selftest", allow_abbrev=False, description="the tool tests itself, attacks included")
     return ap
 
@@ -1958,6 +1969,8 @@ def main() -> int:
             print("note: --set gives " + ", ".join(twice) + " more than once; the last one counts", file=sys.stderr)
         if a.cmd == "settings":
             return cmd_settings(a)
+        if a.cmd == "library":
+            return a.fn(a)
         if a.cmd in PLAIN_ACTS:
             a.fn(a)
             return 0
