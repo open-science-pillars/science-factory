@@ -29,6 +29,8 @@ Find each number of the preliminary result, plan or finding in an analysis's out
 
 ## 4. The reasoning
 
+When `status` says the work tests the scientist's own claim (`own_claim`), look for confirmation bias first. The tool has already checked the held-out data against the scientist's seeded datasets; spend your judgement on what it cannot check: the choices that favour the claim, and a reading kinder to the claim than the record allows (a caveat left off that would cut against it, a word stronger than the interval). Write what you found in a line that begins `Confirmation bias:`, at least 15 words of your own; the tool refuses a review of such work without one, or with only its own phrases.
+
 Ask of an exploratory study's preliminary result:
 
 - **What was held out**, and does any analysis, script or data file reach into it? Read the scripts, not only their names.

@@ -522,7 +522,7 @@ def selftest() -> int:
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
                         and set(st["skills"]) == {"read-what-is-known", "propose-held-out-data", "explore-a-record", "write-up-a-preliminary-result", "review-work", "draft-a-knowledge-page", "note-the-fit",
                                                  "write-the-result-page", "draft-from-facts", "referee-a-paper-draft", "place-the-literature",
-                                                 "plan-the-figures", "check-the-citations", "revise-with-you"}
+                                                 "plan-the-figures", "check-the-citations", "revise-with-you", "seed-from-your-work"}
                         and all(SHA.match(v) for v in st["skills"].values())))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to

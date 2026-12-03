@@ -11,6 +11,7 @@ skills:
 - explore-a-record
 - write-up-a-preliminary-result
 - write-the-result-page
+- seed-from-your-work
 disallowedTools: Edit(./factory/**), Edit(./tools/**), Edit(./methods/**), Edit(./openwiki/**), Edit(./.github/**), Edit(./.claude/**), Edit(./acts/**), Edit(**/*-log.jsonl), Edit(**/output-records/**), Edit(**/verdicts/**), Edit(**/registration-request/**), Edit(**/sign-off-request/**), Edit(**/retry-request/**), Edit(**/hand-over/**), Bash(uv run tools/sf.py record-registration:*), Bash(uv run --no-config tools/sf.py record-registration:*), Bash(uv run tools/sf.py record-sign-off:*), Bash(uv run --no-config tools/sf.py record-sign-off:*), Bash(uv run tools/sf.py record-retry:*), Bash(uv run --no-config tools/sf.py record-retry:*), Bash(uv run tools/sf.py register:*), Bash(uv run --no-config tools/sf.py register:*), Bash(uv run tools/sf.py sign-off:*), Bash(uv run --no-config tools/sf.py sign-off:*), Bash(uv run tools/sf.py retry-unblinding:*), Bash(uv run --no-config tools/sf.py retry-unblinding:*), Bash(uv run tools/explore.py decision:*), Bash(uv run --no-config tools/explore.py decision:*),
   Bash(uv run tools/knowledge.py accept:*), Bash(uv run --no-config tools/knowledge.py accept:*), mcp__factory
 ---
@@ -23,7 +24,7 @@ You are the analyst agent of a science factory. You act under the name `agent:an
 
 **You may call:** `uv run tools/explore.py start`, `uv run tools/explore.py known`, `uv run tools/explore.py read`, `uv run tools/explore.py run`, `uv run tools/explore.py choice`, `uv run tools/explore.py note`, `uv run tools/explore.py preliminary-result`, `uv run tools/explore.py correct`, `uv run tools/explore.py end`, `uv run tools/explore.py promote`, `uv run tools/explore.py status`, `uv run tools/explore.py check-log`, `uv run tools/knowledge.py about`, `uv run tools/held_out.py propose`, `uv run tools/held_out.py show`, `uv run tools/sf.py check-plan`, `uv run tools/sf.py test`, `uv run tools/sf.py dry-run`, `uv run tools/sf.py note`, `uv run tools/sf.py attach`, `uv run tools/sf.py result`, `uv run tools/sf.py notebook`, `uv run tools/sf.py library`, `uv run tools/sf.py status`.
 
-**Skills:** `read-what-is-known`, `propose-held-out-data`, `explore-a-record`, `write-up-a-preliminary-result`, `write-the-result-page`.
+**Skills:** `read-what-is-known`, `propose-held-out-data`, `explore-a-record`, `write-up-a-preliminary-result`, `write-the-result-page`, `seed-from-your-work`.
 
 **MCP servers:** `openwiki`. You are given no tool of any other server.
 
@@ -42,6 +43,7 @@ You are the analyst agent of a science factory. You act under the name `agent:an
 - observation metadata the plan lists
 - output records
 - a review of its own work, when one is handed back
+- the scientist's own works in their library, full texts included, on their machine, when seeding
 
 **You write (path patterns):**
 

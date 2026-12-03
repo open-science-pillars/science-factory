@@ -97,6 +97,19 @@ def selftest(checker: Path | None) -> int:
         draft(drafted_from={"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"], "by": "agent:curating-0101"})
         ok("a draft that names the drafting agent in `drafted_from.by` passes, and the queue lists who drafted it",
            problems() == [] and check_drafts(queue, [bundle], checker)[1]["drafts"][0]["drafted_by"] == "agent:curating-0101")
+        # factory version 0.55.0: a page drafted from one of the scientist's own works, seeded in their library
+        own = {"library": "placeholder2019", "candidates": ["claim-1"], "by": "agent:curating-0101"}
+        own_src = [{"id": "work", "resource": "library:placeholder2019", "title": "the scientist's own note, in their library"}]
+        own_body = "**From your own work.** Placeholder (2019), its claim-1, not tested here.[^work]\n\n[^work]: the note"
+        draft(drafted_from=own, seen_while=None, sources=own_src, body=own_body)
+        ok("0.55 a draft from a work of the scientist's own in their library passes, at status draft, without an exploratory study's who-did-what",
+           problems() == [] and check_drafts(queue, [bundle], checker)[1]["drafts"][0]["signed"] is False)
+        draft(drafted_from=own, seen_while=None, sources=own_src, body="A claim.[^work]\n\n[^work]: the note")
+        ok("0.55 a draft from a work of the scientist's own that does not say so is refused", any("**From your own work.**" in p for p in problems()))
+        draft(drafted_from=own, seen_while=None, sources=[]
+              + [{"id": "work", "resource": "notes/missing.md", "title": "x"}], body=own_body)
+        ok("0.55 a draft from a work of the scientist's own names that work among its sources", any("names that work among its sources" in p for p in problems()))
+        draft(drafted_from={"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"], "by": "agent:curating-0101"})
         draft(drafted_from={"exploration": "EXPLORATION-0001", "notes": ["NOTE-001"], "by": "human:someone"})
         ok("a draft that names a person as the drafter is refused", any("A person does not draft" in p for p in problems()))
         draft(generated={"by": "claude-code/test", "at": "2999-01-01T00:00:00Z"})

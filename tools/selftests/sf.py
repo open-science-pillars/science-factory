@@ -3616,6 +3616,18 @@ def selftest() -> int:
             finally:
                 os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_055", ()):  # factory version 0.55.0: seeding with the scientist's own works
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.55 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -6375,3 +6387,243 @@ def paper_words_problems_text(words: dict) -> None:
 ROUND_054 = (_selftest_054_log_and_place, _selftest_054_figures, _selftest_054_draft_plan_and_genre, _selftest_054_repetition,
              _selftest_054_provenance, _selftest_054_citations, _selftest_054_check_follows, _selftest_054_review_attacks,
              _selftest_054_recheck, _selftest_054_recheck_figures, _selftest_054_recheck_two)
+
+
+# ---- factory version 0.55.0: seeding the factory with the scientist's own works (round 4 of decision 29) --------------------------
+OWN_PAPER = ("# Invented for the self-test: a made-up note, not a real work\n\nPlaceholder, Pat (2019). Has the gain changed since 2010?\n\n"
+             "## Data\n\nWe used the GISTEMP v4 monthly global mean surface temperature anomalies from January 1970 to December 2016.\n\n"
+             "## Result\n\nThe warming rate after 2010 is higher than the 1970 to 2009 rate by about 0.3 C per decade.\n\n"
+             "## Method\n\nA straight line with a break in its slope at 2010, fitted by least squares, with an AR(1) interval.\n")
+OWN_SAID = {"told_by": "the scientist", "in_words": "yes, that is right, as I wrote it"}
+
+
+def _seed_home(tmp: Path, studies: Path | None = None, confirm: bool = True) -> Path:
+    """Your library with one of your own works seeded, a claim, a dataset and a method recorded as candidates and, with `confirm`,
+    each confirmed as told the agent (the dataset onto the record beside `studies`). Returns the paper's file."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    paper = tmp / "papers" / "own-2019.md"
+    paper.parent.mkdir(parents=True, exist_ok=True)
+    paper.write_text(OWN_PAPER)
+    library_seed(A(what_to_add=str(paper), by="agent:analyst", told_by="the scientist", in_words="this note is my own work",
+                   unpublished=True, title="Has the gain changed since 2010?", authors="Placeholder, Pat", year=2019, no_lookup=True))
+    for kind, says, at, text, extra in (
+            ("dataset", "GISTEMP v4 monthly global anomalies, January 1970 to December 2016.", "Data",
+             "We used the GISTEMP v4 monthly global mean surface temperature anomalies from January 1970 to December 2016.",
+             {"product": "GISTEMP", "version": "v4", "period_from": "1970-01", "period_until": "2016-12", "region": "global"}),
+            ("claim", "The warming rate after 2010 is higher than the 1970 to 2009 rate.", "Result",
+             "The warming rate after 2010 is higher than the 1970 to 2009 rate by about 0.3 C per decade.", {}),
+            ("method", "A line with a break in its slope at 2010, with an AR(1) interval.", "Method",
+             "A straight line with a break in its slope at 2010, fitted by least squares, with an AR(1) interval.", {"code": "https://example.invalid/code"})):
+        library_candidate(A(id="placeholder2019", kind=kind, says=says, at=at, text=text, by="agent:analyst", **extra))
+    if confirm:
+        (studies or tmp / "studies").mkdir(parents=True, exist_ok=True)
+        for c in ("dataset-1", "claim-1", "method-1"):
+            library_confirm(A(id="placeholder2019", candidate=c, by="agent:analyst", studies=str(studies or tmp / "studies"), **OWN_SAID))
+    return paper
+
+
+def _selftest_055_seed(tmp: Path, check) -> None:
+    """0.55.0: `library seed`, `candidate` and `confirm`: your own work into your library, marked as yours, its full text kept there; each
+    candidate linked to its passage and unused until confirmed; a confirmed dataset on the record as working data, already analysed."""
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    paper = tmp / "papers" / "own-2019.md"
+    paper.parent.mkdir(parents=True)
+    paper.write_text(OWN_PAPER)
+    base = dict(what_to_add=str(paper), unpublished=True, title="Has the gain changed since 2010?", authors="Placeholder, Pat", year=2019, no_lookup=True)
+    check("0.55 seed: an agent seeds a work only on the scientist's word that it is theirs",
+          "only on the scientist's word" in _refusal(library_seed, A(by="agent:analyst", **base)))
+    check("0.55 seed: a work is seeded into your library, never a study's", "seeded into your library" in _refusal(
+        library_seed, A(by="agent:analyst", study=str(tmp / "s"), **OWN_SAID, **base)))
+    check("0.55 seed: `library add --origin seeded` is refused, pointing to `library seed`",
+          "library seed" in _refusal(library_add, A(by="agent:analyst", origin="seeded", **base)))
+    _seed_home(tmp, confirm=False)
+    e = Library.yours().find("placeholder2019")
+    check("0.55 seed: the work is in your library with origin seeded, marked as the scientist's own, its full text kept there",
+          e["origin"]["kind"] == "seeded" and e["own"]["is"] == OWN_WORDS and e["own"]["standing"] == TOLD
+          and (your_library() / e["full_text"]["file"]).read_text() == OWN_PAPER)
+    check("0.55 seed: each candidate is linked to its passage, with its location and checksum, and none is confirmed yet",
+          [c["id"] for c in e["candidates"]] == ["dataset-1", "claim-1", "method-1"] and all(c["confirmed"] is None for c in e["candidates"])
+          and e["candidates"][1]["passage"]["at"] == "Result" and e["candidates"][1]["passage"]["sha256"] == passage_sha(e["candidates"][1]["passage"]["text"]))
+    check("0.55 seed: a candidate whose passage is not in the work's text is refused",
+          "is not in the text of the work" in _refusal(library_candidate, A(id="placeholder2019", kind="claim", says="Something the note never says at all.",
+                                                                            at="Result", text="This sentence is not in the note.", by="agent:analyst")))
+    check("0.55 seed: a dataset names its product and its period",
+          "names its product" in _refusal(library_candidate, A(id="placeholder2019", kind="dataset", says="The data the note used, all of it.", at="Data",
+                                                               text="We used the GISTEMP v4 monthly global mean surface temperature anomalies", by="agent:analyst",
+                                                               product=None, period_from=None, period_until=None)))
+    check("0.55 seed: an unconfirmed claim starts nothing", "is not confirmed" in _refusal(own_claim_for, "placeholder2019:claim-1"))
+    check("0.55 seed: a confirmation is the scientist's word, told to the agent",
+          "told to the agent" in _refusal(library_confirm, A(id="placeholder2019", candidate="claim-1", by="agent:analyst", studies=str(tmp))))
+    library_confirm(A(id="placeholder2019", candidate="dataset-1", by="agent:analyst", studies=str(tmp), **OWN_SAID))
+    lines = [json.loads(x) for x in (tmp / "held-out-proposals.jsonl").read_text().splitlines()]
+    check("0.55 seed: a confirmed dataset is on the record the held-out tool reads, as working data already analysed, with its product, "
+          "version, period and region, its work and its passage",
+          len(lines) == 1 and lines[0]["kind"] == ANALYSED_KIND and lines[0]["product"] == "GISTEMP" and lines[0]["version"] == "v4"
+          and lines[0]["from"] == "1970-01-01" and lines[0]["until"] == "2016-12-31" and lines[0]["region"] == "global"
+          and lines[0]["library"] == "placeholder2019" and lines[0]["passage"]["at"] == "Data" and lines[0]["confirmed"]["standing"] == TOLD)
+    other = tmp / "other-studies"
+    other.mkdir()
+    library_confirm(A(id="placeholder2019", candidate="dataset-1", by="agent:analyst", studies=str(other)))
+    library_confirm(A(id="placeholder2019", candidate="dataset-1", by="agent:analyst", studies=str(tmp)))
+    check("0.55 seed: a dataset confirmed once goes on another repository's record when asked, once on each",
+          len((other / "held-out-proposals.jsonl").read_text().splitlines()) == 1 and len((tmp / "held-out-proposals.jsonl").read_text().splitlines()) == 1)
+    study = _fresh(tmp / "studies", "STUDY-SEEDLIB")
+    library_add(_lib(study, str(paper), unpublished=True, role="context", title="Has the gain changed since 2010?", authors="Placeholder, Pat", year=2019))
+    se = Library.of_study(study.d).find("placeholder2019")
+    check("0.55 seed: a study's entry of one of your own works keeps that it is yours, and holds no full text",
+          se["origin"]["kind"] == "seeded" and se["own"]["is"] == OWN_WORDS and "candidates" not in se and not (study.d / "texts").exists())
+
+
+def _selftest_055_own_claim(tmp: Path, check) -> None:
+    """0.55.0: a study started from the scientist's own confirmed claim records it (request, start, status), the fit note names the seeded
+    works, the requests to register and to sign off and the result page say so, and a review that does not speak to confirmation bias is refused."""
+    _seed_home(tmp, studies=tmp / "studies")
+    req = tmp / "request.md"
+    req.write_text("# Request\n\n**What I want to know.** Does my 2019 result hold in the newer data?\n")
+    kept = Study.default_route
+    try:
+        study = _fresh(tmp / "studies", "STUDY-OWN", start=A(id="STUDY-OWN", question=PLAN["question"], by="agent:coordinating", request=str(req),
+                                                             from_own_claim="placeholder2019:claim-1"))
+    finally:
+        Study.default_route = kept
+    start = study.events()[0]
+    text = (study.d / "request.md").read_text()
+    check("0.55 own claim: the request records that the question tests the scientist's own claim, with the entry, the claim and its passage",
+          OWN_CLAIM_HEAD in text and "placeholder2019" in text and "claim-1" in text and "about 0.3 C per decade" in text and "sha256:" not in text)
+    check("0.55 own claim: the start records the claim, its passage by checksum and who confirmed it", start["data"]["own_claim"]["candidate"] == "claim-1"
+          and start["data"]["own_claim"]["passage"]["sha256"] == passage_sha(start["data"]["own_claim"]["passage"]["text"])
+          and start["data"]["request"]["sha"] == sha_file(study.d / "request.md"))
+    check("0.55 own claim: status says the study tests the scientist's own claim", "own claim" in stage_of(study, FACTORY).get("own_claim", "")
+          if "own_claim" in stage_of(study, FACTORY) else False)
+    f = tmp / "fit.yaml"
+    f.write_text(yaml.safe_dump({"answer_is": "checkable", "data_at_hand": "yes", "mostly": "computation", "person_must_supply": "the difference that matters",
+                                 "verdict": "fit-with-a-person-steering", "why": "routine computation, framing by the scientist",
+                                 "taste_needed": "which noise model is believable here", "model_may_already_know": "The model may know published rates for this record."}))
+    cmd_fit(study, A(by="agent:coordinating", file=str(f)))
+    knows = next(x for x in fit_in_words(study.last("fit.noted")) if x.startswith("What the model may already know"))
+    check("0.55 own claim: the fit note's line on what the model may already know counts the unpublished seeded works without naming them",
+          "1 unpublished work(s) of yours, not named here" in knows and "Has the gain changed" not in knows)
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.55 own claim: the request to register says, above its summary, that the study tests your own claim",
+          "**This tests your own claim.**" in asked and asked.index("**This tests your own claim.**") < asked.index("## What you are deciding"))
+    _to_registration(study)
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + HS + " A finding drafted from output records.\n")
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
+    _result_page(study, tmp)
+    page = (study.d / RESULT_FILE).read_text()
+    check("0.55 own claim: the result page says the study tests a claim of your own work, and the line is the tool's, outside the agent's word budget",
+          any(ln.startswith(OWN_CLAIM_LINE) for ln in page.splitlines()) and not result_page_problems(study, study.plan(), study.events(), page, output_settings_of(None)))
+    gone = "\n".join(ln for ln in page.splitlines() if not ln.startswith(OWN_CLAIM_LINE))
+    check("0.55 own claim: a page of such a study without the tool's line is refused",
+          any("own claim" in q for q in result_page_problems(study, study.plan(), study.events(), gone, output_settings_of(None))))
+    (tmp / "v.md").write_text("APPROVE: the record holds.")
+    check("0.55 own claim: a review of a study that tests the scientist's own claim that does not speak to confirmation bias is refused",
+          "confirmation bias" in _refusal(cmd_review, study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+          and not study.last("review.verdict"))
+    (tmp / "v.md").write_text("APPROVE: the record holds.\n\nConfirmation bias: the hold-out is data the 2019 note did not use, and no choice favours it.\n")
+    cmd_review(study, A(by="agent:review", verdict="approve", file=str(tmp / "v.md")))
+    check("0.55 own claim: a review that speaks to confirmation bias is recorded", bool(study.last("review.verdict")))
+    cmd_request_sign_off(study, A(by="agent:coordinating", decision="signed", anchor=_posted(study), evidence=None, comment=None))
+    so = (study.d / "sign-off-request" / "EVIDENCE.md").read_text()
+    check("0.55 own claim: the request to sign off says, above its summary, that the study tests your own claim and invites confirmation bias",
+          "**This tests your own claim.**" in so and "confirmation bias" in so.split("## What you are deciding")[0])
+    other = _fresh(tmp / "studies", "STUDY-NOT-OWN")
+    check("0.55 own claim: a study started from no claim of the scientist's says none of it", not own_claim_of(other.events())
+          and not own_claim_alert(other.events()) and bias_review_problem(other.events(), "APPROVE") is None)
+
+
+def _selftest_055_referee_and_method(tmp: Path, check) -> None:
+    """0.55.0: the referee's task asks about confirmation bias for a study of the scientist's own claim, and its report must answer; a method's
+    provenance from your library names a confirmed method of your own work."""
+    _seed_home(tmp, studies=tmp / "studies")
+    req = tmp / "request.md"
+    req.write_text("# Request\n\n**What I want to know.** Does my 2019 result hold?\n")
+    study = _fresh(tmp / "studies", "STUDY-REF", start=A(id="STUDY-REF", question=PLAN["question"], by="agent:coordinating", request=str(req),
+                                                         from_own_claim="placeholder2019:claim-1"))
+    out = tmp / "paper"
+    out.mkdir()
+    task = referee_task({"study": "STUDY-REF", "venue": {"name": "a journal"}, "citations": [], "figures": []}, out, study)
+    check("0.55 referee: the referee's task says the study tests the scientist's own claim and asks about confirmation bias",
+          "own work" in task and "`Confirmation bias:`" in task)
+    check("0.55 referee: a referee's report of such a study that does not name confirmation bias is refused, and one that does is not",
+          bool(bias_review_problem(study.events(), "The draft reads well."))
+          and bias_review_problem(study.events(), "Confirmation-bias: the Discussion reads the interval as support, though it holds zero, and the "
+                                                  "abstract drops the caveat on the version change entirely.") is None)
+    m = method_provenance("placeholder2019:method-1")
+    check("0.55 method: the code of a confirmed method of your own work carries its provenance: the entry, that it is yours, the method and where the code is",
+          m["library"] == "placeholder2019" and m["own"] and m["candidate"] == "method-1" and m["code"] == "https://example.invalid/code"
+          and "same simulation study" in method_provenance_words(m))
+    lib = Library.yours()
+    entries = lib.entries()
+    entries[0]["candidates"][2]["confirmed"] = None
+    lib.save(entries, "agent:analyst", "selftest-model", "a method unconfirmed, for the self-test")
+    check("0.55 method: an unconfirmed method of your own work is no provenance", "is not a confirmed method" in _refusal(method_provenance, "placeholder2019:method-1"))
+
+
+ROUND_055 = (_selftest_055_seed, _selftest_055_own_claim, _selftest_055_referee_and_method)
+
+
+def _selftest_055_review(tmp: Path, check) -> None:
+    """0.55.0, after the review: a confirmed dataset withdrawn and corrected; seeding keeps full texts out of a repository; a copied request
+    keeps its flag; a start that names no claim is told of the confirmed ones; the review's own line on confirmation bias; a study's entry
+    taken by the file your library keeps."""
+    studies = tmp / "studies"
+    paper = _seed_home(tmp, studies=studies)
+    library_confirm(A(id="placeholder2019", candidate="dataset-1", by="agent:analyst", withdraw=True, studies=None, **OWN_SAID))
+    lines = [json.loads(x) for x in (studies / "held-out-proposals.jsonl").read_text().splitlines()]
+    c = Library.yours().find("placeholder2019")["candidates"][0]
+    check("0.55 review H1: the scientist withdraws a confirmed dataset, told the agent: a withdrawn line on its record, the history keeping both",
+          [ln["kind"] for ln in lines] == [ANALYSED_KIND, WITHDRAWN_KIND] and c["confirmed"] is None and c["withdrawn"]["standing"] == TOLD
+          and [h["kind"] for h in c["history"]] == ["confirmed", "withdrawn"])
+    check("0.55 review H1: a withdrawal is the scientist's word, told to the agent",
+          "told to the agent" in _refusal(library_confirm, A(id="placeholder2019", candidate="claim-1", by="agent:analyst", withdraw=True, studies=None)))
+    library_confirm(A(id="placeholder2019", candidate="dataset-1", by="agent:analyst", studies=str(studies), **OWN_SAID))
+    check("0.55 review H1: confirmed again, the dataset is working data again on its record",
+          [json.loads(x)["kind"] for x in (studies / "held-out-proposals.jsonl").read_text().splitlines()][-1] == ANALYSED_KIND)
+    repo = tmp / "a-repository"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, stdin=subprocess.DEVNULL)
+    (repo / "mine.md").write_text(OWN_PAPER.replace("2019", "2020"))
+    base = dict(by="agent:analyst", unpublished=True, title="Another note of mine", authors="Placeholder, Pat", year=2020, no_lookup=True, **OWN_SAID)
+    check("0.55 review M1: seeding a file inside a git repository is refused: a full text never goes in a repository",
+          "inside a git repository" in _refusal(library_seed, A(what_to_add=str(repo / "mine.md"), **base)))
+    (tmp / "outside.md").write_text(OWN_PAPER.replace("2019", "2021"))
+    os.environ["SCIENCE_FACTORY_HOME"] = str(repo / ".sfhome")
+    try:
+        said = _refusal(library_seed, A(what_to_add=str(tmp / "outside.md"), **base))
+    finally:
+        os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    check("0.55 review M1: seeding into a library inside a git repository is refused", "your library" in said and "inside a git repository" in said)
+    req = tmp / "request.md"
+    req.write_text("# Request\n\n**What I want to know.** Does my 2019 result hold?\n")
+    first = _fresh(studies, "STUDY-FIRST", start=A(id="STUDY-FIRST", question=PLAN["question"], by="agent:coordinating", request=str(req),
+                                                   from_own_claim="placeholder2019:claim-1"))
+    copied = tmp / "copied-request.md"
+    shutil.copyfile(first.d / "request.md", copied)
+    check("0.55 review M2: a copied request that says it tests your own claim cannot start a study without the claim",
+          "says it tests your own claim" in _refusal(cmd_start, Study(studies / "STUDY-COPY"), A(id="STUDY-COPY", question=PLAN["question"],
+                                                                                                    by="agent:coordinating", request=str(copied))))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        cmd_start(Study(studies / "STUDY-PLAIN"), A(id="STUDY-PLAIN", question=PLAN["question"], by="agent:coordinating", request=str(req)))
+    check("0.55 review M3: a start that names no claim is told of the confirmed claims of your own work", "placeholder2019:claim-1" in err.getvalue())
+    ev = first.events()
+    for text, ok, what in (("No confirmation bias.", False, "a bare denial"),
+                           ("Confirmation bias: " + own_claim_paragraph(own_claim_of(ev)), False, "a copy of the tool's paragraph"),
+                           ("Confirmation bias: choices that favour the claim, a reading kinder to it than the record allows.", False, "the tool's list"),
+                           ("The review mentions confirmation bias in passing and nothing more, as a word, which is not an answer of any kind.", False, "the phrase outside the line"),
+                           ("Confirmation-bias: the plan dropped the 2010 to 2016 months that carried the 2019 note's result, which cuts against it, "
+                            "and the caveats keep the version change.", True, "a line of the reviewer's own, hyphen and all")):
+        check(f"0.55 review M4: a review's line on confirmation bias: {what} is " + ("accepted" if ok else "refused"),
+              (bias_review_problem(ev, text) is None) == ok)
+    check("0.55 review M4: status says what the tool checked of the held-out data, and what the reviewer's line is for",
+          "checked the held-out data against the scientist's seeded datasets" in stage_of(first, FACTORY).get("own_claim", ""))
+    check("0.55 review L1: the refusal of `seed --study` names a door that opens: the DOI, or the file your library keeps",
+          "the file your library keeps" in _refusal(library_seed, A(what_to_add=str(paper), study=str(first.d), **base)))
+
+
+ROUND_055 += (_selftest_055_review,)

@@ -611,6 +611,7 @@ def cmd_start(x: Exploration, a) -> None:
     request = Path(a.request).resolve() if a.request else None
     if request is None or not request.is_file():
         raise Refused("`--request` names the request this exploratory study answers, in the scientist's own words; it is bound by checksum")
+    own = sf.own_claim_for(a.from_own_claim) if getattr(a, "from_own_claim", None) else None  # factory version 0.55.0
     if (studies / x.d.name).exists():
         raise Refused(f"a study directory named {x.d.name} exists beside the record; an exploratory study and a study do not share a name")
     record = studies / "unblindings.jsonl"
@@ -719,13 +720,25 @@ def cmd_start(x: Exploration, a) -> None:
     for sub in ("output-records", "notes", "verdicts", "analyses", "review", "figures"):
         (x.d / sub).mkdir(exist_ok=True)
     dest = x.d / "request.md"
+    text = request.read_text()
+    if own is None and sf.OWN_CLAIM_HEAD in text:
+        raise Refused("this request says it tests your own claim, and the start names none: start with `--from-own-claim ENTRY:CANDIDATE`, "
+                      "so the reviewer is told. Nothing was started")
+    if own is None and sf.confirmed_claims_hint():
+        print(sf.confirmed_claims_hint(), file=sys.stderr)
+    if own and sf.OWN_CLAIM_HEAD not in text:  # the request says the question tests the scientist's own claim, in the tool's words
+        text = text.rstrip() + "\n\n" + sf.own_claim_paragraph(own) + "\n"
     if request != dest:
-        if dest.exists() and sf.sha_file(dest) != sf.sha_file(request):
+        if dest.exists() and dest.read_text() != text:
             raise Refused("the exploratory study already holds a different request.md")
-        shutil.copyfile(request, dest)
+    if not dest.exists() or dest.read_text() != text:
+        if own:
+            dest.write_text(text)
+        else:
+            shutil.copyfile(request, dest)
     rel_record = os.path.relpath(record, x.d)
     e = x.add(a.by, "exploration.started", {
-        "id": a.id, "question": a.question, "request": {"file": "request.md", "sha": sf.sha_file(dest)},
+        "id": a.id, "question": a.question, "request": {"file": "request.md", "sha": sf.sha_file(dest)}, **({"own_claim": own} if own else {}),
         "held_out": sa, "record": {"path_from_exploration": rel_record}, "tool": sf.sha_file(Path(__file__).resolve())})
     write_json(x.held_out_data_path, {"exploration": a.id, "held_out": sa, "started": f"{e['seq']}:{e['hash']}",
                                   "says": "what this exploratory study does not look at; an analysis that names it is refused"})
@@ -1180,6 +1193,9 @@ def cmd_review(x: Exploration, a) -> None:
     points, problem = common.review_points(src.read_text(errors="replace"))
     if problem:
         raise Refused(problem + ". Nothing was recorded")
+    bias = sf.bias_review_problem(ev, src.read_text(errors="replace"))  # factory version 0.55.0: a review of the scientist's own claim
+    if bias:
+        raise Refused(bias + ". Nothing was recorded")
     changes = [p["n"] for p in points if p["weight"] == common.CHANGES]
     if a.verdict == "holes-found" and not changes:
         raise Refused("the verdict holes-found is given only when at least one point is major, and every point here is "
@@ -1424,6 +1440,7 @@ def cmd_hand_over(x: Exploration, a) -> None:
                                               "practice": standing != sf.APPROVED_CHECKED,
                                               "note": "a standing shown here is what it was at the hand-over; the study asks the platform again"},
         "held_out": sa, "record": start["data"]["record"], "start_command": command,
+        **({"own_claim": start["data"]["own_claim"]} if start["data"].get("own_claim") else {}),
         "then": "after the plan is written: explore.py check-study --exploration <this> --study <the study>"})
     x.add(a.by, "handed.over", {"study_id": a.study_id, "hand_over_sha": sha,
                                 "request_sha": sf.sha_file(out / "request.md"), "study_directory_from_exploration": study_dir})
@@ -1644,6 +1661,7 @@ def stage_of(x: Exploration) -> dict:
     counts["analyses_by_sandbox"] = sandbox_counts(ev)
     counts["working_data_declared"] = (start["held_out"].get("working") or {}).get("places") or []
     counts["fit"] = " ".join(sf.fit_in_words(last(ev, "fit.noted"))[:2])
+    counts.update(sf.own_claim_status(ev))
     return {"way": WAY, "exploration": start["id"], "question": start["question"], **here, **counts,
             "models_recorded": {"by_actor": sf.models_recorded(ev), "note": "declared by whoever called the tool; nothing proves which model answered"},
             "held_out": {k: start["held_out"].get(k) for k in ("how", "window", "sites", "releases", "cut_off")},
@@ -1997,6 +2015,7 @@ def cmd_promote(x: Exploration, a) -> None:
     script = Path(os.path.normpath(x.d / output_record["script"]["word"]))
     if sf.sha_file(script) != e["data"]["script_sha"]:
         raise Refused(f"the script of {a.analysis} is not the script that was logged; nothing is promoted")
+    came = sf.method_provenance(a.from_library) if getattr(a, "from_library", None) else None  # factory version 0.55.0
     methods = Path(os.path.abspath(a.methods))
     dest = methods / a.name
     if dest.exists():
@@ -2051,18 +2070,21 @@ def cmd_promote(x: Exploration, a) -> None:
                       "working data, never data it held out. `simulation_study.py` runs them; a confirmatory study that uses this method runs "
                       "it as a dry run, and the study tool refuses its tests and its registration until that passes. A preliminary result is not a finding, and "
                       "neither is a method: it is a tool that worked here.\n")
+        if came:
+            provenance = provenance.rstrip("\n") + sf.method_provenance_words(came)
         (dest / "README.md").write_text(readme.rstrip() + provenance)
         method = {"promoted": True, "name": a.name, "script": {"file": script.name, "sha256": e["data"]["script_sha"]},
                   "tests": {"file": "simulation_study.py", "sha256": sf.sha_file(dest / "simulation_study.py")},
                   "readme": {"file": "README.md", "sha256": sf.sha_file(dest / "README.md")},
                   "from": {"exploration": start["data"]["id"], "analysis": a.analysis, "analyses": sorted(cases), "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}"},
-                  "cases": cases, "by": a.by, "model": x.model, "at": sf.now(),
+                  "cases": cases, "by": a.by, "model": x.model, "at": sf.now(), **({"from_library": came} if came else {}),
                   "change_log": "a promotion is a change to the factory: record it with `sf.py log-change`, naming methods/" + a.name + ", with a prediction"}
         (dest / "method.json").write_text(json.dumps(method, indent=1, sort_keys=True) + "\n")
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)
         raise
     x.add(a.by, "method.promoted", {"name": a.name, "folder": os.path.relpath(dest, x.d), "analysis": a.analysis, "cases": sorted(cases),
+                                    **({"from_library": came["library"]} if came else {}),
                                     "script_sha": e["data"]["script_sha"], "method_json_sha": sf.sha_file(dest / "method.json"),
                                     **({"left_out": left_out} if left_out else {})})
     print(f"promoted {a.analysis} to the method {a.name} ({WAY}): {dest} with {len(cases)} simulation case(s)"
@@ -2172,12 +2194,18 @@ def build_parser() -> argparse.ArgumentParser:
                                       "is given the exploratory study's own files and files in these places, and nothing else"}),
         (["--working-window"], {"default": None, "help": "START:END of the data that will be explored"}),
         (["--time-keys"], {"default": None, "help": "the keys under which a data file carries its times (default: " + ",".join(TIME_KEYS) + ")"}),
-        (["--studies"], {"default": None, "help": "the folder of confirmatory studies, where the record is (default: ../../studies from the exploratory study)"}))
+        (["--studies"], {"default": None, "help": "the folder of confirmatory studies, where the record is (default: ../../studies from the exploratory study)"}),
+        (["--from-own-claim"], {"default": None, "dest": "from_own_claim", "metavar": "ENTRY:CANDIDATE",
+                                "help": "the question tests a claim of your own work, confirmed in your library (`sf.py library confirm`): the request "
+                                        "and the start record it, and the reviews ask about confirmation bias"}))
     add("fit", cmd_fit, by, (["--file"], {"required": True, "help": "the fit note (YAML): " + ", ".join(sf.FIT_KEYS)}))
     add("promote", cmd_promote, by, (["--analysis"], {"required": True, "help": "the analysis whose script becomes a method, such as A-002"}),
         (["--name"], {"required": True, "help": "the method's name: lower-case letters, digits and hyphens"}),
         (["--readme"], {"required": True, "help": "the README you wrote: " + ", ".join(README_PARTS)}),
-        (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}))
+        (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}),
+        (["--from-library"], {"default": None, "dest": "from_library", "metavar": "ENTRY[:CANDIDATE]",
+                              "help": "the script is the code of a work in your library (a method of your own work, confirmed): method.json and "
+                                      "the README record where it came from; the simulation study is the same as any method's"}))
     add("known", cmd_known, by, (["--wiki", "--bundle"], {"dest": "bundle", "action": "append", "default": None,
                                                          "help": "a wiki: a directory of Markdown pages; repeatable"}),
         (["--factory"], {"default": None, "help": "a factory: every knowledge base it declares, each recorded with its commit"}),

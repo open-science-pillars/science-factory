@@ -15,17 +15,37 @@ def cmd_start(study: Study, a) -> None:
     src = Path(request).resolve() if request else None
     if src is not None and not src.is_file():
         raise Refused(f"the request file {request} does not exist")
+    own = own_claim_for(a.from_own_claim) if getattr(a, "from_own_claim", None) else None  # factory version 0.55.0
+    if own and src is None:
+        raise Refused("a study started from your own claim has a request (`--request`), which records the claim and its passage")
+    if src is not None and own is None and (src.parent / "hand-over.json").is_file():
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            own = json.loads((src.parent / "hand-over.json").read_text()).get("own_claim")  # the exploratory study's own claim comes with it
     release = release_at_start(study, a, src)
     study.d.mkdir(parents=True, exist_ok=True)
     if src is not None:
+        text = src.read_text()
+        if own is None and OWN_CLAIM_HEAD in text:
+            raise Refused("this request says it tests your own claim, and the start names none: start with `--from-own-claim ENTRY:CANDIDATE`, "
+                          "so the reviewer and the result page say so too")
+        if own is None and confirmed_claims_hint():
+            print(confirmed_claims_hint(), file=sys.stderr)
+        if own and OWN_CLAIM_HEAD not in text:  # the request says the question tests the scientist's own claim, in the tool's words
+            text = text.rstrip() + "\n\n" + own_claim_paragraph(own) + "\n"
         if src.is_relative_to(study.d):
             dest = src
         else:
             dest = study.d / "request.md"  # the request the study answers is kept inside the study
-            if dest.exists() and sha_file(dest) != sha_file(src):
+            if dest.exists() and dest.read_text() != text:
                 raise Refused("the study already holds a different request.md; start with `--request` on that file, or remove it")
-            shutil.copyfile(src, dest)
+        if not dest.exists() or dest.read_text() != text:
+            if text != src.read_text():
+                dest.write_text(text)
+            else:
+                shutil.copyfile(src, dest)
         data["request"] = {"file": dest.relative_to(study.d).as_posix(), "sha": sha_file(dest)}
+        if own:
+            data["own_claim"] = own
         figs = exploration_figures_beside(src)
         if figs:  # a request from an exploratory study's hand-over brings the exploratory study's figures, bound here by checksum
             (study.d / "exploration-figures").mkdir(exist_ok=True)

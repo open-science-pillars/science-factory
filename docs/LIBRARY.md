@@ -30,7 +30,7 @@ Each work in the study's library holds:
 - **its id**, which is also its citation key in a paper draft (`foster2011`: the first author's family name and the year, a letter added on a clash; two works cited the same way take 2011a and 2011b);
 - **the DOI**, or for unpublished work another stable id (`--stable-id`: a handle, an arXiv id, a URL that will not move; for a file, its checksum by default);
 - **the title, authors and year**, and the journal, volume and pages, read from the DOI's record (Crossref's) or given, and which;
-- **its origin**: found by the agent, added by you (your own command, or your word told to the agent), or seeded from your own work (left for `library seed`, a later round);
+- **its origin**: found by the agent, added by you (your own command, or your word told to the agent), or seeded from your own work (`library seed`, below), which the study's entry of one of your own works keeps;
 - **the passages relied on**, each with its location, its words (at most 60 words and 400 characters) and the checksum of those words; all of one work's passages add up to at most 300 words, a fair quotation;
 - **its role**, one of the six below, with who proposed it and whether you confirmed it (your word, told to the agent, standing `told the agent`), and the history of every proposal and confirmation;
 - **its retraction status** (not retracted, retracted, or not checked), always with the date of its last check.
@@ -69,8 +69,34 @@ The role says where a work goes in a paper and what must be said of it. The agen
 - A paper draft's citations are the study's library. Before a draft is written each DOI is asked again; the writer's words may cite only the library's works (by key, or by an author and year that match an entry), must cite every work the analysis relied on (method, data, comparison), and a draft is refused while one of those is retracted, as last checked.
 - `sf.py paper-draft --check` holds the draft as it stands, after you write the Introduction and the Discussion, in each form the tool wrote: `draft.md`, `draft.tex` and `references.bib`. Every citation names an entry (a key, `\cite` and its kin, an author and year in a sentence, in parentheses, with a page or two years, a reference-list item, a DOI, an arXiv id), the References hold only the items the tool wrote from the library, the works relied on appear in its paragraphs, a work marked contradicts is discussed in a paragraph of the Discussion (a sentence that cites it and says at least eight words more; a list, a bare key or a passing mention is not a discussion), and nothing cited is retracted. Each cited DOI is asked again; one that could not be is named with the date of its last check.
 
+## Seeding with your own work
+
+Your own papers, drafts and notes tell the factory what you have claimed, how you worked and which data you have already analysed. Give Claude one at a time. It goes into your library only, marked as yours, and its full text stays on your machine (a file inside a git repository is refused: move it out first). Unpublished work is welcome.
+
+```
+uv run tools/sf.py library seed ~/papers/my-2019.pdf --doi 10.xxxx/... --by <who>
+uv run tools/sf.py library seed ~/drafts/notes.md --unpublished --title "..." --authors "Family, Given" --year 2026 --by <who>
+```
+
+Claude then reads it (the skill `seed-from-your-work`) and shows you its **candidates** one by one: each claim, method and dataset, with the passage it comes from. Nothing is used until you confirm it, and you can take a confirmation back later (`library confirm ... --withdraw`, with your words); a corrected dataset is a new candidate.
+
+**A dataset you confirm is data you have already analysed.** Its product, version, period and region go on the record of the repository you name (`--studies`), and the held-out tool also reads them from your library, so a second repository is checked too. A hold-out of the same product (any version: a reprocessing of the same years is still those years, fit for a robustness check, never for held-out data), an overlapping period and a region that meets it (global meets every region) is refused, with what would do instead. What the names cannot decide (a near name, regions the tool cannot compare, another record of the same years) is not refused but put to you at the registration. For example, a paper of yours that used global GISTEMP version 4 from 1970 to 2016:
+
+```
+held_out.py propose --kind later-period --from 2010-01-01 ...   refused: GISTEMP 2010 to 2016 is data your 2019 work already analysed
+held_out.py propose --kind next-release ...                       accepted: the months after 2016, checked against your work's data
+```
+
+So the GISTEMP months from 2017 on are the only global GISTEMP you can hold out.
+
+**A claim you confirm can start a question** ("Does the 2019 result hold in the newer data?"): `explore.py start` or `sf.py start` with `--from-own-claim <entry>:<claim>`. The request then names the work, the claim and its passage, and a copy of that request cannot start a study without it. **A method's code** can become a method with its source recorded (`explore.py promote --from-library`), under the same simulation study as any other. **The curating agent** may draft wiki pages from your seeded works, as drafts for you to sign.
+
+**Testing your own claim invites confirmation bias.** Such a study says so on its result page, at the top of the requests to register and to sign off, and to the reviewer and the referee, who must each write a line that begins `Confirmation bias:` in their own words on what the tool cannot check: the choices that favour the claim, and a reading kinder to it than the record allows. **A model may already know your published work**, so the fit note names your published seeded works (the unpublished ones only as a count).
+
+Onboarding from the whole of a scientist's work is a later design; this is one work at a time.
+
 ## What is checked of a retraction, and what is not
 
 The tool asks Crossref twice for a DOI: the work's own record, where a notice that takes it back may stand under `updated-by`, and the records that update it (`updates:<doi>`), where a retraction notice names it under `update-to`, the place Crossref's documentation gives for retractions, including those from Retraction Watch. A retraction, withdrawal or removal in either, or a title that says it is retracted, makes it retracted. When the second answer cannot be read, the status is not checked, never not retracted. Not checked: a retraction that Crossref does not hold, a work with no DOI (your own unpublished work, which has none to ask), and anything after the date shown. The network that built this refused Crossref, so the answers the self-test uses are written in Crossref's documented shape, not captured from it.
 
-What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100.
+What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100, and seeding in rows 1.108 to 1.111.
