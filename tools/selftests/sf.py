@@ -5960,8 +5960,8 @@ def _selftest_054_repetition(tmp: Path, check) -> None:
 
 
 def _selftest_054_provenance(tmp: Path, check) -> None:
-    """0.54.0: the origin of each paragraph, from the differences between versions (the writer's, kept; yours, from git); your paragraphs are
-    never rewritten without asking; an edit git does not hold is refused; the AI-use statement is computed from the origins."""
+    """0.54.0, after the review (C1, H1 to H4, M5): your text, every unit of it, stands through every redraft, and the origin of each unit
+    comes from the whole history, sentence by sentence."""
     study, out = _writer_study(tmp, git_repo=True)
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", PAPER_WORDS_GOOD)))
     _git_commit(tmp, "The Writer Agent")
@@ -5970,32 +5970,66 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
     intro = "Whether a toy method beats its reference is a question every new method meets, and few answer it on data withheld in advance."
     md2 = md.replace("One synthetic year cannot say whether the toy method helps.", edited)
     md2 = re.sub(r"\*For you to write: your argument.*?(?=\n## 2 Data)", intro + "\n", md2, flags=re.S)
+    md2 = md2.replace("# How large is the gain of a toy method over its reference?", "# A toy method's gain, estimated on data nobody had seen")
+    md2 = md2.replace("*For you to write: the authors and their affiliations.*", "Ada Scientist, Some Institute")
+    md2 = md2.replace("- Authors confirm and complete this list", "- Ada Scientist designed the study and wrote the Introduction.\n- Authors confirm and complete this list")
+    md2 = md2.replace(PAPER_WORDS_GOOD["data"] + "\n\n", "")
     (out / "draft.md").write_text(md2)
     said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", PAPER_WORDS_GOOD)))
     check("0.54 provenance: an edit git does not hold yet is refused (git gives each edit its author and time)" + (f" (first: {said})" if said else ""),
           not said and "holds edits git does not hold yet" in said2)
     _git_commit(tmp, "Ada Scientist")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.54 review C1: once a version of yours is in git, the skeleton is not written again", "the skeleton is not written again" in said)
     said = _refusal(manuscript_revise, study, A(by="agent:writer"))
-    got = {p["text"][:30]: p for p in provenance_of(out, (out / "draft.md").read_text(), yaml.safe_load((out / FACTS_FILE).read_text()))["paragraphs"]}
-    check("0.54 provenance: your new paragraph is written by you, your change to a drafted one is edited by you from a draft, the rest drafted "
-          "from facts with the fact sheet's places for their numbers, each from git's author" + (f" (said: {said})" if said else ""),
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    got = {p["text"][:30]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"]}
+    check("0.54 provenance: your new paragraph and title are written by you, your change to a drafted one edited by you from a draft, the rest "
+          "drafted from facts with the fact sheet's places for their numbers, each from git's author" + (f" (said: {said})" if said else ""),
           not said and got[intro[:30]]["origin"] == YOURS and got[intro[:30]]["author"] == "Ada Scientist"
-          and got[edited[:30]]["origin"] == EDITED and got[PAPER_WORDS_GOOD["results"][:30]]["origin"] == DRAFTED
-          and "results.estimate.value" in got[PAPER_WORDS_GOOD["results"][:30]]["facts"] and (out / PROVENANCE_FILE).is_file())
-    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", PAPER_WORDS_GOOD)))
-    check("0.54 provenance: the writer's next words that would change a paragraph of yours are refused", "never rewrites a paragraph of yours" in said
-          and "One synthetic year cannot say whether the toy" in said)
-    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", dict(PAPER_WORDS_GOOD, conclusions=edited))))
+          and got["# A toy method's gain, estimat"]["origin"] == YOURS and got[edited[:30]]["origin"] == EDITED
+          and got[PAPER_WORDS_GOOD["results"][:30]]["origin"] == DRAFTED and "results.estimate.value" in got[PAPER_WORDS_GOOD["results"][:30]]["facts"])
+    w = dict(PAPER_WORDS_GOOD, results=PAPER_WORDS_GOOD["results"].replace("(95 percent", "(the 95 percent"),
+             data="The data were synthetic values for 2031, withheld from the analysis until the plan and its code were preregistered.")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", w)))
     md3 = (out / "draft.md").read_text()
-    stmt = md3.split("## Use of AI")[1].split("##")[0]
-    check("0.54 provenance: words that keep your paragraph pass, your Introduction is carried over, and the AI-use statement gives the counts"
+    check("0.54 review C1, H2: the writer's next draft keeps every unit of yours (the title, the authors line, the Introduction, your change to "
+          "the Conclusions, a line added to the Author Contributions), takes the writer's own changes, and does not put back a paragraph you deleted"
           + (f" (said: {said[:300]})" if said else ""),
-          not said and intro in md3 and edited in md3 and "1 was drafted that way and then edited by the authors, and 1 was written by the authors" in stmt)
+          not said and intro in md3 and edited in md3 and "# A toy method's gain, estimated on data nobody had seen" in md3
+          and "Ada Scientist, Some Institute" in md3 and "- Ada Scientist designed the study" in md3 and "(the 95 percent" in md3
+          and "withheld from the analysis until the plan and its code" not in md3 and "Ada Scientist, Some Institute" in (out / "draft.tex").read_text())
+    stmt = md3.split("## Use of AI")[1].split("##")[0]
+    check("0.54 review C1, H4: the Use of AI statement counts from the whole history, the title and your units included",
+          "edited by the authors, and 2 were written by the authors" in stmt and "the writer agent checked 0" in stmt)
+    w2 = dict(w, simulation=PAPER_WORDS_GOOD["simulation"] + "\n\n" + intro)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", w2)))
+    check("0.54 review H1: words that copy your paragraph into another section are refused", "repeat a unit of yours" in said)
     _git_commit(tmp, "The Writer Agent")
-    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v5", PAPER_WORDS_GOOD),
-                                              rewrite_yours=["One synthetic year cannot say"], told_by="Ada Scientist", in_words="Yes, put the conclusion back as you had it."))
-    check("0.54 provenance: with the scientist's word, asked, the writer may rewrite that paragraph, and the log says so"
-          + (f" (said: {said[:300]})" if said else ""), not said and (last_written(out).get("rewrote_yours") or {}).get("standing") == TOLD)
+    md4 = (out / "draft.md").read_text()
+    res = re.search(r"\n\n(The gain was 0\.26 times the reference \(the 95 percent[^\n]*)\n", md4).group(1)
+    split = res.replace(" (the 95 percent interval", ".\n\nIts 95 percent interval runs").replace("; Figure 1).", ", as Figure 1 shows.")
+    (out / "draft.md").write_text(md4.replace(res, res + "\n\nThe interval is too wide to say whether the method helps."))
+    _git_commit(tmp, "Ada Scientist")
+    got = {p["text"][:40]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"]}
+    check("0.54 review H4: a sentence of the writer's moved into a paragraph of its own is edited by you from a draft, not written by you",
+          got["The interval is too wide to say whether "]["origin"] == EDITED)
+    del split
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v5", w), rewrite_yours=["One synthetic year"],
+                                              told_by="Ada Scientist", in_words="Yes, put the conclusion back as you had it."))
+    check("0.54 review M5: --rewrite-yours names a unit of yours by at least eight words", "fewer than 8 words" in said)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v6", w),
+                                              rewrite_yours=["One synthetic year cannot say whether the toy method helps, though"],
+                                              told_by="Ada Scientist", in_words="Yes, put the conclusion back as you had it."))
+    lw = last_written(out) or {}
+    check("0.54 provenance: with the scientist's word, asked, the writer may rewrite that unit, and the log names it by checksum"
+          + (f" (said: {said[:300]})" if said else ""), not said and (lw.get("rewrote_yours") or {}).get("units") == [sha_text(edited)]
+          and edited not in (out / "draft.md").read_text() and "One synthetic year cannot say whether the toy method helps." in (out / "draft.md").read_text())
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.tex").write_text((out / "draft.tex").read_text().replace("synthetic", "simulated"))
+    _git_commit(tmp, "Ada Scientist")
+    check("0.54 review H2: an edit made in draft.tex is refused, not lost", "differs from the LaTeX the tool last wrote" in _refusal(
+        cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v7", w))))
 
 
 def _selftest_054_citations(tmp: Path, check) -> None:

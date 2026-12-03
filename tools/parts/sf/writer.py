@@ -20,7 +20,6 @@ PROVENANCE_FILE = "provenance.md"
 FIGURES_IN_A_PLAN = (3, 4)  # the writer proposes three or four figures
 REPEATED_WORDS, REPEATED_TIMES = 6, 3  # a phrase of six words or more, used three times, is refused
 REPEATS_RESULTS = 0.8  # a summary sentence whose words are this much a Results sentence's is flagged
-SIMILAR_PARAGRAPH = 0.5  # a person's paragraph this close to the one before it is an edit of it, not a new one
 DRAFTED, EDITED, YOURS, FROM_A_WORK = "drafted from facts", "edited by you from a draft", "written by you", "from a work"
 ORIGINS_OF_A_PARAGRAPH = (DRAFTED, EDITED, YOURS)
 TOOL_ACTOR = "tool:sf.py"  # the tool, when it writes as the scientist's setting asks (outputs.paper_draft.after_sign_off)
@@ -537,25 +536,77 @@ def summary_repeats(words: dict) -> list:
 
 
 # ---- the paragraphs of a draft, and their origins ----------------------------------------------------------------------------------
-def draft_paragraphs(md: str, tool: set) -> list:
-    """[(section, text)]: the paragraphs of a draft whose origin is tracked: outside the sections the tool writes from the record, and
-    neither the tool's own notes, evidence lists and stamps, nor what it asks to be written."""
-    out = []
-    for section, kind, text in draft_blocks_of(md):
-        if kind != "paragraph" or section in TOOL_SECTIONS or plain_words(text) in tool:
+# ---- the draft as units, and their origins (factory version 0.54.0, after the review) ------------------------------------------------
+# A unit is one block of draft.md as a person edits it: the title, the authors line, a heading, a paragraph, a caption, one item of a
+# list. Every unit is tracked; the writer's draft is merged into the latest version unit by unit, so that what you wrote, changed, moved
+# or deleted stands, wherever it is, the tool's own sections included.
+def norm(t) -> str:
+    return " ".join(str(t or "").split())
+
+
+def md_units(md: str) -> list:
+    """[{section, kind, text}] for each unit of a Markdown draft, in order: `item` for each line of a list, `heading` for a line that
+    begins with #, `block` for anything else (a paragraph, a caption, a quote, a figure line, a table). The section is the `##` heading
+    it sits under, its number left off ('' before the first)."""
+    out, section = [], ""
+    for block in re.split(r"\n[ \t]*\n", str(md or "")):
+        lines = [ln for ln in block.strip("\n").splitlines()]
+        if not any(ln.strip() for ln in lines):
             continue
-        if text.startswith(("*For you to write", "[To be written", f"*{FOR_YOU}")):
+        if all(ln.startswith("- ") for ln in lines):
+            out += [{"section": section, "kind": "item", "text": ln.rstrip()} for ln in lines]
             continue
-        out.append((section, text))
+        text = block.strip("\n").rstrip()
+        if out and out[-1]["kind"] == "heading" and out[-1]["text"].startswith("# ") and not text.startswith("#"):
+            out.append({"section": section, "kind": "authors", "text": text})  # the line under the title: who wrote it, not prose
+            continue
+        if len(lines) == 1 and text.startswith("#"):
+            if text.startswith("## "):
+                section = re.sub(r"^\d+(?:\.\d+)*\s+", "", text[3:].strip())
+            out.append({"section": section if text.startswith("## ") else section, "kind": "heading", "text": text})
+            continue
+        out.append({"section": section, "kind": "block", "text": text})
     return out
 
 
+def units_md(units: list) -> str:
+    """The Markdown of units: items next to each other on consecutive lines, every other unit a block of its own."""
+    parts, prev = [], None
+    for u in units:
+        if u["kind"] == "item" and prev == "item":
+            parts[-1] += "\n" + u["text"]
+        else:
+            parts.append(u["text"])
+        prev = u["kind"]
+    return "\n\n".join(parts) + "\n"
+
+
+def counted(u: dict, tool: set) -> bool:
+    """Whether a unit is prose whose origin the Use of AI statement counts: the title, a paragraph, a caption, a key point or an item
+    you wrote; not the tool's sections, its notes, evidence lists and stamp, a heading, a figure line, a table or what is still to write."""
+    t = norm(u["text"])
+    if u["kind"] == "authors" or u["section"] in TOOL_SECTIONS or plain_words(t) in tool or plain_words(re.sub(r"^- ", "", t)) in tool:
+        return False
+    if u["kind"] == "heading":
+        return t.startswith("# ")
+    if t.startswith(("![", "|", ">", "*For you to write", "[To be written", "- [To be written")):
+        return False
+    return True
+
+
+def sentences_of(text: str) -> list:
+    t = re.sub(r"^(?:- |# )", "", norm(text))
+    return [s for s in SENTENCE_END.split(t) if s.strip()]
+
+
 def fact_ids_of(text: str, facts: dict) -> list:
-    """The places in the fact sheet that hold the numbers a paragraph gives (results.estimate.value...), at most twelve."""
+    """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, years and the citations' fields left out;
+    at most twelve."""
     index = []
 
     def walk(v, at=""):
-        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre"):
+        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations",
+                                "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words"):
             return
         if isinstance(v, dict):
             for k, x in v.items():
@@ -565,57 +616,77 @@ def fact_ids_of(text: str, facts: dict) -> list:
                 walk(x, f"{at}.{i}")
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
             index.append((at, str(v)))
-        elif isinstance(v, str):
-            index.extend((at, m.group(0)) for m in PAGE_NUMBER.finditer(v))
+        elif isinstance(v, str) and PAGE_NUMBER.fullmatch(v.strip()):
+            index.append((at, v.strip()))
     walk(facts)
     found = []
     for m in PAGE_NUMBER.finditer(without_marks(text)):
-        for at, tok in index:
-            if number_backed(m.group(0), [tok]) and at not in found:
+        tok = m.group(0)
+        if re.fullmatch(r"(?:18|19|20)\d\d", tok):
+            continue
+        for at, val in index:
+            if number_backed(tok, [val]) and at not in found:
                 found.append(at)
                 break
     return found[:12]
 
 
-def origins_of(versions: list, facts: dict, tool: set) -> list:
-    """The origin of each paragraph of the last version, from the differences between versions [(whose, meta, text)]: a paragraph first
-    seen in a version of the writer's was drafted from facts (with the fact sheet's places for its numbers); one first seen in yours is an
-    edit of the draft when it is close to a paragraph of the version before it that was drafted, else written by you (git's author and
-    time). Nothing is tagged by hand."""
-    before = {}
+def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
+    """The origin of each counted unit of the last version, from the whole history [(whose, meta, text)], where a writer's text is its
+    own rendering (before your text was merged in). A unit the writer wrote as it stands was drafted from facts; any other is judged by
+    its sentences: one each of whose sentences the writer wrote somewhere (a split, a merge, a move) or most of whose words come from the
+    writer's sentences was edited by you from a draft; one most of whose words are new was written by you. Who and when come from the
+    first version that holds the unit: the writer's, or yours as git gave it."""
+    writer_units, first_writer, first_yours, corpus = set(), {}, {}, set()
     for whose, meta, text in versions:
-        now_ = {}
-        for section, t in draft_paragraphs(text, tool):
-            if t in before:
-                now_[t] = dict(before[t], section=section)
-                continue
+        for u in md_units(text):
+            k = norm(u["text"])
             if whose == "writer":
-                now_[t] = {"origin": DRAFTED, "section": section, "by": meta.get("by"), "model": meta.get("model"), "at": meta.get("at"),
-                           "facts": fact_ids_of(t, facts)}
-                continue
-            best, score = None, 0.0
-            for old in before:
-                r = difflib.SequenceMatcher(None, old.split(), t.split()).ratio()
-                if r > score:
-                    best, score = old, r
-            was = before.get(best) if best is not None and score >= SIMILAR_PARAGRAPH else None
-            if was and was["origin"] in (DRAFTED, EDITED):
-                now_[t] = {"origin": EDITED, "section": section, "author": meta.get("author"), "at": meta.get("at"),
-                           "drafted_by": was.get("by") or was.get("drafted_by"), "model": was.get("model"), "facts": was.get("facts") or []}
+                writer_units.add(k)
+                first_writer.setdefault(k, meta)
+                corpus.update(norm(s) for s in sentences_of(u["text"]))
             else:
-                now_[t] = {"origin": YOURS, "section": section, "author": meta.get("author"), "at": meta.get("at")}
-        before = now_
-    return [{"text": t, "sha256": sha_text(t), **o} for t, o in before.items()]
+                first_yours.setdefault(k, meta)
+    out = []
+    for u in md_units(md):
+        if not counted(u, tool):
+            continue
+        k = norm(u["text"])
+        if k in writer_units:
+            m = first_writer[k]
+            out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": DRAFTED, "by": m.get("by"),
+                        "model": m.get("model"), "at": m.get("at"), "facts": fact_ids_of(k, facts)})
+            continue
+        sents = sentences_of(u["text"])
+        total = sum(len(s.split()) for s in sents) or 1
+        new = sum(len(s.split()) for s in sents if not from_the_writer(s, corpus))
+        m = first_yours.get(k) or {}
+        origin = YOURS if new / total > 0.5 else EDITED
+        out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": origin, "author": m.get("author"), "at": m.get("at"),
+                    "new_words_share": round(new / total, 2), **({"facts": fact_ids_of(k, facts)} if origin == EDITED else {})})
+    return out
+
+
+def from_the_writer(sentence: str, corpus: set) -> bool:
+    """Whether a sentence is the writer's: one it wrote, or one whose words, in order, are at least 60 percent like a sentence it wrote
+    (difflib's ratio: an edit within the sentence); any other sentence is yours."""
+    s = norm(sentence)
+    if s in corpus:
+        return True
+    words = s.split()
+    return any(difflib.SequenceMatcher(None, w.split(), words, autojunk=False).ratio() >= 0.6 for w in corpus)
 
 
 def citing_sentences(md: str, tool: set, entries: list) -> list:
-    """[(section, sentence, ids)]: each sentence of a tracked paragraph that credits a work of the study's library."""
+    """[(section, sentence, ids)]: each sentence of a counted unit that credits a work of the study's library."""
     out = []
-    for section, t in draft_paragraphs(md, tool):
-        for s in SENTENCE_END.split(t):
+    for u in md_units(md):
+        if not counted(u, tool):
+            continue
+        for s in sentences_of(u["text"]):
             found = works_cited_in(s, entries)[0]
             if found:
-                out.append((section, s, sorted(found)))
+                out.append((u["section"], s, sorted(found)))
     return out
 
 
@@ -629,65 +700,88 @@ def checked_sentences(m: Manuscript) -> dict:
     return out
 
 
-def provenance_of(out: Path, md: str, facts: dict, extra: tuple | None = None) -> dict:
-    """The origins of a draft: of each paragraph, and of each sentence that credits a work, from the manuscript log's versions (and
-    `extra`, a version about to be written, as (whose, meta, text))."""
+def writer_text(m: Manuscript, e: dict) -> str | None:
+    """A writer's version as it rendered it, before your text was merged in (its `pure` copy), else as saved."""
+    f = m.out / str(e["data"].get("pure") or "")
+    if e["data"].get("pure") and f.is_file() and sha_file(f) == e["data"].get("pure_sha"):
+        return f.read_text(errors="replace")
+    return m.text_of(e)
+
+
+def history_of(m: Manuscript, extra: list = ()) -> list:
+    """[(whose, meta, text)] for every version the log knows, the writer's as rendered and yours as committed, then `extra`."""
+    out = []
+    for e in m.versions():
+        whose = "writer" if e["kind"] in ("written", "skeleton") else "yours"
+        text = writer_text(m, e) if whose == "writer" else m.text_of(e)
+        if text is not None:
+            out.append((whose, {**e["data"], "by": e["by"], "model": e["model"], "at": e["data"].get("at") or e["at"]}, text))
+    return out + list(extra)
+
+
+def provenance_of(out: Path, md: str, facts: dict, extra: list = (), entries: list | None = None) -> dict:
+    """The origins of a draft: of each counted unit, from the whole history, and of each sentence that credits a work."""
     m = Manuscript(out)
     tool = tool_texts(facts)
-    versions = []
-    for e in m.versions():
-        text = m.text_of(e)
-        if text is not None:
-            versions.append(("writer" if e["kind"] in ("written", "skeleton") else "yours", {**e["data"], "by": e["by"], "model": e["model"],
-                                                                                              "at": e["data"].get("at") or e["at"]}, text))
-    if extra:
-        versions.append(extra)
-    paras = origins_of(versions, facts, tool) if versions else []
-    try:
-        entries = [e for e in study_library_at(out) if (e.get("retraction") or {}).get("status") != RETRACTED]
-    except Refused:
-        entries = []
+    units = unit_origins(history_of(m, extra), md, facts, tool)
+    if entries is None:
+        try:
+            entries = study_library_at(out)
+        except Refused:
+            entries = []
+    entries = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
     checked = checked_sentences(m)
     cites = [{"section": sec, "sentence": s, "sha256": sha_text(s), "origin": FROM_A_WORK, "works": ids,
               "passages": (checked.get(sha_text(s)) or {}).get("relies_on")} for sec, s, ids in citing_sentences(md, tool, entries)]
-    counts = {o: sum(1 for p in paras if p["origin"] == o) for o in ORIGINS_OF_A_PARAGRAPH}
-    return {"paragraphs": paras, "sentences": cites, "counts": counts, "checked": sum(1 for c in cites if c["passages"])}
+    counts = {o: sum(1 for p in units if p["origin"] == o) for o in ORIGINS_OF_A_PARAGRAPH}
+    return {"paragraphs": units, "sentences": cites, "counts": counts, "checked": sum(1 for c in cites if c["passages"])}
 
 
 def study_library_at(out: Path) -> list:
     """The study's library for a draft's folder, read through the fact sheet's study and the folder beside the studies."""
     facts = yaml.safe_load((out / FACTS_FILE).read_text()) if (out / FACTS_FILE).is_file() else {}
-    sd = out.parent.parent / "studies" / str(facts.get("study") or out.name)
-    return Library.of_study(sd).entries() if (sd / LIBRARY_FILE).is_file() else []
+    for sd in (out.parent.parent / "studies" / str(facts.get("study") or out.name), Path(str(facts.get("study_folder") or "/nonexistent"))):
+        if (sd / LIBRARY_FILE).is_file():
+            return Library.of_study(sd).entries()
+    return []
 
 
-def ai_use_from(prov: dict, writer: str | None, model: str | None) -> str:
-    """The sentences of the AI-use statement that the manuscript log gives: how many paragraphs came from where, and the citation checks."""
+def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: bool = False) -> str:
+    """The sentences of the Use of AI statement the manuscript log gives, from the whole history: where each part of the prose came from,
+    who checked the citations, and who wrote the figures' code."""
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
     who = f"an AI agent, the {writer or 'writer'} ({model}, as declared)," if model else f"an AI agent, the {writer or 'writer'},"
     were = lambda k: f"{k} {'was' if k == 1 else 'were'}"
+    what = "parts of the prose of this draft (its title, paragraphs, key points, list items and captions) outside the sections written from the record"
     if not c[EDITED] and not c[YOURS]:
-        s = (f"All {n} paragraphs of this draft outside the sections written from the record were drafted by {who} from a fact sheet drawn "
-             "from the study's record; the authors have not yet edited or added any.")
+        s = f"All {n} {what} were drafted by {who} from a fact sheet drawn from the study's record; the authors have not yet edited or added any."
     else:
-        s = (f"Of the {n} paragraphs of this draft outside the sections written from the record, {were(c[DRAFTED])} drafted by {who} from a "
-             f"fact sheet drawn from the study's record, {were(c[EDITED])} drafted that way and then edited by the authors, and {were(c[YOURS])} "
-             "written by the authors.")
-    s += " Each origin is taken from the differences between versions of the draft, which its manuscript log records."
+        s = (f"Of the {n} {what}, {were(c[DRAFTED])} drafted by {who} from a fact sheet drawn from the study's record, {were(c[EDITED])} "
+             f"drafted that way and then edited by the authors, and {were(c[YOURS])} written by the authors.")
+    s += " Each origin is worked out from the differences between all versions of the draft, which its manuscript log records."
     k = len(prov["sentences"])
     if k:
-        s += (f" Of the {k} sentences that credit published work, {prov['checked']} were checked against the passage of the work each relies on.")
+        s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against the passage of the work "
+              "each relies on and the conclusion the authors confirmed for that work; no person checked them.")
+    if drew_figures:
+        s += " The code that drew the figures was written by the writer agent, and reads only values held in the study's output records and the library's passages."
     return s
 
 
 def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -> list:
     """Your versions of draft.md, found in git: each commit whose draft is no version the log knows is recorded as yours, with git's
-    author and time, and kept in versions/. Refused while draft.md holds an edit git does not, or outside git once it was edited."""
+    author, committer, time and whether the commit is signed, and kept in versions/. Refused while draft.md holds an edit git does not,
+    outside git once it was edited, and while draft.tex differs from what the tool last wrote there."""
     draft = out / "draft.md"
     if not draft.is_file():
         return []
+    last = m.last("written", "skeleton")
+    tex = out / "draft.tex"
+    if last and last["data"].get("tex_sha") and tex.is_file() and sha_file(tex) != last["data"]["tex_sha"]:
+        raise Refused(f"{tex} differs from the LaTeX the tool last wrote: the tool writes the .tex from draft.md, so an edit made there would "
+                      "be lost. Make the change in draft.md and commit it, and put draft.tex back as the tool wrote it (git checkout)")
     known = {e["data"].get("draft_sha") for e in m.versions()}
     top = git("-C", str(out), "rev-parse", "--show-toplevel")
     if top is None or top.returncode != 0:
@@ -697,10 +791,10 @@ def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -
         return []
     root = Path(top.stdout.strip())
     rel = draft.resolve().relative_to(root.resolve()).as_posix()
-    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI", "--", rel)
+    got = git("-C", str(root), "log", "--reverse", "--format=%H%x09%an%x09%aI%x09%cn%x09%G?", "--", rel)
     found = []
     for line in (got.stdout.splitlines() if got is not None and got.returncode == 0 else []):
-        commit, author, at = (line.split("\t") + ["", ""])[:3]
+        commit, author, at, committer, signed = (line.split("\t") + ["", "", "", ""])[:5]
         shown = git("-C", str(root), "show", f"{commit}:{rel}")
         if shown is None or shown.returncode != 0:
             continue
@@ -710,25 +804,109 @@ def sync_your_versions(study: Study, out: Path, m: Manuscript, by: str, model) -
         known.add(sha)
         n = len(m.versions()) + 1
         saved = m.keep(shown.stdout, n, "yours")
-        found.append(m.append(by, model, "version.yours", {"draft_sha": sha, "commit": commit, "author": author, "at": at, "saved": saved}))
+        found.append(m.append(by, model, "version.yours", {"draft_sha": sha, "commit": commit, "author": author, "committer": committer,
+                                                           "signed": signed not in ("N", ""), "at": at, "saved": saved}))
     if sha_file(draft) not in known:
         raise Refused(f"{draft} holds edits git does not hold yet: commit them (git gives each its author and time), then run this again")
     return found
 
 
-def protected_problems(prov_before: dict, new_md: str, rewrite: list, told: tuple) -> list:
-    """The writer never rewrites a paragraph of yours without asking: each of your paragraphs (written by you, or edited by you from a
-    draft) stands word for word in the new version, unless the scientist, asked, said it may change (--rewrite-yours with their word)."""
-    new = {" ".join(t.split()) for _, kind, t in draft_blocks_of(new_md) if kind == "paragraph"}
-    p = []
-    for para in prov_before["paragraphs"]:
-        if para["origin"] in (YOURS, EDITED) and para["text"] not in new:
-            first = " ".join(para["text"].split()[:8])
-            if any(para["text"].startswith(r) or first.startswith(r) for r in rewrite if r) and told[0]:
+RELEASE_WORDS = 8  # --rewrite-yours names a unit of yours by at least this many of its first words, and must name exactly one
+
+
+def released_units(yours: list, rewrite: list) -> tuple:
+    """(the units of yours that --rewrite-yours names, problems): each given by at least eight of its first words, matching one unit only."""
+    got, p = [], []
+    for r in rewrite or ():
+        r = norm(r)
+        if len(r.split()) < RELEASE_WORDS:
+            p.append(f"--rewrite-yours \"{r}\" names a unit of yours by fewer than {RELEASE_WORDS} words: give at least {RELEASE_WORDS} of its first words")
+            continue
+        hit = [u for u in yours if re.sub(r"^(?:- |# )", "", norm(u["text"])).startswith(re.sub(r"^(?:- |# )", "", r))]
+        if len(hit) != 1:
+            p.append(f"--rewrite-yours \"{r[:60]}\" matches {len(hit)} units of yours, and must match exactly one")
+            continue
+        got.append(hit[0])
+    return got, p
+
+
+def merge_into(latest: str, before: str, new: str, mine: set, release: list) -> tuple:
+    """The writer's new draft merged into the latest version, unit by unit: what changed between its last rendering (`before`) and this one
+    (`new`) is applied where those units of the writer's still stand in the latest version; every unit of yours (`mine`) stays where it is,
+    word for word, and a unit of the writer's you deleted is not put back. A unit of yours that `release` names gives way: the writer's
+    unit it was made from takes its place again, and the merge goes on from there. (the merged Markdown, the writer's changes not applied
+    because the unit they would change is yours or gone)."""
+    lat, bef, nw = md_units(latest), md_units(before), md_units(new)
+    bef_keys = [norm(u["text"]) for u in bef]
+    for r in release:
+        at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
+        if at is None:
+            continue
+        present = {norm(u["text"]) for u in lat}
+        gone = [u for u in bef if norm(u["text"]) not in present and u["kind"] == lat[at]["kind"]]
+        best = max(gone, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), norm(r["text"]).split()).ratio(), default=None)
+        if best is not None:
+            lat[at] = dict(best)
+        else:
+            del lat[at]
+    used = set()
+
+    def where(key):
+        for i, u in enumerate(lat):
+            if i not in used and norm(u["text"]) == key and key not in mine:
+                return i
+        return None
+    pos = {}
+    for i, k in enumerate(bef_keys):
+        j = where(k)
+        if j is not None:
+            used.add(j)
+            pos[i] = j
+    put, drop, skipped = {}, set(), []
+    sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        here = [pos[i] for i in range(i1, i2) if i in pos]
+        if tag in ("replace", "delete"):
+            if not here and tag == "replace":
+                skipped += [norm(bef[i]["text"])[:60] for i in range(i1, i2)]
                 continue
-            p.append(f"your paragraph \"{first}...\" ({para['origin']}, {para.get('author') or 'by you'}) would change: the writer keeps it word "
-                     "for word in its words, or asks you first (--rewrite-yours with your word, --told-by and --in-words)")
-    return p
+            drop.update(here)
+            if tag == "replace":
+                put.setdefault(("at", here[0]), []).extend(nw[j1:j2])
+            continue
+        anchor = pos.get(i1 - 1)
+        if anchor is not None:
+            put.setdefault(("after", anchor), []).extend(nw[j1:j2])
+        elif i1 in pos:
+            put.setdefault(("before", pos[i1]), []).extend(nw[j1:j2])
+        else:
+            put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
+    merged = []
+    for i, u in enumerate(lat):
+        merged += put.get(("before", i), [])
+        merged += put.get(("at", i), [])
+        if i not in drop:
+            merged.append(u)
+        merged += put.get(("after", i), [])
+    if not lat:
+        merged = nw
+    return units_md(merged), skipped
+
+
+def mine_in(versions: list) -> set:
+    """The units of yours: in a version of yours and in no rendering of the writer's."""
+    writer = {norm(u["text"]) for whose, _, t in versions if whose == "writer" for u in md_units(t)}
+    return {norm(u["text"]) for whose, _, t in versions if whose == "yours" for u in md_units(t)} - writer
+
+
+def kept_in_place(latest: str, merged: str, mine: set, released: list) -> list:
+    """Each unit of yours in the latest version stands in the merged one, in the same section and the same order among yours."""
+    gone = {norm(r["text"]) for r in released}
+    want = [(u["section"], norm(u["text"])) for u in md_units(latest) if norm(u["text"]) in mine and norm(u["text"]) not in gone]
+    have = [(u["section"], norm(u["text"])) for u in md_units(merged) if norm(u["text"]) in mine]
+    return [] if want == [h for h in have if h in want] else [f"a unit of yours would move or change: \"{t[:60]}\" ({s})" for s, t in want if (s, t) not in have]
 
 
 # ---- check the citations ----------------------------------------------------------------------------------------------------------
@@ -815,7 +993,7 @@ def manuscript_revise(study: Study, a) -> None:
     found = sync_your_versions(study, out, m, a.by, model)
     facts = yaml.safe_load((out / FACTS_FILE).read_text()) or {}
     md = (out / "draft.md").read_text(errors="replace")
-    prov = provenance_of(out, md, facts)
+    prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = next((e for e in reversed(m.versions()) if e["kind"] == "written"), None)
     statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"))
     rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']} | "
