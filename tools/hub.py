@@ -129,6 +129,7 @@ waiting_tool = neighbour("waiting")  # it loads the exploring tool, which loads 
 explore, sf = waiting_tool.explore, waiting_tool.sf
 report_tool = neighbour("report")
 common = neighbour("common")  # what the tools share: the time, git by policy, the words of a refusal inside an analysis
+settings_tool = neighbour("settings")  # the settings in layers: hub.yaml's `settings` is the group's layer (factory version 0.52.0)
 Refused = sf.Refused
 
 HUB_SCHEMA = "science-factory/hub/v1"
@@ -141,7 +142,7 @@ TOKEN_VARS = ("SF_HUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 RAW, API = "https://raw.githubusercontent.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
-HUB_KEYS = ("schema", "name", "about", "factory", "page", "responsible_scientists", "members", "knowledge")
+HUB_KEYS = ("schema", "name", "about", "factory", "page", "responsible_scientists", "members", "knowledge", "settings")
 FACTORY_KEYS = ("source", "version", "commit")
 MEMBER_KEYS = ("repository", "visibility", "people", "branch", "about")
 PLACES = {"knowledge": "knowledge"}
@@ -180,6 +181,8 @@ def manifest_problems(m) -> list:
     out += [f"unknown key `{k}` in hub.yaml (the keys are {', '.join(HUB_KEYS)})" for k in m if k not in HUB_KEYS]
     if m.get("schema") != HUB_SCHEMA:
         out.append(f"`schema` is {HUB_SCHEMA}")
+    if "settings" in m:  # the group's settings, the layer above every study's own (docs/SETTINGS.md); a member copies them in as group-settings.yaml
+        out += settings_tool.block_values(m["settings"], "hub.yaml's `settings`", group_too=True)["problems"]
     if not str(m.get("name") or "").strip():
         out.append("`name` is the group's name, in words")
     f = m.get("factory")
@@ -868,7 +871,7 @@ def init(hub, name: str, responsible_scientists: list, members: list, page: str 
     for src, dest in (("hub.workflow.yml", ".github/workflows/hub.yml"), ("hub-check.workflow.yml", ".github/workflows/hub-check.yml"),
                       ("CODEOWNERS.template", ".github/CODEOWNERS"), ("README.template.md", "README.md")):
         (hub / dest).write_text(sub((TEMPLATES / src).read_text()))
-    (hub / ".gitignore").write_text(f"{VIEW}/\n__pycache__/\n")
+    (hub / ".gitignore").write_text(f"{VIEW}/\n__pycache__/\nfactory/settings.local.yaml\n")
     k = hub / "knowledge"
     k.mkdir()
     (k / "index.md").write_text(f'---\nokf_version: "0.2"\nsphere_scope: cross-cutting\n---\n\n# The knowledge of {name}\n\nStart at '

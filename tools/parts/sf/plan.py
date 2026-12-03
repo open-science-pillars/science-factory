@@ -770,9 +770,26 @@ def evidence_problems(rid: str, pe) -> list:
 
 
 # ---- criteria fixed before the simulation (factory version 0.45.0) --------------
-def usual_for(plan: dict) -> dict:
-    """The factory's usual value of each required criterion, for this kind of plan: {field: (op, value)}."""
-    return USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+def usual_for(plan: dict, study=None) -> dict:
+    """The usual value of each required criterion, for this kind of plan: {field: (op, value)}. With a study, as its settings give
+    them (`criteria.*`, tools/settings.py: the factory's values are the floors, and a layer may make them stricter), frozen at its
+    registration once it is registered; without one, the factory's own (factory version 0.52.0)."""
+    base = USUAL_ESTIMATE_CRITERIA if is_estimate(plan) else USUAL_CRITERIA
+    if study is None:
+        return base
+    got = settings_tool().usual_criteria(settings_values(study=study))
+    return {k: got[k] for k in base}
+
+
+def usual_label_of(study, field: str) -> str:
+    """Whose the usual value of a criterion is, in words (factory version 0.52.0): "the factory's usual value", "your group's value",
+    and so on, by the layer that set it, or set it at the registration."""
+    if study is None:
+        return "the factory's usual value"
+    try:
+        return settings_tool().usual_label(settings_resolved(study=study)["keys"].get("criteria." + field))
+    except Refused:
+        return "the usual value"
 
 
 def criteria_now(plan: dict) -> dict:
@@ -813,7 +830,7 @@ def at_least_as_strict(c: dict, op: str, usual: float) -> bool:
     return c["op"] in ("<=", "<") and float(c["value"]) <= usual
 
 
-def criteria_differences(plan: dict, ev: list) -> list:
+def criteria_differences(plan: dict, ev: list, study=None) -> list:
     """What differs between the plan's criteria and those in force, each {item, field, was, now, usual}: a criterion of a rule or
     estimate that was there when the tests first ran, changed, added, removed or waived; and a rule or estimate added since
     whose required criteria are looser than the factory's usual values. A rule removed, or a plan that became an estimate,
@@ -821,7 +838,7 @@ def criteria_differences(plan: dict, ev: list) -> list:
     force = criteria_in_force(ev)
     if force is None:
         return []
-    now, usual, out = criteria_now(plan), usual_for(plan), []
+    now, usual, out = criteria_now(plan), usual_for(plan, study), []
 
     def said(cs: list, field: str) -> str:
         return " and ".join(criterion_text(c["op"], c["value"]) for c in cs if c["field"] == field) or "not set"
@@ -854,10 +871,39 @@ def criteria_problems(plan: dict, ev: list) -> list:
     return criteria_differences(plan, ev)
 
 
-def refuse_unrecorded_criteria(plan: dict, ev: list, what: str) -> None:
+def group_bound_problems(plan: dict, study=None) -> list:
+    """Where the plan's own criteria are looser than its group's values (factory version 0.52.0): a group's usual value of a criterion
+    is a bound for its studies, as the floors are; a plan may be stricter, never looser, and may not waive one the group sets."""
+    if study is None:
+        return []
+    try:
+        keys = settings_resolved(study=study)["keys"]
+    except Refused:
+        return []
+    out = []
+    for r in items_of(plan):
+        pe = evidence_of(r)
+        waived = {str(w.get("criterion")) for w in pe.get("waived") or [] if isinstance(w, dict)}
+        for field, (op, _u) in usual_for(plan).items():
+            g = next((s["value"] for s in (keys.get("criteria." + field) or {}).get("set_by", []) if s["layer"] == "group"), None)
+            if g is None:
+                continue
+            side = "at least" if op in (">=", ">") else "at most"
+            if field in waived:
+                out.append(f"{r['id']} waives {common.rate_name(field)}, which your group sets ({side} {float(g):g})")
+            elif not any(at_least_as_strict(c, op, float(g)) for c in pe.get("require") or [] if c.get("field") == field):
+                out.append(f"{r['id']}: {common.rate_name(field)} is looser than your group's value, {side} {float(g):g}")
+    return out
+
+
+def refuse_unrecorded_criteria(plan: dict, ev: list, what: str, study=None) -> None:
     """Refuse to go on while the plan's criteria differ from those fixed at the first run of the simulation study and no
-    recorded change accounts for it."""
-    diffs = criteria_differences(plan, ev)
+    recorded change accounts for it, or are looser than the group's values."""
+    bound = group_bound_problems(plan, study)
+    if bound:
+        raise Refused("the plan's criteria are looser than your group's values, which bind every study of the group (a plan may be "
+                      "stricter, never looser; docs/SETTINGS.md): " + "; ".join(bound[:6]) + f". {what}")
+    diffs = criteria_differences(plan, ev, study)
     if diffs:
         fixed = criteria_fixed_event(ev)
         raise Refused("the plan's criteria are not those fixed when the simulation study first ran (log event "

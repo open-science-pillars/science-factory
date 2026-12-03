@@ -96,11 +96,25 @@ After registration you wait. The held-out data is unblinded once, when it has ar
 
 **On request**, none of which changes the finding: a marimo notebook beside your studies whose first cell, "Reproduce the registered result", runs the registered analysis on the same inputs and stops if the number differs, then leaves a section headed "not registered" for your variations (`marimo export ipynb` for Jupyter); a table of what the exploring tried (log a variation with `registered.log_variation` and the paper draft lists it as not preregistered); and a paper draft in Markdown and LaTeX. For the draft the tool writes a fact sheet from the record and the whole outline of a short letter (title, key points, abstract, data, methods with the simulation study, results with figures, conclusions, Open Research, the use of AI, contributions, references, a supplement); the agent writes the prose from the fact sheet in your field's words, and the tool refuses a number the record lacks or a word a journal would not print. The Introduction and the Discussion are yours, with the evidence for each listed. A referee pass by the review agent in a fresh context flags lines that sound machine-written and claims the record does not support.
 
-Tailor these under `outputs` in `factory/factory.yaml`, before registering the plan: lengths, sections of your own, `paper_draft.after_sign_off: true` for a draft at the sign-off, `paper_draft.venue` (plain, agu or erl: the LaTeX class, the word limits, whether a plain-language summary is needed) and `paper_draft.writing_sample` (a sample of your own writing for the draft's voice). No setting drops the number, the caveat or the standing.
+Tailor these with your settings (below, under `outputs`): lengths, sections of your own, `paper_draft.after_sign_off: true` for a draft at the sign-off, `paper_draft.venue` (plain, agu or erl: the LaTeX class, the word limits, whether a plain-language summary is needed) and `paper_draft.writing_sample` (a sample of your own writing for the draft's voice). No setting drops the number, the caveat or the standing.
+
+## Your settings
+
+Most people use two files. **Yours**, `~/.science-factory/settings.yaml`, holds what you want in every study: your usual venue, a sample of your writing, sections you always add. **The study's**, `factory/settings.yaml` in the study repository, is committed and holds what the study's scientists agree on; a key set there wins over yours. For example:
+
+```yaml
+outputs:
+  paper_draft:
+    venue: agu
+  result_page:
+    sections: [What we do next]
+```
+
+`uv run tools/sf.py settings` prints every setting in force and the layer (the file) that set it; `uv run tools/sf.py settings --why outputs.paper_draft.venue` explains one. A misspelled key is refused with the key it most likely meant. Settings that touch the science (the usual pass marks of the simulation study and your method's own settings) are frozen into the study's record when you register the plan, so changing a file later never moves a registered study; the writing settings apply whenever the page or the draft is written. A group, a file for you alone in one study, and `--set` on one command are further layers, and the factory's floors sit above all of them: [the settings](SETTINGS.md) has the table.
 
 ## How your decisions stand
 
-Working alone (`home.audience: one-scientist` in the factory, or a CODEOWNERS file naming only you), you read "approved by you" and "you told the agent", and Claude names no standing unless something does not check out. The record, a group's views and public findings keep how each decision stands, one of five:
+Working alone (the setting `audience: one-scientist`, or a CODEOWNERS file naming only you), you read "approved by you" and "you told the agent", and Claude names no standing unless something does not check out. The record, a group's views and public findings keep how each decision stands, one of five:
 
 - **told the agent**: your words, as the agent recorded them; nobody checks who spoke. It steers, and never unblinds or signs off.
 - **approved on this machine**: approved in your own terminal and held in this machine's record of approvals. It unblinds and signs off, marked local everywhere, and claims nothing about anyone else checking it.
@@ -113,7 +127,7 @@ Working alone (`home.audience: one-scientist` in the factory, or a CODEOWNERS fi
 You need `git` and [`uv`](https://docs.astral.sh/uv/).
 
 1. **Clone this repository** beside the repository where your science lives (`git clone https://github.com/open-science-pillars/science-factory`).
-2. **Ask Claude, started in your repository, to set the factory up in local mode from that clone.** It follows the five steps of [defining your own factory](CREATE-A-FACTORY.md#start-in-five-steps): it copies the factory in, sets the factory's platform to `harness: local` and `home.audience: one-scientist`, records the change, pins the copy so it can receive fixes, and renders the files Claude Code reads. Read what it changed, and let it commit.
+2. **Ask Claude, started in your repository, to set the factory up in local mode from that clone.** It follows the five steps of [defining your own factory](CREATE-A-FACTORY.md#start-in-five-steps): it copies the factory in, sets the factory's platform to `harness: local` and the study's setting `audience: one-scientist` (in `factory/settings.yaml`), records the change, pins the copy so it can receive fixes, and renders the files Claude Code reads. Read what it changed, and let it commit.
 3. **Quit Claude, and from now on start it through the launcher**, every time: `uv run factory/harnesses/local/sandboxed.py -- claude`. It puts the agent's whole session in the sandbox; a session started any other way is not kept out of your record of approvals.
 4. **Run the settings check** yourself: `uv run tools/doctor.py --repo .`. It says whether the kernel sandbox is here, whether the record's folder is yours alone, and whether Claude Code's settings deny it.
 

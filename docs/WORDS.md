@@ -32,7 +32,7 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **false-positive rate** (type I error): how often the rule supports the idea when the truth sits at the difference that matters (`false_confirm_at_edge_max`) | **false-positive rate** |
 | **false-negative rate**: how often the rule rules out the idea when the truth sits at the difference that matters (`false_refute_at_edge_max`) | **false-negative rate** at the boundary |
 | **interval coverage**: how often the interval covers the value put in (`coverage_when_true`) | **coverage** |
-| **the factory's usual values**: false-positive and false-negative rates at most 0.05, power at least 0.80, coverage at least 0.90 (`USUAL_CRITERIA`) | **conventional thresholds** |
+| **the factory's usual values**: false-positive and false-negative rates at most 0.05, power at least 0.80, coverage at least 0.90 (`USUAL_CRITERIA`); a group, a study or you may make them stricter, never looser, and each is then named by whose it is (**your group's value**; [the settings](SETTINGS.md)) | **conventional thresholds** |
 | **criterion**: a threshold on one of those rates, fixed when the simulation study first runs; changed afterwards only as a recorded change, shown beside the usual value (`criteria`, `sf.py criteria-change`, `criteria.changed`) | **a criterion fixed before the simulations** |
 | **seed**: drawn once at the first simulation run and given to every run, so a rerun gives the same rates (`seed.drawn`, `{seed}`) | (Open Research only: the random seed) |
 | **hard case**: a simulated case where something else is also going on | **a scenario** (a warm end, a step) |
@@ -113,6 +113,10 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **on your own machine** (local mode): no platform; you approve in a terminal of your own (`harness: local`, `route: local`) | (not in a paper) |
 | **on GitHub**: each act is a pull request you approve (`harness: github`; the agent's route, auto-merge, `request-check`) | (not in a paper) |
 | **settings check**: says what of the set-up is missing and where to fix it (`tools/doctor.py`) | (not in a paper) |
+| **settings**, **layer**: what a study, a group or you set, in layers, highest first: the floors, the group, the command line, the study for you alone, the study, you ([the settings](SETTINGS.md); `tools/settings.py`, `sf.py settings`, `--set`, `factory/settings.yaml`, `factory/settings.local.yaml`, `group-settings.yaml`, `~/.science-factory/settings.yaml`) | (not in a paper) |
+| **floor**: a rule of the factory's own that no setting moves; a stricter value counts, a looser one is refused | (not in a paper) |
+| **fixed by the group**: a key the group sets for every layer below it (`fixed` in the group's settings) | (not in a paper) |
+| **frozen at the registration**: a setting that touches the science (the usual criteria, the method's settings), written into the record with its layer when the plan is registered (`settings` in `registration.recorded`) | (Open Research: the method's settings, the thresholds) |
 | **factory version**: the factory's own files, at a version; every change has a recorded prediction and what it did (`factory/`, `factory.yaml`, `change-log.jsonl`, the validator `tools/check_factory.py`; `definition_version` in the record) | (Open Research: the version) |
 | **stage**: ask, plan, test, register, unblind, review, sign off, learn, close (`procedure.stages`; the stage ids `register`, `unblind` and `sign-off` match the commands) | (not in a paper) |
 | **skill**: a procedure an agent follows (`factory/skills/`, `factory/agents/*/skills/`) | (not in a paper) |

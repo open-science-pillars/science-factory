@@ -67,6 +67,8 @@ def main() -> int:
     a = ap.parse_args()
     work = Path(tempfile.mkdtemp(prefix="stand-alone-")).resolve()
     steps = []
+    # your own layer of the settings (factory version 0.52.0, docs/SETTINGS.md) is a folder in the scratch folder, never yours
+    QUIET_ENV["SCIENCE_FACTORY_HOME"] = str(work / "your-settings")
 
     def ran(command: list, expect: int = 0, answer: bool = False) -> str:
         """Run one command. What it prints and what it says on standard error are both returned, for reading a refusal;
@@ -508,6 +510,19 @@ def main() -> int:
              "| registering the plan | human:throwaway-placeholder (a person, by the name typed) | 1 |" in credit
              and f"| planning the method and its simulation study | agent:analyst-a (an AI agent, the analyst role, model {MODEL} as declared) | 3 |" in credit
              and "Steps with no event yet:" in credit and "signing off" in credit.split("Steps with no event yet:")[1].split("\n")[0])
+        # settings in layers (factory version 0.52.0): your own layer, and the science settings frozen at the registration
+        (work / "your-settings").mkdir(exist_ok=True)
+        (work / "your-settings" / "settings.yaml").write_text("outputs:\n  paper_draft:\n    venue: agu\n")
+        why = tool("sf.py", "settings", "--why", "outputs.paper_draft.venue", answer=True)
+        frozen = next(json.loads(ln) for ln in (trial / "study-log.jsonl").read_text().splitlines()
+                      if json.loads(ln)["kind"] == "registration.recorded")["data"]["settings"]
+        step("your settings: `sf.py settings --why` names the layer that set a value (yours, here), and the registration froze every setting "
+             "that touches the science with its layer, and nothing that touches only the writing",
+             why.startswith("outputs.paper_draft.venue = agu") and "set by: you" in why
+             and frozen["values"].get("criteria.power_to_refute_when_false") == 0.8 and frozen["layers"]["criteria.power_to_refute_when_false"] == "default"
+             and not any(k.startswith("outputs.") for k in frozen["values"])
+             and "frozen at the registration (set then by default)" in tool("sf.py", "settings", "--study", trial, "--why", "criteria.coverage_when_true", answer=True))
+        (work / "your-settings" / "settings.yaml").unlink()
         practice = json.loads(tool("sf.py", "status", *S, answer=True))
         step("a practice registration says so in the study's status, and the held-out data is not unblinded unless the caller says practice too",
              practice["acts"]["practice"] is True and "cannot close as a signed finding" in practice["acts"]["registration"]["note"]

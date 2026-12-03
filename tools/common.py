@@ -536,11 +536,11 @@ def top_problems(text: str) -> list:
 AUDIENCES = ("one-scientist", "group")
 
 
-def audience(root, spec) -> str:
-    """`one-scientist` or `group`: what factory.yaml says (`home.audience`), or else one-scientist when the repository's CODEOWNERS
-    names one person and no team, or, with no CODEOWNERS, when a hub.yaml beside it names one person in all. The scientist-facing
-    words follow it (`plain_standing`); the record, a group's views and public findings keep every standing in full."""
-    said = ((spec or {}).get("home") or {}).get("audience") if isinstance(spec, dict) else None
+def audience(root, said=None) -> str:
+    """`one-scientist` or `group`: what the setting `audience` says (`said`, read through the layers of tools/settings.py; factory.yaml's
+    `home.audience` before 0.52.0), or else one-scientist when the repository's CODEOWNERS names one person and no team, or, with no
+    CODEOWNERS, when a hub.yaml beside it names one person in all. The scientist-facing words follow it (`plain_standing`); the
+    record, a group's views and public findings keep every standing in full."""
     if said in AUDIENCES:
         return said
     root, people = Path(root or "."), set()
@@ -647,12 +647,9 @@ def points_in_words(points: list) -> list:
     return [f"{p['n']}. ({'changes the conclusion' if p['weight'] == CHANGES else 'minor'}) {p['point']}" for p in points]
 
 
-# ---------------------------------------------------------------- the final outputs, as the scientist sets them (factory version 0.49.0)
-# The settings live in the study repository's own factory.yaml, under `outputs` (beside `home.audience`, its other setting for the
-# scientist); without the block, or a key of it, these defaults hold. A tailoring may change the lengths and add sections, and has no
-# way to drop the number with its interval, the caveat that changes the conclusion, or the standing: the page always carries them.
-OUTPUT_DEFAULTS = {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
-                   "paper_draft": {"after_sign_off": False, "venue": "plain", "writing_sample": None}}
+# ---------------------------------------------------------------- the final outputs (factory version 0.49.0)
+# The scientist's settings of the result page and the paper draft are read through the layers of tools/settings.py since factory version
+# 0.52.0 (`outputs.*` in factory/settings.yaml and the layers around it); their defaults and floors are held there.
 # The venues a paper draft is set for (factory version 0.50.0): the LaTeX class, the lengths the tool checks, and whether a plain-language
 # summary and key points are needed. A class that is not installed is replaced by the plain article class, and the tool says so.
 # `words` counts the agent's prose (abstract and body sections, captions); `units` is AGU's publication units (500 words or one
@@ -708,59 +705,6 @@ def factory_words_in(text: str) -> list:
                 seen.add(w.lower())
                 out.append((w, instead))
     return out
-
-
-RESULT_PAGE_FLOOR = 120  # the fewest words a page may be set to: the number, the standing and one caveat need about this many
-
-
-def output_settings_problems(block) -> list:
-    """Why an `outputs` block of factory.yaml is not one the tools can follow, in words; [] when it is absent or well formed."""
-    if block is None:
-        return []
-    if not isinstance(block, dict):
-        return ["`outputs` is a mapping: result_page {words, figures, caveats, sections} and paper_draft {after_sign_off, venue, writing_sample}"]
-    p = [f"`outputs.{k}` is not a setting (known: result_page, paper_draft)" for k in block if k not in OUTPUT_DEFAULTS]
-    page, paper = block.get("result_page"), block.get("paper_draft")
-    if page is not None:
-        if not isinstance(page, dict):
-            return p + ["`outputs.result_page` is a mapping of words, figures, caveats and sections"]
-        p += [f"`outputs.result_page.{k}` is not a setting (known: words, figures, caveats, sections)" for k in page if k not in OUTPUT_DEFAULTS["result_page"]]
-        whole = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
-        if "words" in page and not (whole(page["words"]) and page["words"] >= RESULT_PAGE_FLOOR):
-            p.append(f"`outputs.result_page.words` is a whole number, {RESULT_PAGE_FLOOR} or more: the page always holds the number with its "
-                     "interval, the standing and the caveat that changes the conclusion")
-        if "figures" in page and not (whole(page["figures"]) and page["figures"] >= 0):
-            p.append("`outputs.result_page.figures` is a whole number, 0 or more: the most figures the page shows")
-        if "caveats" in page and not (whole(page["caveats"]) and page["caveats"] >= 1):
-            p.append("`outputs.result_page.caveats` is a whole number, 1 or more: the caveat that changes the conclusion is never dropped")
-        sec = page.get("sections", [])
-        if not isinstance(sec, list) or not all(isinstance(s, str) and s.strip() for s in sec) or len(set(map(str, sec))) != len(sec):
-            p.append("`outputs.result_page.sections` is a list of headings, each words and each once: sections of your own, added to the page")
-    if paper is not None:
-        if not isinstance(paper, dict):
-            return p + ["`outputs.paper_draft` is a mapping: {after_sign_off: true or false, venue: plain, agu or erl, writing_sample: a path}"]
-        p += [f"`outputs.paper_draft.{k}` is not a setting (known: after_sign_off, venue, writing_sample)" for k in paper
-              if k not in OUTPUT_DEFAULTS["paper_draft"]]
-        if "after_sign_off" in paper and not isinstance(paper["after_sign_off"], bool):
-            p.append("`outputs.paper_draft.after_sign_off` is true or false: whether the paper draft is written once a finding is signed off")
-        if "venue" in paper and paper["venue"] not in VENUES:
-            p.append(f"`outputs.paper_draft.venue` is one of {', '.join(VENUES)}: the LaTeX class and the lengths the draft is set for")
-        ws = paper.get("writing_sample")
-        if ws is not None and not (isinstance(ws, str) and ws.strip() and not ws.startswith("/") and ".." not in ws.split("/")):
-            p.append("`outputs.paper_draft.writing_sample` is a path from the repository's top (no `..`, not absolute) to a sample of "
-                     "your own writing, which the draft and the referee pass follow for voice; or leave it out")
-    return p
-
-
-def output_settings(spec) -> dict:
-    """The settings of the final outputs a factory gives (its factory.yaml, read), each key not given at its default. A block the
-    tools cannot follow is refused where it is read (ValueError, with the problems in words); the validator says the same."""
-    block = spec.get("outputs") if isinstance(spec, dict) else None
-    problems = output_settings_problems(block)
-    if problems:
-        raise ValueError("factory.yaml: " + "; ".join(problems))
-    block = block or {}
-    return {k: {**v, **(block.get(k) or {})} for k, v in OUTPUT_DEFAULTS.items()}
 
 
 # ---------------------------------------------------------------- what is published: the literature a preliminary result or a plan cites

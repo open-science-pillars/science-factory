@@ -10,12 +10,117 @@ PAGE_NUMBER = re.compile(r"(?<![A-Za-z0-9_./-])[-\u2212]?\d+(?:[.,]\d+)?(?![A-Za
 NOT_INTO_A_COPY = ("study-log.jsonl", "notes", "verdicts", "__pycache__", "registration-request", "sign-off-request", "retry-request")
 
 
-def output_settings_of(factory=None) -> dict:
-    """The scientist's settings of the final outputs (common.output_settings), from the factory's factory.yaml."""
+# ---- the settings in layers (factory version 0.52.0, tools/settings.py) -----------------------------------------------------
+SETTINGS_CLI = []  # the command line layer: the `--set KEY=VALUE` words of the command running (main sets them)
+SETTINGS_SAID = {}  # the studies told, in this command, that a --set of a frozen setting changes nothing for them
+SETTINGS_FROM_REQUEST = {}  # {a study's folder: the science settings of the merged request being recorded}; see record_merged_act
+
+
+def settings_tool():
+    """tools/settings.py, loaded when first asked for (a command that reads no setting never loads it)."""
+    return neighbour("settings")
+
+
+def frozen_settings(study) -> dict | None:
+    """The science settings a registered study reads: those its registration froze into the record (`settings` in
+    `registration.recorded`), or, while a merged registration is being recorded, those of the request people approved."""
+    if study is None:
+        return None
+    if str(study.d) in SETTINGS_FROM_REQUEST:
+        return SETTINGS_FROM_REQUEST[str(study.d)]
+    reg = study.last("registration.recorded")
+    return ((reg or {}).get("data") or {}).get("settings") or None
+
+
+def settings_resolved(factory=None, study=None, live: bool = False) -> dict:
+    """The settings in force, every layer read for the study repository of `factory` (default: the study's, else this factory's own),
+    with a registered study's science settings as frozen at its registration (unless `live`)."""
+    st = settings_tool()
+    got = st.resolve(Path(factory or getattr(study, "factory", None) or FACTORY), SETTINGS_CLI)
+    if live:
+        return got
+    frozen = frozen_settings(study)
+    ignored = sorted(k for k in (frozen or {}).get("values", {}) if any(str(w).split("=", 1)[0].strip() == k for w in SETTINGS_CLI))
+    if ignored and not SETTINGS_SAID.get(str(study.d)):
+        SETTINGS_SAID[str(study.d)] = True
+        print(f"note: --set {', '.join(ignored)} changes nothing for {study.d.name}: its registration froze it", file=sys.stderr)
+    return st.in_force(got, frozen)
+
+
+def settings_values(factory=None, study=None, live: bool = False) -> dict:
+    """{key: value} in force; refused, with what is wrong in words, when a layer's file breaks the schema, a key the group fixed, or a floor."""
     try:
-        return common.output_settings(definition_of(Path(factory or FACTORY)))
+        return settings_tool().values_of(settings_resolved(factory, study, live))
     except ValueError as e:
-        raise Refused(f"{e}. `uv run tools/check_factory.py` says the same; the defaults are words 250, figures 1, caveats 3")
+        raise Refused(f"{e}. `uv run tools/sf.py settings` lists every setting and its layer, and `uv run tools/check_factory.py` says the same")
+
+
+def science_settings(study, factory=None) -> dict:
+    """What the registration freezes into the record: every setting that touches the science, as it stands in the layers now (or, while
+    a merged registration is recorded, as the approved request froze it), with the layer that set it and the values' checksum."""
+    if str(study.d) in SETTINGS_FROM_REQUEST:
+        return SETTINGS_FROM_REQUEST[str(study.d)]
+    try:
+        return settings_tool().freeze(settings_resolved(factory, study, live=True), method_names_of(study))
+    except ValueError as e:
+        raise Refused(f"{e}. Nothing that touches the science is frozen into a registration from settings that break a rule")
+
+
+def method_names_of(study) -> list | None:
+    """The method's settings the study's plan reads, or None when there is no plan to read."""
+    try:
+        return study.method_names(study.plan())
+    except (Refused, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def carried_settings_problems(study, manifest: dict, text: str, factory) -> list:
+    """Why the science settings a registration request carries cannot be frozen, in words (factory version 0.52.0): they must be the
+    ones its EVIDENCE.md shows, word for word; within the floors and the group's bounds; each from a layer that gives it here, or from
+    one only the writing machine has and that no committed layer above overrides; and, in local mode, where this machine has every
+    layer the agent's did, the ones the layers give here."""
+    if not isinstance(manifest, dict) or manifest.get("act") != "registration" or "settings" not in manifest:
+        return []
+    carried = manifest.get("settings")
+    out = ["the request's science settings: " + q for q in settings_tool().carried_problems(
+        carried, settings_resolved(factory, study, live=True), method_names_of(study), full=local_declared(factory))]
+    if isinstance(carried, dict) and "\n".join(frozen_in_words(carried)) not in str(text):
+        out.append("the request's science settings are not the ones its evidence summary shows (EVIDENCE.md): the summary is drawn "
+                   "from them, and one of the two was changed")
+    return out
+
+
+def cmd_settings(a) -> int:
+    """`sf.py settings`: every setting in force with the layer that set it, or one (`--why KEY`), or all as JSON; with `--study`, a
+    registered study's science settings as its registration froze them. Refused, with every problem, when a layer breaks a rule."""
+    st = settings_tool()
+    study = Study(a.study) if a.study else None
+    if study is not None:
+        study.factory = a.factory
+    got = settings_resolved(a.factory, study)
+    if a.json:
+        print(json.dumps(st.as_json(got), indent=1, default=str))
+        return 2 if got["problems"] else 0
+    if got["problems"]:
+        raise Refused("the settings break a rule, so none is in force: " + "; ".join(got["problems"][:8]))
+    if a.why:
+        try:
+            lines = st.why(got, a.why)
+        except ValueError as e:
+            raise Refused(str(e))
+    else:
+        lines = (["The settings in force, highest layer first: floors, group, command line, study (personal), study, you, then the "
+                  "factory's default. A key marked frozen touches the science and is frozen into a study's record at its registration."
+                  + (" This study is registered: its science settings are as its registration froze them." if got.get("frozen") else ""), ""]
+                 + st.listing(got) + ["", "The files read: " + "; ".join(f"{L['layer']}: {L['file']}" + ("" if L["present"] else " (none)")
+                                                                       for L in got["layers"])])
+    print("\n".join(lines))
+    return 0
+
+
+def output_settings_of(factory=None) -> dict:
+    """The scientist's settings of the final outputs, {result_page: {...}, paper_draft: {...}}, read through the layers."""
+    return settings_tool().outputs(settings_values(factory))
 
 
 def page_needed(plan: dict) -> bool:

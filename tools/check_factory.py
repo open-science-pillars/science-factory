@@ -27,6 +27,7 @@ folder or file is called, and nothing inside a file can rename it):
   runners/<name>.yaml                 where a job computes
   scorers/<name>/scorer.md            one check the study tool works out from a study's log
   templates/, checkers.yaml, change-log.jsonl
+  settings.yaml, settings.local.yaml  the study's settings, committed and personal (not bound with the tree)
 
 The rules, by name (the name is printed with each broken rule):
 
@@ -65,11 +66,15 @@ The rules, by name (the name is printed with each broken rule):
               factory server is for people whatever its name
   knowledge   a skill's front-matter `name` is its folder's; the own
               knowledge base is a folder of pages of its own
-  outputs     the scientist's settings of the final outputs (`outputs`):
-              the result page's words (120 or more), figures (0 or more),
-              caveats (1 or more) and added sections, and whether the paper
-              draft is written at the sign-off; nothing there can drop the
-              number with its interval, the caveat or the standing
+  settings    each layer's file of settings (tools/settings.py, factory
+              version 0.52.0): the study's factory/settings.yaml and
+              settings.local.yaml, the group's group-settings.yaml or
+              hub.yaml's `settings` at the repository's top, and yours in
+              ~/.science-factory (or SCIENCE_FACTORY_HOME). An unknown key is
+              refused with the nearest known key; a key the group fixed is
+              set in no layer below it; the floors hold (the result page's
+              120 words, one caveat; the criteria's usual values no looser
+              than the factory's); factory.yaml holds no settings
 
 What it cannot check is printed with every result: who really merged a
 registration, which model really answered (a model is declared, by the factory
@@ -114,6 +119,7 @@ import importlib.util  # noqa: E402
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 common = neighbour("common")  # what the tools share: checksums, YAML read once a key, the code of a tree, git by policy
+settings = neighbour("settings")  # the settings in layers, and the schema each layer's file is held to (factory version 0.52.0)
 SCHEMAS = ("science-factory/v1alpha1",)
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:@/-]{1,99}$")
@@ -168,9 +174,9 @@ def files_of(root: Path) -> list:
 # (a module named like one the tools import, a bytecode folder, anything left behind) is refused at the registration and the
 # unblinding, because a tool loads its neighbours from that folder.
 TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "doctor.py", "explore.py", "factory_server.py", "factory_update.py", "sandbox.py",
-              "held_out.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py", "check_words.py")
+              "held_out.py", "settings.py", "hub.py", "knowledge.py", "report.py", "sf.py", "stac.py", "waiting.py", "wiki_server.py", "check_words.py")
 # each tool's self-test, beside the tools in a folder of its own and bound with them
-TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py"))
+TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "settings.py"))
 TOOL_FILES += ("vocabulary.yaml",)  # the one vocabulary: the renames of 0.51.0 and what the words rule refuses (check_words.py)
 # the parts of the two largest tools, each run in its tool's globals where it stood
 TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper")) + tuple(
@@ -268,11 +274,17 @@ def entry_of(base: Path, rel: str) -> tuple:
     return (rel, sha_bytes(p.read_bytes()), "100755" if p.stat().st_mode & stat.S_IXUSR else "100644")
 
 
+# The study's settings beside factory.yaml (factory version 0.52.0): the committed layer and the personal one, which git ignores and
+# which a fresh clone does not have. Neither is the factory's definition, so neither is bound with the tree; what in them touches the
+# science is frozen into each study's record at its registration instead (tools/settings.py).
+NOT_BOUND = (settings.STUDY_FILE, settings.PERSONAL_FILE)
+
+
 def tree_checksum(root: Path) -> dict:
     """The checksum of a factory tree: every file by path, sha256 and mode (a link by its target), except the
-    change log, which is a record about the factory and grows after each change is tried."""
+    change log, which is a record about the factory and grows after each change is tried, and the study's settings."""
     root = Path(root).resolve()
-    listed = [entry_of(root, rel) for rel in files_of(root) if rel != "change-log.jsonl"]
+    listed = [entry_of(root, rel) for rel in files_of(root) if rel != "change-log.jsonl" and rel not in NOT_BOUND]
     return {"sha256": sha_bytes(json.dumps(listed, separators=(",", ":")).encode()), "files": len(listed)}
 
 
@@ -399,7 +411,7 @@ STRINGS = [TEXT]
 FACTORY = {
     "schemaVersion!": TEXT, "name!": TEXT, "version!": TEXT, "description!": TEXT, "alias": TEXT, "product": TEXT, "by_products": STRINGS,
     "home": {"name!": TEXT, "repositories!": STRINGS, "borrows": [ANY], "responsible_scientists": TEXT, "holds": ("map", TEXT),
-                   "shared_across_factories": STRINGS, "audience": ("one", ("one-scientist", "group"))},
+                   "shared_across_factories": STRINGS},
     "agentDefaults!": {"harness!": TEXT, "model!": TEXT, "runner!": TEXT},
     "procedure!": {
         "coordinator!": TEXT, "study_kinds": ("map", TEXT),
@@ -418,7 +430,6 @@ FACTORY = {
         "rules_for_people": STRINGS},
     "scripts": {"python!": TEXT, "package_index!": TEXT},
     "knowledge": {"own": TEXT},
-    "outputs": ANY,  # the scientist's settings of the final outputs; their form is the rule `outputs` below (common.output_settings_problems)
     "mcp_servers": ("map", {"description!": TEXT, "command": STRINGS, "url": TEXT, "env": ANY, "tools": STRINGS, "for_people": FLAG,
                             "package": {"name!": TEXT, "version!": TEXT, "registry!": ("one", ("npm", "pypi", "oci"))}}),
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "unblinding_held_out_data": TEXT},
@@ -494,7 +505,7 @@ def model_problem(model) -> str | None:
 def allowed_path(rel: str) -> bool:
     """Is this a place the factory tree has for a file?"""
     parts = rel.split("/")
-    if rel in ("factory.yaml", "checkers.yaml", "change-log.jsonl", "README.md", "harnesses/README.md"):
+    if rel in ("factory.yaml", "checkers.yaml", "change-log.jsonl", "README.md", "harnesses/README.md", *NOT_BOUND):
         return True
     top = parts[0]
     if top == "templates" and len(parts) >= 2:
@@ -580,7 +591,13 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
     if version not in SCHEMAS:
         return [], [f"form: the schema version `{version}` is not one this tool knows ({', '.join(SCHEMAS)}); it cannot say whether "
                     "the factory is valid, and does not guess"]
-    for q in conforms(spec, FACTORY, ""):
+    moved = {"outputs": "outputs", "home.audience": "audience"}  # settings factory.yaml held before 0.52.0, now in the layers
+    held = [k for k in moved if (spec.get(k) if "." not in k else (spec.get("home") if isinstance(spec.get("home"), dict) else {}).get("audience")) is not None]
+    for k in held:
+        bad("settings", f"factory.yaml: `{k}` is a setting, which is no longer part of the factory's definition (0.52.0): set "
+                        f"`{moved[k]}` in factory/settings.yaml, the study's layer (docs/SETTINGS.md)")
+    plain = {k: (v if k != "home" or not isinstance(v, dict) else {x: y for x, y in v.items() if x != "audience"}) for k, v in spec.items() if k != "outputs"}
+    for q in conforms(plain, FACTORY, ""):
         bad("form", "factory.yaml" + (": " if not q.startswith(":") else "") + q.lstrip(": "))
 
     # ---- form: every file has a place, every name is a name, nothing is a link
@@ -828,9 +845,9 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
         if list(so.get("answers") or []) != list(DECISION_ANSWERS):
             bad("acts", f"factory.yaml: `decision.answers` are the four the exploring tool takes, in order: {', '.join(DECISION_ANSWERS)}")
 
-    # ---- the final outputs: the scientist's settings of the result page and the paper draft (factory version 0.49.0)
-    for q in common.output_settings_problems(spec.get("outputs")):
-        bad("outputs", f"factory.yaml: {q}")
+    # ---- the settings in layers (factory version 0.52.0): each layer's file against the schema, the group's fixes, the floors
+    for q in settings.resolve(root)["problems"]:
+        bad("settings", q)
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):
@@ -1387,6 +1404,9 @@ def main() -> int:
     print("check-factory: what this tool cannot check, whatever the result:")
     for q in CANNOT_CHECK:
         print(f"  {q}")
+    you = settings.files_of(Path(a.root) if a.root else HERE.parent / "factory")["you"]
+    print(f"  your own layer of the settings is read from {you} on this machine ({'there' if you.is_file() else 'none there'}); "
+          "another machine reads its own, so a result here can differ there")
     if code == 0:
         t = tree_checksum(a.root)
         print(f"check-factory: VALID ({t['files']} files; sha256 {t['sha256']})")
