@@ -5899,6 +5899,9 @@ def _selftest_054_figures(tmp: Path, check) -> None:
           not said and Manuscript(out).last("figures.approved")["data"]["standing"] == TOLD and len(drawn) == 3
           and set(data["sources"][0]["values"]) == {"gain.estimate", "gain.ci_low", "gain.ci_high"}
           and (out / "figures" / "the-result.png").read_bytes().startswith(b"PNG ") and b"gain.ci_low" in (out / "figures" / "the-result.png").read_bytes())
+    check("0.54 figures: a field whose key holds a dot is named by its keys as a list",
+          field_of({"cases": {"the edge, 0.05": {"put_in": 0.05}}}, ["cases", "the edge, 0.05", "put_in"]) == 0.05
+          and field_name(["cases", "the edge, 0.05", "put_in"]) == "cases / the edge, 0.05 / put_in")
     (out / FIGURE_PLAN).write_text((out / FIGURE_PLAN).read_text() + "\n# changed\n")
     check("0.54 figures: a plan changed after it was recorded is not approved", "is not the plan recorded" in _refusal(
         manuscript_figures, study, A(by="agent:writer", approve=True, told_by="Ada Scientist", in_words="Yes, go ahead with these.")))

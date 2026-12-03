@@ -201,9 +201,11 @@ def study_output_records(study: Study, plan: dict, ev: list) -> dict:
     return out
 
 
-def field_of(obj, path: str):
-    """The value at a dotted path (a list's items by number), or KeyError."""
-    for part in str(path).split("."):
+def field_of(obj, path):
+    """The value at a dotted path (a list's items by number), or at a list of keys when a key holds a dot ("the edge, 0.05"); KeyError
+    when there is none."""
+    for part in (path if isinstance(path, list) else str(path).split(".")):
+        part = str(part)
         if isinstance(obj, list) and part.isdigit() and int(part) < len(obj):
             obj = obj[int(part)]
         elif isinstance(obj, dict) and part in obj:
@@ -211,6 +213,16 @@ def field_of(obj, path: str):
         else:
             raise KeyError(path)
     return obj
+
+
+def field_name(f) -> str:
+    """A field as the figure's data names it: its dotted path, or its keys joined by ` / ` when given as a list."""
+    return " / ".join(str(x) for x in f) if isinstance(f, list) else str(f)
+
+
+def fields_of(src: dict) -> list:
+    f = src.get("fields")
+    return list(f) if isinstance(f, list) else ([] if f in (None, "") else [f])
 
 
 def numbers_only(v) -> bool:
@@ -267,14 +279,13 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
         if sha_file(f) != logged[rel]:
             raise Refused(f"{rel} is not the output record the study log holds (its checksum differs)")
         data = json.loads(f.read_text())
-        fields = as_list(src.get("fields"))
         vals, missing = {}, []
-        for k in fields:
+        for k in fields_of(src):
             try:
                 v = field_of(data, k)
-                (vals.__setitem__(k, v) if numbers_only(v) else missing.append(k))
+                (vals.__setitem__(field_name(k), v) if numbers_only(v) else missing.append(field_name(k)))
             except KeyError:
-                missing.append(k)
+                missing.append(field_name(k))
         return f"the output record {rel}", logged[rel], vals, missing, False
     if src.get("notebook"):
         v = notebook_variation(study, src["notebook"])
@@ -282,12 +293,12 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
             raise Refused(f"the notebook logged no variation \"{src['notebook']}\" (`registered.log_variation`): a figure is drawn only from output records")
         data = {"values": v.get("values") or {}, **({"record": v["record_data"]} if v.get("record_data") is not None else {})}
         vals, missing = {}, []
-        for k in as_list(src.get("fields")):
+        for k in fields_of(src):
             try:
                 x = field_of(data, k)
-                (vals.__setitem__(k, x) if numbers_only(x) else missing.append(k))
+                (vals.__setitem__(field_name(k), x) if numbers_only(x) else missing.append(field_name(k)))
             except KeyError:
-                missing.append(k)
+                missing.append(field_name(k))
         sha = (v.get("record") or {}).get("sha256") or sha_text(json.dumps(v.get("values") or {}, sort_keys=True))
         return f"the notebook's variation \"{v['label']}\", not preregistered", sha, vals, missing, True
     e = next((x for x in entries if x["id"] == src["work"]), None)

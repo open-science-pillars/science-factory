@@ -10,7 +10,7 @@ A paper in this field argues from its figures: the reader looks at three or four
 ## What a figure may show
 
 Only what an output record holds. A figure's sources are:
-- `record:` an output record of the study, by its path (`output-records/held-out.json`), with the `fields` it draws (dotted paths, `excess.ci_low`, `cases.0.25.half_width`); the tool checks the record against the study log's checksum;
+- `record:` an output record of the study, by its path (`output-records/held-out.json`), with the `fields` it draws (dotted paths such as `excess.ci_low`; where a key holds a dot, the keys as a list, `[cases, "the edge, 0.05", excess_put_in]`); the tool checks the record against the study log's checksum;
 - `notebook:` a variation the notebook beside the studies logged, by its label, with `fields` inside its `values` or its own output record (`record.years`): not preregistered, and its caption says so;
 - `work:` a passage of a work in the study's library, with `passage` (its place) and `numbers` (each as the passage gives it): a published number for comparison.
 
