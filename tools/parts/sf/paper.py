@@ -1256,9 +1256,12 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     latest_md = m.text_of(last) if last else None
     history = history_of(m)
     mine = mine_in(history) if yours_exist else set()
+    deleted = deleted_in(m, history) if yours_exist else set()
+    earlier = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
     released = []
     if yours_exist:
-        released, p = released_units([u for u in md_units(latest_md) if norm(u["text"]) in mine], list(rewrite or ()))
+        released, p = released_units([u for u in md_units(latest_md) if norm(u["text"]) in mine]
+                                     + [{"section": "", "kind": "block", "text": k} for k in deleted], list(rewrite or ()))
         if p:
             raise Refused("; ".join(p) + ". Nothing was written")
         if released and not told[0]:
@@ -1270,7 +1273,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         pure = render_md(draft_blocks(facts, words, writer, None, statement), facts)
         if not yours_exist:
             return pure, pure, []
-        merged, skipped = merge_into(latest_md, writer_text(m, last_writer), pure, mine, released)
+        merged, skipped = merge_into(latest_md, writer_text(m, last_writer), pure, mine, released, deleted, earlier)
         return pure, merged, skipped
     pure, merged, skipped = compose(None)
     statement = None
@@ -1279,8 +1282,14 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         statement = ai_use_from(prov, writer, study.model, bool(planned))
         pure, merged, skipped = compose(statement)
     moved = kept_in_place(latest_md, merged, mine, released) if yours_exist else []
-    moved += [f"the writer's words repeat a unit of yours, \"{norm(u['text'])[:60]}\" ({u['section'] or 'the head'}): your text stays where you put it, "
-              "and the writer does not copy it into its own slots" for u in md_units(pure) if norm(u["text"]) in mine]
+    freed = {norm(r["text"]) for r in released}
+    for u in md_units(pure) if yours_exist else []:  # a copy of yours, exact or near, is yours (the recheck's R2)
+        k = norm(u["text"])
+        hit = k if k in mine else (near(k, mine - freed) if k not in earlier and u["kind"] != "heading" else None)
+        if hit and hit not in freed:
+            moved.append(f"the writer's words repeat a unit of yours, \"{k[:60]}\" ({u['section'] or 'the head'}), "
+                         + ("word for word" if hit == k else f"as a near copy of \"{hit[:50]}\"")
+                         + ": your text stays where you put it, and the writer changes it only with --rewrite-yours")
     if moved:
         raise Refused("the writer never rewrites or moves your text without asking: " + "; ".join(moved) + ". Nothing was written")
     folder_to_write(out, "paper draft")

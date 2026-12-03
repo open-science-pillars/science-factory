@@ -904,48 +904,75 @@ def fact_ids_of(text: str, facts: dict) -> list:
 
 def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
     """The origin of each counted unit of the last version, from the whole history [(whose, meta, text)], where a writer's text is its
-    own rendering (before your text was merged in). A unit the writer wrote as it stands was drafted from facts; any other is judged by
-    its sentences: one each of whose sentences the writer wrote somewhere (a split, a merge, a move) or most of whose words come from the
-    writer's sentences was edited by you from a draft; one most of whose words are new was written by you. Who and when come from the
-    first version that holds the unit: the writer's, or yours as git gave it."""
-    writer_units, first_writer, first_yours, corpus = set(), {}, {}, set()
-    for whose, meta, text in versions:
+    own rendering (before your text was merged in). A unit the writer rendered as it stands, before any version of yours held it, was
+    drafted from facts. Any other is judged by its sentences against the writer's text rendered before the first version of yours that
+    holds the unit (never against what the writer wrote after you): one most of whose words come from the writer's sentences (an edit
+    within a sentence, a split, a merge, a move) was edited by you from a draft; one most of whose words are new was written by you. Who
+    and when come from the first version that holds the unit."""
+    first_writer, first_yours, corpus = {}, {}, []
+    for n, (whose, meta, text) in enumerate(versions):
         for u in md_units(text):
             k = norm(u["text"])
             if whose == "writer":
-                writer_units.add(k)
-                first_writer.setdefault(k, meta)
-                corpus.update(norm(s) for s in sentences_of(u["text"]))
+                first_writer.setdefault(k, (n, meta))
+                corpus += [(n, norm(x)) for x in sentences_of(u["text"])]
             else:
-                first_yours.setdefault(k, meta)
+                first_yours.setdefault(k, (n, meta))
     out = []
     for u in md_units(md):
         if not counted(u, tool):
             continue
         k = norm(u["text"])
-        if k in writer_units:
-            m = first_writer[k]
+        fw, fy = first_writer.get(k), first_yours.get(k)
+        if fw and (not fy or fw[0] < fy[0]):
+            m = fw[1]
             out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": DRAFTED, "by": m.get("by"),
                         "model": m.get("model"), "at": m.get("at"), "facts": fact_ids_of(k, facts)})
             continue
+        before = {x for n, x in corpus if n < (fy[0] if fy else len(versions))}
         sents = sentences_of(u["text"])
-        total = sum(len(s.split()) for s in sents) or 1
-        new = sum(len(s.split()) for s in sents if not from_the_writer(s, corpus))
-        m = first_yours.get(k) or {}
+        total = sum(len(x.split()) for x in sents) or 1
+        new = sum(len(x.split()) for x in sents if not from_the_writer(x, before))
+        m = (fy or (None, {}))[1]
         origin = YOURS if new / total > 0.5 else EDITED
         out.append({"text": k, "sha256": sha_text(k), "section": u["section"], "origin": origin, "author": m.get("author"), "at": m.get("at"),
                     "new_words_share": round(new / total, 2), **({"facts": fact_ids_of(k, facts)} if origin == EDITED else {})})
     return out
 
 
+def in_order_share(piece: list, whole: list) -> float:
+    """The share of a piece's words found, in order, in a longer text (difflib's matching blocks)."""
+    return sum(b.size for b in difflib.SequenceMatcher(None, whole, piece, autojunk=False).get_matching_blocks()) / max(len(piece), 1)
+
+
 def from_the_writer(sentence: str, corpus: set) -> bool:
-    """Whether a sentence is the writer's: one it wrote, or one whose words, in order, are at least 60 percent like a sentence it wrote
-    (difflib's ratio: an edit within the sentence); any other sentence is yours."""
+    """Whether a sentence is the writer's: one it wrote; one whose words, in order, are at least 60 percent like a sentence it wrote
+    (difflib's ratio: an edit within the sentence); or a piece at least 80 percent of whose words stand, in order, in one sentence it wrote
+    (a clause split off). Any other sentence is yours."""
     s = norm(sentence)
     if s in corpus:
         return True
-    words = s.split()
-    return any(difflib.SequenceMatcher(None, w.split(), words, autojunk=False).ratio() >= 0.6 for w in corpus)
+    words = low_words(s)
+    for w in corpus:
+        ww = low_words(w)
+        if difflib.SequenceMatcher(None, ww, words, autojunk=False).ratio() >= 0.6 or (len(words) < len(ww) and in_order_share(words, ww) >= 0.8):
+            return True
+    return False
+
+
+def low_words(t: str) -> list:
+    return [x.lower().strip(".,;:()[]\"'") for x in norm(t).split() if x.strip(".,;:()[]\"'")]
+
+
+def near(text: str, others) -> str | None:
+    """The unit among `others` that a text is a near copy of (difflib's ratio of their words at least 0.6, or the text standing, at least
+    80 percent of it in order, inside the other), or None."""
+    a = low_words(re.sub(r"^(?:- |# )", "", norm(text)))
+    for o in others:
+        b = low_words(re.sub(r"^(?:- |# )", "", o))
+        if a and b and (difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.6 or in_order_share(a, b) >= 0.8):
+            return o
+    return None
 
 
 def citing_sentences(md: str, tool: set, entries: list) -> list:
@@ -1101,7 +1128,7 @@ def released_units(yours: list, rewrite: list) -> tuple:
     return got, p
 
 
-def merge_into(latest: str, before: str, new: str, mine: set, release: list) -> tuple:
+def merge_into(latest: str, before: str, new: str, mine: set, release: list, deleted: set = frozenset(), earlier: set = frozenset()) -> tuple:
     """The writer's new draft merged into the latest version, unit by unit: what changed between its last rendering (`before`) and this one
     (`new`) is applied where those units of the writer's still stand in the latest version; every unit of yours (`mine`) stays where it is,
     word for word, and a unit of the writer's you deleted is not put back. A unit of yours that `release` names gives way: the writer's
@@ -1154,16 +1181,42 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list) -> 
             put.setdefault(("before", pos[i1]), []).extend(nw[j1:j2])
         else:
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
+    gone = deleted - {norm(r["text"]) for r in release}
+
+    def kept(units):  # a unit you deleted is not put back, moved or reworded (factory version 0.54.0, the recheck's R1)
+        out = []
+        for u in units:
+            k = norm(u["text"])
+            if k in gone or (k not in earlier and u["kind"] != "heading" and near(k, gone)):
+                skipped.append(f"you deleted \"{k[:60]}\"")
+                continue
+            out.append(u)
+        return out
     merged = []
     for i, u in enumerate(lat):
-        merged += put.get(("before", i), [])
-        merged += put.get(("at", i), [])
+        merged += kept(put.get(("before", i), []))
+        merged += kept(put.get(("at", i), []))
         if i not in drop:
             merged.append(u)
-        merged += put.get(("after", i), [])
+        merged += kept(put.get(("after", i), []))
     if not lat:
         merged = nw
     return units_md(merged), skipped
+
+
+def deleted_in(m, history: list) -> set:
+    """The writer's units you deleted: in the version before one of yours, rendered by the writer, and gone from yours (and not put back
+    by you later)."""
+    docs = [(e["kind"], m.text_of(e)) for e in m.versions()]
+    writer = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
+    out = set()
+    for i, (kind, text) in enumerate(docs):
+        if kind != "version.yours" or text is None or i == 0 or docs[i - 1][1] is None:
+            continue
+        here = {norm(u["text"]) for u in md_units(text)}
+        out -= here
+        out |= ({norm(u["text"]) for u in md_units(docs[i - 1][1]) if u["kind"] != "heading"} - here) & writer
+    return {k for k in out if k in writer}
 
 
 def mine_in(versions: list) -> set:

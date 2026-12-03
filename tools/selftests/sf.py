@@ -6217,6 +6217,41 @@ def _selftest_054_review_attacks(tmp: Path, check) -> None:
           "record/writer/" in task and CITATIONS_FILE in task and "against each other, or together" in task and "A model is judged on a period" in task)
 
 
+def _selftest_054_recheck(tmp: Path, check) -> None:
+    """0.54.0, the recheck of the review (R1 to R3): a unit you deleted stays deleted when the writer moves it; a near copy of yours is
+    yours; a clause split off a writer's sentence keeps the writer's origin."""
+    study, out = _writer_study(tmp, git_repo=True)
+    second = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    w = dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + second,
+             results="The gain was 0.26 times the reference, but the interval includes zero (Figure 1).")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1", w)))
+    _git_commit(tmp, "The Writer Agent")
+    mine = "We chose a synthetic year because no real record of the toy method exists, and said so to every reader."
+    md = (out / "draft.md").read_text()
+    md = md.replace("\n\n" + second, "\n\n" + mine)
+    md = md.replace("The gain was 0.26 times the reference, but the interval includes zero (Figure 1).",
+                    "The gain was 0.26 times the reference (Figure 1).\n\nBut the interval includes zero.")
+    (out / "draft.md").write_text(md)
+    _git_commit(tmp, "Ada Scientist")
+    swapped = dict(w, data=second + "\n\n" + PAPER_WORDS_GOOD["data"])
+    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1b", swapped)))
+    md2 = (out / "draft.md").read_text()
+    check("0.54 recheck R1: a paragraph you deleted is not put back when the writer moves it within its section" + (f" (said: {said or said2})" if said or said2 else ""),
+          not said and not said2 and second not in md2 and mine in md2 and any("you deleted" in x for x in (last_written(out) or {}).get("not_applied") or []))
+    moved = dict(w, simulation=PAPER_WORDS_GOOD["simulation"] + "\n\n" + second)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1c", moved)))
+    check("0.54 recheck R1: nor when it moves it to another section" + (f" (said: {said})" if said else ""),
+          not said and second not in (out / "draft.md").read_text())
+    _git_commit(tmp, "The Writer Agent")
+    copy = dict(w, simulation=PAPER_WORDS_GOOD["simulation"] + "\n\n" + mine.replace("We chose", "We picked"))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r2", copy)))
+    check("0.54 recheck R2: a copy of your paragraph with one word changed is yours, and is refused without --rewrite-yours", "as a near copy of" in said)
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    got = {p["text"][:30]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts, entries=study_library(study))["paragraphs"]}
+    check("0.54 recheck R2, R3: your new paragraph is written by you, and a clause split off the writer's sentence keeps the writer's origin",
+          got[mine[:30]]["origin"] == YOURS and got["But the interval includes zero"]["origin"] == EDITED)
+
+
 def paper_words_problems_text(words: dict) -> None:
     """For the self-test: the problems of a words file against a small fact sheet, raised as a refusal so _refusal reads them."""
     facts = {"venue": dict(common.VENUES["plain"], key="plain"), "citations": [{"key": "klemes1986", "role": "context", "in_a_sentence": "Klemes (1986)"},
@@ -6229,4 +6264,5 @@ def paper_words_problems_text(words: dict) -> None:
 
 
 ROUND_054 = (_selftest_054_log_and_place, _selftest_054_figures, _selftest_054_draft_plan_and_genre, _selftest_054_repetition,
-             _selftest_054_provenance, _selftest_054_citations, _selftest_054_check_follows, _selftest_054_review_attacks)
+             _selftest_054_provenance, _selftest_054_citations, _selftest_054_check_follows, _selftest_054_review_attacks,
+             _selftest_054_recheck)
