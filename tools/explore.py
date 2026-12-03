@@ -2010,6 +2010,7 @@ def cmd_promote(x: Exploration, a) -> None:
     script = Path(os.path.normpath(x.d / output_record["script"]["word"]))
     if sf.sha_file(script) != e["data"]["script_sha"]:
         raise Refused(f"the script of {a.analysis} is not the script that was logged; nothing is promoted")
+    came = sf.method_provenance(a.from_library) if getattr(a, "from_library", None) else None  # factory version 0.55.0
     methods = Path(os.path.abspath(a.methods))
     dest = methods / a.name
     if dest.exists():
@@ -2064,18 +2065,21 @@ def cmd_promote(x: Exploration, a) -> None:
                       "working data, never data it held out. `simulation_study.py` runs them; a confirmatory study that uses this method runs "
                       "it as a dry run, and the study tool refuses its tests and its registration until that passes. A preliminary result is not a finding, and "
                       "neither is a method: it is a tool that worked here.\n")
+        if came:
+            provenance = provenance.rstrip("\n") + sf.method_provenance_words(came)
         (dest / "README.md").write_text(readme.rstrip() + provenance)
         method = {"promoted": True, "name": a.name, "script": {"file": script.name, "sha256": e["data"]["script_sha"]},
                   "tests": {"file": "simulation_study.py", "sha256": sf.sha_file(dest / "simulation_study.py")},
                   "readme": {"file": "README.md", "sha256": sf.sha_file(dest / "README.md")},
                   "from": {"exploration": start["data"]["id"], "analysis": a.analysis, "analyses": sorted(cases), "log_fingerprint": f"{ev[-1]['seq']}:{ev[-1]['hash']}"},
-                  "cases": cases, "by": a.by, "model": x.model, "at": sf.now(),
+                  "cases": cases, "by": a.by, "model": x.model, "at": sf.now(), **({"from_library": came} if came else {}),
                   "change_log": "a promotion is a change to the factory: record it with `sf.py log-change`, naming methods/" + a.name + ", with a prediction"}
         (dest / "method.json").write_text(json.dumps(method, indent=1, sort_keys=True) + "\n")
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)
         raise
     x.add(a.by, "method.promoted", {"name": a.name, "folder": os.path.relpath(dest, x.d), "analysis": a.analysis, "cases": sorted(cases),
+                                    **({"from_library": came["library"]} if came else {}),
                                     "script_sha": e["data"]["script_sha"], "method_json_sha": sf.sha_file(dest / "method.json"),
                                     **({"left_out": left_out} if left_out else {})})
     print(f"promoted {a.analysis} to the method {a.name} ({WAY}): {dest} with {len(cases)} simulation case(s)"
@@ -2193,7 +2197,10 @@ def build_parser() -> argparse.ArgumentParser:
     add("promote", cmd_promote, by, (["--analysis"], {"required": True, "help": "the analysis whose script becomes a method, such as A-002"}),
         (["--name"], {"required": True, "help": "the method's name: lower-case letters, digits and hyphens"}),
         (["--readme"], {"required": True, "help": "the README you wrote: " + ", ".join(README_PARTS)}),
-        (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}))
+        (["--methods"], {"required": True, "help": "the methods folder of the repository, such as methods"}),
+        (["--from-library"], {"default": None, "dest": "from_library", "metavar": "ENTRY[:CANDIDATE]",
+                              "help": "the script is the code of a work in your library (a method of your own work, confirmed): method.json and "
+                                      "the README record where it came from; the simulation study is the same as any method's"}))
     add("known", cmd_known, by, (["--wiki", "--bundle"], {"dest": "bundle", "action": "append", "default": None,
                                                          "help": "a wiki: a directory of Markdown pages; repeatable"}),
         (["--factory"], {"default": None, "help": "a factory: every knowledge base it declares, each recorded with its commit"}),

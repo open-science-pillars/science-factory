@@ -433,8 +433,18 @@ def draft_problems(draft: tuple, queue: Path, bundles: list, bundle_entries: dic
     if str(fm.get("type") or "").strip().casefold() == "finding":
         problems.append(f"{name}: it is a finding. A finding comes from a confirmatory study and a responsible scientist's sign-off, never from a draft")
     src = fm.get("drafted_from")
-    if not isinstance(src, dict) or not (src.get("exploration") or src.get("study")) or not (src.get("notes") or src.get("preliminary-result")):
-        problems.append(f"{name}: `drafted_from` names the exploratory study or study and the notes or the preliminary result it was drafted from")
+    from_work = isinstance(src, dict) and src.get("library") and not (src.get("exploration") or src.get("study"))  # factory version 0.55.0
+    if from_work:  # drafted from one of the scientist's own works, seeded in their library: a draft for them to sign, as any other
+        if not re.search(r"^\*\*From your own work\.\*\*\s+\S", body, re.M):
+            problems.append(f"{name}: it was drafted from a work in your library ({src['library']}) and does not say so: add a paragraph that "
+                            "begins **From your own work.**, naming the work and the passages it rests on, and saying it was not tested here")
+        if not any(isinstance(s_, dict) and (DOI.fullmatch(str(s_.get("resource") or "")) or HTTPS.fullmatch(str(s_.get("resource") or ""))
+                                             or str(s_.get("resource") or "").startswith("library:")) for s_ in sources or []):
+            problems.append(f"{name}: a page drafted from a work names that work among its sources: its DOI (doi:10...), its address, or "
+                            f"library:{src['library']} for an unpublished one")
+    elif not isinstance(src, dict) or not (src.get("exploration") or src.get("study")) or not (src.get("notes") or src.get("preliminary-result")):
+        problems.append(f"{name}: `drafted_from` names the exploratory study or study and the notes or the preliminary result it was drafted from, "
+                        "or a work of yours in your library (`library: <its entry>`)")
     elif src.get("exploration") and "exploring" not in str(fm.get("seen_while") or "") + body.casefold():
         problems.append(f"{name}: it was drafted from an exploratory study and does not say so; say what was seen while exploring and is not tested")
     if isinstance(src, dict) and (src.get("exploration") or src.get("study")) and not re.search(r"^\*\*Who did what\.\*\*\s+\S", body, re.M):
@@ -522,6 +532,8 @@ def source_problems(name: str, p: Path, queue: Path, bundles: list, sources) -> 
     for s_ in sources if isinstance(sources, list) else []:
         res = str(s_.get("resource") or "").strip() if isinstance(s_, dict) else ""
         if not res:
+            continue
+        if res.startswith("library:"):  # a work in your library (factory version 0.55.0): its full text stays on your machine
             continue
         if ADDRESS.match(res):  # an address: one of the two kinds this tool can tell from a path, and well formed
             if not (HTTPS.fullmatch(res) or DOI.fullmatch(res)):

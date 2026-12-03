@@ -873,6 +873,33 @@ def own_claim_for(spec: str) -> dict:
             "confirmed": {k: c["confirmed"].get(k) for k in ("told_by", "standing", "at")}}
 
 
+def method_provenance(spec: str) -> dict:
+    """`ENTRY` or `ENTRY:CANDIDATE`: the work in your library whose code a promoted method is, as method.json and its README record it.
+    A candidate named is a method of one of your own works, confirmed."""
+    key, _, cid = str(spec or "").partition(":")
+    entries = Library.yours().entries()
+    e = next((x for x in entries if x.get("id") == key or (x.get("doi") and x["doi"] == norm_doi(key)) or x.get("stable_id") == key), None)
+    if e is None:
+        raise Refused(f"your library has no entry {key}: add the work, or seed it if it is yours (`sf.py library seed`), first")
+    c = None
+    if cid:
+        c = next((x for x in seeded_entry(entries, key).get("candidates") or [] if x["id"] == cid and x["kind"] == "method"), None)
+        if c is None or not c.get("confirmed"):
+            raise Refused(f"{cid} is not a confirmed method of {e['id']}: the scientist confirms it first, told to the agent (`library confirm`)")
+    return {"library": e["id"], "cited": cited_forms(e, entries)[0], "title": e.get("title"),
+            **({"doi": e["doi"]} if e.get("doi") else {"stable_id": e.get("stable_id")}), "own": bool(e.get("own")),
+            **({"candidate": c["id"], "says": c["says"], "code": c.get("code"), "confirmed": {k: c["confirmed"].get(k) for k in ("told_by", "standing", "at")}}
+               if c else {})}
+
+
+def method_provenance_words(m: dict) -> str:
+    return (f"\n\nIt is the code of {m['cited']}, \"{m['title']}\"" + (f" (https://doi.org/{m['doi']})" if m.get("doi") else "")
+            + f", in your library as {m['library']}" + (", the scientist's own work" if m.get("own") else "")
+            + (f"; its method {m['candidate']}, \"{m['says']}\", as {m['confirmed']['told_by']} confirmed it to the agent"
+               + (f"; the code came from {m['code']}" if m.get("code") else "") if m.get("candidate") else "")
+            + ". It has the same simulation study as any other method: that it was published is no evidence that it works on this data.\n")
+
+
 def own_claim_paragraph(c: dict) -> str:
     """The tool's paragraph at the end of the request of a question that tests the scientist's own claim."""
     return (f"{OWN_CLAIM_HEAD} This question tests a claim of your own work, {c['cited']}, \"{c['title']}\" ({c.get('link') or ('published' if c.get('published') else 'not published')}), in your "
