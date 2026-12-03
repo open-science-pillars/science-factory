@@ -671,11 +671,12 @@ def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, 
     for slot, most in (("data", g["data_paragraphs"]), ("conclusions", g["conclusions_paragraphs"])):
         if len(paragraphs(words.get(slot))) > most:
             p.append(f"{slot.capitalize()} takes {len(paragraphs(words.get(slot)))} paragraphs, and {g['name']} keeps it to {most}")
-    if g.get("abstract") and common.counted_words(without_marks(words.get("abstract") or "")) > g["abstract"]:
+    tighter = lambda key: g.get(key) and (facts["venue"].get(key) is None or g[key] < facts["venue"][key])  # the venue's own says it once
+    if tighter("abstract") and common.counted_words(without_marks(words.get("abstract") or "")) > g["abstract"]:
         p.append(f"the abstract takes {common.counted_words(without_marks(words['abstract']))} words, and {g['name']} keeps it to {g['abstract']}")
-    if g.get("words") and n > g["words"]:
+    if tighter("words") and n > g["words"]:
         p.append(f"the sections written take {n} words, and {g['name']} keeps the whole paper to {g['words']}")
-    if g.get("key_points") is not None and len(as_list(words.get("key_points"))) > g["key_points"]:
+    if tighter("key_points") and len(as_list(words.get("key_points"))) > g["key_points"]:
         p.append(f"there are {len(as_list(words.get('key_points')))} key points, and {g['name']} has {g['key_points']}")
     return p
 
