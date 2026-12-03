@@ -5899,6 +5899,9 @@ def _selftest_054_figures(tmp: Path, check) -> None:
           not said and Manuscript(out).last("figures.approved")["data"]["standing"] == TOLD and len(drawn) == 3
           and set(data["sources"][0]["values"]) == {"gain.estimate", "gain.ci_low", "gain.ci_high"}
           and (out / "figures" / "the-result.png").read_bytes().startswith(b"PNG ") and b"gain.ci_low" in (out / "figures" / "the-result.png").read_bytes())
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 13", text="A second check keeps 25 percent aside for validation."))
+    got = source_values(study, study.plan(), study.events(), {"work": "klemes1986", "passage": "p. 13", "numbers": {"share": 25}}, study_library(study))
+    check("0.54 figures: where a place holds two passages, the one that gives the number is read", got[2] == {"share": 25} and not got[3])
     check("0.54 figures: a field whose key holds a dot is named by its keys as a list",
           field_of({"cases": {"the edge, 0.05": {"put_in": 0.05}}}, ["cases", "the edge, 0.05", "put_in"]) == 0.05
           and field_name(["cases", "the edge, 0.05", "put_in"]) == "cases / the edge, 0.05 / put_in")

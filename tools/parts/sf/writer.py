@@ -304,11 +304,12 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
     e = next((x for x in entries if x["id"] == src["work"]), None)
     if e is None:
         raise Refused(f"{src['work']} is not a work of the study's library: a published number comes from a passage of a work it holds")
-    passage = next((x for x in e.get("passages") or [] if x.get("at") == src.get("passage")), None)
+    at_place = [x for x in e.get("passages") or [] if x.get("at") == src.get("passage")]  # a place may hold more than one passage
+    numbers = src.get("numbers") if isinstance(src.get("numbers"), dict) else {}
+    passage = next((x for x in at_place if all(number_in_passage(v, x.get("text")) for v in numbers.values())), at_place[0] if at_place else None)
     if passage is None:
         raise Refused(f"{src['work']} has no passage at \"{src.get('passage')}\" (its passages: {', '.join(x['at'] for x in e.get('passages') or []) or 'none'}; "
                       "add one with `sf.py library passage`)")
-    numbers = src.get("numbers") if isinstance(src.get("numbers"), dict) else {}
     if not numbers:
         raise Refused(f"the source {src['work']} names the numbers it takes from the passage: `numbers: {{name: value}}`")
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
@@ -765,13 +766,14 @@ def manuscript_check_citations(study: Study, a) -> None:
         texts = []
         for i in ids:
             at = relies.get(i)
-            psg = next((x for x in by_id[i].get("passages") or [] if x.get("at") == at), None)
+            here = [x for x in by_id[i].get("passages") or [] if x.get("at") == at]  # every passage at the place named
+            psg = here[0] if here else None
             if psg is None:
                 p.append(f"\"{s[:60]}\" cites {i} and names no passage of it (" + (", ".join(x["at"] for x in by_id[i].get("passages") or [])
                                                                                  or "it holds none: add one with `sf.py library passage`") + ")")
                 continue
-            p += [f"\"{s[:60]}\": {q}" for q in passage_problems({**by_id[i], "passages": [psg]})]
-            texts.append(psg.get("text") or "")
+            p += [f"\"{s[:60]}\": {q}" for q in passage_problems({**by_id[i], "passages": here})]
+            texts += [x.get("text") or "" for x in here]
         if not texts:
             continue
         if str(r.get("supports")).lower() not in ("yes", "no") or len(str(r.get("why") or "").split()) < 3:
