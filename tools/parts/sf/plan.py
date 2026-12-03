@@ -952,34 +952,62 @@ def cases_of_record(plan: dict, known) -> tuple:
         named, lacking = cases_of_block(block, fields)
         if named:
             cases[r["id"]] = named
-        unnamed += [f"{r['id']}: {f}" for f in lacking]
+        unnamed += [(r["id"], f) for f in lacking]
     return cases, unnamed
 
 
+def item_roles(plan: dict) -> dict:
+    """Each rule's or estimate's role (primary, secondary), by id: a new item is held first to the earlier cases of its own role."""
+    return {r["id"]: str(r.get("role") or "") for r in items_of(plan)}
+
+
+ALL_CASES = "(every case of that run, which named none)"  # a first run that names no cases fixes them as all of its own (0.56.0, review M2)
+
+
+def cases_of_run(e) -> dict:
+    """What a run of the simulation study fixed or measured, from its log event: {cases, roles, rates, seq}."""
+    d = e["data"]
+    return {"cases": d.get("cases") or {}, "roles": d.get("case_roles") or {}, "rates": d.get("rates") or {}, "seq": e["seq"]}
+
+
 def cases_fixing_run(ev: list):
-    """The first run of the simulation study that named the cases of its criteria: the one that fixed them; None before."""
+    """The first run of the simulation study that fixed the cases of its criteria (named them, or named none and so fixed them as all
+    of its own cases): the one that fixed them; None before."""
     return next((e for e in ev if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study" and e["data"].get("cases")), None)
 
 
-def cases_in_force(ev: list) -> dict | None:
-    """The cases each criterion is computed over, as the first naming run fixed them, with every recorded change; None before."""
+def cases_force(ev: list) -> dict | None:
+    """The cases in force with what was measured over them: the fixing run's, then each recorded change's; None before any run fixed them."""
     fixing = cases_fixing_run(ev)
     if fixing is None:
         return None
-    force = fixing["data"]["cases"]
+    force = cases_of_run(fixing)
     for e in ev:
-        if e["kind"] == "criteria.changed" and e["seq"] > fixing["seq"] and isinstance(e["data"].get("to"), dict) and e["data"]["to"].get("cases"):
-            force = e["data"]["to"]["cases"]
+        to = e["data"].get("to") if e["kind"] == "criteria.changed" else None
+        if e["seq"] > fixing["seq"] and isinstance(to, dict) and to.get("cases"):
+            force = {"cases": to["cases"], "roles": to.get("case_roles") or force["roles"], "rates": to.get("case_rates") or {}, "seq": e["seq"]}
     return force
 
 
+def cases_in_force(ev: list) -> dict | None:
+    """The cases each criterion is computed over, as the first run fixed them, with every recorded change; None before."""
+    f = cases_force(ev)
+    return f["cases"] if f else None
+
+
+def cases_latest_run(ev: list):
+    """The latest run of the simulation study that named the cases of its criteria, whether it passed or not; None when none did."""
+    return next((e for e in reversed(ev) if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study" and e["data"].get("cases")), None)
+
+
 def cases_latest(ev: list) -> dict | None:
-    """The cases the latest run of the simulation study computed its criteria over, whether it passed or not; None when none named them."""
-    last = next((e for e in reversed(ev) if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study" and e["data"].get("cases")), None)
+    last = cases_latest_run(ev)
     return last["data"]["cases"] if last else None
 
 
 def cases_in_words(cases: list) -> str:
+    if list(cases) == [ALL_CASES]:
+        return "every case of the first run, which named none"
     return f"{len(cases)} case{'s' if len(cases) != 1 else ''} (" + "; ".join(f'"{c}"' for c in cases) + ")"
 
 
@@ -988,29 +1016,77 @@ def names_and(names: list) -> str:
     return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " and " + q[-1]
 
 
-def case_differences(force: dict | None, now: dict | None) -> list:
-    """Each criterion computed over other cases than those in force, {item, field, was, now, usual, cases}. An item new since the
-    cases were fixed is held to the cases the same criterion had then, when every item that had it had the same ones: a rule that
-    became an estimate under another id is still held to them."""
+def measured_words(value, need, again: bool = False) -> str:
+    """'0.86, short of the at least 0.90 it needs' or '0.92, meeting ...'; empty when nothing was measured."""
+    if not is_num(value):
+        return ""
+    if not need:
+        return f"{float(value):.2f}"
+    ok = OPS[need["op"]](float(value), float(need["value"]))
+    side = "at least" if need["op"] in (">=", ">") else "at most"
+    return f"{float(value):.2f}, {'meeting' if ok else 'short of'} " + ("it" if again else f"the {side} {float(need['value']):.2f} it needs")
+
+
+def case_differences(ev: list, now: dict | None, now_rates: dict | None = None, now_roles: dict | None = None) -> list:
+    """Each criterion computed over other cases than those in force, {item, field, against, was, now, usual, cases, measured}. An item
+    new since the cases were fixed is held to every earlier item's cases for the same criterion (to those of the earlier items of its
+    own role, when there are any): a rule that became an estimate under another id is held to them, whatever else the earlier plan
+    held (0.56.0, review M1)."""
+    force = cases_force(ev)
     if not force or not now:
         return []
+    crit = criteria_in_force(ev) or {"items": {}}
+    now_rates, now_roles = now_rates or {}, now_roles or {}
     out = []
     for iid, fields in sorted(now.items()):
         for field, cases in sorted(fields.items()):
-            old = (force.get(iid) or {}).get(field)
-            if old is None:
-                seen = {tuple(v[field]) for v in force.values() if isinstance(v, dict) and field in v}
-                old = list(next(iter(seen))) if len(seen) == 1 else None
-            if old is None or sorted(old) == sorted(cases):
-                continue
-            left, added = [c for c in old if c not in cases], [c for c in cases if c not in old]
-            out.append({"item": iid, "field": field, "was": "computed over " + cases_in_words(old),
-                        "now": "computed over " + cases_in_words(cases)
-                        + (", leaving out " + names_and(left) if left else "")
-                        + (", adding " + names_and(added) if added else ""),
-                        "usual": "the cases it was computed over when the simulation study first named them",
-                        "cases": {"was": sorted(old), "now": sorted(cases), "left_out": left, "added": added}})
+            if field in (force["cases"].get(iid) or {}):
+                against = [iid]
+            else:
+                had = [k for k, v in sorted(force["cases"].items()) if isinstance(v, dict) and field in v]
+                mine = [k for k in had if force["roles"].get(k) and force["roles"].get(k) == now_roles.get(iid)]
+                against = mine or had
+            for old_id in against:
+                old = force["cases"][old_id][field]
+                if sorted(old) == sorted(cases):
+                    continue
+                need = next((c for c in ((crit["items"].get(old_id) or {}).get("require") or []) if c.get("field") == field), None)
+                then = measured_words((force["rates"].get(old_id) or {}).get(field), need)
+                now_v = measured_words((now_rates.get(iid) or {}).get(field), need)
+                every = list(old) == [ALL_CASES]
+                left = [] if every else [c for c in old if c not in cases]
+                added = [] if every else [c for c in cases if c not in old]
+                out.append({"item": iid, "field": field, "against": old_id,
+                            "was": "computed over " + cases_in_words(old) + ("" if old_id == iid else f" for {old_id}") + (f", where it was {then}" if then else ""),
+                            "now": "computed over " + cases_in_words(cases) + (", leaving out " + names_and(left) if left else "")
+                            + (", adding " + names_and(added) if added else "") + (f", where it is {now_v}" if now_v else ""),
+                            "usual": "the cases fixed at the first run",
+                            "cases": {"was": sorted(old), "now": sorted(cases), "left_out": left, "added": added},
+                            "measured": {"then": (force["rates"].get(old_id) or {}).get(field), "now": (now_rates.get(iid) or {}).get(field),
+                                         "needs": need}})
     return out
+
+
+def cases_change_sentence(c: dict) -> str:
+    """A change of the cases a criterion is computed over, in plain words, with what it measured over each set (review L1): a change that
+    turned a criterion it failed into one it meets is said so."""
+    was, now = c["cases"]["was"], c["cases"]["now"]
+    every = list(was) == [ALL_CASES]
+    m = c.get("measured") or {}
+    then_w, now_w = measured_words(m.get("then"), m.get("needs")), measured_words(m.get("now"), m.get("needs"), again=is_num(m.get("then")))
+    against = c.get("against") or c["item"]
+    s = (f"The {common.rate_name(c['field'])} criterion of {c['item']} now uses {cases_in_words(now)}, not "
+         + ("every case of the first run, which named none" if every else f"the {len(was)} fixed at the first run")
+         + ("" if against == c["item"] else f" for {against}") + ("" if every else f" ({'; '.join(chr(34) + x + chr(34) for x in was)})"))
+    if c["cases"].get("left_out"):
+        s += f": it leaves out {names_and(c['cases']['left_out'])}"
+    if c["cases"].get("added"):
+        s += f"{':' if not c['cases'].get('left_out') else ', and'} it adds {names_and(c['cases']['added'])}"
+    s += "."
+    if then_w or now_w:
+        s += (f" Over the earlier cases it was {then_w}" if then_w else "") + ("; over" if then_w and now_w else " Over" if now_w else "") \
+             + (f" these it is {now_w}" if now_w else "") + "."
+    return s + " The value it must reach did not move; the cases did."
 
 
 def plain_criterion(field: str) -> str:

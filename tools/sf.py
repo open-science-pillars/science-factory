@@ -744,8 +744,8 @@ def criteria_in_the_finding(plan: dict, ev: list, study=None) -> list:
     out.append(f"They were fixed when the simulation study first ran ({fixed['at'][:10]}), before the simulation." if fixed else
                "The log records no fixing of the criteria (a study begun before factory version 0.45.0).")
     for e, c in criteria_changes(ev):
-        out.append(f"- Changed after the simulation study first ran: {c['item']}: {common.rate_name(c['field'])} from {c['was']} to {c['now']} (usual "
-                   f"{c['usual']}), on {e['at'][:10]} by {e['actor']}" + (f", asked by {e['data']['told_by']}" if e["data"].get("told_by") else "")
+        out.append(f"- Changed after the simulation study first ran: {c['item']}: {common.rate_name(c['field'])} from {c['was']} to {c['now']}" + ("" if c.get("cases") else f" (usual {c['usual']})")
+                   + f", on {e['at'][:10]} by {e['actor']}" + (f", asked by {e['data']['told_by']}" if e["data"].get("told_by") else "")
                    + f", because {e['data']['reason']}")
     if not criteria_changes(ev) and fixed:
         out.append("No criterion was changed after that.")

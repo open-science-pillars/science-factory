@@ -177,6 +177,11 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
     fixed = criteria_fixed_event(ev)
     facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit,
              "criteria_fixed": dated(fixed["at"]) if fixed else None, "criteria_changed_after": bool(criteria_changes(ev)),
+             # each change after the criteria were fixed, in words: which criterion, of what, from what to what, when and why (review L3)
+             "criteria_changes": [{"criterion": common.rate_name(c["field"]), "of": c["item"], "what": "its cases" if c.get("cases") else "its value",
+                                   "change": cases_change_sentence(c) if c.get("cases") else f"from {c['was']} to {c['now']}",
+                                   "date": dated(e["at"]), "because": " ".join(str(e["data"].get("reason") or "").split())}
+                                  for e, c in criteria_changes(ev)],
              "rates": {common.rate_name(k): rounded(v, 2) for r_ in (last["data"].get("rates") or {}).values() for k, v in r_.items() if is_num(v)},
              "output": numbers_at(out or {}, max(d, 2)), "tables": result_tables(out or {}, max(d, 2)), "date": dated(last["at"]),
              "figure": [f["file"] for f in last["data"].get("figures") or []]}
@@ -822,6 +827,8 @@ def supplement_lines(facts: dict) -> tuple:
     if sim.get("criteria_fixed"):
         s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
                   + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
+        for ch in sim.get("criteria_changes") or []:
+            s2.append(f"Changed after it ({ch['date']['in_words']}), {ch['what']}: {ch['change']} Because {ch['because'].rstrip('.')}.")
     tables = sim.get("tables") or {}
     rest = [f"{k}: {v}" for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
             and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
