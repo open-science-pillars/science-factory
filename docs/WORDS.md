@@ -124,14 +124,14 @@ One map holds every word, every old spelling it replaced and what the validator 
 
 | The one word | In a paper |
 |---|---|
-| **writer**: the agent that writes the paper after the finding, outside the record, from the analyst's hand-off; it never edits the finding ([the writer](WRITER.md); `factory/agents/writer/`, `agent:writer`) | **an AI agent** (the Use of AI statement) |
+| **writer**: the agent that drafts the paper after the finding, outside the record, from the analyst's hand-off; it never edits the finding ([the writer](WRITER.md); `factory/agents/writer/`, `agent:writer`) | **an AI agent** (the Use of AI statement) |
 | **the analyst's hand-off**: the fact sheet, the figures with their output records, the decisions and judgement calls in your words, and the study's library with its roles (`facts.yaml`, `decisions_and_judgement_calls`) | (not in a paper) |
 | **manuscript log**: the writer's steps and every version of the draft, chained by hash (`paper-drafts/STUDY-n/manuscript-log.jsonl`, `sf.py manuscript check-log`) | (not in a paper; the Use of AI statement is computed from it) |
-| **placing the literature**: a role proposed for every work of the study's library, confirmed by you in one pass (`sf.py manuscript place`, `literature.proposed`, `literature.confirmed`) | (not in a paper; the role is where the citation sits) |
+| **placing the literature**: a role and **what it concludes** (one line from a passage, its direction) proposed for every work of the study's library, confirmed by you in one pass with its passages (`sf.py manuscript place`, `concludes`, `literature.proposed`, `literature.confirmed`) | (not in a paper; the role is where the citation sits) |
 | **figure plan**: three or four figures, each a one-sentence **message** and the output records it is drawn from; approved by you (`figure-plan.yaml`, `sf.py manuscript figures`, `figures.planned`, `figures.approved`) | **the figures** |
 | **waits on an analysis**: a figure that needs a number no output record holds; the plan says what analysis would produce it (`needs_analysis`) | (not in a paper) |
 | **genre**: the usual figures, sections and lengths of a kind of paper, such as `trend-detection-letter` (setting `outputs.paper_draft.genre`) | **a letter** |
-| **origin** of a paragraph: **drafted from facts**, **edited by you from a draft**, **written by you**; of a sentence that credits a work, **from a work** (`origins`, `provenance.md`, `sf.py manuscript revise`) | **the Use of AI statement**, computed from them |
+| **origin** of a part of the draft (the title, a paragraph, a key point, a list item, a caption): **drafted from facts**, **edited by you from a draft**, **written by you**; of a sentence that credits a work, **from a work** (`origins`, `provenance.md`, `sf.py manuscript revise`) | **the Use of AI statement**, computed from them |
 | **citation check**: each sentence that credits a work, read against the passage it relies on (`sf.py manuscript check-citations`, `citations.checked`) | (not in a paper) |
 
 ## Modes, the factory and measuring

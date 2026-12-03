@@ -1,52 +1,41 @@
 # The writer: from a finding to a paper
 
-The writer is the fifth agent (`factory/agents/writer/`, `agent:writer`), added at factory version 0.54.0. It writes the paper a study supports, after the finding and outside the record, and it never edits the finding. It is a separate agent because a paper is revised for weeks after the sign-off, by people other than the analyst, and needs a memory and a log of its own: the manuscript log.
+An agent, the writer (`factory/agents/writer/`), drafts the paper a study supports, after the finding and outside the record. It never edits the finding. The analyst hands it the fact sheet the tool draws from the record, the figures with the output records they come from, your decisions and judgement calls in your words, and the study's library.
 
-What it is handed, by the analyst through the coordinating agent:
-- the **fact sheet** the tool draws from the record (`facts.yaml`): every number at the page's digits, the dates in words, the data's products and versions, who did what;
-- the **figures** with the output records they come from, and the variations the notebook logged, each with its own output record;
-- the **decisions and judgement calls**, in your words, from the exploratory study the study came from;
-- the **study's library**, each work with the role the analyst proposed ([the library](LIBRARY.md)).
+## What you do
 
-## The flow
-
-Five skills, in order. Each step is a command of `sf.py manuscript` (or `sf.py paper-draft`), and each is recorded in the manuscript log.
-
-| Step | The skill | What you do | The command |
-|---|---|---|---|
-| 1 | `place-the-literature` | read the list of roles it proposes, one line a work, and confirm them all or change a line | `manuscript place --file`, then `--confirm` with your words |
-| 2 | `plan-the-figures` | read three or four figures, each a one-sentence message and the records it is drawn from, and approve or change the plan | `manuscript figures --file`, then `--approve` with your words; `manuscript draw` |
-| 3 | `draft-from-facts` | nothing yet: the writer drafts | `paper-draft --words` |
-| 4 | `check-the-citations` | nothing: each sentence that credits a work is read against its passage | `manuscript check-citations --list`, then `--file` |
-| 5 | `revise-with-you` | write the Introduction and the Discussion, edit anything, and commit each round in git; co-authors the same | `manuscript revise`, then `paper-draft --words` again |
-
-Refereeing stays with the review agent, in a fresh context (`sf.py referee`, the skill `referee-a-paper-draft`).
-
-**The figures are drawn only from output records.** A figure's sources are an output record of the study (checked against the study log's checksum), a variation the notebook logged with its own output record (said in the caption to be not preregistered), or a passage of a work in the library for a published number (the number must be in the passage as the work gives it). The tool writes each figure's data from exactly the values the plan names, and runs the writer's script in the sandbox with that file and nothing else. A figure that needs a number no output record holds is refused: the plan says what analysis would produce it, and the analyst runs it in the notebook before the plan is approved.
-
-**The draft around its figures.** With an approved plan, Results is one paragraph per figure, in the plan's order, each beginning with what its figure shows; the tool refuses a paragraph whose first sentence does not name its figure. The genre `trend-detection-letter` (the setting `outputs.paper_draft.genre`) also asks for the plan before any prose, keeps Methods to what a reader needs to judge the figures (at most four paragraphs, the preregistration in exactly one), and puts the process in the Supporting Information: the simulation study in full, how a test became an estimate, and the sensitivity analyses that were not preregistered. Seeds, checksums and identifiers stay in Open Research, as before. The abstract and the key points are written last, from Results.
-
-**Repetition.** A phrase of six words or more used three times in the writer's words is refused. A sentence of the abstract, the plain-language summary, a key point or the conclusions that is mostly a Results sentence is flagged and recorded with the draft.
-
-## Where each paragraph came from
-
-The manuscript log records an origin for each paragraph, and for each sentence that cites something. Nobody tags anything by hand: the origins come from the differences between versions of `draft.md`. The writer's versions are kept by the tool (`paper-drafts/<STUDY>/versions/`); yours are found in git, one for each commit that changed the draft, with git's author and time. An edit you have not committed is refused, because only git says who made it and when.
-
-| Origin | What it means | What is recorded |
+| Step | What the writer does | What you do |
 |---|---|---|
-| **drafted from facts** | first seen in a version the writer wrote | the writer, its model as declared, the time, and the places in the fact sheet that hold the paragraph's numbers |
-| **edited by you from a draft** | first seen in a version of yours, close to a paragraph the writer drafted | git's author and time, and the draft it was edited from with its facts |
-| **written by you** | first seen in a version of yours, close to nothing before it | git's author and time |
-| **from a work** | a sentence that credits a work of the library (beside its paragraph's origin) | the library entry, and the passage the citation check named |
+| 1, the literature | proposes a role for every work of the library, and what each work concludes, one line from a passage | confirm it all at once, or change a line |
+| 2, the figures | proposes three or four, each with the one sentence a reader should take from it and the output records it is drawn from | approve or change the plan |
+| 3, the draft | writes Results a paragraph per figure, Methods with only what a reader needs to judge them, the process in the Supporting Information, the abstract last | nothing yet |
+| 4, the citations | reads each sentence that credits a work against the passages it relies on and what the work concludes | nothing; the referee reads them again |
+| 5, your rounds | drafts again after each round, around your text | write the Introduction and the Discussion, edit anything in `draft.md`, and commit each round in git |
 
-The writer never rewrites a paragraph of yours (written by you, or edited by you from a draft) without asking: its next draft is refused unless each of your paragraphs stands word for word, or you said it may change, which it records with your words (`--rewrite-yours` with `--told-by` and `--in-words`). What you write in the Introduction and the Discussion is carried into every later version.
+A figure that needs a number no output record holds waits until the analyst has run the analysis that gives it. Set `outputs.paper_draft.genre: trend-detection-letter` for a letter on whether a trend has changed: it asks for the figure plan first, keeps Methods to four paragraphs with the preregistration in one, and puts the process in the Supporting Information.
 
-The **AI-use statement** is computed from these origins at each draft: how many paragraphs were drafted from facts by the writer (with its model, as declared), how many you edited from a draft, how many you wrote, and how many sentences that credit published work were checked against their passages. `sf.py manuscript revise` writes the table of origins to `provenance.md` beside the draft.
+## Your text
 
-## The manuscript log
+Edit `draft.md` and commit it (`git add paper-drafts/<STUDY>/draft.md`, then `git commit -m "my edits"`). Until you commit, the writer stops: git is what says who made an edit and when. Once you have committed a round, the writer's next draft is merged into yours, block by block: the title, the authors line, each paragraph, caption and list item you wrote or changed stands word for word in its place, the tool's own sections included, and a paragraph you deleted is not put back. The writer changes a block of yours only when you say so, which it records with your words. Do not edit `draft.tex`: the tool writes it from `draft.md`, and refuses to go on while it differs, so that an edit there is not lost.
 
-`paper-drafts/<STUDY>/manuscript-log.jsonl`, chained by hash like the study log; `sf.py manuscript check-log` checks it, and every command that reads it refuses a line changed, taken out or put in. Its events: `literature.proposed`, `literature.confirmed`, `figures.planned`, `figures.approved`, `figure.drawn`, `skeleton`, `written`, `version.yours`, `citations.checked`, `provenance`, `refereed`. Like the paper draft, it is outside the study and its record: nothing in it changes the finding, and a study repository decides for itself whether to commit `paper-drafts/`.
+## Where each part came from
+
+Nobody tags anything by hand: the origins come from the differences between all versions of the draft, the writer's and yours.
+
+| Origin | What it means |
+|---|---|
+| **drafted from facts** | the writer wrote it as it stands, from the fact sheet |
+| **edited by you from a draft** | its sentences come mostly from the writer's: you changed words, split, merged or moved them |
+| **written by you** | most of its words are in sentences that are new |
+| **from a work** | a sentence that credits a work of the library, with the passages it relies on |
+
+The Use of AI statement in the draft is computed from these counts, over the title, paragraphs, key points, list items and captions, and says that the writer checked its own citations and wrote the code that drew the figures. `sf.py manuscript revise` lists every part with its origin in `provenance.md`.
 
 ## What is not held
 
-That a paragraph's origin is right when a person pastes the writer's words into a commit of their own (it reads as written by you), or edits outside `draft.md`: the `.tex` is written from the Markdown at each draft, so an edit made only in the `.tex` is neither read for origins nor kept; edit `draft.md`. That the writer's judgement that a passage supports a sentence is true: the tool checks the passage's checksum, the numbers and that the two share words, and the referee reads the rest. That a figure's script draws its data faithfully: it sees only that data, and the reader sees the figure. [What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107, is the statement.
+- That git's author is who wrote an edit: it is what git was told. The writer is told never to commit or set git's author; nothing stops it.
+- That a passage supports the sentence that cites it, beyond the numbers it gives, the words the two share and the direction of what the work concludes: the writer judges it, and the referee reads it again.
+- That the line a work concludes is a fair reading of it: the scientist confirms it, from the passage it rests on.
+- That a figure draws its data faithfully: its code reads only its data, writes no number into a plot, and every number it shows is checked against the data, its tick labels apart.
+
+[What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107, says what each command holds, the manuscript log and the sandbox included.
