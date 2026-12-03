@@ -192,7 +192,7 @@ def loose_numbers(text: str, numbers: set) -> list:
     """The numbers of a page that look like results and that no output record holds, in the order they stand: the footer, the tool's
     estimate line (its numbers are the output record's, checked apart) and the links to figures apart; years and version numbers
     are words, not results."""
-    body = "\n".join(ln for ln in text.splitlines() if not ln.startswith((FOOTER, ESTIMATE_LINE, OWN_CLAIM_LINE)))
+    body = "\n".join(ln for ln in text.splitlines() if not ln.startswith((FOOTER, ESTIMATE_LINE, OWN_CLAIM_LINE, CRITERIA_LINE)))
     body = re.sub(r"\]\([^)]*\)", "]", body)
     return [m.group(0) for m in PAGE_NUMBER.finditer(body) if not backed_by(m.group(0), numbers) and not not_a_result(body, m)]
 
@@ -286,13 +286,23 @@ def own_claim_page_line(ev: list) -> list:
             "one's own claim invites confirmation bias; the reviewer was told it is yours and asked to look for it.", ""] if c else []
 
 
+CRITERIA_LINE = "**Changed after the simulation study first ran.**"  # the tool's line on the result page when a criterion was changed (0.56.0)
+
+
+def criteria_page_line(ev: list) -> list:
+    """The result page's line when a criterion, or the cases it is computed over, was changed after the simulation study first ran: the
+    paragraph atop the request to register, so the page cannot read as though nothing moved; none when nothing did."""
+    alert = criteria_alert(ev)
+    return [alert, ""] if alert else []
+
+
 def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dict, factory=None) -> str:
     """RESULT.md: the tool's lines (the number with its interval, the standing, the figures, the footer) around the agent's words."""
     page = settings["result_page"]
     att = attached_finding(ev)
     finished = [e for e in ev if e["kind"] == "unblinding.finished"]
     lines = [f"# The result of {plan['study']}", "", estimate_sentence(study, plan, ev), "", f"{STANDS} {page_standing(study, ev, factory)}", "",
-             *own_claim_page_line(ev), " ".join(str(words["means"]).split()), ""]
+             *own_claim_page_line(ev), *criteria_page_line(ev), " ".join(str(words["means"]).split()), ""]
     figs = page_figures(study, ev)[:page["figures"]]
     for f in figs:
         lines += [f"![{f['caption']}]({f['file']})", "", f"*{' '.join(str(f['caption']).split())}*", ""]
@@ -310,9 +320,11 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     """Why a result page is not one the settings allow, in words: over its words or figures, without the number with its interval, the
     standing or the caveat that changes the conclusion, without a section the settings add, or with a number no output record holds."""
     page, p = settings["result_page"], []
-    n = page_words("\n".join(ln for ln in text.splitlines() if not ln.startswith(OWN_CLAIM_LINE)))  # the tool's own-claim line is not the agent's budget
+    n = page_words("\n".join(ln for ln in text.splitlines() if not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))  # the tool's lines are not the agent's budget
     if own_claim_of(ev) and not any(ln.startswith(OWN_CLAIM_LINE) for ln in text.splitlines()):
         p.append("it does not say that the study tests the scientist's own claim (the tool's line that begins " + OWN_CLAIM_LINE + ")")
+    if criteria_alert(ev) and criteria_alert(ev) not in text.splitlines():
+        p.append("it does not say that a criterion was changed after the simulation study first ran (the tool's line that begins " + CRITERIA_LINE + ")")
     if n > page["words"]:
         p.append(f"it takes {n} words, and the settings allow {page['words']}: say the meaning and the caveats in fewer")
     est = next((ln for ln in text.splitlines() if ln.startswith(ESTIMATE_LINE)), "")

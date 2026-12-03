@@ -919,6 +919,100 @@ def criteria_changes(ev: list) -> list:
     return [(e, c) for e in ev if e["kind"] == "criteria.changed" for c in e["data"].get("changes") or []]
 
 
+# ---- the cases each criterion is computed over, fixed with the criteria (factory version 0.56.0) --------------
+# A criterion is a rate over some of the simulation study's cases: coverage over every case, or only over those without a warm end, is
+# not the same criterion at the same value. The simulation study's output record names, in each rule's or estimate's block, the cases
+# each criterion was computed over (`computed_over`: one list for every criterion, or a list for each); the first run that names them
+# fixes them, beside the criteria, for every later plan of the study, an estimate included; a later run that computes one over other
+# cases fails until a person's change is recorded with `sf.py criteria-change`, with its reason, as for a changed value.
+def cases_of_block(block, fields: list) -> tuple:
+    """({field: sorted case names}, [fields it names no cases for]) from one evidence block of a simulation study's output record."""
+    over = block.get("computed_over") if isinstance(block, dict) else None
+    named, unnamed = {}, []
+    for f in fields:
+        got = over.get(f) if isinstance(over, dict) else over
+        if isinstance(got, list) and got and all(is_text(x) for x in got):
+            named[f] = sorted({" ".join(str(x).split()) for x in got})
+        else:
+            unnamed.append(f)
+    return named, unnamed
+
+
+def cases_of_record(plan: dict, known) -> tuple:
+    """({item: {field: cases}}, [the item and field of every criterion whose cases the output record does not name]) for the plan's
+    required criteria; an item whose block is missing is left to the registration, which says so."""
+    cases, unnamed = {}, []
+    for r in items_of(plan):
+        pe = evidence_of(r)
+        try:
+            block = dig(known, pe["path"])
+        except (KeyError, TypeError):
+            continue
+        fields = sorted({str(c["field"]) for c in pe.get("require") or [] if isinstance(c, dict) and "field" in c})
+        named, lacking = cases_of_block(block, fields)
+        if named:
+            cases[r["id"]] = named
+        unnamed += [f"{r['id']}: {f}" for f in lacking]
+    return cases, unnamed
+
+
+def cases_fixing_run(ev: list):
+    """The first run of the simulation study that named the cases of its criteria: the one that fixed them; None before."""
+    return next((e for e in ev if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study" and e["data"].get("cases")), None)
+
+
+def cases_in_force(ev: list) -> dict | None:
+    """The cases each criterion is computed over, as the first naming run fixed them, with every recorded change; None before."""
+    fixing = cases_fixing_run(ev)
+    if fixing is None:
+        return None
+    force = fixing["data"]["cases"]
+    for e in ev:
+        if e["kind"] == "criteria.changed" and e["seq"] > fixing["seq"] and isinstance(e["data"].get("to"), dict) and e["data"]["to"].get("cases"):
+            force = e["data"]["to"]["cases"]
+    return force
+
+
+def cases_latest(ev: list) -> dict | None:
+    """The cases the latest run of the simulation study computed its criteria over, whether it passed or not; None when none named them."""
+    last = next((e for e in reversed(ev) if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study" and e["data"].get("cases")), None)
+    return last["data"]["cases"] if last else None
+
+
+def cases_in_words(cases: list) -> str:
+    return f"{len(cases)} case{'s' if len(cases) != 1 else ''} (" + "; ".join(f'"{c}"' for c in cases) + ")"
+
+
+def names_and(names: list) -> str:
+    q = [f'"{c}"' for c in names]
+    return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " and " + q[-1]
+
+
+def case_differences(force: dict | None, now: dict | None) -> list:
+    """Each criterion computed over other cases than those in force, {item, field, was, now, usual, cases}. An item new since the
+    cases were fixed is held to the cases the same criterion had then, when every item that had it had the same ones: a rule that
+    became an estimate under another id is still held to them."""
+    if not force or not now:
+        return []
+    out = []
+    for iid, fields in sorted(now.items()):
+        for field, cases in sorted(fields.items()):
+            old = (force.get(iid) or {}).get(field)
+            if old is None:
+                seen = {tuple(v[field]) for v in force.values() if isinstance(v, dict) and field in v}
+                old = list(next(iter(seen))) if len(seen) == 1 else None
+            if old is None or sorted(old) == sorted(cases):
+                continue
+            left, added = [c for c in old if c not in cases], [c for c in cases if c not in old]
+            out.append({"item": iid, "field": field, "was": "computed over " + cases_in_words(old),
+                        "now": "computed over " + cases_in_words(cases)
+                        + (", leaving out " + names_and(left) if left else "")
+                        + (", adding " + names_and(added) if added else ""),
+                        "usual": "the cases it was computed over when the simulation study first named them",
+                        "cases": {"was": sorted(old), "now": sorted(cases), "left_out": left, "added": added}})
+    return out
+
+
 def plain_criterion(field: str) -> str:
     return str(field).replace("_", " ")
 

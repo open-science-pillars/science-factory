@@ -998,9 +998,13 @@ def criteria_alert(ev: list) -> str:
     changes = criteria_changes(ev)
     if not changes:
         return ""
-    e, c = changes[-1]
+    e, c = next(((e, c) for e, c in reversed(changes) if c.get("cases")), changes[-1])  # a change of cases first: it is the one easy to miss
     more = len(changes) - 1
     name = common.rate_name(c["field"])
+    if c.get("cases"):
+        return (f"**Changed after the simulation study first ran.** The {name} criterion of {c['item']} is {c['now']}. When the simulation "
+                f"study first named its cases, it was {c['was']}. The value it must reach is not what changed: what it is computed over is. "
+                f"Changed on {e['at'][:10]} because {words_of(e['data']['reason'], 16).rstrip('.')}." + (f" And {more} more, in the details." if more else ""))
     return (f"**Changed after the simulation study first ran.** The {name} criterion of "
             f"{c['item']}: the usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
             f"{c['now'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, changed on {e['at'][:10]} because "
