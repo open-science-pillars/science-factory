@@ -21,8 +21,9 @@ jobs:
     # kept record is read, because none is kept. Every run these steps check is made fresh by the step itself.
     name: from this repository alone
     runs-on: ubuntu-latest
-    # Everything but the study tool's self-test and the stand-alone example: TIME_A. The limit leaves room.
-    timeout-minutes: 25
+    # Everything but the study tool's self-test and the stand-alone example: about 8 minutes (16 on one core in a scratch clone,
+    # where the old single job took 55; it took 25 to 30 on GitHub). 20 leaves room.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -114,10 +115,10 @@ jobs:
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
 
   study-tool:
-    # The study tool's self-test alone, from this repository alone like the job above: TIME_B. The limit leaves room.
+    # The study tool's self-test alone, from this repository alone like the job above: about 6 minutes (12 on one core). 20 leaves room.
     name: from this repository alone, the study tool's self-test
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -131,11 +132,11 @@ jobs:
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
 
   stand-alone:
-    # The stand-alone example three ways, from this repository alone like the jobs above: TIME_C (each run takes a third of it).
-    # The limit leaves room.
+    # The stand-alone example three ways, from this repository alone like the jobs above: about 14 minutes, the longest of the three
+    # jobs (27 on one core, 9 a run). 30 leaves room.
     name: from this repository alone, the stand-alone example three ways
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
