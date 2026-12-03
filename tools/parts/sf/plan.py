@@ -244,8 +244,8 @@ def _check_plan(plan, study: Study | None) -> list:
         p.append("`question`: the question is not a question (it is one sentence of text ending in a question mark)")
     p += headline_problems(plan, study)
     p += model_knows_problems(plan, study)
-    if "published" in plan:  # what is published that bears on the question, for people; missing is said in the registration request, not refused
-        p += common.published_problems(plan["published"])
+    if "published" in plan:  # what is published that bears on the question, each work an entry of the study's library (0.53.0); missing is said in the registration request
+        p += plan_published_problems(plan["published"], study)
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),

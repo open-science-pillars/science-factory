@@ -15,7 +15,7 @@ import urllib.request  # noqa: E402
 LIBRARY_FILE = "library.yaml"
 LIBRARY_SCHEMA = "science-factory/library/v1"
 # The six roles: where a work goes in a paper, and what must be said of it (docs/LIBRARY.md has the same table).
-ROLES = {
+LIBRARY_ROLES = {
     "method": ("Methods", "what was taken, and what this study changed"),
     "data": ("Data, and a data citation with its DOI", "the product, its version and its release date"),
     "comparison": ("a Results figure and the Discussion", "their number with its uncertainty beside ours, and why they might differ"),
@@ -26,7 +26,7 @@ ROLES = {
 RELIED_ON = ("method", "data", "comparison")  # a work the analysis relied on: it must appear in the paper
 ORIGINS = {"found": "found by the agent", "added": "added by the scientist", "seeded": "seeded from the scientist's own work"}
 PASSAGE_WORDS = 60  # a passage is short: a repository holds located passages, never a full text
-RETRACTED, NOT_RETRACTED, NOT_CHECKED = "retracted", "not retracted", "not checked"
+RETRACTED, NOT_RETRACTED, RETRACTION_NOT_CHECKED = "retracted", "not retracted", "not checked"
 RETRACTION_KINDS = ("retraction", "withdrawal", "removal")  # Crossref's `updated-by` types that take a work back
 DOI_FORM = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)?(10\.\d{4,9}/\S+)$", re.I)
 TEXT_SUFFIXES = (".txt", ".md", ".tex")
@@ -259,12 +259,13 @@ def actor_for_library(a, study) -> str | None:
     if PLATFORM_ACTOR.fullmatch(a.by or ""):
         raise Refused("a library is written by human:<id> or agent:<id>")
     if str(a.by).startswith("agent:"):
-        if not a.model:
+        model = getattr(a, "model", None) or Study.default_model
+        if not model:
             raise Refused(NO_MODEL)
-        why = model_problem(a.model)
+        why = model_problem(model)
         if why:
-            raise Refused(f"--model `{a.model}`: {why}")
-        return a.model
+            raise Refused(f"--model `{model}`: {why}")
+        return model
     return None
 
 
@@ -332,7 +333,7 @@ def library_add(a) -> int:
                           "or change its role with `library role`)")
     roles = getattr(a, "role", None)
     if study is not None and not roles:
-        raise Refused("a work in a study's library has a role, proposed when it is added: --role " + "|".join(ROLES) + " (docs/LIBRARY.md)")
+        raise Refused("a work in a study's library has a role, proposed when it is added: --role " + "|".join(LIBRARY_ROLES) + " (docs/LIBRARY.md)")
     if study is None and roles:
         raise Refused("a role is a work's place in one study: give --role with --study, never in your library")
     mine = None
@@ -345,8 +346,8 @@ def library_add(a) -> int:
         meta, why_not = read_doi(doi)
     elif doi:
         why_not = "not asked (--no-lookup)"
-    given = {"title": " ".join(str(a.title or "").split()) or None, "authors": authors_of(a.authors), "year": a.year,
-             "where": " ".join(str(a.where or "").split()) or None}
+    given = {"title": " ".join(str(getattr(a, "title", None) or "").split()) or None, "authors": authors_of(getattr(a, "authors", None)),
+             "year": getattr(a, "year", None), "where": " ".join(str(getattr(a, "where", None) or "").split()) or None}
     if meta:
         source = {"from": "the DOI, read from Crossref", "at": now()[:10]}
         differ = [k for k in ("title", "year") if given[k] and str(given[k]).lower() != str(meta[k]).lower()]
@@ -357,13 +358,13 @@ def library_add(a) -> int:
     elif mine:
         source = {"from": "your library", "at": now()[:10], **({"doi_not_read": why_not} if why_not else {})}
         fields = {k: mine.get(k) for k in ("title", "authors", "year", "where")}
-        retraction = mine.get("retraction") or {"status": NOT_CHECKED, "checked": None, "how": "never asked"}
+        retraction = mine.get("retraction") or {"status": RETRACTION_NOT_CHECKED, "checked": None, "how": "never asked"}
     else:
         source = {"from": "given by whoever added it", "at": now()[:10]}
         if doi:
             source["doi_not_read"] = why_not
         fields = given
-        retraction = {"status": NOT_CHECKED, "checked": None,
+        retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None,
                       "how": (f"the DOI could not be read: {why_not}" if doi else "an unpublished work has no DOI to ask")}
     if retraction.get("status") == RETRACTED:
         raise Refused(f"the work is retracted ({retraction.get('how')}): a retracted work does not enter the library")
@@ -373,8 +374,8 @@ def library_add(a) -> int:
                       + "give " + ", ".join(f"--{k}" for k in missing) + " as the work itself gives them (--authors \"Family, Given; Family, Given\")")
     if not (isinstance(fields["year"], int) and 1500 <= fields["year"] <= int(now()[:4]) + 1):
         raise Refused("--year is the year the work appeared, four digits")
-    if study is not None and roles not in ROLES:
-        raise Refused(f"--role is one of {', '.join(ROLES)} (docs/LIBRARY.md)")
+    if study is not None and roles not in LIBRARY_ROLES:
+        raise Refused(f"--role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
     entry = {"id": (mine or {}).get("id") if mine and (mine or {}).get("id") not in {e["id"] for e in have} else
              entry_key(fields["authors"], fields["year"], {e["id"] for e in have}),
              "doi": doi, "stable_id": stable if not doi else (stable or None), "title": fields["title"], "authors": list(fields["authors"]),
@@ -455,8 +456,8 @@ def library_role(a) -> int:
         raise Refused("a role is a work's place in one study: name it with --study")
     lib, study = library_scope(a)
     model = actor_for_library(a, study)
-    if a.role not in ROLES:
-        raise Refused(f"the role is one of {', '.join(ROLES)} (docs/LIBRARY.md)")
+    if a.role not in LIBRARY_ROLES:
+        raise Refused(f"the role is one of {', '.join(LIBRARY_ROLES)} (docs/LIBRARY.md)")
     told_by, in_words = told_words(a)
     if str(a.by).startswith("human:"):
         raise Refused("the scientist's confirmation of a role is their word to the agent, which records it with --told-by and --in-words "
@@ -478,7 +479,7 @@ def library_role(a) -> int:
         said = f"{a.id} proposed as {a.role} by {a.by}, for the scientist to confirm"
     e["role"] = r
     lib.save(entries)
-    print(f"{said}. {ROLES[a.role][0]}: {ROLES[a.role][1]}.")
+    print(f"{said}. {LIBRARY_ROLES[a.role][0]}: {LIBRARY_ROLES[a.role][1]}.")
     return 0
 
 
@@ -509,7 +510,7 @@ def library_show(a) -> int:
         raise Refused(f"{lib.name()} has no entry {a.id}")
     print(f"# {e['id']}, in {lib.name()}\n" + yaml.safe_dump(e, sort_keys=False, allow_unicode=True, width=120).rstrip())
     if e.get("role"):
-        where, must = ROLES[e["role"]["is"]]
+        where, must = LIBRARY_ROLES[e["role"]["is"]]
         print(f"# As {e['role']['is']}: it goes in {where}; what must be said: {must}.")
     return 0
 
@@ -553,7 +554,7 @@ def build_library_parser(sub, by_help: str) -> None:
     q.add_argument("what_to_add", metavar="DOI|PDF|PATH", help="a DOI (10.xxxx/..., doi:..., https://doi.org/...), or a file")
     scope(q)
     actor(q)
-    q.add_argument("--role", default=None, choices=list(ROLES), help="in a study, the role proposed: " + ", ".join(ROLES))
+    q.add_argument("--role", default=None, choices=list(LIBRARY_ROLES), help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
     q.add_argument("--passage", action="append", default=None, help=f"a passage relied on, its words as the work has them (at most {PASSAGE_WORDS}); repeatable")
     q.add_argument("--passage-at", dest="passage_at", action="append", default=None, help="where each passage is: a page or a section; one for each --passage")
     q.add_argument("--title", default=None, help="the title, when the DOI cannot be read or there is none")
@@ -574,7 +575,7 @@ def build_library_parser(sub, by_help: str) -> None:
     scope(q)
     q = lsub.add_parser("role", allow_abbrev=False, description="a work's role in a study: proposed by an agent, or confirmed as the scientist told the agent")
     q.add_argument("id", help="the entry's id")
-    q.add_argument("role", choices=list(ROLES), help="one of " + ", ".join(ROLES))
+    q.add_argument("role", choices=list(LIBRARY_ROLES), help="one of " + ", ".join(LIBRARY_ROLES))
     scope(q, "the study (required)")
     actor(q)
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it: their confirmation")

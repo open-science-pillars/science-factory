@@ -1044,7 +1044,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     fit = next((e for e in reversed(ev) if e["kind"] == "fit.noted"), None)
     out += ["## How well the question suits agents (the fit note from intake)", ""]
     out += fit_in_words(fit) if fit else ([f"From the exploratory study: {came['fit']}"] if came.get("fit") else fit_in_words(None))
-    out += ["", "## What is published", ""] + (common.published_lines(plan["published"]) if plan.get("published") else [
+    out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]

@@ -1917,7 +1917,9 @@ def build_parser() -> argparse.ArgumentParser:
     add("notebook", cmd_notebook, by, (["--out"], {"default": None, "help": "the folder to write it in (default: notebooks/<STUDY>/ beside the studies); never inside the study"}))
     add("paper-draft", cmd_paper_draft, by, proc, (["--out"], {"default": None, "help": "the folder to write it in (default: paper-drafts/<STUDY>/ beside the studies); never inside the study"}),
         (["--words"], {"default": None, "help": "the analyst's words for the draft (YAML, the slots of words-template.yaml): checked, then the draft in full; without it, the fact sheet and the skeleton"}),
-        (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}))
+        (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}),
+        (["--check"], {"action": "store_true", "help": "write nothing: hold draft.md as it stands (the Introduction and the Discussion written in) to the study's "
+                                                       "library: every citation an entry, the works relied on in its paragraphs, a contradicting work discussed in the Discussion, nothing retracted"}))
     add("referee", cmd_referee, by, proc, (["--file"], {"required": True, "help": "the referee's report (Markdown), with its ```flags block"}),
         (["--out"], {"default": None, "help": "the paper draft's folder (default: paper-drafts/<STUDY>/ beside the studies)"}))
     add("record-sign-off", cmd_sign_off, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,
