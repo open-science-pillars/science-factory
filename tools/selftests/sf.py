@@ -3213,7 +3213,7 @@ def selftest() -> int:
             stamp = definition_tool().stamp(FACTORY)
             check("the registration binds the checksum of the factory tree, the model each agent declares and each skill used by checksum",
                   bound["definition"]["sha256"] == stamp["sha256"] and bound["definition"]["models"] == stamp["models"]
-                  and bound["definition"]["skills"] == stamp["skills"] and len(stamp["skills"]) >= 5 and len(stamp["models"]) == 4
+                  and bound["definition"]["skills"] == stamp["skills"] and len(stamp["skills"]) >= 5 and len(stamp["models"]) == 5
                   and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in stamp["skills"].values()))
             check("the registration records which models the log's agent events were written under",
                   bound["models_recorded"] == {"agent:analyst": ["claude-sonnet-5-5"], "agent:visitor": ["a-model-nobody-declared"]})
