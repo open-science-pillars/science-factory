@@ -21,8 +21,8 @@ jobs:
     # kept record is read, because none is kept. Every run these steps check is made fresh by the step itself.
     name: from this repository alone
     runs-on: ubuntu-latest
-    # Everything but the study tool's self-test and the stand-alone example: about 8 minutes (16 on one core in a scratch clone,
-    # where the old single job took 55; it took 25 to 30 on GitHub). 20 leaves room.
+    # Everything but the study tool's self-test and the stand-alone example: about 8 minutes expected (15 in a scratch clone at 0.56.0,
+    # on a machine where the old single job took 55; that job took 25 to 30 on GitHub). 20 leaves room.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -115,7 +115,8 @@ jobs:
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
 
   study-tool:
-    # The study tool's self-test alone, from this repository alone like the job above: about 6 minutes (12 on one core). 20 leaves room.
+    # The study tool's self-test alone, from this repository alone like the job above: about 6 minutes expected (11 in that clone).
+    # 20 leaves room.
     name: from this repository alone, the study tool's self-test
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -132,8 +133,8 @@ jobs:
           test -z "$(find . -name __pycache__ -not -path './.git/*')"
 
   stand-alone:
-    # The stand-alone example three ways, from this repository alone like the jobs above: about 14 minutes, the longest of the three
-    # jobs (27 on one core, 9 a run). 30 leaves room.
+    # The stand-alone example three ways, from this repository alone like the jobs above: about 10 to 14 minutes expected, the longest
+    # of the three jobs (17 in that clone, 6 a run). 30 leaves room.
     name: from this repository alone, the stand-alone example three ways
     runs-on: ubuntu-latest
     timeout-minutes: 30
