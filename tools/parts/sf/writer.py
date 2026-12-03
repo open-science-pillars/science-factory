@@ -666,10 +666,16 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None) -> str:
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
-    who = f"an AI agent, the {writer or 'writer'} ({model}, as declared)" if model else f"an AI agent, the {writer or 'writer'}"
-    s = (f"Of the {n} paragraphs of this draft outside the sections written from the record, {c[DRAFTED]} were drafted by {who} from a "
-         f"fact sheet drawn from the study's record, {c[EDITED]} were drafted that way and then edited by the authors, and {c[YOURS]} "
-         "were written by the authors; each origin is taken from the differences between versions of the draft, which its manuscript log records.")
+    who = f"an AI agent, the {writer or 'writer'} ({model}, as declared)," if model else f"an AI agent, the {writer or 'writer'},"
+    were = lambda k: f"{k} {'was' if k == 1 else 'were'}"
+    if not c[EDITED] and not c[YOURS]:
+        s = (f"All {n} paragraphs of this draft outside the sections written from the record were drafted by {who} from a fact sheet drawn "
+             "from the study's record; the authors have not yet edited or added any.")
+    else:
+        s = (f"Of the {n} paragraphs of this draft outside the sections written from the record, {were(c[DRAFTED])} drafted by {who} from a "
+             f"fact sheet drawn from the study's record, {were(c[EDITED])} drafted that way and then edited by the authors, and {were(c[YOURS])} "
+             "written by the authors.")
+    s += " Each origin is taken from the differences between versions of the draft, which its manuscript log records."
     k = len(prov["sentences"])
     if k:
         s += (f" Of the {k} sentences that credit published work, {prov['checked']} were checked against the passage of the work each relies on.")

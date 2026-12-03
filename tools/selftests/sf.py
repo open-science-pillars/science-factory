@@ -5990,7 +5990,7 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
     stmt = md3.split("## Use of AI")[1].split("##")[0]
     check("0.54 provenance: words that keep your paragraph pass, your Introduction is carried over, and the AI-use statement gives the counts"
           + (f" (said: {said[:300]})" if said else ""),
-          not said and intro in md3 and edited in md3 and "1 were drafted that way and then edited by the authors, and 1 were written by the authors" in stmt)
+          not said and intro in md3 and edited in md3 and "1 was drafted that way and then edited by the authors, and 1 was written by the authors" in stmt)
     _git_commit(tmp, "The Writer Agent")
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v5", PAPER_WORDS_GOOD),
                                               rewrite_yours=["One synthetic year cannot say"], told_by="Ada Scientist", in_words="Yes, put the conclusion back as you had it."))
