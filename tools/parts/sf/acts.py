@@ -837,7 +837,7 @@ def registration_evidence(study: Study, a) -> dict:
             was = changed.get((r["id"], c["field"]))
             shown.append(f"    {common.rate_in_words(c['field'], block.get(c['field']), c['op'], c['value'])}, measured by the simulation study"
                          + (f"; {usual_label_of(study, c['field'])} {float(usual[1]):.2f}" if usual else "")
-                         + (f"; CHANGED after the simulation study first ran, from {was[1]['was']}, on {was[0]['at'][:10]} by "
+                         + (f"; CHANGED after the simulation study first ran, from {was[1]['was']}" + (f"; now {was[1]['now']}" if was[1].get('cases') else "") + f", on {was[0]['at'][:10]} by "
                             f"{was[0]['actor']}" + (f" (asked by {was[0]['data']['told_by']})" if was[0]['data'].get('told_by') else "")
                             + f": {was[0]['data']['reason']}" if was else "") + need)
         for w in pe.get("waived") or []:
@@ -998,9 +998,12 @@ def criteria_alert(ev: list) -> str:
     changes = criteria_changes(ev)
     if not changes:
         return ""
-    e, c = changes[-1]
+    e, c = next(((e, c) for e, c in reversed(changes) if c.get("cases")), changes[-1])  # a change of cases first: it is the one easy to miss
     more = len(changes) - 1
     name = common.rate_name(c["field"])
+    if c.get("cases"):
+        return "**Changed after the simulation study first ran.** " + cases_change_sentence(c) + (
+            f" Changed on {e['at'][:10]} because {words_of(e['data']['reason'], 16).rstrip('.')}." + (f" And {more} more, in the details." if more else ""))
     return (f"**Changed after the simulation study first ran.** The {name} criterion of "
             f"{c['item']}: the usual value is {c['usual'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, this plan's is "
             f"{c['now'].replace('>= ', 'at least ').replace('<= ', 'at most ')}, changed on {e['at'][:10]} because "

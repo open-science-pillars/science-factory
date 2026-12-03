@@ -175,7 +175,10 @@ rules:                            # required: one or more decision rules, each w
     power_evidence:               # required: what the simulation study must have shown before the registration
       path: rules.rate-above-allowance   # where in the simulation study's output record this rule's block sits. The block
                                   #   must hold `tested_rule: {supported_if: ..., refuted_if: ...}`, copied from
-                                  #   the plan it ran on, and each field named below as a rate between 0 and 1.
+                                  #   the plan it ran on, and each field named below as a rate between 0 and 1,
+                                  #   and `computed_over`: the simulated cases each rate is taken from (one list for
+                                  #   every criterion, or {field: [cases]}). The first run fixes them with the
+                                  #   criteria; a later plan computing one over other cases needs `sf.py criteria-change`.
       require:                    # the criteria, each a condition on that block. The tool requires these four
                                   #   of every rule, and refuses a criterion that cannot fail (a rate allowed up
                                   #   to 1, or power required to be at least 0).
@@ -200,6 +203,7 @@ rules:                            # required: one or more decision rules, each w
 #     units: "mm per year"                          # for people
 #     coverage_evidence:                            # what the simulation study must have shown before the registration
 #       path: estimates.rate                        #   the block must echo `tested_estimate: {estimate: ..., interval: ...}`
+#                                                   #   and name its cases in `computed_over`, as a rule's does
 #       require:
 #         - {field: coverage_when_true, op: ">=", value: 0.90}   # required, and never waived
 # Its finding says, word for word, "This is an estimate registered in advance: ...", reports the estimate and its

@@ -18,7 +18,8 @@ if mode == "simulation-study":
     tested = TESTED or {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}
     json.dump({"rules": {"r": {"power_to_refute_when_false": POWER, "false_confirm_when_false": 0.0,
                                "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04,
-                               "coverage_when_true": 0.93, "tested_rule": tested}}}, open(out, "w"))
+                               "coverage_when_true": 0.93, "tested_rule": tested,
+                               "computed_over": ["kind", "edge-low", "edge-high", "far"]}}}, open(out, "w"))
 elif mode == "fetch":
     if (here / "fetch-is-down").exists():
         sys.exit(7)
@@ -692,7 +693,7 @@ rule = plan["rules"][0]
 DRAW
 block = {"power_to_refute_when_false": round(0.85 + 0.1 * rng.random(), 6), "false_confirm_when_false": 0.0,
          "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04, "coverage_when_true": 0.93,
-         "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
+         "computed_over": ["kind", "edge-low", "edge-high", "far"], "tested_rule": {"supported_if": rule["supported_if"], "refuted_if": rule["refuted_if"]}}
 output_record = {"rules": {"r": block}}
 if "--no-echo" not in args:
     output_record["seed"] = seed
@@ -787,7 +788,7 @@ mode, out = sys.argv[1], sys.argv[2]
 here = Path(__file__).resolve().parent
 if mode == "simulation-study":
     e = yaml.safe_load((here / "analysis-plan.yaml").read_text())["estimates"][0]
-    json.dump({"estimates": {"e": {"coverage_when_true": COVERAGE,
+    json.dump({"estimates": {"e": {"coverage_when_true": COVERAGE, "computed_over": ["kind", "edge-low", "edge-high", "far"],
                                    "tested_estimate": {"estimate": e["estimate"], "interval": e["interval"]}}}}, open(out, "w"))
 elif mode == "fetch":
     json.dump({"value": 1.02}, open(out, "w"))
@@ -3628,6 +3629,12 @@ def selftest() -> int:
                     os.environ.pop("SCIENCE_FACTORY_HOME", None)
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+    for fn in globals().get("ROUND_056", ()):  # factory version 0.56.0: the cases each criterion is computed over
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.56 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -6662,3 +6669,232 @@ def _selftest_0551_no_group_library(tmp: Path, check) -> None:
 
 
 ROUND_055 += (_selftest_0551_no_group_library,)
+
+
+# ---- factory version 0.56.0: the cases each criterion is computed over, fixed with the criteria ------------------------------------
+WARM_CASES = '["kind", "edge-low", "edge-high", "far"]'
+
+
+def _selftest_056_cases(tmp: Path, check) -> None:
+    """0.56.0 (the referee of the warming paper, 0.54b point 2): a plan's first simulation study computed coverage over every case, a warm
+    end included, and failed; the estimate registered after it computed coverage of the same name, at the same value, over the cases
+    without a warm end, and passed, while the record said nothing had changed. The cases each criterion is computed over are fixed
+    with the criteria at the first run that names them; an estimate, or any later plan, that computes one over other cases fails until
+    the person's change is recorded with its reason, which the registration request and the result page show."""
+    every = '["no speed-up", "the edge", "no speed-up, warm end", "the edge, warm end"]'
+    cool = '["no speed-up", "the edge"]'
+    study = _fresh(tmp / "studies", "CASES-1", power=0.3)  # the first plan's rule cannot decide, as the warming demo's could not
+    (study.d / "toy.py").write_text((study.d / "toy.py").read_text().replace(WARM_CASES, every))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    first = study.last("test.run", test="simulation-study")
+    check("0.56 cases: the first run of the simulation study records the cases each criterion was computed over",
+          first["data"]["exit"] == 0 and ((first["data"].get("cases") or {}).get("r") or {}).get("coverage_when_true") == sorted(json.loads(every)))
+    plan = {k: v for k, v in study.plan().items() if k != "rules"}
+    plan.update(study_kind="estimate", estimates=_estimate_plan()["estimates"])  # an estimate, under another id, at the same 0.90
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    (study.d / "toy.py").write_text(ESTIMATE_TOY.replace("COVERAGE", "0.94").replace(WARM_CASES, cool))
+    said = _refusal(cmd_test, study, A(what="simulation-study", by="agent:analyst"))
+    ran = study.last("test.run", test="simulation-study")
+    check("0.56 cases: an estimate that computes coverage over fewer cases than the first plan did is refused, naming the cases left out "
+          "and the command that records a change" + ("" if "leaving out" in said else f" (said: {said[:200]})"),
+          ran["data"]["exit"] == 91 and "leaving out" in said and '"no speed-up, warm end"' in said and "criteria-change" in said)
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    said = _refusal(cmd_request_registration, study, A(by="agent:coordinating"))
+    check("0.56 cases: and the registration request is refused while it stands" + ("" if "not passed" in said else f" (said: {said[:160]})"),
+          "simulation" in said and "not passed" in said)
+    check("0.56 cases: a change of cases recorded by whoever ran the tests is refused",
+          "ran this study's tests" in _refusal(cmd_criteria_change, study, A(by="agent:analyst", reason="the warm end is not where the real warm years fall",
+                                                                             told_by="the scientist")))
+    cmd_criteria_change(study, A(by="agent:coordinating", reason="the simulated warm end is not where the real warm years fall", told_by="the scientist"))
+    changed = study.last("criteria.changed")["data"]
+    moved = [c for c in changed["changes"] if c.get("cases")]
+    check("0.56 cases: the recorded change names the cases before and after, those left out, the reason and who asked",
+          len(moved) == 1 and moved[0]["field"] == "coverage_when_true" and moved[0]["cases"]["left_out"] == ["no speed-up, warm end", "the edge, warm end"]
+          and changed["to"]["cases"]["e"]["coverage_when_true"] == sorted(json.loads(cool)) and changed["told_by"] == "the scientist")
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 cases: once the change is recorded, the simulation study passes on the new cases",
+          study.last("test.run", test="simulation-study")["data"]["exit"] == 0)
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    top = asked.split("## What you are deciding")[0]
+    check("0.56 cases: the registration request says at its top that what the criterion is computed over changed, with the cases left out, "
+          "when and why", "now uses 2 cases" in top and "leaves out" in top and "warm end is not where the real warm years fall" in top
+          and "did not move" in top and not common.top_problems(asked))
+    check("0.56 cases: and in its details beside the criterion",
+          "CHANGED after the simulation study first ran, from computed over 4 cases" in asked)
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "cases-finding.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "cases-finding.md")))
+    _result_page(study, tmp)
+    page = (study.d / RESULT_FILE).read_text()
+    check("0.56 cases: the result page carries the tool's line on the change, outside the agent's word budget",
+          criteria_alert(study.events()) in page.splitlines() and "leaves out" in page)
+    cut = "\n".join(ln for ln in page.splitlines() if not ln.startswith(CRITERIA_LINE))
+    check("0.56 cases: a result page without that line is not one the settings allow",
+          any("a criterion was changed" in p for p in result_page_problems(study, study.plan(), study.events(), cut, output_settings_of(None))))
+    attached = (study.d / study.last("finding.attached")["data"]["file"]).read_text()
+    check("0.56 cases: the finding shows the change with its reason", "computed over 4 cases" in attached and "warm end is not where" in attached)
+    same = _fresh(tmp / "studies", "CASES-2")
+    cmd_test(same, A(what="simulation-study", by="agent:analyst"))
+    (same.d / "toy.py").write_text((same.d / "toy.py").read_text().replace(WARM_CASES, json.dumps(list(reversed(json.loads(WARM_CASES))))))
+    cmd_test(same, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 cases: a later run over the same cases, named in another order, passes and records no change",
+          same.last("test.run", test="simulation-study")["data"]["exit"] == 0 and not same.last("criteria.changed"))
+    blank = _fresh(tmp / "studies", "CASES-3")
+    (blank.d / "toy.py").write_text((blank.d / "toy.py").read_text().replace('"computed_over": ' + WARM_CASES, '"note": "no cases named"'))
+    said = _refusal(cmd_test, blank, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 cases: an output record that does not name the cases a criterion was computed over fails the simulation study, saying what to add, and, as the first run, fixes them as every case it ran"
+          + ("" if "computed_over" in said else f" (said: {said[:160]})"),
+          "computed_over" in said and blank.last("test.run", test="simulation-study")["data"]["exit"] == 95
+          and blank.last("test.run", test="simulation-study")["data"]["cases"] == {"r": {f: [ALL_CASES] for f in ("coverage_when_true", "false_confirm_at_edge_max", "false_confirm_when_false", "false_refute_at_edge_max", "power_to_refute_when_false")}})
+    per = cases_of_block({"computed_over": {"a": ["x", "y"], "b": ["x"]}}, ["a", "b", "c"])
+    check("0.56 cases: `computed_over` is one list for every criterion or one list for each, and a criterion it leaves out is named",
+          per == ({"a": ["x", "y"], "b": ["x"]}, ["c"]) and cases_of_block({"computed_over": ["y", "x"]}, ["a"]) == ({"a": ["x", "y"]}, []))
+
+
+ROUND_056 = (_selftest_056_cases,)
+
+
+CI_COMMANDS = (  # every command the single Linux job of checks.yml ran before factory version 0.56.0, which split it in three
+    "tools/check_factory.py", "tools/check_factory.py --selftest", "--summary git:HEAD^:factory factory", "tools/sf.py selftest",
+    "methods/built-in-pairing/pair_records.py --selftest", "tools/sf.py check-plan --study examples/stand-alone/system-trial",
+    "methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20", "tools/sandbox.py --selftest",
+    "tools/explore.py selftest", "tools/knowledge.py selftest", "tools/wiki_server.py --selftest", "tools/factory_server.py --selftest",
+    "tools/held_out.py selftest", "tools/stac.py selftest", "tools/hub.py selftest", "tools/waiting.py --selftest",
+    "tools/factory_update.py selftest", "tools/report.py --selftest", "tools/doctor.py --selftest", "tools/check_roles.py --selftest",
+    "tools/check_words.py --selftest", "factory/harnesses/claude-code/render.py --check", "factory/harnesses/claude-code/render.py --selftest",
+    "factory/harnesses/claude-code/run_role.py --selftest", "factory/harnesses/github/verify_request.py --selftest",
+    "factory/harnesses/github/record_act.py --selftest", "factory/harnesses/github/verify_acts.py --selftest",
+    "factory/harnesses/local/sandboxed.py --selftest", "factory/agents/analyst/skills/explore-a-record/scripts/describe_record.py --selftest",
+    "factory/agents/analyst/skills/explore-a-record/scripts/plot_xy.py --selftest", "examples/hub/run.py --remove",
+    'UV_NATIVE_TLS= "$RUNNER_TEMP/py/bin/python" examples/stand-alone/run.py --remove')
+
+
+def _selftest_056_ci(tmp: Path, check) -> None:
+    """0.56.0: the Linux checks run as three jobs side by side; every command the single job ran still runs, the job named "from this
+    repository alone" stays for branch protection, each job has a limit, and the macOS job is as it was."""
+    ci = TOOL.parent.parent / ".github" / "workflows" / "checks.yml"
+    if not ci.is_file():  # a copy of the tools without the repository's workflows
+        return
+    jobs = yaml.safe_load(ci.read_text()).get("jobs") or {}
+    linux = {k: j for k, j in jobs.items() if j.get("runs-on") == "ubuntu-latest"}
+    runs = [str(st.get("run", "")) for j in linux.values() for st in j.get("steps") or []]
+    lost = [c for c in CI_COMMANDS if not any(c in r for r in runs)]
+    check("0.56 CI: every command of the single Linux job still runs in one of the Linux jobs" + ("" if not lost else f" (missing: {lost[:3]})"),
+          not lost and sum("examples/stand-alone/run.py" in r for r in runs) == 3 and sum("examples/hub/run.py --remove" in r for r in runs) == 2)
+    check("0.56 CI: three Linux jobs, one of them still named \"from this repository alone\", each with a limit of 30 minutes or less",
+          len(linux) == 3 and any(j.get("name") == "from this repository alone" for j in linux.values())
+          and all(isinstance(j.get("timeout-minutes"), int) and j["timeout-minutes"] <= 30 for j in linux.values()))
+    mac = jobs.get("macos") or {}
+    check("0.56 CI: the macOS job is as it was: its name, its limit, and the study tool's self-test and the stand-alone example under Seatbelt",
+          mac.get("name") == "on macOS, with Seatbelt" and mac.get("timeout-minutes") == 40
+          and any("tools/sf.py selftest" in str(st.get("run", "")) for st in mac.get("steps") or [])
+          and any("examples/stand-alone/run.py" in str(st.get("run", "")) for st in mac.get("steps") or []))
+    steps = [st for j in linux.values() for st in j.get("steps") or []]
+    with_env = sorted((str(st.get("run", "")).strip(), json.dumps(st.get("env"), sort_keys=True)) for st in steps if st.get("env"))
+    expected = sorted([
+        ("uv run --no-config methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20", json.dumps({"SF_GIVEN_SEED": "4721093386"})),
+        ("uv run --no-config examples/hub/run.py --remove", json.dumps({"UV_NATIVE_TLS": "true"})),
+        ("uv run --no-config examples/stand-alone/run.py", json.dumps({"UV_NATIVE_TLS": "true"}))])
+    plain = [str(st.get("run", "")).strip() for st in steps if not st.get("env")]
+    check("0.56 CI: each step keeps the environment it had in the single job (the blind test's seed, the setting on the second hub run and "
+          "the second stand-alone run, and no other)" + ("" if with_env == expected else f" (found: {with_env})"),
+          with_env == expected and plain.count("uv run --no-config examples/hub/run.py --remove") == 1
+          and plain.count("uv run --no-config examples/stand-alone/run.py") == 1)
+
+
+ROUND_056 += (_selftest_056_ci,)
+
+
+def _sim_toy(study: Study, blocks: dict, kind: str = "rules") -> None:
+    """The study's toy.py, its simulation study writing exactly these blocks (each with its echo of the plan's rule or estimate)."""
+    plan = study.plan()
+    out = {kind: {}}
+    for iid, block in blocks.items():
+        item = next(x for x in items_of(plan) if x["id"] == iid)
+        echo, tested = tested_of(item)
+        out[kind][iid] = {**block, echo: tested}
+    head = ("import json, sys\nif sys.argv[1] == 'simulation-study':\n    json.dump(" + repr(out) + ", open(sys.argv[2], 'w'))\n"
+            "    sys.exit(0)\n")
+    (study.d / "toy.py").write_text(head + TOY.replace("POWER", "0.9").replace("TESTED", "None"))
+
+
+RULE_RATES = {"power_to_refute_when_false": 0.9, "false_confirm_when_false": 0.0, "false_confirm_at_edge_max": 0.04, "false_refute_at_edge_max": 0.04}
+SIX = ["0", "0.05", "0.10", "0.25", "0 warm end", "0.05 warm end"]
+FOUR = ["0", "0.05", "0.10", "0.25"]
+
+
+def _to_estimate(study: Study, blocks: dict) -> None:
+    plan = {k: v for k, v in study.plan().items() if k != "rules"}
+    plan.update(study_kind="estimate", estimates=_estimate_plan()["estimates"])
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    _sim_toy(study, blocks, kind="estimates")
+
+
+def _selftest_056_review(tmp: Path, check) -> None:
+    """0.56.0, the review (FIX-LIST-REVIEW.md): M1, an estimate under a new id escaped the case check when two earlier rules had
+    different cases; M2, a first run that named no cases left them to be fixed by a later run, under another plan. L1, the notice says
+    what the criterion measured over each set; L3, the paper's fact sheet says which criterion's cases changed and how."""
+    plan = copy_of(PLAN)
+    second = copy_of(plan["rules"][0])
+    second.update(id="r2", role="secondary")
+    second["power_evidence"]["path"] = "rules.r2"
+    plan["rules"].append(second)
+    two = _fresh(tmp / "studies", "REVIEW-M1", plan=plan)
+    _sim_toy(two, {"r": {**RULE_RATES, "coverage_when_true": 0.858, "computed_over": SIX},
+                   "r2": {**RULE_RATES, "coverage_when_true": 0.95, "computed_over": ["0", "0.05"]}})
+    cmd_test(two, A(what="simulation-study", by="agent:analyst"))
+    _to_estimate(two, {"e": {"coverage_when_true": 0.917, "computed_over": FOUR}})
+    said = _refusal(cmd_test, two, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 review M1: an estimate under a new id, over fewer cases than the primary rule it replaced, is refused when the earlier plan's "
+          "two rules had different cases" + ("" if "leaving out" in said else f" (said: {said[:160]})"),
+          two.last("test.run", test="simulation-study")["data"]["exit"] == 91 and "for r" in said and '"0 warm end"' in said)
+    cmd_criteria_change(two, A(by="agent:coordinating", reason="the simulated warm end is not where the real warm years fall", told_by="the scientist"))
+    alert = criteria_alert(two.events())
+    check("0.56 review L1: the notice says what the criterion measured over the cases fixed first, and that it failed there, and what it measures now",
+          "0.86, short of the at least 0.90 it needs" in alert and "0.92, meeting it" in alert and "did not move" in alert)
+    _to_estimate(two, {"e": {"coverage_when_true": 0.917, "computed_over": FOUR}})
+    cmd_test(two, A(what="simulation-study", by="agent:analyst"))
+    facts = simulation_facts(two, two.plan(), two.events(), 2) or {}
+    ch = (facts.get("criteria_changes") or [{}])[0]
+    check("0.56 review L3: the paper's fact sheet says which criterion's cases changed, how, when and why",
+          ch.get("criterion") == common.rate_name("coverage_when_true") and ch.get("of") == "e" and ch.get("what") == "its cases"
+          and "leaves out" in ch.get("change", "") and "warm end is not where" in ch.get("because", ""))
+    same = _fresh(tmp / "studies", "REVIEW-M1-SAME", plan=plan)
+    _sim_toy(same, {"r": {**RULE_RATES, "coverage_when_true": 0.93, "computed_over": SIX},
+                    "r2": {**RULE_RATES, "coverage_when_true": 0.95, "computed_over": ["0", "0.05"]}})
+    cmd_test(same, A(what="simulation-study", by="agent:analyst"))
+    _to_estimate(same, {"e": {"coverage_when_true": 0.93, "computed_over": SIX}})
+    cmd_test(same, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 review M1: the primary estimate over the primary rule's cases passes, though the secondary rule had others",
+          same.last("test.run", test="simulation-study")["data"]["exit"] == 0)
+
+
+def _selftest_056_review_m2(tmp: Path, check) -> None:
+    """0.56.0, the review M2: a first run that names no cases fixes them as every case of that run, so a later plan naming fewer is a change."""
+    ALL_CASES = globals().get("ALL_CASES", "(none before 0.56.0's review)")  # the tool's mark; a tool before the review has none
+    blank = _fresh(tmp / "studies", "REVIEW-M2")
+    _sim_toy(blank, {"r": {**RULE_RATES, "coverage_when_true": 0.858}})
+    said = _refusal(cmd_test, blank, A(what="simulation-study", by="agent:analyst"))
+    first = blank.last("test.run", test="simulation-study")["data"]
+    check("0.56 review M2: a first run that names no cases fails, and fixes them as every case of that run, recorded",
+          first["exit"] == 95 and first.get("cases") == {"r": {"coverage_when_true": [ALL_CASES], "false_confirm_at_edge_max": [ALL_CASES],
+                                                                "false_confirm_when_false": [ALL_CASES], "false_refute_at_edge_max": [ALL_CASES],
+                                                                "power_to_refute_when_false": [ALL_CASES]}}
+          and "every case it ran" in said)
+    _to_estimate(blank, {"e": {"coverage_when_true": 0.917, "computed_over": FOUR}})
+    said = _refusal(cmd_test, blank, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 review M2: a later plan that names its cases for the first time, an estimate under another id, is refused until the change is "
+          "recorded" + ("" if "every case of the first run" in said else f" (said: {said[:160]})"),
+          blank.last("test.run", test="simulation-study")["data"]["exit"] == 91 and "every case of the first run" in said)
+    cmd_criteria_change(blank, A(by="agent:coordinating", reason="the first run did not say its cases; these are the four without a warm end",
+                                 told_by="the scientist"))
+    cmd_test(blank, A(what="simulation-study", by="agent:analyst"))
+    check("0.56 review M2: once recorded, it passes, and the notice says the first run named none and what it measured then",
+          blank.last("test.run", test="simulation-study")["data"]["exit"] == 0
+          and "every case of the first run, which named none" in criteria_alert(blank.events()) and "0.86" in criteria_alert(blank.events()))
+
+
+ROUND_056 += (_selftest_056_review, _selftest_056_review_m2)

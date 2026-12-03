@@ -495,14 +495,16 @@ def cmd_test(study: Study, a) -> None:
     drawn, undrawn = figures_drawn(study, spec)
     if code == 0 and undrawn:
         code, problem = 94, "the plan declares figures this test did not draw: " + ", ".join(undrawn)
-    rates = None
+    rates = cases = None
     if a.what == "simulation-study" and code == 0:
         code, problem, rates = same_rates_again(study, plan, spec, rp, seed, identity)
+    if a.what == "simulation-study" and code == 0:  # the cases each criterion is computed over, fixed with the criteria (0.56.0)
+        code, problem, cases = cases_checked(study, plan, rp, rates)
     study.append(a.by, "test.run", {"test": a.what, "exit": code, "plan_sha": study.plan_sha(), "figures": drawn,
                                     "code": identity, "output_record_sha": sha_file(rp), "problem": problem,
                                     "env": env_stamp(study, plan), "env_names": given_names(passes),
                                     "held_out_sha": held_out_block(plan)["sha"], "ran_in": how_it_ran(mark),
-                                    **({"seed": seed, "rates": rates} if a.what == "simulation-study" else {})})
+                                    **({"seed": seed, "rates": rates, "cases": cases, "case_roles": item_roles(plan) if cases else None} if a.what == "simulation-study" else {})})
     name = TEST_NAMES.get(a.what, a.what)
     missed = criteria_missed(plan, rp) if a.what == "simulation-study" and code == 0 else []
     if missed:  # the step ran, and the plan cannot be registered on what it measured: never print "pass" for that (0.48.1)
@@ -535,6 +537,36 @@ def criteria_missed(plan: dict, output_record: Path) -> list:
     return out
 
 
+def cases_checked(study: Study, plan: dict, rp: Path, rates: dict | None = None) -> tuple:
+    """(exit, problem, cases) for a simulation run that passed so far: its output record names the cases each required criterion was
+    computed over, and they are the cases in force (fixed by the first run, with every recorded change). The first run, when it names
+    none, still fixes them: as every case of that run, recorded, so that a later run naming fewer is a change like any other (review M2)."""
+    try:
+        known = json.loads(rp.read_text())
+    except (OSError, ValueError):
+        return 95, "the simulation study's output record is not JSON", None
+    cases, unnamed = cases_of_record(plan, known)
+    ev = study.events()
+    if unnamed:
+        first = cases_fixing_run(ev) is None
+        if first:  # nothing is fixed yet: this run fixes its unnamed criteria as all of its own cases
+            for iid, field in unnamed:
+                cases.setdefault(iid, {})[field] = [ALL_CASES]
+        return 95, ("the output record does not name the cases each criterion was computed over (" + ", ".join(f"{i}: {f}" for i, f in unnamed[:6])
+                    + "): beside the rates, in each rule's or estimate's block, `computed_over` lists the simulated cases they are taken from (one "
+                    "list for every criterion, or one for each), so that a later plan cannot compute the same criterion over other cases unseen"
+                    + (". As the first run, it fixed them as every case it ran: a later run that names its cases records the change "
+                       "(`sf.py criteria-change`) unless they are all of these" if first else "")), (cases if first else None)
+    moved = case_differences(ev, cases, rates, item_roles(plan))
+    if moved:
+        fixing = cases_fixing_run(ev)
+        return 91, ("the simulation study computed a criterion over other cases than those fixed at its first run (log event "
+                    f"{fixing['seq']}): " + "; ".join(f"{d['item']}: {common.rate_name(d['field'])} was {d['was']}; it is {d['now']}" for d in moved[:4])
+                    + ". The same criterion at the same value over other cases is another criterion. Put the cases back, or have the person's change "
+                    "recorded with its reason (`sf.py criteria-change`), which the registration request and the result page show"), cases
+    return 0, None, cases
+
+
 def cmd_criteria_change(study: Study, a) -> None:
     """A change to a plan's criteria after the simulation study first ran, recorded with its reason: a person's decision, never
     a move to what the simulation measured. The plan on disk already carries the new values (a person edits the plan)."""
@@ -557,13 +589,21 @@ def cmd_criteria_change(study: Study, a) -> None:
     if len(reason.split()) < 5:
         raise Refused("`--reason` says, in a sentence of five words or more, why the criteria changed after the simulation study ran; "
                       "the registration request shows it at its top and the finding shows it beside the usual values")
-    diffs = criteria_differences(plan, ev, study)
+    latest = cases_latest_run(ev)  # the cases the latest simulation run computed a criterion over (0.56.0)
+    moved = case_differences(ev, latest["data"]["cases"], latest["data"].get("rates"), latest["data"].get("case_roles")) if latest else []
+    diffs = criteria_differences(plan, ev, study) + moved
     if not diffs:
         raise Refused("nothing to record: the plan's criteria are the ones in force (fixed at the first run of the simulation study, "
-                      "with every recorded change)")
-    study.append(a.by, "criteria.changed", {"from": criteria_in_force(ev), "to": criteria_now(plan), "changes": diffs, "reason": reason,
+                      "with every recorded change), and the latest run computed each over the cases in force")
+    force, to = criteria_in_force(ev), criteria_now(plan)
+    held = cases_force(ev)
+    if held is not None:
+        force = {**force, "cases": held["cases"], "case_roles": held["roles"], "case_rates": held["rates"]}
+        src = cases_of_run(latest) if moved else held
+        to.update(cases=src["cases"], case_roles=src["roles"], case_rates=src["rates"])
+    study.append(a.by, "criteria.changed", {"from": force, "to": to, "changes": diffs, "reason": reason,
                                             "told_by": told_by or None})
-    print("criteria changed, on the record: " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}, is {d['now']} (usual {d['usual']})"
+    print("criteria changed, on the record: " + "; ".join(f"{d['item']}: {d['field']} was {d['was']}; it is {d['now']}" + ("" if d.get("cases") else f" (usual {d['usual']})")
                                                           for d in diffs) + ". The registration request shows it at its top, and the finding beside "
           "the usual values. The tests run again on the plan as it is now")
 

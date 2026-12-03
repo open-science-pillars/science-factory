@@ -372,6 +372,14 @@ def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, ru
         "processing_change_refused_rate": round(cfg["required/processing-change"]["refused_for_mixed_identifiers"]
                                                 / cfg["required/processing-change"]["cases"], 4),
     }
+    # the cases each rate is taken from, which the study tool fixes with the criteria at the first run (factory version 0.56.0)
+    edges = [f"required/{n}/{e}" for n in hard for e in ("edge-low", "edge-high")]
+    far_cases = ["required/kind/far-low", "required/kind/far-high"]
+    r["computed_over"] = {
+        "coverage_when_true": ["required/kind/true"], "coverage_min_over_hard_cases": [f"required/{n}/true" for n in hard],
+        "false_confirm_at_edge_max": edges, "false_refute_at_edge_max": edges, "power_to_support_when_true": ["required/kind/true"],
+        "power_to_support_min_over_hard_cases": [f"required/{n}/true" for n in hard], "power_to_refute_when_false": far_cases,
+        "false_confirm_when_false": far_cases, "processing_change_refused_rate": ["required/processing-change"]}
     far, drift = cfg["required/kind/far-low"], cfg["required/drift/true"]
     old = kind["existing_mean_change_error"]
     out["rules"] = {
@@ -404,7 +412,8 @@ def run(executor: Path, cases: int, seed: int, difference: float, rule: dict, ru
     if estimate:  # an estimate gives no verdict: only its interval's coverage is asked of it
         out["estimates"] = {estimate["id"]: {"tested_estimate": estimate["tested_estimate"],
                                              "coverage_when_true": r["coverage_when_true"],
-                                             "coverage_min_over_hard_cases": r["coverage_min_over_hard_cases"]}}
+                                             "coverage_min_over_hard_cases": r["coverage_min_over_hard_cases"],
+                                             "computed_over": {k: r["computed_over"][k] for k in ("coverage_when_true", "coverage_min_over_hard_cases")}}}
         checks = {k: v for k, v in checks.items() if k.startswith(("the interval covers", "coverage holds"))}
     out["readiness"] = {"checks": checks, "verdict": "PASS" if all(checks.values()) else "FAIL"}
     return out
