@@ -221,33 +221,33 @@ Not registered and changing nothing: it puts the first caveat in numbers (the es
 
 **Scientist (played):** Now the paper.
 
-**Claude:** The writer drafts it from the record, after your sign-off, and never touches the finding. First the literature, a line a work: its role, where it goes, and what it concludes, each from a passage you can read. In part:
+**Claude:** I hand it to the writer, the agent that drafts the paper from the record after your sign-off and never touches the finding. It first puts the literature to you: for each work its role (where it goes in the paper) and what it concludes, from a passage. One of three:
 
-> Foster and Rahmstorf (2026) [...]: comparison [...] It concludes: With El Niño, volcanic and solar variation removed, warming has accelerated, with over 98 percent confidence. [...] It concludes: On unadjusted data the acceleration fails to reach 95 percent confidence, the same result as Beaulieu et al. [...]
+> Foster and Rahmstorf (2026) [...]: comparison [...] It concludes: On unadjusted data the acceleration fails to reach 95 percent confidence, the same result as Beaulieu et al. (section 2.2, p. 4).
 
-(The network refused their DOIs; their details were typed in.)
+(The DOI service was out of reach: the writer typed in the works' details, and their retraction is unchecked.)
 
-**Scientist (played):** Yes, all three, passages included. Foster and Rahmstorf and Beaulieu are not two sides: on unadjusted data they find the same, and the acceleration is in the adjusted series, which we did not ask.
+**Scientist (played):** Yes, all three works, passages included. Foster and Rahmstorf and Beaulieu are not two sides: on unadjusted data they find the same, and the acceleration is in the adjusted series, which we did not ask.
 
-**Claude:** Recorded. Next, three figures, each planned around one sentence: the result; where it sits beside the published rates and your 0.05; when we will know. Two waited at first, because no output record held the months or how detection improves with more years. The analyst ran both as variations in the notebook, and the tool ran that code again itself before taking a value from it.
+**Claude:** Recorded. The writer planned three figures, each around one sentence: the result; where it sits beside the published rates and your 0.05; when we will know. Two waited on an analysis no output record held; the analyst ran both as notebook variations, `sf.py` reran their code, and the paper marks them not preregistered.
 
-**Scientist (played):** Yes to all three. The third is the one people will remember, so keep our own nine years on it.
+**Scientist (played):** Yes to all three. The third is the one people will remember, so keep this study's nine-year estimate on it.
 
-**Claude:** The tool drew each from its records alone. The second:
+**Claude:** `sf.py` drew each from its records alone. The third:
 
-![Left: this study's two rates beside Foster and Rahmstorf's for NASA's record. Right: the speed-up with its interval, beside zero and 0.05.](walkthrough/paper-figure.png)
+![The smallest speed-up detected in 80 of 100 simulated records, by years of later data: 0.47 at nine, 0.07 at sixty, still above the dashed 0.05; the diamond is this study's estimate.](walkthrough/paper-figure.png)
 
-Your settings name the venue (AGU) and the kind of paper, a letter on whether a trend has changed: Results a paragraph per figure, short Methods. Every number comes from the fact sheet the tool draws from the record. I checked each sentence that credits a work against its passage, and `paper-draft --check` held the draft to the library. The Introduction and the Discussion are yours.
+As your settings ask, the writer wrote an AGU letter on whether a trend has changed, from the fact sheet (numbers, figures and your decisions, drawn from the record), and checked each sentence that credits a work against its passage. `sf.py paper-draft --check` confirmed every citation is in the library and every work relied on is cited. The Introduction and the Discussion are left for you.
 
 *The scientist writes an Introduction paragraph in `draft.md`, recasts the last sentence of the Conclusions, and commits with `git commit -m "my edits"` (played).*
 
-**Claude:** Git says who edited what and when, and the next draft kept both your paragraphs word for word. The Use of AI statement is counted from the versions:
+**Claude:** Git says who edited what and when. The writer's next draft kept your words as they stand, and `sf.py` counts the Use of AI statement journals ask for from the versions:
 
-> [...] 21 were drafted by an AI agent, the writer [...], 1 was drafted that way and then edited by the authors, and 1 was written by the authors. [...]
+> Of the 23 parts of the prose of this draft [...], 21 were drafted by an AI agent, the writer [...], 1 was drafted that way and then edited by the authors, and 1 was written by the authors.
 
 ![Page 2 of the draft: the scientist's Introduction, then Data and Methods.](walkthrough/paper-page.png)
 
-The referee read the draft against the record and the works. The three main flags: Foster and Rahmstorf's rates appear without their standard errors; the Conclusions say waiting adds little, while the third figure shows the detectable speed-up falling from 0.47 at nine years to about 0.1 at thirty; and nothing says the plan was registered on this machine only. The draft is `paper-drafts/STUDY-1/draft.pdf`; the writer takes the flags you accept into the next round.
+The reviewer refereed it (here not independent; see the top). Of ten flags, the main three: Foster and Rahmstorf's rates lack their standard errors and series; the Conclusions say waiting adds little, though the third figure falls to about 0.1 by thirty years; and Methods does not say the registration's date rests on this machine's record alone. The draft is `paper-drafts/STUDY-1/draft.pdf`. Still yours: the Discussion, the authors and contributions, which flags to take (tell me, and the writer drafts again), and reading the six citing sentences yourself, since no person has. Nobody approves or signs the draft; it stays outside the record.
 
 ## Curating, and the close
 
