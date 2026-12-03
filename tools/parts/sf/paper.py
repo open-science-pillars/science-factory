@@ -1283,7 +1283,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     statement = None
     if words:
         prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study))
-        statement = ai_use_from(prov, writer, study.model, bool(planned))
+        statement = ai_use_from(prov, writer, study.model, planned or None)
         pure, merged, skipped = compose(statement)
     moved = kept_in_place(latest_md, merged, mine, released) if yours_exist else []
     freed = {norm(r["text"]) for r in released}
@@ -1292,7 +1292,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         hit = k if k in mine else (near(k, mine - freed) if k not in earlier and u["kind"] != "heading" else None)
         if hit and hit not in freed:
             moved.append(f"the writer's words repeat a unit of yours, \"{k[:60]}\" ({u['section'] or 'the head'}), "
-                         + ("word for word" if hit == k else f"as a near copy of \"{hit[:50]}\"")
+                         + ("word for word" if hit == k else f"as a near copy of \"{hit[:50]}\", so edited from yours")
                          + ": your text stays where you put it, and the writer changes it only with --rewrite-yours")
     if moved:
         raise Refused("the writer never rewrites or moves your text without asking: " + "; ".join(moved) + ". Nothing was written")

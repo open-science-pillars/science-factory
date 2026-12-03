@@ -12,7 +12,7 @@ An agent, the writer (`factory/agents/writer/`), drafts the paper a study suppor
 | 4, the citations | reads each sentence that credits a work against the passages it relies on and what the work concludes | nothing; the referee reads them again |
 | 5, your rounds | drafts again after each round, around your text | write the Introduction and the Discussion, edit anything in `draft.md`, and commit each round in git |
 
-A figure that needs a number no output record holds waits until the analyst has run the analysis that gives it. Set `outputs.paper_draft.genre: trend-detection-letter` for a letter on whether a trend has changed: it asks for the figure plan first, keeps Methods to four paragraphs with the preregistration in one, and puts the process in the Supporting Information.
+A figure that needs a number no output record holds waits until the analyst has run the analysis that gives it; the tool runs that analysis's code again itself before its numbers go into a figure. The tool draws each figure itself, from the plan, with a few kinds of mark (points, lines, intervals, reference lines, labelled rows), every value taken from the records by name. A figure drawn by the writer's own code instead says so in its caption: "drawn by free code, values not checked". Set `outputs.paper_draft.genre: trend-detection-letter` for a letter on whether a trend has changed: it asks for the figure plan first, keeps Methods to four paragraphs with the preregistration in one, and puts the process in the Supporting Information.
 
 ## Your text
 
@@ -29,13 +29,13 @@ Nobody tags anything by hand: the origins come from the differences between all 
 | **written by you** | most of its words are in sentences that are new |
 | **from a work** | a sentence that credits a work of the library, with the passages it relies on |
 
-The Use of AI statement in the draft is computed from these counts, over the title, paragraphs, key points, list items and captions, and says that the writer checked its own citations and wrote the code that drew the figures. `sf.py manuscript revise` lists every part with its origin in `provenance.md`.
+The Use of AI statement in the draft is computed from these counts, over the title, paragraphs, key points, list items and captions, and says that the writer checked its own citations and which figures the tool drew. `sf.py manuscript revise` lists every part with its origin in `provenance.md`.
 
 ## What is not held
 
-- That git's author is who wrote an edit: it is what git was told. The writer is told never to commit or set git's author; nothing stops it.
-- That a passage supports the sentence that cites it, beyond the numbers it gives, the words the two share and the direction of what the work concludes: the writer judges it, and the referee reads it again.
+- That git's author is who wrote an edit: it is what git was told. The writer is told never to commit or set git's author; nothing stops it, and an agent's commit under your name would count its words as yours. The manuscript log keeps each commit's author and committer, and whether it is signed, for you to read.
+- That a passage supports the sentence that cites it, beyond the numbers it gives, the words the two share and the direction of what the work concludes: the writer judges it, and the referee reads it again. A sentence that turns a work's conclusion around without a word of increase, decrease or no change is left to the referee too.
 - That the line a work concludes is a fair reading of it: the scientist confirms it, from the passage it rests on.
-- That a figure draws its data faithfully: its code reads only its data, writes no number into a plot, and every number it shows is checked against the data, its tick labels apart.
+- What a figure drawn by free code shows: it is marked so in its caption, the manuscript log and the referee's task, and the referee checks it. A figure the tool drew shows only its records' values.
 
 [What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107, says what each command holds, the manuscript log and the sandbox included.

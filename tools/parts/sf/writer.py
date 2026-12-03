@@ -1288,9 +1288,9 @@ def study_library_at(out: Path) -> list:
     return []
 
 
-def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: bool = False) -> str:
+def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None) -> str:
     """The sentences of the Use of AI statement the manuscript log gives, from the whole history: where each part of the prose came from,
-    who checked the citations, and who wrote the figures' code."""
+    who checked the citations, and who drew the figures (the tool, or code the writer wrote)."""
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
@@ -1307,8 +1307,14 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     if k:
         s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against the passage of the work "
               "each relies on and the conclusion the authors confirmed for that work; no person checked them.")
-    if drew_figures:
-        s += " The code that drew the figures was written by the writer agent, and reads only values held in the study's output records and the library's passages."
+    figs = list(drew_figures) if isinstance(drew_figures, list) else []
+    free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
+    if figs and len(free) < len(figs):
+        s += (" The tool drew " + ("the figures" if not free else "the other figures") + " from the figure plan the authors approved, from "
+              "values held in the study's output records and the library's passages alone.")
+    if free:
+        s += (f" {'Figure' if len(free) == 1 else 'Figures'} {', '.join(map(str, free))} {'was' if len(free) == 1 else 'were'} drawn by code the "
+              "writer agent wrote, whose values the tool did not check.")
     return s
 
 
