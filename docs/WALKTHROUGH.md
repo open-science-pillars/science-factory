@@ -6,7 +6,7 @@ The science factory is a set of tools and AI agents that take a question about d
 >
 > **The held-out data.** The working data is the release of 2017-01-21, treated as the newest. The months later releases add were held out before the first analysis and unblinded once, after the plan was registered. **The honest limit:** the model knows roughly how warm those years were, and two of the papers read before any analysis report on them; the held-out years were unseen by this work's analyses, not unknown to the agents that planned them.
 >
-> **Two departures.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing*. And no separate agent session could be started for the reviews, so the model that did the work wrote them under the reviewer's name: they checked every number, but they are not independent. On your machine each review is an agent that did none of the work.
+> **Two departures.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing*. And no separate agent session could be started for the reviews or for the referee of the paper, so the model that did the work wrote them under the reviewer's name: they checked every number, but they are not independent. On your machine each review is an agent that did none of the work.
 
 A **bold** name opens each turn; quoted blocks are what a tool printed or wrote.
 
@@ -217,7 +217,37 @@ uv run tools/sf.py sign-off
 
 Not registered and changing nothing: it puts the first caveat in numbers (the estimate turns on 2023 to 2025).
 
-`sf.py paper-draft` also writes a draft of the paper from the record; it is being reworked, so it is not shown here.
+## On request: the paper
+
+**Scientist (played):** Now the paper.
+
+**Claude:** The writer drafts it from the record, after your sign-off, and never touches the finding. First the literature, a line a work: its role, where it goes, and what it concludes, each from a passage you can read. In part:
+
+> Foster and Rahmstorf (2026) [...]: comparison [...] It concludes: With El Niño, volcanic and solar variation removed, warming has accelerated, with over 98 percent confidence. [...] It concludes: On unadjusted data the acceleration fails to reach 95 percent confidence, the same result as Beaulieu et al. [...]
+
+(The network refused their DOIs; their details were typed in.)
+
+**Scientist (played):** Yes, all three, passages included. Foster and Rahmstorf and Beaulieu are not two sides: on unadjusted data they find the same, and the acceleration is in the adjusted series, which we did not ask.
+
+**Claude:** Recorded. Next, three figures, each planned around one sentence: the result; where it sits beside the published rates and your 0.05; when we will know. Two waited at first, because no output record held the months or how detection improves with more years. The analyst ran both as variations in the notebook, and the tool ran that code again itself before taking a value from it.
+
+**Scientist (played):** Yes to all three. The third is the one people will remember, so keep our own nine years on it.
+
+**Claude:** The tool drew each from its records alone. The second:
+
+![Left: this study's two rates beside Foster and Rahmstorf's for NASA's record. Right: the speed-up with its interval, beside zero and 0.05.](walkthrough/paper-figure.png)
+
+Your settings name the venue (AGU) and the kind of paper, a letter on whether a trend has changed: Results a paragraph per figure, short Methods. Every number comes from the fact sheet the tool draws from the record. I checked each sentence that credits a work against its passage, and `paper-draft --check` held the draft to the library. The Introduction and the Discussion are yours.
+
+*The scientist writes an Introduction paragraph in `draft.md`, recasts the last sentence of the Conclusions, and commits with `git commit -m "my edits"` (played).*
+
+**Claude:** Git says who edited what and when, and the next draft kept both your paragraphs word for word. The Use of AI statement is counted from the versions:
+
+> [...] 21 were drafted by an AI agent, the writer [...], 1 was drafted that way and then edited by the authors, and 1 was written by the authors. [...]
+
+![Page 2 of the draft: the scientist's Introduction, then Data and Methods.](walkthrough/paper-page.png)
+
+The referee read the draft against the record and the works. The three main flags: Foster and Rahmstorf's rates appear without their standard errors; the Conclusions say waiting adds little, while the third figure shows the detectable speed-up falling from 0.47 at nine years to about 0.1 at thirty; and nothing says the plan was registered on this machine only. The draft is `paper-drafts/STUDY-1/draft.pdf`; the writer takes the flags you accept into the next round.
 
 ## Curating, and the close
 
