@@ -103,9 +103,19 @@ class Manuscript:
         return rel
 
 
+WRITER_ACTOR = re.compile(r"agent:writer(?:[-.][\w-]+)?")  # only the writer drafts the paper; the scientist edits through git (0.54.0)
+
+
+def writer_only(by: str, what: str) -> None:
+    if not WRITER_ACTOR.fullmatch(str(by or "")):
+        raise Refused(f"{what} is the writer's (`--by agent:writer`): the paper is drafted by the writer agent, and you edit the draft in git, "
+                      "where `sf.py manuscript revise` reads it. Nothing was written")
+
+
 def manuscript_of(study: Study, a) -> tuple:
-    """(the draft's folder, its manuscript log, the model the actor declares)."""
+    """(the draft's folder, its manuscript log, the model the actor declares); refused for anyone but the writer."""
     study.check_actor(a.by)
+    writer_only(a.by, f"`sf.py manuscript {getattr(a, 'what', '')}`".replace(" `", "`"))
     model = study.check_writer(a.by)
     out = paper_out(study, getattr(a, "out", None))
     return out, Manuscript(out), model
@@ -130,6 +140,8 @@ def manuscript_place(study: Study, a) -> None:
         now_is = {e["id"]: (e.get("role") or {}).get("is") for e in entries}
         missing = [e["id"] for e in entries if e["id"] not in roles]
         moved = [k for k, v in roles.items() if now_is.get(k) != v]
+        if proposed["data"].get("library_sha") != library_sha(study):
+            moved = moved or ["a passage or a work added since the proposal"]
         if missing or moved:
             raise Refused("the roles proposed are not the library's as it stands (" + "; ".join(
                 [f"no role proposed for {', '.join(missing)}"] * bool(missing) + [f"changed since: {', '.join(moved)}"] * bool(moved))
@@ -137,10 +149,12 @@ def manuscript_place(study: Study, a) -> None:
         for wid, role in roles.items():
             with contextlib.redirect_stdout(io.StringIO()):
                 library_role(argparse.Namespace(study=str(study.d), by=a.by, model=model, id=wid, role=role, told_by=told_by, in_words=in_words))
-        m.append(a.by, model, "literature.confirmed", {"roles": roles, "told_by": told_by, "said": in_words, "standing": TOLD,
-                                                       "library_sha": library_sha(study)})
-        print(f"{len(roles)} role(s) confirmed in one pass, as {told_by} told the agent (standing: {TOLD}): "
-              + "; ".join(f"{k} {v}" for k, v in roles.items()) + ". The finding is unchanged.")
+        concludes = proposed["data"].get("concludes") or {}
+        passages = {e["id"]: [x.get("sha256") for x in e.get("passages") or []] for e in Library.of_study(study.d).entries()}
+        m.append(a.by, model, "literature.confirmed", {"roles": roles, "concludes": concludes, "passages_confirmed": passages, "told_by": told_by,
+                                                       "said": in_words, "standing": TOLD, "library_sha": library_sha(study)})
+        print(f"{len(roles)} role(s), what each work concludes and its passages confirmed in one pass, as {told_by} told the agent (standing: "
+              f"{TOLD}): " + "; ".join(f"{k} {v}" for k, v in roles.items()) + ". The finding is unchanged.")
         return
     if told_by:
         raise Refused("--told-by and --in-words go with --confirm: the proposal is the agent's, the confirmation the scientist's")
@@ -153,7 +167,7 @@ def manuscript_place(study: Study, a) -> None:
     works = given.get("works") if isinstance(given, dict) else None
     if not isinstance(works, dict):
         raise Refused("the roles file is a mapping `works:` of each library id to {role, why}")
-    p, roles, why = [], {}, {}
+    p, roles, why, concludes = [], {}, {}, {}
     ids = [e["id"] for e in entries]
     for wid in ids:
         w = works.get(wid)
@@ -165,6 +179,10 @@ def manuscript_place(study: Study, a) -> None:
         if len(str(w.get("why") or "").split()) < 4:
             p.append(f"{wid}: say why, in a sentence the scientist can judge (`why`)")
         roles[wid], why[wid] = w.get("role"), " ".join(str(w.get("why") or "").split())
+        e = next(x for x in entries if x["id"] == wid)
+        claims, q = conclusion_problems(e, w.get("concludes"), w.get("role"))
+        p += q
+        concludes[wid] = claims
     p += [f"{k} is not a work of the study's library (add it with `sf.py library add` first)" for k in works if k not in ids]
     if p:
         raise Refused("the roles cannot be proposed: " + "; ".join(p) + ". Nothing was written")
@@ -176,10 +194,98 @@ def manuscript_place(study: Study, a) -> None:
         if (e.get("role") or {}).get("is") != roles[e["id"]]:
             with contextlib.redirect_stdout(io.StringIO()):
                 library_role(argparse.Namespace(study=str(study.d), by=a.by, model=model, id=e["id"], role=roles[e["id"]], told_by=None, in_words=None))
-    m.append(a.by, model, "literature.proposed", {"roles": roles, "why": why, "library_sha": library_sha(study)})
-    lines = [f"- {cited_forms(e, entries)[0]}, {e['title']}: {roles[e['id']]} ({LIBRARY_ROLES[roles[e['id']]][0]}; {why[e['id']]})" for e in entries]
-    print("Roles proposed for every work of the study's library, for the scientist to confirm in one pass:\n" + "\n".join(lines)
+    m.append(a.by, model, "literature.proposed", {"roles": roles, "why": why, "concludes": concludes, "library_sha": library_sha(study)})
+    lines = [f"- {cited_forms(e, entries)[0]}, {e['title']}: {roles[e['id']]} ({LIBRARY_ROLES[roles[e['id']]][0]}; {why[e['id']]})"
+             + "".join(f" It concludes: {c['says']} ({c['passage']})." for c in concludes[e["id"]]) for e in entries]
+    print("Roles, and what each work concludes, proposed for every work of the study's library, for the scientist to confirm in one pass:\n" + "\n".join(lines)
           + "\nWhen they agree, record it with `sf.py manuscript place --confirm --told-by <their name> --in-words \"<what they said>\"`.")
+
+
+DIRECTIONS = ("increase", "decrease", "no-change", "none")
+NEEDS_A_CONCLUSION = ("comparison", "context", "contradicts")
+
+
+def conclusion_problems(e: dict, given, role) -> tuple:
+    """(the claims, problems): what a work concludes, one line each (at most three), each resting on a passage of the work, with its
+    direction (increase, decrease, no-change, or none) and, where it gives one, its quantity and value, which the passage holds as given.
+    A work set beside the result (comparison, context, contradicts) says what it concludes, one claim at least resting on its abstract."""
+    claims = given if isinstance(given, list) else ([given] if isinstance(given, dict) else [])
+    p, out = [], []
+    if role in NEEDS_A_CONCLUSION and not claims:
+        p.append(f"{e['id']}: say what it concludes (`concludes`: one line from a passage, its direction, and its value where it gives one)")
+    for c in claims[:4]:
+        if not isinstance(c, dict):
+            p.append(f"{e['id']}: each conclusion is a mapping (says, passage, direction, quantity, value)")
+            continue
+        says, place, d = norm(c.get("says")), norm(c.get("passage")), c.get("direction")
+        here = [x for x in e.get("passages") or [] if x.get("at") == place]
+        if not says or len(says.split()) > 30:
+            p.append(f"{e['id']}: a conclusion is one line of at most 30 words (`says`)")
+        if not here:
+            p.append(f"{e['id']}: its conclusion rests on no passage of it at \"{place}\" (add the passage with `sf.py library passage` first)")
+        if d not in DIRECTIONS:
+            p.append(f"{e['id']}: a conclusion's direction is one of {', '.join(DIRECTIONS)}")
+        v = c.get("value")
+        if v is not None and here and not any(number_in_passage(v, x.get("text")) for x in here):
+            p.append(f"{e['id']}: its conclusion's value {v} is not in the passage at \"{place}\" as the work gives it")
+        out.append({"says": says, "passage": place, "direction": d, "quantity": norm(c.get("quantity")) or None, "value": v})
+    if len(claims) > 4:
+        p.append(f"{e['id']}: at most four conclusions, one line each")
+    if role in NEEDS_A_CONCLUSION and claims and not any("abstract" in norm(c.get("passage")).lower() for c in claims if isinstance(c, dict)):
+        p.append(f"{e['id']}: the work's main conclusion comes from its abstract: one conclusion rests on a passage of the abstract")
+    return out, p
+
+
+def confirmed_conclusions(m) -> dict:
+    c = m.last("literature.confirmed") if m is not None else None
+    return (c or {}).get("data", {}).get("concludes") or {}
+
+
+INCREASE_WORDS = re.compile(r"\b(?:accelerat\w*|speed-?ups?|sped up|surg\w*|faster|increas\w*|rises?|rising|grow\w*|warmed more)\b", re.I)
+DECREASE_WORDS = re.compile(r"\b(?:slow\w*|decelerat\w*|decreas\w*|declin\w*|hiatus|pause)\b", re.I)
+NEGATION_WORDS = re.compile(r"\b(?:no|not|never|neither|nor|fail\w*|without|cannot|undetect\w*|insignificant|lack\w*)\b|n't\b", re.I)
+NO_CHANGE_WORDS = re.compile(r"\b(?:no change|unchanged|no detectable|not detect\w*|undetect\w*|no significant|not significant|fail\w* to reach)\b", re.I)
+CONTRAST_WORDS = re.compile(r"\b(?:whereas|in contrast|by contrast|disagree\w*|debate\w*|two sides|on the other hand|contradict\w*)\b", re.I)
+AGREEMENT_WORDS = re.compile(r"\b(?:agree\w*|similar\w*|consistent|likewise|in line with|as do|as does|confirm\w*|the same)\b", re.I)
+
+
+def sentence_direction(s: str) -> str | None:
+    """What a sentence says happened, read from its words: no-change, increase, decrease, or None when it says none of them plainly."""
+    if NO_CHANGE_WORDS.search(s):
+        return "no-change"
+    inc, dec, neg = bool(INCREASE_WORDS.search(s)), bool(DECREASE_WORDS.search(s)), bool(NEGATION_WORDS.search(s))
+    if inc != dec:
+        return "no-change" if neg else ("increase" if inc else "decrease")
+    return None
+
+
+def direction_problem(sentence: str, wid: str, claims: list, numbers: list) -> str | None:
+    """A sentence that reverses what a work concludes: its direction is none of the conclusions it can mean (those whose value it gives,
+    else every conclusion with a direction)."""
+    d = sentence_direction(sentence)
+    if not d or not claims:
+        return None
+    by_value = [c for c in claims if c.get("value") is not None and any(number_in_passage(c["value"], n) for n in numbers)]
+    relevant = by_value or [c for c in claims if c.get("direction") != "none"]
+    if not relevant or any(c.get("direction") in (d, "none") for c in relevant):
+        return None
+    return (f"it says {wid} found {d.replace('-', ' ')}, and what {wid} concludes, as the scientist confirmed it, is "
+            + "; ".join(f"{c['says']} ({c['direction']})" for c in relevant))
+
+
+def framing_flags(sentence: str, ids: list, concl: dict) -> list:
+    """Flags, not refusals: a sentence that sets two works against each other when what they conclude agrees, or together when it does not."""
+    if len(ids) < 2:
+        return []
+    dirs = [{c.get("direction") for c in concl.get(i) or [] if c.get("direction") not in (None, "none")} for i in ids]
+    if any(not d for d in dirs):
+        return []
+    share = set.intersection(*dirs)
+    if CONTRAST_WORDS.search(sentence) and share:
+        return [f"\"{sentence[:70]}\" sets {' and '.join(ids)} against each other, and what they conclude agrees ({', '.join(sorted(share))})"]
+    if AGREEMENT_WORDS.search(sentence) and not share:
+        return [f"\"{sentence[:70]}\" sets {' and '.join(ids)} together, and what they conclude differs"]
+    return []
 
 
 # ---- plan the figures -------------------------------------------------------------------------------------------------------------
@@ -239,31 +345,72 @@ def numbers_only(v) -> bool:
     return False
 
 
-def notebook_variation(study: Study, label: str) -> dict | None:
-    """The last variation the notebook beside the studies logged under this label, with its output record when it wrote one."""
+def notebook_variation(study: Study, label: str) -> dict:
+    """The last variation the notebook beside the studies logged under this label, held to its log (factory version 0.54.0, after the
+    review): from the first line that carries `prev`, every line names the line before it by checksum, so a line put in by hand breaks the
+    chain; the variation names its own output record and the code that logged it, each a file beside the notebook with the checksum logged.
+    Refused otherwise, in words."""
     log = beside_the_studies(study, "notebooks") / "runs.jsonl"
-    found = None
-    for line in (log.read_text(errors="replace").splitlines() if log.is_file() else []):
-        with contextlib.suppress(ValueError):
+    lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
+    found, chained = None, False
+    for i, line in enumerate(lines):
+        try:
             e = json.loads(line)
-            if e.get("kind") == "variation" and " ".join(str(e.get("label") or "").split()) == " ".join(str(label).split()):
-                found = e
-    if found and isinstance(found.get("record"), dict):
-        f = log.parent / str(found["record"].get("file") or "")
-        found["record_data"] = None
-        if f.is_file() and sha_file(f) == found["record"].get("sha256"):
-            with contextlib.suppress(OSError, ValueError):
-                found["record_data"] = json.loads(f.read_text())
+        except ValueError:
+            raise Refused(f"{log}, line {i + 1}, is not a line the notebook's helper wrote")
+        if "prev" in e:
+            chained = True
+            if e["prev"] != (sha_text(lines[i - 1]) if i else "genesis"):
+                raise Refused(f"{log}, line {i + 1}, does not name the line before it: the notebook's log was changed by hand")
+        elif chained:
+            raise Refused(f"{log}, line {i + 1}, carries no `prev`: a line after the chain began was written by hand")
+        if e.get("kind") == "variation" and norm(e.get("label")) == norm(label):
+            found = e if "prev" in e else None
+    if found is None:
+        raise Refused(f"the notebook logged no variation \"{label}\" with its output record and its code (`registered.log_variation(..., record=...)`, "
+                      "factory version 0.54.0): a figure is drawn only from output records")
+    for what in ("record", "code"):
+        r = found.get(what) if isinstance(found.get(what), dict) else {}
+        f = log.parent / str(r.get("file") or "")
+        if not r.get("file") or not f.is_file() or sha_file(f) != r.get("sha256"):
+            raise Refused(f"the variation \"{label}\" names no {'output record' if what == 'record' else 'code'} beside the notebook that "
+                          "matches its logged checksum: a figure is drawn only from an output record a logged analysis wrote")
+    found["record_data"] = json.loads((log.parent / found["record"]["file"]).read_text())
     return found
 
 
+NUMBER_IN_TEXT = re.compile(r"(?<![\w.(/])[-\u2212]?\d+(?:\.\d+)?(?![\w/])")  # a number as it stands; not the 3 of 0.27(3), not 2013/APR
+
+
 def number_in_passage(value, text: str) -> bool:
-    """A published number as the passage gives it: the same digits in its words (0.35 as 0.35; 55 percent as 55)."""
-    want = str(value).strip().lstrip("+")
-    return any(t.replace("−", "-").lstrip("-") == want.lstrip("-") for t in re.findall(r"[-−]?\d+(?:\.\d+)?", str(text or "")))
+    """A published number as the passage gives it, its sign kept: 0.36 matches 0.36, never -0.36; an uncertainty in brackets after a
+    number, or a date written 2013/APR, is no number of its own."""
+    want = str(value).strip().lstrip("+").replace("\u2212", "-")
+    try:
+        float(want)
+    except ValueError:
+        return False
+    return any(t.replace("\u2212", "-") == want for t in NUMBER_IN_TEXT.findall(str(text or "")))
 
 
-def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) -> tuple:
+def confirmed_passages(m) -> dict:
+    """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation)."""
+    c = m.last("literature.confirmed") if m is not None else None
+    return {k: set(v) for k, v in ((c or {}).get("data", {}).get("passages_confirmed") or {}).items()}
+
+
+def passage_standing(e: dict, passage: dict, confirmed: dict) -> str | None:
+    """None when a passage may be relied on: your library holds the work's text (and the passage is in it, which `passage_problems`
+    checks), a person added it, or the scientist confirmed it; else why not, in words."""
+    if full_text_of(e) is not None or str(passage.get("by") or (e.get("origin") or {}).get("by") or "").startswith("human:"):
+        return None
+    if passage.get("sha256") in confirmed.get(e["id"], set()):
+        return None
+    return (f"the passage of {e['id']} at \"{passage.get('at')}\" is unverified: an agent added it, your library holds no text of the work to "
+            "check it against, and the scientist has not confirmed it (`sf.py manuscript place --confirm`)")
+
+
+def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, confirmed: dict | None = None) -> tuple:
     """(what it is in words, its checksum, the values it gives {field: value}, the fields it does not hold, not preregistered?) for one
     source of a figure: a study's output record, a variation the notebook logged, or a passage of a work in the study's library."""
     if not isinstance(src, dict) or len([k for k in ("record", "notebook", "work") if src.get(k)]) != 1:
@@ -288,9 +435,7 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
         return f"the output record {rel}", logged[rel], vals, missing, False
     if src.get("notebook"):
         v = notebook_variation(study, src["notebook"])
-        if v is None:
-            raise Refused(f"the notebook logged no variation \"{src['notebook']}\" (`registered.log_variation`): a figure is drawn only from output records")
-        data = {"values": v.get("values") or {}, **({"record": v["record_data"]} if v.get("record_data") is not None else {})}
+        data = {"record": v["record_data"]}
         vals, missing = {}, []
         for k in fields_of(src):
             try:
@@ -298,7 +443,7 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
                 (vals.__setitem__(field_name(k), x) if numbers_only(x) else missing.append(field_name(k)))
             except KeyError:
                 missing.append(field_name(k))
-        sha = (v.get("record") or {}).get("sha256") or sha_text(json.dumps(v.get("values") or {}, sort_keys=True))
+        sha = v["record"]["sha256"]
         return f"the notebook's variation \"{v['label']}\", not preregistered", sha, vals, missing, True
     e = next((x for x in entries if x["id"] == src["work"]), None)
     if e is None:
@@ -311,11 +456,14 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list) 
                       "add one with `sf.py library passage`)")
     if not numbers:
         raise Refused(f"the source {src['work']} names the numbers it takes from the passage: `numbers: {{name: value}}`")
+    why = passage_standing(e, passage, confirmed or {})
+    if why:
+        raise Refused(why)
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
     return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, [k for k in numbers if k not in vals], False)
 
 
-def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None) -> tuple:
+def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=None) -> tuple:
     """(the figures as checked, problems that refuse the plan). A figure needing a value no source holds is refused and waits on an
     analysis: the plan says, for it, what analysis would produce it."""
     try:
@@ -342,12 +490,15 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None) -> t
             p.append(f"figure {n} ({fid}): its message is one sentence of at most 40 words, what a reader takes from it")
         srcs, missing, not_prereg = [], [], False
         for s in f.get("sources") or []:
-            what, sha, vals, miss, np_ = source_values(study, plan, ev, s, entries)
+            what, sha, vals, miss, np_ = source_values(study, plan, ev, s, entries, confirmed_passages(m))
             srcs.append({"from": what, "sha256": sha, "values": vals, "spec": s})
             missing += [f"{k} ({what})" for k in miss]
             not_prereg |= np_
         if not srcs:
             p.append(f"figure {n} ({fid}): it names no source; a figure is drawn only from output records")
+        loose = figure_text_problems([msg], [x["values"] for x in srcs])
+        if loose:
+            p.append(f"figure {n} ({fid}): its message gives {', '.join(loose)}, which its sources do not hold")
         needs = " ".join(str(f.get("needs_analysis") or "").split())
         if missing and len(needs.split()) < 6:
             p.append(f"figure {n} ({fid}) needs {', '.join(missing)}, which no output record holds: say in `needs_analysis` what analysis would produce it")
@@ -355,6 +506,78 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None) -> t
                     "not_preregistered": not_prereg, "script": str(f.get("script") or "") or None,
                     "sources": [{"from": s["from"], "sha256": s["sha256"], "fields": sorted(s["values"]), **({"values": s["values"]})} for s in srcs]})
     return out, p
+
+
+PLOT_CALLS = {"plot", "errorbar", "scatter", "bar", "barh", "axhline", "axvline", "hlines", "vlines", "fill_between", "fill_betweenx", "step",
+              "stem", "axhspan", "axvspan", "hist", "semilogy", "semilogx", "loglog"}
+PLOT_DATA_KEYWORDS = {"x", "y", "xerr", "yerr", "xmin", "xmax", "ymin", "ymax", "y1", "y2", "height", "width", "left", "bottom"}
+MONTH_AFTER = re.compile(r"\s+(?:" + "|".join(MONTHS) + r")\b")
+FIGURE_TEXTS = "figure-texts.json"
+TEXT_FOOTER = """
+
+# ---- added by sf.py manuscript draw: every text the figure shows, its axes' tick labels apart, for the tool to check ----
+import json as _sf_json
+import matplotlib.pyplot as _sf_plt
+import matplotlib.text as _sf_text
+_sf_out = []
+for _sf_n in _sf_plt.get_fignums():
+    _sf_f = _sf_plt.figure(_sf_n)
+    _sf_ticks = {id(_lab) for _ax in _sf_f.axes for _axis in (_ax.xaxis, _ax.yaxis)
+                 for _tick in _axis.get_major_ticks() + _axis.get_minor_ticks() for _lab in (_tick.label1, _tick.label2)}
+    _sf_ticks |= {id(_t) for _ax in _sf_f.axes for _axis in (_ax.xaxis, _ax.yaxis) for _t in _axis.get_ticklabels(which="both")}
+    _sf_out += [_t.get_text() for _t in _sf_f.findobj(_sf_text.Text) if id(_t) not in _sf_ticks and _t.get_visible() and _t.get_text().strip()]
+_sf_json.dump(_sf_out if _sf_plt.get_fignums() else None, open("figure-texts.json", "w"))
+"""
+
+
+def flat_numbers(v) -> list:
+    if isinstance(v, bool) or v is None:
+        return []
+    if isinstance(v, (int, float)):
+        return [str(v)]
+    if isinstance(v, dict):
+        return [x for y in v.values() for x in flat_numbers(y)]
+    if isinstance(v, list):
+        return [x for y in v for x in flat_numbers(y)]
+    return []
+
+
+def figure_text_problems(texts: list, values: list) -> list:
+    """The numbers a figure's texts (or its message) give that its data does not hold: each number is one of the data's values at its
+    digits or fewer, or one of them as a percentage; a year, a day before a month's name, 0 and the 95 of a 95 percent interval stand."""
+    have = [x for v in values for x in flat_numbers(v)]
+    pct = [str(round(float(x) * 100, 6)).rstrip("0").rstrip(".") for x in have]
+    out = []
+    for t in texts:
+        t = str(t or "")
+        for m in NUMBER_IN_TEXT.finditer(t):
+            tok = m.group(0).replace("\u2212", "-")
+            whole = re.fullmatch(r"\d+", tok)
+            if tok in ("0", "95") or (whole and 1850 <= int(tok) <= 2100) or (whole and int(tok) <= 31 and MONTH_AFTER.match(t, m.end())):
+                continue
+            if number_backed(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and number_backed(tok, pct)):
+                continue
+            out.append(tok)
+    return list(dict.fromkeys(out))
+
+
+def script_problems(script: Path) -> list:
+    """A number written into the drawing code where data go: a numeric literal in a plotting call's data (plot, errorbar, axhline...),
+    other than 0 and 1, which index and offset. Layout (sizes, limits, positions of text) is free."""
+    try:
+        tree = ast.parse(script.read_text())
+    except SyntaxError as e:
+        return [f"{script.name} is not Python ({e.msg}, line {e.lineno})"]
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute) or node.func.attr not in PLOT_CALLS:
+            continue
+        parts = list(node.args) + [k.value for k in node.keywords if k.arg in PLOT_DATA_KEYWORDS]
+        for part in parts:
+            for c in ast.walk(part):
+                if isinstance(c, ast.Constant) and isinstance(c.value, (int, float)) and not isinstance(c.value, bool) and c.value not in (0, 1):
+                    out.append(f"{script.name}, line {c.lineno}: the number {c.value} is written into `{node.func.attr}`: a figure's values come from its data")
+    return out
 
 
 def figure_data(fig: dict) -> dict:
@@ -399,7 +622,7 @@ def manuscript_figures(study: Study, a) -> None:
     if not getattr(a, "file", None):
         raise Refused("name the plan with --file (YAML: figures: [{id, message, sources, script}]), or approve it with --approve")
     genre = paper_genre(getattr(a, "factory", None))
-    figs, p = figure_plan_problems(study, Path(a.file), genre)
+    figs, p = figure_plan_problems(study, Path(a.file), genre, m)
     if p:
         raise Refused("the figure plan cannot be recorded: " + "; ".join(p) + ". Nothing was written")
     folder_to_write(out, "paper draft")
@@ -437,7 +660,15 @@ def manuscript_draw(study: Study, a) -> None:
         if sha_file(data) != f.get("data_sha"):
             raise Refused(f"the data of figure {f['id']} is not what the plan recorded (its checksum differs): record the plan again")
         dest = out / "figures" / f"{f['id']}.png"
-        draw_one(study, out, script, data, dest)
+        bad = script_problems(script)
+        if bad:
+            raise Refused("; ".join(bad) + ". Nothing was drawn")
+        texts = draw_one(study, out, script, data, dest)
+        loose = figure_text_problems(texts, [s["values"] for s in json.loads(data.read_text())["sources"]])
+        if loose:
+            dest.unlink(missing_ok=True)
+            raise Refused(f"figure {f['id']} shows {', '.join(loose)}, which its data does not hold: a figure shows only values of its output "
+                          "records. Nothing more was drawn")
         drawn.append({"id": f["id"], "file": f"figures/{dest.name}", "sha256": sha_file(dest), "script": script.relative_to(out).as_posix(),
                       "script_sha": sha_file(script), "data_sha": f["data_sha"]})
     for d in drawn:
@@ -446,11 +677,13 @@ def manuscript_draw(study: Study, a) -> None:
           + ". Next, the words of the draft (`sf.py paper-draft --words`).")
 
 
-def draw_one(study: Study, out: Path, script: Path, data: Path, dest: Path) -> None:
+def draw_one(study: Study, out: Path, script: Path, data: Path, dest: Path) -> list:
+    """Run a figure's script in the sandbox with its data alone; the texts the figure shows (its tick labels apart), read by a footer the
+    tool adds to the script's copy."""
     scratch = sandbox.make_scratch("sf-figure-")
     try:
         work = scratch / "work"
-        shutil.copyfile(script, work / script.name)
+        (work / script.name).write_text(script.read_text() + TEXT_FOOTER)
         shutil.copyfile(data, work / "figure-data.json")
         try:
             ready = sandbox.Prepared(["uv", "run"], work / script.name, scratch, pin=scripts_pin(), untrusted=[out, study.d],
@@ -464,8 +697,15 @@ def draw_one(study: Study, out: Path, script: Path, data: Path, dest: Path) -> N
             raise Refused("the figure's script was not run: this machine has a kernel sandbox, and it could not be put up (" + wrong["not_run"] + ")")
         if ran["code"] != 0 or not (work / "figure.png").is_file():
             raise Refused(f"the figure's script {script.name} drew nothing (exit {ran['code']}): " + " ".join(str(ran.get("err") or "").split())[-300:])
+        texts = None
+        with contextlib.suppress(OSError, ValueError):
+            texts = json.loads((work / FIGURE_TEXTS).read_text())
+        if not isinstance(texts, list):
+            raise Refused(f"the texts of the figure {script.name} drew could not be read: leave its figure open at the end (no plt.close, no exit), "
+                          "so the tool can check every number it shows")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(work / "figure.png", dest)
+        return texts
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -500,15 +740,26 @@ def plain_tokens(sentence: str) -> list:
     return [w.lower() for w in PLAIN_WORD.findall(without_marks(sentence))]
 
 
+LIGHT_WORDS = {"the", "a", "an", "of", "to", "in", "and", "with", "from", "for", "on", "by", "at", "as", "is", "was", "were", "be", "that",
+               "this", "or", "per", "c", "decade", "percent", "its", "it", "than", "into", "over"}
+NEAR_REPEAT = 0.75  # a body sentence whose content words are this much another's says it again
+
+
+def light(tokens) -> bool:
+    """A phrase made mostly of numbers, units and small words: the standard form of a result, which a paper repeats on purpose."""
+    return sum(1 for t in tokens if t in LIGHT_WORDS or re.fullmatch(r"[\d.]+", t)) * 2 >= len(tokens)
+
+
 def phrase_repeats(texts: list, n: int = REPEATED_WORDS, times: int = REPEATED_TIMES) -> list:
-    """Each phrase of n words or more that the texts [(where, text)] use `times` times or more (in different sentences), in words."""
+    """Each phrase of n words or more that the texts [(where, text)] use `times` times or more (in different sentences), in words; a
+    phrase mostly of numbers, units and small words (the standard form of an estimate) is left out."""
     counts = {}
     for where, t in texts:
         for s in SENTENCE_END.split(" ".join(str(t or "").split())):
             words, here = plain_tokens(s), set()
             for i in range(len(words) - n + 1):
                 g = tuple(words[i:i + n])
-                if g not in here:
+                if g not in here and not light(g):
                     here.add(g)
                     counts.setdefault(g, []).append(where)
     found = []
@@ -516,6 +767,26 @@ def phrase_repeats(texts: list, n: int = REPEATED_WORDS, times: int = REPEATED_T
         if len(at) >= times and not any(g[:-k] == h[k:] or g[k:] == h[:-k] for h, _ in found for k in range(1, n)):
             found.append((g, at))
     return [f"\"{' '.join(g)}\" is used {len(at)} times ({', '.join(dict.fromkeys(at))}): say it once, and refer to it after" for g, at in found]
+
+
+def content_of(sentence: str) -> set:
+    return {t for t in plain_tokens(sentence) if (len(t) >= 4 and t not in STOP_WORDS and t not in LIGHT_WORDS) or re.fullmatch(r"\d[\d.]*", t)}
+
+
+def near_repeats(texts: list, times: int = REPEATED_TIMES) -> list:
+    """A sentence said again in other words: body sentences whose content words (words of four letters or more and numbers) are at least
+    three quarters the same, found `times` times or more. A synonym swapped (interval for range) does not make a new sentence."""
+    sents = [(where, s, content_of(s)) for where, t in texts for s in SENTENCE_END.split(norm(t)) if len(content_of(s)) >= 5]
+    out, seen = [], set()
+    for i, (w, s, c) in enumerate(sents):
+        if i in seen:
+            continue
+        like = [j for j, (_, _, d) in enumerate(sents) if j != i and len(c & d) / min(len(c), len(d)) >= NEAR_REPEAT]
+        if len(like) + 1 >= times:
+            seen.update(like)
+            out.append(f"\"{s[:70]}\" is said {len(like) + 1} times in other words ({', '.join(dict.fromkeys([w] + [sents[j][0] for j in like]))}): "
+                       "say it once, and refer to it after")
+    return out
 
 
 def summary_repeats(words: dict) -> list:
@@ -911,9 +1182,12 @@ def kept_in_place(latest: str, merged: str, mine: set, released: list) -> list:
 
 # ---- check the citations ----------------------------------------------------------------------------------------------------------
 def manuscript_check_citations(study: Study, a) -> None:
-    """Every sentence of the draft that credits a work, checked against the passage it relies on: with --list, the sentences to check are
-    written; with --file, the writer's answers are held to the library (the passage is the work's and holds, a number credited to it
-    is in it, the sentence and the passage share words, and the writer judged that it supports the sentence)."""
+    """Every sentence of the draft that credits a work, checked against the passages it relies on and against what the work concludes, as
+    the scientist confirmed it: with --list, the sentences to check are written; with --file, the writer's answers are held to the library.
+    Refused: a passage that is not the work's, does not hold or is unverified; a number in the sentence that none of the named passages
+    gives (so this study's own result is never credited to a work); a sentence that shares neither a word nor a number with its passages;
+    one whose direction reverses what the work concludes; and every `supports: no`. Flagged: a sentence that sets two works against each
+    other, or together, in a way what they conclude does not support."""
     out, m, model = manuscript_of(study, a)
     draft = out / "draft.md"
     if not draft.is_file() or not (out / FACTS_FILE).is_file():
@@ -923,63 +1197,70 @@ def manuscript_check_citations(study: Study, a) -> None:
     md = draft.read_text(errors="replace")
     found = citing_sentences(md, tool_texts(facts), entries)
     by_id = {e["id"]: e for e in entries}
+    concl, confirmed = confirmed_conclusions(m), confirmed_passages(m)
     if getattr(a, "list", False) or not getattr(a, "file", None):
         rows = [{"sentence": s, "sha256": sha_text(s), "section": sec, "works": ids,
+                 "what_each_concludes": {i: [c["says"] for c in concl.get(i) or []] for i in ids},
                  "passages_available": {i: [x.get("at") for x in by_id[i].get("passages") or []] for i in ids},
-                 "relies_on": {i: "" for i in ids}, "supports": "", "why": ""} for sec, s, ids in found]
-        (out / CITATIONS_FILE).write_text("# Each sentence of the draft that credits a work. For each work it cites, name the passage it relies on\n"
-                                          "# (relies_on: <id>: <the passage's place>), say whether the passage supports it (supports: yes or no) and why,\n"
-                                          "# in a few words. Then run `sf.py manuscript check-citations --file` with this file.\n"
+                 "relies_on": {i: [] for i in ids}, "supports": "", "why": ""} for sec, s, ids in found]
+        (out / CITATIONS_FILE).write_text("# Each sentence of the draft that credits a work. For each work it cites, name the places of the passages it\n"
+                                          "# relies on (relies_on: <id>: [<place>, ...]), say whether they support it (supports: yes or no) and why, in a\n"
+                                          "# few words. Then run `sf.py manuscript check-citations --file` with this file.\n"
                                           + yaml.safe_dump({"sentences": rows}, sort_keys=False, allow_unicode=True, width=120))
-        print(f"{len(rows)} sentence(s) credit a work: {out / CITATIONS_FILE} lists them, with the passages each work holds. Read each passage, "
-              "fill in what each sentence relies on, and check them with --file.")
+        print(f"{len(rows)} sentence(s) credit a work: {out / CITATIONS_FILE} lists them, with the passages each work holds and what it concludes. "
+              "Read each passage, fill in what each sentence relies on, and check them with --file.")
         return
     try:
         given = yaml.safe_load(Path(a.file).read_text()) or {}
     except (OSError, yaml.YAMLError) as e:
         raise Refused(f"the citation checks {a.file} cannot be read as YAML ({' '.join(str(e).split())[:100]})")
     answers = {str(r.get("sha256")): r for r in given.get("sentences") or [] if isinstance(r, dict)}
-    tokens = fact_numbers(facts)
-    p, done = [], []
+    p, done, flags = [], [], []
     for sec, s, ids in found:
         r = answers.get(sha_text(s))
         if not r:
-            p.append(f"\"{s[:70]}\" ({sec}) is not checked: every sentence that credits a work is checked against its passage")
+            p.append(f"\"{s[:70]}\" ({sec}) is not checked: every sentence that credits a work is checked against its passages")
             continue
         relies = r.get("relies_on") if isinstance(r.get("relies_on"), dict) else {}
         texts = []
         for i in ids:
-            at = relies.get(i)
-            here = [x for x in by_id[i].get("passages") or [] if x.get("at") == at]  # every passage at the place named
-            psg = here[0] if here else None
-            if psg is None:
+            places = relies.get(i) if isinstance(relies.get(i), list) else [relies.get(i)] if relies.get(i) else []
+            here = [x for x in by_id[i].get("passages") or [] if x.get("at") in places]  # every passage at each place named
+            if not here:
                 p.append(f"\"{s[:60]}\" cites {i} and names no passage of it (" + (", ".join(x["at"] for x in by_id[i].get("passages") or [])
                                                                                  or "it holds none: add one with `sf.py library passage`") + ")")
                 continue
             p += [f"\"{s[:60]}\": {q}" for q in passage_problems({**by_id[i], "passages": here})]
+            p += [f"\"{s[:60]}\": {why}" for why in (passage_standing(by_id[i], x, confirmed) for x in here) if why]
             texts += [x.get("text") or "" for x in here]
         if not texts:
             continue
         if str(r.get("supports")).lower() not in ("yes", "no") or len(str(r.get("why") or "").split()) < 3:
-            p.append(f"\"{s[:60]}\": say whether the passage supports it (supports: yes or no) and why, in a few words")
+            p.append(f"\"{s[:60]}\": say whether the passages support it (supports: yes or no) and why, in a few words")
             continue
         if str(r["supports"]).lower() == "no":
-            p.append(f"\"{s[:60]}\" credits its work with what the passage does not say ({' '.join(str(r['why']).split())}): rewrite the sentence")
+            p.append(f"\"{s[:60]}\" credits its work with what the passages do not say ({norm(r['why'])}): rewrite the sentence")
             continue
         body = strip_citations(s, entries)
-        own = [t.group(0) for t in PAGE_NUMBER.finditer(body) if not number_backed(t.group(0), tokens)]
-        loose = [t for t in own if not any(number_in_passage(t.lstrip("-−"), x) for x in texts)]
+        numbers = [t.group(0) for t in NUMBER_IN_TEXT.finditer(FIGURE_REF.sub(" ", body))]  # "Figure 2" is no number of the work's
+        loose = [t for t in numbers if not any(number_in_passage(t, x) for x in texts)]
         if loose:
-            p.append(f"\"{s[:60]}\" credits the work with {', '.join(loose)}, which neither its passage nor the fact sheet holds")
+            p.append(f"\"{s[:60]}\" gives {', '.join(loose)} beside a work whose passages do not give it: a number a sentence credits to a work "
+                     "is in a passage of that work (say this study's own numbers in a sentence of their own)")
         shared = {w for w in plain_tokens(body) if len(w) >= 5 and w not in STOP_WORDS} & {w for x in texts for w in plain_tokens(x)}
-        if not shared and not own:
-            p.append(f"\"{s[:60]}\" and the passage it names share no word: is it the passage the sentence relies on?")
-        done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes",
-                     "why": " ".join(str(r["why"]).split())})
+        if not shared and not numbers:
+            p.append(f"\"{s[:60]}\" and the passages it names share no word or number: are they the passages the sentence relies on?")
+        for i in ids:
+            why = direction_problem(body, i, concl.get(i) or [], numbers)
+            if why:
+                p.append(f"\"{s[:60]}\" reverses what the work concludes: {why}")
+        flags += framing_flags(body, ids, concl)
+        done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
-    m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done})
-    print(f"{len(done)} sentence(s) that credit a work checked against the passage each relies on, and recorded in the manuscript log.")
+    m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
+    print(f"{len(done)} sentence(s) that credit a work checked against the passages each relies on and what each work concludes, by the writer, "
+          "and recorded in the manuscript log." + "".join(f"\nflag: {f}" for f in flags))
 
 
 # ---- revise with you ----------------------------------------------------------------------------------------------------------------

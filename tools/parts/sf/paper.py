@@ -3,7 +3,7 @@
 #
 # Facts are split from prose. The tool writes a fact sheet from the record (facts.yaml: numbers already at the page's digits, dates,
 # versions, citations with their titles, figures with captions, who did what) and the skeleton of the whole outline. The
-# analyst writes the prose from the fact sheet into a words file, following the style guide of the skill write-a-paper-draft; the
+# writer writes the prose from the fact sheet into a words file, following the style guide of the skill draft-from-facts; the
 # tool checks it (no word a journal does not use, no number the fact sheet lacks, no identifier, label, colon chain or loose
 # citation key, the venue's lengths) and assembles draft.md, draft.tex and references.bib. The Introduction and the Discussion are
 # the scientist's: the tool gives each an evidence list and marks it "for you to write". A referee pass, by the review agent in a
@@ -633,9 +633,10 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
         if units > venue["units"]:
             p.append(f"the draft takes {units:.1f} publication units (500 words or one figure each), and {venue['name']} allows {venue['units']}")
     p += plan_and_genre_problems(words, facts, chosen, caps, n)
-    texts = [(k.replace("_", " "), str(words.get(k) or "")) for k in PROSE_SLOTS if k != "notice"]
-    texts += [(f"key point {i}", x) for i, x in enumerate(kp, 1)] + [(f"the caption of {k}", str(v)) for k, v in caps.items()]
-    p += phrase_repeats(texts)  # factory version 0.54.0: the referee's main complaint, a phrase said again and again
+    # factory version 0.54.0: the referee's main complaint, the same thing said again and again, in the body; the title, the key points,
+    # the abstract and the plain-language summary stand alone by convention and may repeat the result
+    texts = [(k.replace("_", " "), str(words.get(k) or "")) for k in BODY_SLOTS] + [(f"the caption of {k}", str(v)) for k, v in caps.items()]
+    p += phrase_repeats(texts) + near_repeats(texts)
     return p
 
 
@@ -708,7 +709,7 @@ def paragraphs(text) -> list:
 
 
 def to_write(keys: str) -> str:
-    return f"[To be written by the analyst from {FACTS_FILE}: {keys}.]"
+    return f"[To be written by the writer from {FACTS_FILE}: {keys}.]"
 
 
 def evidence_lists(facts: dict) -> tuple:
@@ -1061,7 +1062,7 @@ def words_template(facts: dict) -> str:
     has_sim = bool(facts.get("simulation"))
     became = bool((facts.get("simulation") or {}).get("became_an_estimate"))
     lines = [f"# The words of the paper draft of {facts['study']}, for {v['name']}. Write each slot from {FACTS_FILE}, by the style guide of",
-             "# the skill write-a-paper-draft; then run `sf.py paper-draft --words <this file>`. Cite as [@key] or @key, keys from",
+             "# the skill draft-from-facts; then run `sf.py paper-draft --words <this file>`. Cite as [@key] or @key, keys from",
              "# the fact sheet's citations. The Introduction and the Discussion are the scientist's: they are not slots.",
              "title: \"\"", ]
     if v["key_points"]:
@@ -1094,8 +1095,10 @@ def words_template(facts: dict) -> str:
 
 
 def referee_task(facts: dict, out: Path, study: Study) -> str:
-    """The task the coordinating agent gives the review agent in a fresh context, for the referee pass."""
+    """The task the coordinating agent gives the review agent in a fresh context, for the referee pass: the draft, the record and the works,
+    what each work concludes as the scientist confirmed it, and the framing question; never the writer's own account or working files."""
     sample = facts.get("writing_sample")
+    concl = confirmed_conclusions(Manuscript(out))
     return "\n".join([
         f"# The referee pass on the paper draft of {facts['study']}",
         "",
@@ -1103,8 +1106,17 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
         "this draft. Follow the skill referee-a-paper-draft.",
         "",
         f"Read, as a referee for {facts['venue']['name']} would: {out / 'draft.md'}, then the fact sheet {out / FACTS_FILE}, then the "
-        f"study's record in {study.d} (the plan, the output records, the finding, the result page). Do not read the analyst's "
-        "account of the work (record/analyst/).",
+        f"study's record in {study.d} (the plan, the output records, the finding, the result page), and the study's library "
+        f"({study.d / LIBRARY_FILE}) with the passages it keeps. Do not read the analyst's account of the work (record/analyst/), the "
+        f"writer's (record/writer/), or the writer's own working files beside the draft ({CITATIONS_FILE}, {WORDS_COPY}, {PROVENANCE_FILE}): "
+        "judge the draft against the record and the works, not against what its authors say of it.",
+        "",
+        *(["What each work concludes, as the scientist confirmed it, with the passage it rests on:"]
+          + [f"- {c['in_a_sentence']}: " + "; ".join(f"{x['says']} ({x['direction']}; {x['passage']})" for x in concl.get(c["key"]) or [])
+             for c in facts.get("citations") or [] if concl.get(c["key"])] + [""] if concl else []),
+        "Ask of every sentence that credits a work: does the passage it rests on say this, and does the sentence keep the direction of what the "
+        "work concludes? And of the draft as a whole: does it set works against each other, or together, in a way their passages do not "
+        "support? Flag each as not-in-the-record.",
         "",
         ("Follow the voice of the scientist's own writing in " + str(sample) + ": flag a line that does not sound like it.") if sample else
         "No sample of the scientist's own writing is set (outputs.paper_draft.writing_sample); judge the voice by the field's register.",
@@ -1204,6 +1216,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     plan = study.plan()
     paper_facts(study, plan, study.events(), factory)  # refused before the unblinding, before anything is asked or written
     out = paper_out(study, out)
+    unchecked = ask_retractions(Library.of_study(study.d), None, by, study.model) if by and study_library(study) else []  # 0.53.0: asked again before a draft
     held = library_draft_problems(study)
     if held:
         raise Refused("the study's library does not hold up: " + "; ".join(held) + ". Nothing was written")
@@ -1214,7 +1227,6 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if yours_exist and not words_file:
         raise Refused("the draft holds versions of yours, so the skeleton is not written again: the writer writes the next draft from its words "
                       "(`--words`), which keeps your text. Nothing was written")
-    unchecked = ask_retractions(Library.of_study(study.d), None, by, study.model) if by and study_library(study) else []  # 0.53.0: asked again before a draft
     ev = study.events()
     facts = paper_facts(study, plan, ev, factory)
     facts["retraction_not_checked_now"] = unchecked
@@ -1607,13 +1619,16 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
 
 
 def cmd_paper_draft(study: Study, a) -> None:
-    """Write the paper draft on demand: the fact sheet and the skeleton of the whole outline; with `--words`, the analyst's
+    """Write the paper draft on demand, the writer's only: the fact sheet and the skeleton of the whole outline; with `--words`, the writer's
     prose checked and the draft in full, as Markdown and LaTeX (.tex and .bib). It never edits the finding."""
     study.check_actor(a.by)
     study.check_writer(a.by)
     if getattr(a, "check", False):
+        if not (str(a.by).startswith("human:") or WRITER_ACTOR.fullmatch(str(a.by))):
+            raise Refused("`sf.py paper-draft --check` is the writer's, or yours (`--by human:<you>`)")
         print(check_paper_draft(study, paper_out(study, getattr(a, "out", None)), a.by))
         return
+    writer_only(a.by, "`sf.py paper-draft`")
     factory = getattr(a, "factory", None)
     words = getattr(a, "words", None)
     told = told_words(a) if (getattr(a, "told_by", None) or getattr(a, "in_words", None)) else (None, None)
@@ -1628,20 +1643,24 @@ def cmd_paper_draft(study: Study, a) -> None:
     cls += (f" The retraction status of {len(nc)} work(s) could not be checked now, and the Discussion's evidence list says which, with "
             "the date of each one's last check." if nc else "")
     if words:
-        n = last_written(out)["words"]
+        lw = last_written(out)
+        n = lw["words"]
         left = f"; {v['words'] - n} words are left for the Introduction and the Discussion" if v["words"] else ""
         against = [c["in_a_sentence"] for c in facts.get("citations") or [] if c.get("role") == "contradicts"]
         print(f"paper draft written for {v['name']}: {out}/draft.md, draft.tex and references.bib, the fact sheet {FACTS_FILE} beside "
-              f"them ({n} words written{left}).{built}{cls} The Introduction and the Discussion are marked for you to write, with "
-              f"their evidence lists" + (f"; the Discussion must discuss, not only cite, {', '.join(against)}" if against else "")
-              + f". Once they are written, `sf.py paper-draft --check` holds the draft to the study's library. The referee pass: give "
+              f"them ({n} words written{left}).{built}{cls} "
+              + (f"{lw.get('yours_kept')} unit(s) of yours stand as you left them"
+                 + (f", and {len(lw.get('not_applied') or [])} change(s) of the writer's were not applied because the unit is yours or gone" if lw.get("not_applied") else "")
+                 + ". " if lw.get("yours_kept") else "The Introduction and the Discussion are marked for you to write, with their evidence lists. ")
+              + (f"The Discussion must discuss, not only cite, {', '.join(against)}. " if against else "")
+              + f"Once the Introduction and the Discussion are written, `sf.py paper-draft --check` holds the draft to the study's library. The referee pass: give "
               f"{out / TASK_FILE} to the review agent in a fresh context. The finding is unchanged.")
         for f in last_written(out).get("flags") or []:
             print(f"flag: {f}")
     else:
         print(f"paper draft started for {v['name']}: the fact sheet {out / FACTS_FILE} and the skeleton of the whole outline (draft.md, "
-              f"draft.tex, references.bib).{built}{cls} Next, the analyst writes the prose from the fact sheet into a copy of "
-              f"{out / TEMPLATE_FILE} by the skill write-a-paper-draft, and runs `sf.py paper-draft --words <file>`. The finding is unchanged.")
+              f"draft.tex, references.bib).{built}{cls} Next, the writer writes the prose from the fact sheet into a copy of "
+              f"{out / TEMPLATE_FILE} by the skill draft-from-facts, and runs `sf.py paper-draft --words <file>`. The finding is unchanged.")
 
 
 # ---- the referee pass -----------------------------------------------------------------------------------------------------------
@@ -1676,7 +1695,7 @@ def cmd_referee(study: Study, a) -> None:
     out = paper_out(study, getattr(a, "out", None))
     w = last_written(out)
     if not w:
-        raise Refused("there is no paper draft in full to referee: the analyst writes its words first (`sf.py paper-draft --words`)")
+        raise Refused("there is no paper draft in full to referee: the writer writes its words first (`sf.py paper-draft --words`)")
     if w.get("by") == a.by:
         raise Refused(f"{a.by} wrote this draft's words, and a referee reads work it did not write: the review agent, in a fresh context, referees it")
     m = Manuscript(out)
