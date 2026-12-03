@@ -13,14 +13,16 @@ defaults:
   run:
     shell: env -u UV_PYTHON_INSTALL_DIR bash -e {0}
 
+# The Linux checks run as three jobs side by side, so the wall time is the longest of them rather than their sum (factory version
+# 0.56.0; the single job they replace took 25 to 30 minutes). Every command the single job ran still runs, in one of the three.
 jobs:
   core:
     # Everything here runs from this repository alone: no other repository is checked out beside it, and no
     # kept record is read, because none is kept. Every run these steps check is made fresh by the step itself.
     name: from this repository alone
     runs-on: ubuntu-latest
-    # The core job passed 30 minutes at 0.52.0 (the stand-alone example runs three ways); 50 leaves room.
-    timeout-minutes: 50
+    # Everything but the study tool's self-test and the stand-alone example: TIME_A. The limit leaves room.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -41,8 +43,6 @@ jobs:
           else
             echo "no earlier commit in this checkout to compare with"
           fi
-      - name: The study tool tests itself
-        run: uv run --no-config tools/sf.py selftest
       - name: The pairing step of this repository's own tests itself
         run: uv run --no-config methods/built-in-pairing/pair_records.py --selftest
       - name: The plan of the system trial that runs from this repository alone is complete
@@ -99,10 +99,6 @@ jobs:
       # page. explore.py's notebook checks (a marimo notebook as an analysis and its exported page), sf.py's notebook page at the
       # registration and factory_server.py's page as a figure fetch marimo 0.26.0 through uv. On a runner without Python 3.13, uv
       # installs it.
-      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's decision, figures at the registration, an
-      # analysis promoted to a method in a scratch copy of the factory, and a contribution statement.
-      - name: The stand-alone example, end to end (both loops, then a study taken to a registration request and a practice registration), in a scratch folder
-        run: uv run --no-config examples/stand-alone/run.py
       # The hub (factory version 0.22.0): hub.py's self-test reads two members from local git repositories and through a stand-in for GitHub on
       # the loopback address, and checks what a public page withholds of a private member; the hub example runs the members' own
       # workflow steps with bash against local bare repositories, and asks GitHub nothing.
@@ -112,6 +108,43 @@ jobs:
         env:
           UV_NATIVE_TLS: "true"
         run: uv run --no-config examples/hub/run.py --remove
+      - name: The example left nothing in the repository, and nothing anywhere wrote bytecode beside the tools or the factory
+        run: |
+          test -z "$(git status --porcelain)"
+          test -z "$(find . -name __pycache__ -not -path './.git/*')"
+
+  study-tool:
+    # The study tool's self-test alone, from this repository alone like the job above: TIME_B. The limit leaves room.
+    name: from this repository alone, the study tool's self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
+      - name: The study tool tests itself
+        run: uv run --no-config tools/sf.py selftest
+      - name: The self-test left nothing in the repository, and wrote no bytecode beside the tools or the factory
+        run: |
+          test -z "$(git status --porcelain)"
+          test -z "$(find . -name __pycache__ -not -path './.git/*')"
+
+  stand-alone:
+    # The stand-alone example three ways, from this repository alone like the jobs above: TIME_C (each run takes a third of it).
+    # The limit leaves room.
+    name: from this repository alone, the stand-alone example three ways
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: The Python that factory.yaml pins (the tools use only that one)
+        run: uv python install 3.13
+      # The example also shows, in practice mode, a fit note, the overclaiming check, a person's decision, figures at the registration, an
+      # analysis promoted to a method in a scratch copy of the factory, and a contribution statement.
+      - name: The stand-alone example, end to end (both loops, then a study taken to a registration request and a practice registration), in a scratch folder
+        run: uv run --no-config examples/stand-alone/run.py
       - name: The example left nothing in the repository, and nothing anywhere wrote bytecode beside the tools or the factory
         run: |
           test -z "$(git status --porcelain)"
@@ -128,6 +161,10 @@ jobs:
         run: |
           uv venv "$RUNNER_TEMP/py" && uv pip install --python "$RUNNER_TEMP/py/bin/python" pyyaml
           UV_NATIVE_TLS= "$RUNNER_TEMP/py/bin/python" examples/stand-alone/run.py --remove
+      - name: The examples run again left nothing in the repository, and wrote no bytecode beside the tools or the factory
+        run: |
+          test -z "$(git status --porcelain)"
+          test -z "$(find . -name __pycache__ -not -path './.git/*')"
 
   macos:
     # The Seatbelt backend of tools/sandbox.py runs for real only here (docs/WHAT-IS-ENFORCED.md, rows 2.11 to 2.13): the sandbox's

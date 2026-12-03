@@ -6755,3 +6755,42 @@ def _selftest_056_cases(tmp: Path, check) -> None:
 
 
 ROUND_056 = (_selftest_056_cases,)
+
+
+CI_COMMANDS = (  # every command the single Linux job of checks.yml ran before factory version 0.56.0, which split it in three
+    "tools/check_factory.py", "tools/check_factory.py --selftest", "--summary git:HEAD^:factory factory", "tools/sf.py selftest",
+    "methods/built-in-pairing/pair_records.py --selftest", "tools/sf.py check-plan --study examples/stand-alone/system-trial",
+    "methods/gain/system_trial.py blind-test --template examples/stand-alone/system-trial --n 20", "tools/sandbox.py --selftest",
+    "tools/explore.py selftest", "tools/knowledge.py selftest", "tools/wiki_server.py --selftest", "tools/factory_server.py --selftest",
+    "tools/held_out.py selftest", "tools/stac.py selftest", "tools/hub.py selftest", "tools/waiting.py --selftest",
+    "tools/factory_update.py selftest", "tools/report.py --selftest", "tools/doctor.py --selftest", "tools/check_roles.py --selftest",
+    "tools/check_words.py --selftest", "factory/harnesses/claude-code/render.py --check", "factory/harnesses/claude-code/render.py --selftest",
+    "factory/harnesses/claude-code/run_role.py --selftest", "factory/harnesses/github/verify_request.py --selftest",
+    "factory/harnesses/github/record_act.py --selftest", "factory/harnesses/github/verify_acts.py --selftest",
+    "factory/harnesses/local/sandboxed.py --selftest", "factory/agents/analyst/skills/explore-a-record/scripts/describe_record.py --selftest",
+    "factory/agents/analyst/skills/explore-a-record/scripts/plot_xy.py --selftest", "examples/hub/run.py --remove",
+    'UV_NATIVE_TLS= "$RUNNER_TEMP/py/bin/python" examples/stand-alone/run.py --remove')
+
+
+def _selftest_056_ci(tmp: Path, check) -> None:
+    """0.56.0: the Linux checks run as three jobs side by side; every command the single job ran still runs, the job named "from this
+    repository alone" stays for branch protection, each job has a limit, and the macOS job is as it was."""
+    ci = TOOL.parent.parent / ".github" / "workflows" / "checks.yml"
+    if not ci.is_file():  # a copy of the tools without the repository's workflows
+        return
+    jobs = yaml.safe_load(ci.read_text()).get("jobs") or {}
+    linux = {k: j for k, j in jobs.items() if j.get("runs-on") == "ubuntu-latest"}
+    runs = [str(st.get("run", "")) for j in linux.values() for st in j.get("steps") or []]
+    lost = [c for c in CI_COMMANDS if not any(c in r for r in runs)]
+    check("0.56 CI: every command of the single Linux job still runs in one of the Linux jobs" + ("" if not lost else f" (missing: {lost[:3]})"),
+          not lost and sum("examples/stand-alone/run.py" in r for r in runs) == 3 and sum("examples/hub/run.py --remove" in r for r in runs) == 2)
+    check("0.56 CI: three Linux jobs, one of them still named \"from this repository alone\", each with a limit of 30 minutes or less",
+          len(linux) == 3 and any(j.get("name") == "from this repository alone" for j in linux.values())
+          and all(isinstance(j.get("timeout-minutes"), int) and j["timeout-minutes"] <= 30 for j in linux.values()))
+    mac = jobs.get("macos") or {}
+    check("0.56 CI: the macOS job is as it was: its name, its limit, and the study tool's self-test and the stand-alone example under Seatbelt",
+          mac.get("name") == "on macOS, with Seatbelt" and mac.get("timeout-minutes") == 40
+          and any("tools/sf.py selftest" in str(st.get("run", "")) for st in mac.get("steps") or []))
+
+
+ROUND_056 += (_selftest_056_ci,)
