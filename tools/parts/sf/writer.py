@@ -705,10 +705,10 @@ def protected_problems(prov_before: dict, new_md: str, rewrite: list, told: tupl
     p = []
     for para in prov_before["paragraphs"]:
         if para["origin"] in (YOURS, EDITED) and para["text"] not in new:
-            opening = " ".join(para["text"].split()[:8])
-            if any(para["text"].startswith(r) or opening.startswith(r) for r in rewrite if r) and told[0]:
+            first = " ".join(para["text"].split()[:8])
+            if any(para["text"].startswith(r) or first.startswith(r) for r in rewrite if r) and told[0]:
                 continue
-            p.append(f"your paragraph \"{opening}...\" ({para['origin']}, {para.get('author') or 'by you'}) would change: the writer keeps it word "
+            p.append(f"your paragraph \"{first}...\" ({para['origin']}, {para.get('author') or 'by you'}) would change: the writer keeps it word "
                      "for word in its words, or asks you first (--rewrite-yours with your word, --told-by and --in-words)")
     return p
 
@@ -872,3 +872,30 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     common_args(q)
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
+
+
+# ---- the analyst's hand-off ---------------------------------------------------------------------------------------------------------
+def handoff_decisions(study: Study, ev: list) -> list:
+    """The decisions and judgement calls the writer is handed, from the logs: the scientist's early answers, each judgement call with the
+    option chosen, and the decision that the exploratory result was worth testing, each in the scientist's words, from the exploratory
+    study the study was started from."""
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    rel = (((start or {}).get("data") or {}).get("from_exploration") or {}).get("path_from_study")
+    log = (study.d / rel / "exploration-log.jsonl") if rel else None
+    out = []
+    asked = {}
+    for line in (log.read_text(errors="replace").splitlines() if log and log.is_file() else []):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            e = json.loads(line)
+            d = e["data"]
+            if e["kind"] == "judgement.asked":
+                asked[d.get("id")] = " ".join(str(d.get("question") or "").split())
+            elif e["kind"] == "judgement.answered":
+                out.append({"kind": "a judgement call", "question": asked.get(d.get("call")), "chose": d.get("chose"),
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+            elif e["kind"] == "early.answered":
+                out.append({"kind": "an early answer", "question": " ".join(str(d.get("question") or "").split()),
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+            elif e["kind"] == "decision.recorded":
+                out.append({"kind": "the decision to test it", "chose": d.get("answer"), "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+    return out

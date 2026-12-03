@@ -371,7 +371,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "stamp": f"DRAFT, written from the study's record on {date_in_words(now()[:10])}; not a finding and not for submission. "
                  f"{page_standing(study, ev, factory)}",
         "venue": venue, "writing_sample": settings["writing_sample"],
-        "style_guide": "factory/agents/analyst/skills/write-a-paper-draft/SKILL.md, the section The style guide",
+        "style_guide": "factory/agents/writer/skills/draft-from-facts/SKILL.md, the section The style guide",
         "question": {"as_asked": request_words(study), "as_preregistered": " ".join(str(plan.get("question") or "").split()),
                      "quantity": " ".join(str(plan.get("quantity_estimated") or "").split()) or None,
                      "estimates": [" ".join(str(r.get("statement") or "").split()) for r in items_of(plan) if r.get("statement")],
@@ -399,6 +399,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "simulation": sim,
         "results": result,
         "the_result_in_words": page or None,
+        "decisions_and_judgement_calls": handoff_decisions(study, ev),  # the analyst's hand-off to the writer (factory version 0.54.0)
         "sensitivity_not_preregistered": variations,
         "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
         "figures": figs,
@@ -638,7 +639,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
 
 
 def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, n: int) -> list:
-    """Factory version 0.54.0. With an approved figure plan: Results is one paragraph per figure, in its order, each opening with what its
+    """Factory version 0.54.0. With an approved figure plan: Results is one paragraph per figure, in its order, each beginning with what its
     figure shows; a figure drawn from an analysis not preregistered says so in its caption. With a genre: the plan comes first, Methods
     holds what a reader needs to judge the figures with the preregistration in one paragraph, and the genre's lengths hold."""
     p = []
@@ -1073,7 +1074,7 @@ def words_template(facts: dict) -> str:
     if became:
         lines.append("from_test_to_estimate: \"\"   # why the test became an estimate before the later data were read")
     if facts.get("figure_plan"):
-        lines += ["# Results: one paragraph per figure of the approved plan, in its order, separated by a blank line, each opening with what",
+        lines += ["# Results: one paragraph per figure of the approved plan, in its order, separated by a blank line, each beginning with what",
                   "# its figure shows (Figure 1 shows ...):"] + [f"#   Figure {i}: {f['message']}" for i, f in enumerate(facts["figures"], 1)]
     if facts.get("genre"):
         g = facts["genre"]

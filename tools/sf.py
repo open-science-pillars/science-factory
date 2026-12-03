@@ -1931,8 +1931,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("paper-draft", cmd_paper_draft, by, proc, (["--out"], {"default": None, "help": "the folder to write it in (default: paper-drafts/<STUDY>/ beside the studies); never inside the study"}),
         (["--words"], {"default": None, "help": "the writer's words for the draft (YAML, the slots of words-template.yaml): checked, then the draft in full; without it, the fact sheet and the skeleton"}),
         (["--no-compile"], {"action": "store_true", "dest": "no_compile", "help": "do not compile the .tex, even where tectonic or pdflatex is here"}),
-        (["--rewrite-yours"], {"action": "append", "default": None, "dest": "rewrite_yours", "metavar": "OPENING",
-                               "help": "a paragraph of yours, by its opening words, that the scientist, asked, said the writer may rewrite; with --told-by and --in-words"}),
+        (["--rewrite-yours"], {"action": "append", "default": None, "dest": "rewrite_yours", "metavar": "FIRST_WORDS",
+                               "help": "a paragraph of yours, by its first words, that the scientist, asked, said the writer may rewrite; with --told-by and --in-words"}),
         (["--told-by"], {"default": None, "dest": "told_by", "help": "the scientist's name in words, as they gave it, with --rewrite-yours"}),
         (["--in-words"], {"default": None, "dest": "in_words", "help": "what the scientist said, in their own words, with --rewrite-yours"}),
         (["--check"], {"action": "store_true", "help": "write nothing: hold draft.md as it stands (the Introduction and the Discussion written in) to the study's "

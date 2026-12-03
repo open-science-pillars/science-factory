@@ -86,6 +86,7 @@ procedure:
     analyst:      {does: "asks the four questions, writes the analysis plan, builds the method and its simulation study, runs the tests, later writes the finding from output records only", never_sees: [held-out data before it is unblinded]}
     review:       {does: "reads the plan, the output records, the finding, the study log and the shared knowledge, and records approve or block", must: "have done none of this study"}
     curating:     {does: "reads notes and study logs across studies, sends each note where it belongs, drafts where a draft is owed", may_not: "merge or sign", runs: "when a person starts it; a schedule is not built"}
+    writer:       {does: "places the literature, plans the figures, drafts the paper from facts, checks its citations and revises it with the scientist, after the finding and outside the record", may_not: "edit the finding, or rewrite a paragraph of the scientist's without asking"}
 
   separations:   # for people: where information must not flow
     held_out_data:
