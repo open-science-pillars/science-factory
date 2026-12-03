@@ -404,7 +404,9 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
            "definition": {k: definition[k] for k in ("sha256", "files", "version", "models", "skills", "tools")},
            "held_out": held_out_block(plan), "uv_environments": study.uv_environments() if uses_uv(plan) else {},
            # what the registration freezes (factory version 0.52.0): the science settings of the request, carried with it and approved with it
-           "settings": (frozen_settings(study) if act != "registration" else None) or science_settings(study, factory)}
+           "settings": (frozen_settings(study) if act != "registration" else None) or science_settings(study, factory),
+           # the study's library as it stands (factory version 0.53.0): what the plan cites and the works' roles, bound with the request
+           "library": library_sha(study)}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("held_out_data")
     if fresh is not None:  # the proposal and, for a random hold-out, its seed: a change to either after the request shows
         f = study.path(fresh)
@@ -762,6 +764,9 @@ def registration_evidence(study: Study, a) -> dict:
         raise Refused("the registration is refused: the factory's acts by people are not a recorded change: " + "; ".join(unrecorded)
                       + ". Nothing was recorded")
     plan = checked_plan(study)
+    gone = retracted_now(study, plan)  # factory version 0.53.0: asked again at the registration, and nothing written
+    if gone:
+        raise Refused("the registration is refused: " + "; ".join(gone) + ". Nothing was recorded")
     ev = study.events()
     note_held_out(study, plan, ev)
     refuse_unrecorded_criteria(plan, ev, "Nothing was recorded", study)
@@ -1239,6 +1244,7 @@ def cmd_request_registration(study: Study, a) -> None:
     factory = Path(getattr(a, "factory", None) or FACTORY)
     study.check_actor(a.by)
     recommend, why, asked = recommendation_of(a)
+    ask_published_retractions(study, a.by)  # factory version 0.53.0: each work the plan cites, asked again and recorded, before the request binds the library
     got = registration_evidence(study, a)
     manifest = manifest_now(study, got["plan"], got["ev"], factory, "registration")
     head = got["ev"][-1]
@@ -1300,7 +1306,10 @@ def cmd_registration(study: Study, a) -> None:
         print(line)
 
 
-def request_problems(study: Study, act: str, factory: Path, merged: dict | None = None) -> list:
+AFTER_REGISTRATION = ("library",)  # what may change after the registration, each change in the study log (the library's, through `sf.py library`)
+
+
+def request_problems(study: Study, act: str, factory: Path, merged: dict | None = None, skip: tuple = ()) -> list:
     """Why a request in the study no longer matches the files it was made from, in plain words; empty when it does. With
     `merged` (the manifest as the merge commit holds it, read by `merge_problems`), the files here are held to that manifest
     too, so the request in the work tree cannot stand in for the one that was merged (A7-09)."""
@@ -1315,7 +1324,7 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
         carried = carried_settings_problems(study, merged, text, factory)
         with settings_of_the_request(study, merged):
             here = manifest_now(study, checked_plan(study), study.events(), factory, act)
-        return carried + manifest_difference({k: v for k, v in merged.items() if k in here}, here)
+        return carried + manifest_difference({k: v for k, v in merged.items() if k in here and k not in skip}, here)
     try:
         asked = json.loads((study.d / folder / "manifest.json").read_text())
         text = (study.d / folder / "EVIDENCE.md").read_text()
@@ -1327,7 +1336,7 @@ def request_problems(study: Study, act: str, factory: Path, merged: dict | None 
     carried = carried_settings_problems(study, asked, text, factory)
     with settings_of_the_request(study, asked):
         here = manifest_now(study, plan, study.events(), factory, act)
-    return carried + manifest_difference({k: v for k, v in asked.items() if k in here}, here)
+    return carried + manifest_difference({k: v for k, v in asked.items() if k in here and k not in skip}, here)
 
 
 @contextlib.contextmanager
@@ -1755,13 +1764,13 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
         if not problems and found["sha"] != (registration["data"].get("merge") or {}).get("manifest_sha"):
             problems.append("the manifest in the merge commit is not the one the registration recorded")
         if not problems:
-            problems += ["what the merged request binds is not what is here: " + d for d in (request_problems(study, "registration", Path(factory or FACTORY))
-                         or request_problems(study, "registration", Path(factory or FACTORY), merged=found["manifest"]))]
+            problems += ["what the merged request binds is not what is here: " + d for d in (request_problems(study, "registration", Path(factory or FACTORY), skip=AFTER_REGISTRATION)
+                         or request_problems(study, "registration", Path(factory or FACTORY), merged=found["manifest"], skip=AFTER_REGISTRATION))]
         if problems:
             raise Refused("the registration's merge does not check out: " + "; ".join(problems[:6]) + ". Nothing was unblinded and the unblinding "
                           "is not used up")
     elif route_of(registration) == LOCAL:
-        problems = request_problems(study, "registration", Path(factory or FACTORY))
+        problems = request_problems(study, "registration", Path(factory or FACTORY), skip=AFTER_REGISTRATION)
         ledger_said = local_answer(study, registration, factory)
         if ledger_said["standing"] not in LOCAL_CONFIRMED:
             problems += ledger_said["problems"]

@@ -111,7 +111,7 @@ class Study:
 
     def _append(self, f, actor: str, kind: str, data: dict) -> dict:
         ev = self.read_held(f)  # the chain is re-read while the file is held
-        if any(e["kind"] == "study.closed" for e in ev) and kind not in ("note.resolved", "change.recorded", "act.verification"):
+        if any(e["kind"] == "study.closed" for e in ev) and kind not in ("note.resolved", "change.recorded", "act.verification", "library.written"):
             raise Refused("this study is closed; a new question is a new study that cites it")
         prev = ev[-1]["hash"] if ev else "genesis"
         body = {"seq": len(ev), "at": now(), "actor": actor, "kind": kind, "data": data}

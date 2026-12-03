@@ -456,7 +456,7 @@ def main() -> int:
         notes.write_text("# Notes on the second sensor\n\n## 2 The screen\n\nReadings the sensor flags as degraded are left out before the "
                          "gain is fitted, because one degraded reading at the low end can steer it.\n")
         said = tool("sf.py", "library", "add", notes, "--study", trial, "--by", person, "--role", "method", "--title", "Notes on the second sensor",
-                    "--authors", "Scientist, A.", "--year", "2026", "--passage-at", "section 2",
+                    "--authors", "Scientist, A.", "--year", "2026", "--unpublished", "--passage-at", "section 2",
                     "--passage", "Readings the sensor flags as degraded are left out before the gain is fitted")
         entry = yaml.safe_load((trial / "library.yaml").read_text())["entries"][0]
         step("`sf.py library add` puts a work into the study's library with its origin, a located passage with its checksum and the role "
@@ -480,6 +480,8 @@ def main() -> int:
         kept_library = (trial / "library.yaml").read_text()
         (trial / "library.yaml").write_text(kept_library.replace("section 2", "section 3"))
         step("a study's library edited by hand is refused", "edited by hand" in tool("sf.py", "check-plan", *S, expect=2))
+        step("each change to the study's library is in the study log", sum(1 for ln in (trial / "study-log.jsonl").read_text().splitlines()
+                                                                           if json.loads(ln)["kind"] == "library.written") == 2)
         (trial / "library.yaml").write_text(kept_library)
         step("a second study, a system trial on a synthetic record, is started and its plan is complete",
              "the analysis plan is complete" in tool("sf.py", "check-plan", *S))
@@ -516,7 +518,7 @@ def main() -> int:
              < asked.index("## The full record") < asked.index("# The details")
              and "*What difference in the gain would matter to you?* Ten percent either side of one." in asked)
         step("the registration request shows what is published from the study's library, with its role",
-             "Scientist (2026), Notes on the second sensor" in asked and "(role: method, confirmed)" in asked)
+             "Scientist (2026), Notes on the second sensor" in asked and "(role: method, confirmed; retraction not checked" in asked)
         (work / "registration-summary.md").write_text(top + "\n")
         step("the registration request shows the fit note from intake", "**Good fit for agents**, noted by agent:coordinating-a" in asked)
         step("the registration request shows the dry run's figure as a picture with its caption, asks the person to look at it, and binds it",

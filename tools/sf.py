@@ -951,6 +951,7 @@ def sign_off_summary(study: Study, plan: dict, ev: list, rep: dict, att, decisio
         if e["kind"] == "review.verdict" and att and e["seq"] > att["seq"]:
             with contextlib.suppress(OSError):
                 out += ["", f"The verdict file of {e['actor']} (`{e['data']['file']}`):", "", "```", *(study.d / e["data"]["file"]).read_text().rstrip().splitlines(), "```"]
+    out += ["", "## The study's library", ""] + library_since_registration(study, ev)
     now_ = ask_now(study, ev, registration, "registration")
     out += ["", "## The registration this rests on", "",
             f"Standing of the registration: **{standing_of(ev, registration, now_)}**, asked now.", "",

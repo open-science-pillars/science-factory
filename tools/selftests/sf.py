@@ -2165,6 +2165,8 @@ def selftest() -> int:
     Study.default_route = PRACTICE  # the self-test types its registrations and sign-offs: practice, in throwaway folders; the pull request route is tested by name
     global PLATFORM_CALL, STAND_INS_COUNT
     PLATFORM_CALL = _dead_platform  # no self-test asks a platform; the checks of the verification put recorded answers here
+    global DOI_FETCH
+    DOI_FETCH = _no_network  # and none asks Crossref (factory version 0.53.0): a DOI cannot be read, as on a machine with no network
     STAND_INS_COUNT = True  # inside this self-test, and nowhere else, a stand-in's `verified` counts (each answer is still marked)
 
     def check(name: str, ok: bool) -> None:
@@ -4185,6 +4187,7 @@ def _selftest_review_3(tmp: Path, check) -> None:
     scientist's words; and status gives the fit note a hand-over carried from the exploratory study."""
     import io
     weak = _fresh(tmp, "weak-0481", power=0.04)
+    import io
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
         cmd_test(weak, A(what="simulation-study", by="agent:analyst"))
@@ -5399,11 +5402,26 @@ CROSSREF_ANSWER = {"status": "ok", "message-type": "work", "message": {
     "updated-by": [{"type": "correction", "DOI": "10.5555/gain-2019-corr", "updated": {"date-parts": [[2020, 1, 5]]}}]}}
 
 
-def _retracted_answer() -> dict:
-    a = copy_of(CROSSREF_ANSWER)
-    a["message"]["DOI"] = "10.5555/gain-2021"
-    a["message"]["updated-by"] = [{"type": "retraction", "DOI": "10.5555/gain-2021-retraction", "updated": {"date-parts": [[2022, 3, 1]]}}]
-    return a
+def _no_network(path: str) -> dict:
+    raise OSError("no network in the self-test")
+
+
+def _crossref_stand_in(retracted=()):
+    """Crossref as the library asks it: a work's record (CROSSREF_ANSWER, its DOI and, for another DOI, its title made its own), and the
+    query for the notices that update a DOI, which holds a retraction notice for each DOI in `retracted`."""
+    def fetch(path: str) -> dict:
+        if path.startswith("works?"):
+            doi = urllib.parse.unquote(path.split("updates:", 1)[1].split("&")[0]).lower()
+            items = [{"DOI": doi + "-retraction", "type": "retraction", "update-to": [{"DOI": doi, "type": "retraction", "source": "retraction-watch"}]}] \
+                if doi in retracted else []
+            return {"status": "ok", "message-type": "work-list", "message": {"items": items}}
+        doi = urllib.parse.unquote(path.split("works/", 1)[1]).lower()
+        a = copy_of(CROSSREF_ANSWER)
+        a["message"]["DOI"] = doi
+        if doi != "10.5555/gain-2019":
+            a["message"]["title"] = [f"Another work on the gain ({doi})"]
+        return a
+    return fetch
 
 
 def _lib(study: Study | None, what: str, **k) -> A:
@@ -5432,7 +5450,7 @@ def _selftest_053_add(tmp: Path, check) -> None:
               "its proposed role not confirmed, and its retraction not checked",
               e is not None and e["id"] == "okafor2019" and e["doi"] == "10.5555/gain-2019" and e["metadata"]["from"] == "given by whoever added it"
               and "403" in e["metadata"]["doi_not_read"] and e["origin"]["kind"] == "found" and e["origin"]["by"] == "agent:analyst"
-              and e["role"] == {"is": "comparison", "proposed": e["role"]["proposed"], "confirmed": None}
+              and e["role"]["is"] == "comparison" and e["role"]["confirmed"] is None and e["role"]["history"][0]["kind"] == "proposed"
               and e["retraction"]["status"] == "not checked" and e["retraction"]["checked"] is None)
         check("0.53 add: a duplicate is refused, by its DOI in any form",
               "already holds this work as okafor2019" in _refusal(library_add, _lib(study, "10.5555/Gain-2019", role="data", title="x y", authors="A, B", year=2019)))
@@ -5442,9 +5460,9 @@ def _selftest_053_add(tmp: Path, check) -> None:
         check("0.53 add: a seeded origin is left for `library seed`, a later round",
               "library seed" in _refusal(library_add, _lib(study, "10.5555/other", role="data", origin="seeded", title="x y", authors="A, B", year=2019)))
     finally:
-        DOI_FETCH = None
-    # online, from a recorded answer
-    DOI_FETCH = lambda doi: copy_of(CROSSREF_ANSWER) if doi == "10.5555/gain-2019" else _retracted_answer()  # noqa: E731
+        DOI_FETCH = _no_network
+    # online, from an answer in Crossref's shape
+    DOI_FETCH = _crossref_stand_in(retracted=("10.5555/gain-2021",))
     try:
         other = _fresh(tmp / "studies", "STUDY-L2")
         library_add(_lib(other, "10.5555/gain-2019", role="method", told_by="the scientist", in_words="please add the Okafor gain paper"))
@@ -5454,17 +5472,22 @@ def _selftest_053_add(tmp: Path, check) -> None:
               e is not None and e["title"] == "The gain of a second sensor against a reference"
               and e["authors"] == ["Okafor, Ana", "Brandt, Lee", "The Sensor Consortium"] and e["year"] == 2019
               and e["where"] == "Journal of Instruments 12 101-118" and e["metadata"]["from"] == "the DOI, read from Crossref"
-              and e["retraction"]["status"] == "not retracted" and e["retraction"]["checked"] == now()[:10])
+              and e["retraction"]["status"] == "not retracted" and e["retraction"]["checked"] == now()[:10]
+          and e["journal"] == "Journal of Instruments" and e["volume"] == "12" and e["pages"] == "101-118")
         check("0.53 add: a work the scientist asked for is added by the scientist, told the agent, in their words",
               e["origin"]["kind"] == "added" and e["origin"]["told_by"] == "the scientist" and e["origin"]["standing"] == "told the agent")
         check("0.53 add, online: a retracted work does not enter the library",
               "is retracted" in _refusal(library_add, _lib(other, "10.5555/gain-2021", role="comparison")) and Library.of_study(other.d).find("10.5555/gain-2021") is None)
     finally:
-        DOI_FETCH = None
+        DOI_FETCH = _no_network
     # a file: unpublished work, its full text in your library, never in the study
     pdf = tmp / "draft-of-mine.pdf"
     pdf.write_bytes(b"%PDF-1.4 an unpublished draft\n")
-    library_add(_lib(study, str(pdf), by="human:throwaway-placeholder", role="context", title="A draft on two sensors", authors="Writer, Some", year=2026))
+    check("0.53 add, a file: a file with no DOI is added as unpublished only when it says so",
+          "--unpublished" in _refusal(library_add, _lib(study, str(pdf), by="human:throwaway-placeholder", role="context", title="A draft on two sensors",
+                                                       authors="Writer, Some", year=2026)))
+    library_add(_lib(study, str(pdf), by="human:throwaway-placeholder", role="context", title="A draft on two sensors", authors="Writer, Some",
+                     year=2026, unpublished=True))
     e = lib.find("writer2026")
     kept = tmp / "home" / "library" / str((e or {}).get("full_text", {}).get("file"))
     check("0.53 add, a file: an unpublished work gets a stable id (the file's checksum), its origin is the scientist's, and its full "
@@ -5523,7 +5546,7 @@ def _selftest_053_plan(tmp: Path, check) -> None:
     lib = Library.of_study(study.d)
     entries = lib.entries()
     entries[0]["retraction"] = {"status": "retracted", "checked": "2026-12-01", "how": "Crossref's record of the DOI: a retraction notice"}
-    lib.save(entries)
+    lib.save(entries, "agent:analyst", "selftest-model", "the self-test sets what Crossref said")
     plan = study.plan()
     plan["published"] = [{"library": "foster2011", "says": "the noise is not AR(1) here"}]
     study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
@@ -5554,9 +5577,11 @@ def _selftest_053_draft(tmp: Path, check) -> None:
     said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", check=True))
     check("0.53 draft --check: a contradicting work only in the Discussion's evidence list is not discussed, and is refused",
           "Discuss Ruiz (2020)" in md and "Ruiz (2020) (ruiz2020) contradicts the result and is not discussed" in said)
-    head = "\n\n## 6 Conclusions"
-    (out / "draft.md").write_text(md.replace(head, "\n\nOur estimate is smaller than that of Ruiz (2020), whose interval is narrower; the "
-                                                   "two records differ in their reference." + head))
+    head, tex_head = "\n\n## 6 Conclusions", "\\section{Conclusions}"
+    tx = (out / "draft.tex").read_text()
+    engaged = "Our estimate is smaller than that of Ruiz (2020), whose interval is narrower; the two records differ in their reference."
+    (out / "draft.md").write_text(md.replace(head, "\n\n" + engaged + head))
+    (out / "draft.tex").write_text(tx.replace(tex_head, engaged.replace("Ruiz (2020)", "\\citet{ruiz2020}") + "\n\n" + tex_head))
     check("0.53 draft --check: discussed in a paragraph of the Discussion, it passes",
           not _refusal(cmd_paper_draft, study, A(by="agent:analyst", check=True)))
     (out / "draft.md").write_text(md.replace(head, "\n\nRuiz (2020) and Nobody et al. (2018) differ, and so does (Somebody, 2015)." + head))
@@ -5567,13 +5592,13 @@ def _selftest_053_draft(tmp: Path, check) -> None:
     lib = Library.of_study(study.d)
     entries = lib.entries()
     next(e for e in entries if e["id"] == "ruiz2020")["retraction"] = {"status": "retracted", "checked": "2026-12-01", "how": "Crossref's record"}
-    lib.save(entries)
+    lib.save(entries, "agent:analyst", "selftest-model", "the self-test sets what Crossref said")
     (out / "draft.md").write_text(md.replace(head, "\n\nOur estimate is smaller than that of Ruiz (2020)." + head))
     check("0.53 draft --check: a retracted work cited is refused",
           "ruiz2020: the work is retracted" in _refusal(cmd_paper_draft, study, A(by="agent:analyst", check=True)))
     entries = lib.entries()
     next(e for e in entries if e["id"] == "foster2011")["passages"][0]["text"] = "the residuals are AR(1)"
-    lib.save(entries)
+    lib.save(entries, "agent:analyst", "selftest-model", "the self-test sets what Crossref said")
     check("0.53 draft: a passage whose words no longer match its checksum refuses the draft",
           "passage 1 (section 2) does not match its checksum" in _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True)))
 
@@ -5597,14 +5622,157 @@ def _selftest_053_your_text(tmp: Path, check) -> None:
     check("0.53 passage: a passage in the text (a word broken at a line end read whole) is taken, with the metadata from your library"
           + (f" (said: {said[:160]})" if said else ""),
           not said and e is not None and e["metadata"]["from"] == "your library" and e["full_text"]["in_your_library"] is True)
-    DOI_FETCH = lambda doi: _retracted_answer()  # noqa: E731
+    DOI_FETCH = _crossref_stand_in(retracted=("10.5555/gain-2019",))
     try:
-        said = _refusal(library_check, A(study=str(study.d), no_lookup=False))
+        said = _refusal(library_check, A(study=str(study.d), no_lookup=False, by="agent:analyst"))
     finally:
-        DOI_FETCH = None
+        DOI_FETCH = _no_network
     e = Library.of_study(study.d).find("okafor2019")
     check("0.53 check: asked again, a DOI now retracted is recorded with the date checked, and the library check refuses it",
           "the work is retracted" in said and e["retraction"]["status"] == "retracted" and e["retraction"]["checked"] == now()[:10])
 
 
-ROUND_053 = (_selftest_053_add, _selftest_053_roles_and_file, _selftest_053_plan, _selftest_053_draft, _selftest_053_your_text)
+def _selftest_053_review_draft(tmp: Path, check) -> None:
+    """0.53.0, after the review: `paper-draft --check` reads draft.md, draft.tex and references.bib, the References and the headings
+    included; the analyst's prose may cite no author and year the library lacks; a contradicting work is discussed, not named."""
+    global DOI_FETCH
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _paper_study(tmp)
+    out = tmp / "paper-drafts" / "STUDY-PD"
+    for name, change in (("an author and year the library lacks", lambda w: w.update(methods=w["methods"] + " A larger gain was reported by Nobody (2011).")),
+                         ("a work cited by the wrong authors for its year", lambda w: w.update(methods=w["methods"] + " The noise was studied by Foster (2011).")),
+                         ("a DOI the library lacks", lambda w: w.update(results=w["results"] + " See doi:10.9999/fake for more."))):
+        w = copy_of(PAPER_WORDS_GOOD)
+        change(w)
+        said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, f"r{len(name)}", w)))
+        check(f"0.53 review H4: the analyst's words that cite {name} are refused", "names no entry of the study's library" in said)
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, "good", PAPER_WORDS_GOOD)))
+    md, tx, bib = ((out / n).read_text() for n in ("draft.md", "draft.tex", "references.bib"))
+
+    def refused_with(name, text):
+        (out / name).write_text(text)
+        said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", check=True))
+        (out / name).write_text({"draft.md": md, "draft.tex": tx, "references.bib": bib}[name])
+        return said
+    check("0.53 review H1: --check reads draft.tex: a \\citep of a key the library lacks, and an author and year in its words, are refused",
+          "@nobody2020 names no entry" in refused_with("draft.tex", tx.replace("\\section{Conclusions}", "As \\citep{nobody2020} found.\n\n\\section{Conclusions}"))
+          and "Nobody (2019) names no entry" in refused_with("draft.tex", tx.replace("\\section{Conclusions}", "Nobody (2019) disagrees.\n\n\\section{Conclusions}")))
+    check("0.53 review H1: --check reads references.bib: an entry the library lacks, and a DOI that is not the entry's, are refused",
+          "@nobody2020 names no entry" in refused_with("references.bib", bib + "\n@article{nobody2020,\n  title = {{A larger gain}},\n  year = {2020}\n}\n")
+          and "gives the DOI 10.9999/fake" in refused_with("references.bib", bib.replace("https://doi.org/10.5555/fr2011", "https://doi.org/10.9999/fake")))
+    check("0.53 review H2: the References are read: an item the tool did not write, and a second References section, are refused",
+          "is not a reference the tool wrote" in refused_with("draft.md", md.replace("## References\n\n", "## References\n\n- Nobody, A. (2020). A larger gain. <https://doi.org/10.9999/fake>\n"))
+          and "a second References section" in refused_with("draft.md", md.replace("## 2 Data", "## References\n\nNobody (2020) found more.\n\n## 2 Data")))
+    forms = ["As shown by Nobody et al., 2020, the gain is larger.", "Larger (Nobody et al. 2020, 2021).", "Nobody (2020, p. 4) found more.",
+             "Nobody [2020] found more.", "The data are at 10.9999/fake here.", "See arXiv:2001.01234 for more.", "May et al. (2019) found more.",
+             "*Nobody (2020) found more, in italics.*", "### As Nobody (2020) found"]
+    missed = [f for f in forms if "names no entry" not in refused_with("draft.md", md.replace("## 2 Data", f + "\n\n## 2 Data"))]
+    check("0.53 review M6: --check reads more forms of a citation: et al. without parentheses, two years, a page, square brackets, a bare "
+          "DOI, an arXiv id, an author named like a month, an italic paragraph, a heading" + (f" (missed: {missed})" if missed else ""), not missed)
+    # a contradicting work: named is not discussed
+    library_add(_lib(study, "10.5555/against", role="contradicts", title="The gain is larger than one", authors="Ruiz, Mar", year=2020, no_lookup=True))
+    cmd_paper_draft(study, A(by="agent:analyst", no_compile=True, words=_paper_words(tmp, "good3", PAPER_WORDS_GOOD)))
+    md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
+    head, tex_head = "\n\n## 6 Conclusions", "\\section{Conclusions}"
+    evidence = next(ln for ln in md.splitlines() if ln.startswith("- Discuss Ruiz"))[2:]
+    named = [p for p in ("Others report larger gains (Ruiz, 2020).", "See also Ruiz (2020).", "We do not discuss Ruiz (2020) here.", "[@ruiz2020]", evidence)
+             if "is not discussed" not in refused_with("draft.md", md.replace(head, "\n\n" + p + head))]
+    check("0.53 review M1: a contradicting work only named in the Discussion (a passing mention, a bare key, the tool's own line) is not "
+          "discussed" + (f" (passed: {named})" if named else ""), not named)
+    check("0.53 review M1: the referee's task asks whether each contradicting work is discussed or only named",
+          "Ruiz (2020) as contradicting the result" in (out / "referee-task.md").read_text())
+    # retraction asked again before a draft and at --check
+    DOI_FETCH = _crossref_stand_in(retracted=("10.5555/fr2011",))
+    try:
+        said = _refusal(cmd_paper_draft, study, A(by="agent:analyst", no_compile=True))
+    finally:
+        DOI_FETCH = _no_network
+    check("0.53 review H3: before a paper draft each DOI is asked again, and a work relied on that is now retracted refuses the draft",
+          "foster2011: the work is retracted" in said and Library.of_study(study.d).find("foster2011")["retraction"]["status"] == "retracted")
+
+
+def _selftest_053_review_library(tmp: Path, check) -> None:
+    """0.53.0, after the review: the library held to the study log and bound by the request; retraction never reported as checked when it
+    could not be; roles kept with their history; passages capped per work; full texts kept out of the repository; a plan's `says`."""
+    global DOI_FETCH
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-RL")
+    _in_library(study, PAPER_LIBRARY)
+    lib = Library.of_study(study.d)
+    ev = [e for e in study.events() if e["kind"] == "library.written"]
+    check("0.53 review M3: every write of a study's library is in the study log, with who and what changed",
+          len(ev) == 2 and ev[0]["data"]["what"].startswith("added foster2011") and ev[-1]["data"]["entries_sha"] == yaml.safe_load(lib.path.read_text())["written"])
+    data = yaml.safe_load(lib.path.read_text())
+    data["entries"][0]["role"]["is"] = "background"
+    data["written"] = entries_sha(data["entries"])
+    kept = lib.path.read_text()
+    lib.path.write_text(yaml.safe_dump(data, sort_keys=False))
+    check("0.53 review M3: a hand edit with its checksum worked out again is a library change the study log does not hold, and is refused",
+          "a change the study log does not" in _refusal(library_list, A(study=str(study.d), json=False)))
+    lib.path.write_text(kept)
+    plan = study.plan()
+    plan["published"] = [{"library": "foster2011", "says": "the noise is not AR(1) here"}]
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    asked = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    check("0.53 review M3, H3: the request to register binds the study's library and shows each cited work's retraction status, said plainly "
+          "when it could not be checked",
+          json.loads((study.d / "registration-request" / "manifest.json").read_text())["library"] == sha_file(lib.path)
+          and "retraction not checked" in asked)
+    library_passage(A(id="klemes1986", study=str(study.d), by="agent:analyst", at="p. 2", text="the split-sample test"))
+    check("0.53 review M3: a library changed after the request no longer matches it",
+          any("library" in q for q in request_problems(study, "registration", FACTORY)))
+    import io
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        code = library_check(A(study=str(study.d), no_lookup=False, by="agent:analyst"))
+    check("0.53 review H3: with no network the library check says that retraction could not be checked and how old the last check is, "
+          "never that all is well", code == 1 and "could not be checked now" in said.getvalue() and "retraction not checked" in said.getvalue())
+    DOI_FETCH = _crossref_stand_in(retracted=("10.5555/fr2011",))
+    try:
+        gone = retracted_now(study, study.plan())
+    finally:
+        DOI_FETCH = _no_network
+    check("0.53 review H3: at the registration each work the plan cites is asked again, and one now retracted is refused",
+          gone and "foster2011, which the plan cites, is retracted" in gone[0])
+    # roles
+    check("0.53 review M2: an agent cannot move a work out of a role the analysis relied on, or out of contradicts, without the scientist's word",
+          "only on the scientist's word" in _refusal(library_role, A(id="foster2011", role="background", study=str(study.d), by="agent:analyst")))
+    library_role(A(id="klemes1986", role="contradicts", study=str(study.d), by="agent:analyst", told_by="the scientist", in_words="Klemes argues against us"))
+    library_role(A(id="klemes1986", role="background", study=str(study.d), by="agent:analyst", told_by="the scientist", in_words="no, only background after all"))
+    h = lib.find("klemes1986")["role"]["history"]
+    check("0.53 review M2: a role keeps its history, each proposal and confirmation in order", [x["kind"] for x in h] == ["proposed", "confirmed", "confirmed"]
+          and [x["role"] for x in h] == ["context", "contradicts", "background"])
+    # passages
+    check("0.53 review M5: passages count words as runs of letters, so a join by an invisible character is no single word",
+          "at most 60 words" in _refusal(library_passage, A(id="klemes1986", study=str(study.d), by="agent:analyst", at="p. 3", text="\u200b".join(["word"] * 70))))
+    for n in range(5):
+        library_passage(A(id="klemes1986", study=str(study.d), by="agent:analyst", at=f"p. {n + 4}", text=" ".join([f"w{n}x{i}" for i in range(58)])))
+    check("0.53 review M5: the passages of one work add up to a fair quotation at most",
+          "add up to at most 300 words" in _refusal(library_passage, A(id="klemes1986", study=str(study.d), by="agent:analyst", at="p. 9",
+                                                                        text=" ".join(f"z{i}" for i in range(58)))))
+    # full texts out of the repository
+    inside_file = study.d / "paper.pdf"
+    inside_file.write_bytes(b"%PDF-1.4 a paper\n")
+    check("0.53 review M4: a full text inside the study is refused, never copied in or left beside the study's library",
+          "inside the study's repository" in _refusal(library_add, _lib(study, str(inside_file), role="data", doi="10.5555/inside", title="A paper", authors="In, Side", year=2020)))
+    inside_file.unlink()
+    os.environ["SCIENCE_FACTORY_HOME"] = str(study.d / ".home")
+    try:
+        said = _refusal(library_add, _lib(study, "10.5555/home", role="data", title="Home", authors="Home, A", year=2020, no_lookup=True))
+    finally:
+        os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    check("0.53 review M4: your library inside the study's repository is refused", "is inside the study's repository" in said)
+    check("0.53 review M8: a plan's `says` that cites another work, or runs past a sentence or two, is refused",
+          any("names no entry" in q for q in plan_published_problems([{"library": "foster2011", "says": "as Nobody (2020) showed, the noise is AR(1)"}], study))
+          and any("at most 60 words" in q for q in plan_published_problems([{"library": "foster2011", "says": "word " * 61}], study)))
+    check("0.53 review L3: a key keeps the letters of a name with accents (Müller as muller)", entry_key(["Müller, Anna"], 2019, set()) == "muller2019")
+    two = [{"id": "foster2011", "authors": ["Foster, G.", "Rahmstorf, S."], "year": 2011}, {"id": "foster2011a", "authors": ["Foster, G.", "Rahmstorf, S."], "year": 2011}]
+    check("0.53 review L2: two works cited the same way take a letter after the year",
+          [cited_forms(e, two)[0] for e in two] == ["Foster and Rahmstorf (2011a)", "Foster and Rahmstorf (2011b)"])
+
+
+ROUND_053 = (_selftest_053_add, _selftest_053_roles_and_file, _selftest_053_plan, _selftest_053_draft, _selftest_053_your_text,
+             _selftest_053_review_draft, _selftest_053_review_library)
