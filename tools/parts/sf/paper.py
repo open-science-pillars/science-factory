@@ -2556,6 +2556,10 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     history = history_of(m)
     mine = mine_in(history) if yours_exist else set()
     deleted = deleted_in(m, history) if yours_exist else set()
+    # factory version 0.58.0 (T22): a deletion a release answered (the writer's unit put back on the scientist's word) no longer counts in
+    # later drafts, so a later change of the writer's unit there reaches the paragraph
+    cleared = {c for e in m.events() if e["kind"] == "written" for c in ((e["data"].get("rewrote_yours") or {}).get("cleared") or [])}
+    deleted = {k for k in deleted if sha_text(k) not in cleared}
     earlier = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
     released = []
     if yours_exist:
@@ -2571,14 +2575,14 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     def compose(statement):
         pure = render_md(draft_blocks(facts, words, writer, None, statement), facts)
         if not yours_exist:
-            return pure, pure, [], []
+            return pure, pure, [], [], []
         return (pure, *merge_into(latest_md, writer_text(m, last_writer), pure, mine, released, deleted, earlier))
-    pure, merged, skipped, elsewhere = compose(None)
+    pure, merged, skipped, elsewhere, restored = compose(None)
     statement = None
     if words:
         prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study))
         statement = ai_use_from(prov, writer, study.model, planned or None, read_in_words(facts.get("literature")))
-        pure, merged, skipped, elsewhere = compose(statement)
+        pure, merged, skipped, elsewhere, restored = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged
     lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), state["used"], confirmed_conclusions(m),
@@ -2675,8 +2679,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [s1_words_flag(s1_words)] if s1_words else []) + (
             [s1_labels_flag(s1_labels)] if s1_labels else []),
-        "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "told_by": told[0], "said": told[1], "standing": TOLD}
-                          if released else None),
+        "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "cleared": [sha_text(k) for k in restored],
+                           "told_by": told[0], "said": told[1], "standing": TOLD} if released else None),
         "origins": [{k: x.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")} for x in (prov or {}).get("paragraphs") or []]})
     return out
 

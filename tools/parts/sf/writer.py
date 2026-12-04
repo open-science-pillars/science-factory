@@ -1934,7 +1934,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
-    return units_md(merged), skipped, list(dict.fromkeys(moved))
+    return units_md(merged), skipped, list(dict.fromkeys(moved)), sorted(restored)
 
 
 def deleted_inside(text: str, gone) -> str | None:

@@ -9130,6 +9130,17 @@ def _selftest_058_t20_release(tmp: Path, check) -> None:
     check("0.58 T20, release: a Use of AI paragraph the scientist made by editing the tool's statement, released on their word, gives way to the "
           "tool's statement written again, and nothing is reported as not applied" + (f" (said: {said[:200]}; not applied: {na})" if said or na else ""),
           not said and yours not in md2 and "AI agents did much of this work." in block and "model-two-2" in block and not na and "not applied:" not in buf.getvalue())
+    study.model = "model-three-3"  # T22: one more draft after the release, its statement changed again
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", words)))
+    md3, na3 = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block3 = md3.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md3 else ""
+    check("0.58 T22: once a release has let the writer's statement back in, the deletion it answered no longer counts: the next draft's "
+          "changed statement reaches the paragraph" + (f" (said: {said3[:200]}; not applied: {na3})" if said3 or na3 else ""),
+          not said3 and "model-three-3" in block3 and not na3 and "not applied:" not in buf.getvalue()
+          and (Manuscript(out).events()[-1]["data"].get("rewrote_yours") is None)
+          and any((e["data"].get("rewrote_yours") or {}).get("cleared") for e in Manuscript(out).events() if e["kind"] == "written"))
 
 
 ROUND_058 += (_selftest_058_t20_release,)
