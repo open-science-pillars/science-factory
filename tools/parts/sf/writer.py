@@ -745,6 +745,19 @@ def signed_backed(tok: str, have: list) -> bool:
     return number_backed(tok, [h for h in have if str(h).startswith("-") == neg])
 
 
+def shown_whole(tok: str, have: list) -> bool:
+    """A number shown with a trailing zero that is one of the data's values itself: 0.30 for a recorded 0.3 (factory version 0.57.1: a
+    label writes its numbers at the same digits, and the zero is no digit the data would have to hold). The value is the same number,
+    sign and all; 0.40 is not a recorded 0.36."""
+    if "." not in tok or not tok.endswith("0"):
+        return False
+    for h in have:
+        with contextlib.suppress(TypeError, ValueError):
+            if float(str(h).replace("\u2212", "-")) == float(tok):
+                return True
+    return False
+
+
 def figure_text_problems(texts: list, values: list) -> list:
     """The numbers a figure's texts (or its message) give that its data does not hold: each number is one of the data's values at its
     digits or fewer, or one of them as a percentage; a year, a day before a month's name, 0 and the 95 of a 95 percent interval stand."""
@@ -758,7 +771,7 @@ def figure_text_problems(texts: list, values: list) -> list:
             whole = re.fullmatch(r"\d+", tok)
             if tok in ("0", "95") or (whole and 1850 <= int(tok) <= 2100) or (whole and int(tok) <= 31 and MONTH_AFTER.match(t, m.end())):
                 continue
-            if signed_backed(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and signed_backed(tok, pct)):
+            if signed_backed(tok, have) or shown_whole(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and signed_backed(tok, pct)):
                 continue
             out.append(tok)
     return list(dict.fromkeys(out))

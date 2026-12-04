@@ -8565,6 +8565,7 @@ def _selftest_0571_figures(tmp: Path, check) -> None:
     study, out = _writer_study(tmp, place=False)
     library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 20", text="The gain reported there is 0.31 \u00b1 0.05 on the withheld record."))
     library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 21", text="The gain forecast for a longer record is at least 0.27."))
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 22", text="With a break allowed the gain is 0.36(3)."))
     (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
     manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
     manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
@@ -8604,6 +8605,17 @@ def _selftest_0571_figures(tmp: Path, check) -> None:
           not listed.startswith("REFUSED") and "is drawn as a lower bound" in listed and "`bound` is `lower` or `upper`" in bad
           and "a bound or an interval, not both" in two and not drawn
           and "at least " in RENDERER and "at most " in RENDERER and "arrowprops" in RENDERER)
+    zero = copy_of(doubled)  # 0.36 plus or minus two times 0.03: the low end is 0.3, which the label writes as 0.30 beside 0.36 and 0.42
+    zero["sources"].append({"work": "klemes1986", "passage": "p. 22", "numbers": {"broken": 0.36}, "plus_minus": {"broken": 0.03}, "plus_minus_times": 2,
+                            "measures": "the gain of that study with a break allowed, with one standard error"})
+    zero["draw"]["panels"][0]["marks"][0]["items"].append({"x": "broken", "low": "broken_low", "high": "broken_high", "color": "grey",
+                                                           "label": "Klemes, with a break, plus or minus two standard errors"})
+    drawn = _plan_figures(tmp, study, out, plan(zero))
+    data = {"broken": 0.36, "broken_low": 0.3, "broken_high": 0.42}
+    check("0.57.1 T-a, as drawn (found in the demo paper's run): a label's trailing zero is no digit of its own, so 0.30 shown for an interval's "
+          f"end of 0.3 is a number the figure's data holds and the figure is drawn; a number the data does not hold is still refused ({drawn[:160]})",
+          not drawn and together([0.36, 0.3, 0.42]) == ["0.36", "0.30", "0.42"] and not figure_text_problems(["0.36, from 0.30 to 0.42"], [data])
+          and figure_text_problems(["0.36, from 0.31 to 0.42", "0.300 and 0.40"], [data]) == ["0.31", "0.40"])
 
 
 ROUND_0571 = (_selftest_0571_figures,)
