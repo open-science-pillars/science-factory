@@ -9033,7 +9033,7 @@ ROUND_058 += (_selftest_058_text_layer,)
 
 
 def _selftest_058_t20_deleted_elsewhere(tmp: Path, check) -> None:
-    """T20, found in a rehearsal of the revision after the trial referee: `paper-draft --words` withheld every Methods paragraph because the
+    """T20, found in a trial run of the revision after the trial referee: `paper-draft --words` withheld every Methods paragraph because the
     new one shared a sentence with a paragraph the scientist had deleted in another section, and said only a count. A deletion is now
     weighed in its own section; elsewhere the writer's paragraph is applied and a flag names it; each change not applied is named with its
     section, its first words and the reason."""
