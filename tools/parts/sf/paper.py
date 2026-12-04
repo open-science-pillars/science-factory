@@ -1700,6 +1700,20 @@ def supplement_lines(facts: dict) -> tuple:
     return s1, blocks
 
 
+def s1_record_words(facts: dict) -> list:
+    """The record's words that the plan's own sentences still hold in the Supporting Information (S1), once each. Only S1 is read (after
+    the recheck of 0.57.0, T6): the tool's other lines there are its own, such as a figure's simulations with their seed. A random seed is
+    a paper's word in a supplement (L9)."""
+    return list(dict.fromkeys(w for t in supplement_lines(facts)[0] for w, _ in common.factory_words_in(re.sub(r"(?i)\brandom seeds?\b", " ", t))))
+
+
+def s1_words_flag(found: list) -> str:
+    """The flag for the record's words in S1, saying whose text it is and what may be done (after the recheck, L9); nothing when none."""
+    return (f"the Supporting Information still uses the record's words ({', '.join(found)}), in the plan's own sentences (S1). These are the "
+            "tool's text, given as the plan has them, so there is nothing for the writer to change: the scientist may put them in a paper's "
+            "words there in a version of their own, or leave them, since the archived plan holds the sentences as written") if found else ""
+
+
 def figure_mentioned(n: int, text: str, count: int | None = None) -> bool:
     """Whether a text refers to this paper's Figure n, however it names it (`figure_numbers`)."""
     return n in figure_numbers(text, count)
@@ -2317,7 +2331,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if only_tex:
         raise Refused(f"draft.tex shows {', '.join(only_tex)}, which draft.md does not, and which a paper never prints (a field's name, a tool's "
                       "message or an error). No draft was written")
-    s1_words = [w for kind, x in blocks if kind == "evidence" for t in x for w, _ in common.factory_words_in(t)]
+    s1_words = s1_record_words(facts)
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
     (out / "draft.tex").write_text(tex_text)
@@ -2353,8 +2367,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
                                           + copied_word_flags(words, facts, study_library(study), mine, answered_flags(m)) if words else [])
         + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
-            [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
-             "say them in a paper's words there"] if s1_words else []),
+            [s1_words_flag(s1_words)] if s1_words else []),
         "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "told_by": told[0], "said": told[1], "standing": TOLD}
                           if released else None),
         "origins": [{k: x.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")} for x in (prov or {}).get("paragraphs") or []]})

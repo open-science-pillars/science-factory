@@ -34,7 +34,7 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **interval coverage**: how often the interval covers the value put in (`coverage_when_true`) | **coverage** |
 | **the factory's usual values**: false-positive and false-negative rates at most 0.05, power at least 0.80, coverage at least 0.90 (`USUAL_CRITERIA`); a group, a study or you may make them stricter, never looser, and each is then named by whose it is (**your group's value**; [the settings](SETTINGS.md)) | **conventional thresholds** |
 | **criterion**: a threshold on one of those rates, fixed when the simulation study first runs, with the simulated cases it is computed over; changed afterwards only as a recorded change, shown beside the usual value (`criteria`, `sf.py criteria-change`, `criteria.changed`) | **a criterion fixed before the simulations** |
-| **seed**: drawn once at the first simulation run and given to every run, so a rerun gives the same rates (`seed.drawn`, `{seed}`) | (Open Research only: the random seed) |
+| **seed**: drawn once at the first simulation run and given to every run, so a rerun gives the same rates (`seed.drawn`, `{seed}`) | **the random seed**, in Open Research and the Supporting Information only |
 | **hard case**: a simulated case where something else is also going on | **a scenario** (a warm end, a step) |
 | **the edge**: a simulated case with the truth put in exactly at the difference that matters, where a rule is most likely to be wrong either way | **the boundary case**, at the smallest effect size of interest |
 | **dry run**: a run of what the unblinding depends on, on working data, before registration (`sf.py dry-run`, `dry_runs` in a plan) | (not in a paper; Open Research, if anywhere) |

@@ -721,7 +721,7 @@ PAPER_WORDS = (
 PAPER_WORD_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), instead) for pat, instead in PAPER_WORDS)
 # The same words, each with the one thing a paper says in its place (factory version 0.57.0, after its review): the plan's own sentences
 # are printed in the Supporting Information of a paper draft, and are put into a paper's words there (`in_paper_words`). In order: a longer
-# phrase before the word it holds. A word with nothing to say in its place (the factory, a seed, the sandbox) is left, and flagged.
+# phrase before the word it holds. A word with nothing to say in its place (the factory, the sandbox) is left, and flagged.
 IN_A_PAPER = (
     (r"pre-?registered in advance|registered in advance", "preregistered"),
     (r"(?<!pre)(?<!pre-)registration", "preregistration"), (r"(?<!pre)(?<!pre-)registered", "preregistered"),
@@ -742,6 +742,7 @@ IN_A_PAPER = (
     (r"judge?ment calls", "analysis choices"), (r"judge?ment call", "analysis choice"),
     (r"used up", "already analysed"), (r"headlines", "estimates"), (r"headline", "estimate"), (r"refuted", "ruled out"),
     (r"the edge", "the boundary case"),
+    (r"(?<!random )seeds", "random seeds"), (r"(?<!random )seed", "random seed"),  # after the recheck of 0.57.0, L9
 )
 IN_A_PAPER_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), says) for pat, says in IN_A_PAPER)
 

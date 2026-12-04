@@ -8384,3 +8384,33 @@ def _selftest_057_recheck_own_sentences(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_own_sentences,)
+
+
+def _selftest_057_recheck_flags(tmp: Path, check) -> None:
+    """After the recheck, T5, T6 and L9 (found in the demo paper's trial run): two flags that could not be ended. The flag on a number
+    that two values of a figure's data would both give fired on the study's own estimate, and stayed when the other value was written
+    with one more digit; the flag on the record's words in the Supporting Information was raised by the tool's own line for a figure's
+    simulations, named a word (seed) that has a paper's form, and told nobody what to do."""
+    facts = {"figures": [{"id": "the-last-years", "values": [{"record.rates": [0.262, 0.2552, 0.11]}]}],
+             "results": {"estimate": {"value": 0.262, "in_words": "0.26 per decade (95 percent interval -0.13 to 0.64)"}}}
+    said = {"results": "The later months warmed faster by 0.26 per decade (Figure 1).", "abstract": "The excess was 0.26 per decade."}
+    flags, bare = same_reading_flags(said, facts), same_reading_flags(said, {"figures": facts["figures"]})
+    check(f"0.57 recheck T5: the study's own estimate at the result's digits is not flagged as a number two values of a figure would both give ({flags})",
+          not flags and len(bare) == 1 and "0.262 and 0.2552" in bare[0])
+    apart = {"results": "The window that ends a year earlier gives 0.255, against 0.26 for the whole record (Figure 1)."}
+    check("0.57 recheck T5: once one of the two values is written with one more digit, a reader can tell them apart and the flag ends",
+          not same_reading_flags(apart, {"figures": facts["figures"]}))
+    check("0.57 recheck L9: a seed in a sentence of the plan is a random seed in a paper's words",
+          common.in_paper_words("The seed is fixed at 7; a random seed of 7 was used, and seeds differ by case.")
+          == "The random seed is fixed at 7; a random seed of 7 was used, and random seeds differ by case.")
+    lines = s1_record_words({"question": {"as_preregistered": "Does the gain hold with the seed fixed, and in the sandbox?"}, "results": {}, "method": {},
+                             "simulation": {"drawn_on_by_figures": [{"figure": 3, "variation": "how long", "settings": {"runs": 1000, "seed": 7}}]}})
+    flag = s1_words_flag(lines)
+    check("0.57 recheck T6: the flag on the record's words in the Supporting Information reads the plan's own sentences only, so the tool's line "
+          f"for a figure's simulations, which gives their seed, raises none ({lines})", lines == ["the sandbox"] and not s1_words_flag([]))
+    check("0.57 recheck L9: the flag says that the plan's sentences are the tool's text, that the writer has no words to change there, and that "
+          "the scientist may put them in a paper's words in their own version or leave them",
+          "sandbox" in flag and "nothing for the writer to change" in flag and "or leave them" in flag)
+
+
+ROUND_057 += (_selftest_057_recheck_flags,)

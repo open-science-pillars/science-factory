@@ -1329,17 +1329,24 @@ def copied_problems(where: str, text: str, entries: list, level: str | None = No
 
 def same_reading_flags(words: dict, facts: dict) -> list:
     """Flags: a number in the writer's words that two values of one series of a figure's data would both give at its digits (0.07 for a
-    recorded 0.07 and a recorded 0.065). Where two recorded values would print the same and differ, a paper gives one more digit."""
+    recorded 0.07 and a recorded 0.065). Where two recorded values would print the same and differ, a paper gives one more digit. Not
+    flagged (after the recheck of 0.57.0, T5): a number the results hold at these digits, which a reader takes for the result (the estimate
+    is one of its figure's values); and a number one of whose two values the words also give with one more digit, which tells them apart."""
+    own = {t.replace("\u2212", "-").lstrip("-") for t in fact_numbers(facts.get("results") or {})}
     series = [(f.get("id"), [x for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)])
               for f in facts.get("figures") or [] for src in f.get("values") or [] if isinstance(src, dict) for v in src.values() if isinstance(v, list)]
     out = []
     texts = [x for k in ("key_points", "plain_summary", "abstract", "results", "conclusions") for x in as_list(words.get(k))]
     texts += [str(v) for v in (words.get("captions") or {}).values()] if isinstance(words.get("captions"), dict) else []
-    for tok in dict.fromkeys(m.group(0).replace("\u2212", "-") for t in texts for m in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", without_marks(t))) if "." in m.group(0)):
+    tokens = list(dict.fromkeys(m.group(0).replace("\u2212", "-") for t in texts for m in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", without_marks(t))) if "." in m.group(0)))
+    given = {t.lstrip("-") for t in tokens}
+    for tok in tokens:
         dec = len(tok.partition(".")[2])
+        if tok.lstrip("-") in own:
+            continue
         for fid, vals in series:
             same = sorted({v for v in vals if rounded(abs(v), dec) == tok.lstrip("-") and len(repr(float(v)).partition(".")[2]) >= dec}, reverse=True)
-            if len(same) > 1:
+            if len(same) > 1 and not any(rounded(abs(v), dec + 1) in given for v in same):
                 out.append(f"{tok} is what {' and '.join(repr(v) for v in same)} of the data of figure {fid} both read at these digits: give the one you "
                            "mean with one more digit, so that a reader can tell them apart")
                 break
