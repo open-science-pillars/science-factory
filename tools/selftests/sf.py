@@ -8234,3 +8234,36 @@ def _selftest_057_recheck_n3(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_n3,)
+
+
+def _selftest_057_recheck_n4(tmp: Path, check) -> None:
+    """After the recheck, N4: the scientist's answer to the flag on the word preregistered reaches what the tool says of the plan. The fact
+    sheet carries the answer, the sentence it gives for Methods and Open Research say the plan is deposited as the authors state, with
+    the marked place for the link, and neither says any longer that it is not deposited; the notes keep the answer."""
+    study, out = _paper_study(tmp, "STUDY-N4"), tmp / "paper-drafts" / "STUDY-N4"
+    words = _paper_words(tmp, "n4", PAPER_WORDS_GOOD)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=words))
+    open_research = lambda: (out / "draft.md").read_text().split("## Open Research")[1].split("## Use of AI")[0]  # noqa: E731
+    before = open_research() if not said else ""
+    library_find(A(study=str(study.d), by="agent:writer", answer="preregistered", told_by="Ada Scientist",
+                   in_words="The plan is deposited at a public archive with a time stamp."))
+    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=words))
+    pre = ((yaml.safe_load((out / FACTS_FILE).read_text()) or {}).get("method") or {}).get("preregistration") or {}
+    after = open_research() if not said2 else ""
+    check("0.57 recheck N4: once the scientist answers the flag on preregistered, the fact sheet carries their answer, and the sentence it gives "
+          "for Methods says the plan is deposited as the authors state, no longer that it is not" + (f" (said: {(said or said2)[:200]})" if said or said2 else ""),
+          not said and not said2 and (pre.get("deposited_as_stated") or {}).get("said") == "The plan is deposited at a public archive with a time stamp."
+          and (pre.get("deposited_as_stated") or {}).get("told_by") == "Ada Scientist" and "as the authors state" in str(pre.get("say"))
+          and "not been deposited" not in str(pre.get("say")) and "fixed and checksummed" in str(pre.get("say")) and pre.get("public") is False
+          and "do_not_say" not in pre)
+    check("0.57 recheck N4: Open Research then says the same, with the marked place for the link, which is still the authors' to give; the "
+          "notes for the authors keep the answer",
+          "has not been deposited where a reader can check" in before and "has not been deposited" not in after
+          and "as the authors state: [for you to give: its DOI or link]" in after and "fixed and checksummed on" in after
+          and "answered (preregistered), as Ada Scientist told the agent" in (out / NOTES_FILE).read_text())
+    writer_page = (REPO / "docs" / "WRITER.md").read_text()
+    check("0.57 recheck N4: the writer's page says what the answer changes and that the link is still yours to give",
+          "as the authors state" in writer_page and "the link is still yours to give" in writer_page)
+
+
+ROUND_057 += (_selftest_057_recheck_n4,)

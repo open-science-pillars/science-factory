@@ -516,6 +516,20 @@ def as_it_stands(text, facts: dict):
     return "".join(out) + text[at:]
 
 
+def deposit_as_stated(facts: dict, answered: dict | None) -> dict:
+    """The fact sheet once the scientist has answered the flag on the word preregistered (after the recheck of 0.57.0, N4). Their answer
+    is that the plan is deposited where a reader can check its date; the tool has not checked that, so `public` stays as it was, and
+    the sentence for Methods and Open Research give the deposit as the authors state it. The link is still theirs to give."""
+    pre, said = (facts.get("method") or {}).get("preregistration") or {}, (answered or {}).get("preregistered")
+    if pre.get("public") is False and said:
+        pre["deposited_as_stated"] = {"told_by": said.get("told_by"), "said": said.get("said"),
+                                      "link": "for the authors to give, at the marked place in Open Research; the tool has not checked the deposit"}
+        pre["say"] = str(pre.get("say") or "").replace("the plan has not been deposited where a reader can check that date",
+                                                       "the plan is deposited where a reader can check that date, as the authors state")
+        pre.pop("do_not_say", None)
+    return facts
+
+
 def registration_public(study: Study, ev: list, factory=None) -> bool:
     """Whether the plan's approval is public and time-stamped: its registration stands approved and checked on the shared platform."""
     reg = study.last("registration.recorded")
@@ -1511,10 +1525,13 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
     if plan_is_public(facts):
         lines.append(f"The analysis plan was preregistered{on}, with its code and data, and is " + (f"available at <{link}>" if link else f"archived at {give}")
                      + "; the Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
-    else:  # after the referee's report: no public, time-stamped record of the plan exists, and the paper says so
-        lines.append(f"The analysis plan, its code and the data were fixed and checksummed{on}, before the later data were read. The plan has not been "
-                     "deposited where a reader can check that date: [for you to give: a DOI or link to a deposit of the plan with its date]. The "
-                     "Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
+    else:  # after the referee's report: no public, time-stamped record of the plan exists, and the paper says so; or the authors say where it is
+        stated = ((facts.get("method") or {}).get("preregistration") or {}).get("deposited_as_stated")
+        lines.append(f"The analysis plan, its code and the data were fixed and checksummed{on}, before the later data were read. "
+                     + ("The plan is deposited where a reader can check that date, as the authors state: [for you to give: its DOI or link]. " if stated else
+                        "The plan has not been deposited where a reader can check that date: [for you to give: a DOI or link to a deposit of the plan "
+                        "with its date]. ")
+                     + "The Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
     return lines
 
 
@@ -2144,7 +2161,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         raise Refused("the draft holds versions of yours, so the skeleton is not written again: the writer writes the next draft from its words "
                       "(`--words`), which keeps your text. Nothing was written")
     ev = study.events()
-    facts = paper_facts(study, plan, ev, factory)
+    facts = deposit_as_stated(paper_facts(study, plan, ev, factory), answered_flags(m))
     facts["retraction_not_checked_now"] = unchecked
     live = [e for e in study_library(study) if (e.get("retraction") or {}).get("status") != RETRACTED]
     facts["open_research"]["data_citations"] = list(dict.fromkeys(ids[0] for ids in (product_cited(prod, live) for prod in products_used(m, study)) if ids))

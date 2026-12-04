@@ -2322,6 +2322,9 @@ def library_find(a) -> int:
         still = literature_problems(entries, genre, state["used"], None, answered_flags(m), state["asked"])[0]
         print(f"the flag on {a.answer} is answered, as {told_by} told the agent (standing: {TOLD}); the notes for the authors keep the answer, "
               "and the checks no longer raise it."
+              + (" The next draft says, in the fact sheet's sentence for Methods and in Open Research, that the plan is deposited where a reader can "
+                 "check its date, as the authors state; the tool has not checked the deposit, and the link is still theirs to give, at the marked "
+                 "place in Open Research." if a.answer == "preregistered" else "")
               + ("".join(f"\nAn answered flag does not lift a refusal: {x}" for x in still) if still else ""))
         return 0
     if told_by:
