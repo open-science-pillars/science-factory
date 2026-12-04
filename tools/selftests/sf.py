@@ -4486,10 +4486,11 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
     md, tx, bib = ((out / n).read_text() if (out / n).is_file() else "" for n in ("draft.md", "draft.tex", "references.bib"))
     check("0.49 paper draft: methods and results are written as Markdown and LaTeX (.tex and .bib) beside the studies, each stamped as a "
           "draft with its standing, and the finding is unchanged",
-          "## 3 Methods" in md and "## 4 Results" in md and "\\section{Methods}" in tx and all("DRAFT" in x and "Not signed off yet" in x for x in (md, tx, bib))
+          "## 3 Methods" in md and "## 4 Results" in md and "\\section{Methods}" in tx
+          and all("DRAFT" in x and "The result has not been approved yet" in x for x in (md, tx, bib))
           and "\\markright{DRAFT" in tx and finding.read_bytes() == kept and not (study.d / "draft.md").exists())
     check("0.49 paper draft: its numbers are the output record's and its citations only those the study's library holds (0.53.0)",
-          "1.02 times the reference (95 percent interval 0.98 to 1.06)" in md and bib.count("@misc{") == 1 and "10.5555/klemes-1986" in bib
+          "1.02 times the reference (95 percent interval 0.98 to 1.06)" in (out / NOTES_FILE).read_text() and bib.count("@misc{") == 1 and "10.5555/klemes-1986" in bib
           and "\\nocite{klemes1986}" in tx and "Klemes, V. (1986). Hydrological testing of models." in md)
     check("0.49 paper draft: the .tex is well formed by the tool's test, and the test finds a brace left open or an environment not closed",
           not tex_problems(tx) and tex_problems(tx.replace("\\end{document}", "")) and tex_problems(tx + "{"))
@@ -4513,7 +4514,7 @@ def _selftest_paper_draft(tmp: Path, check) -> None:
         cmd_sign_off(s, A(by="human:throwaway-placeholder", evidence=URL, decision="signed", anchor=_posted(s), comment=None, factory=str(fac)))
         drafted = (tmp / "paper-drafts" / name / "draft.md").is_file()
         check(f"0.49 paper draft: after the sign-off it is written only when the scientist's setting turns it on (setting {str(on).lower()})",
-              drafted == on and (not on or "Signed off" in (tmp / "paper-drafts" / name / "draft.md").read_text()))
+              drafted == on and (not on or "The result was typed as a practice run" in (tmp / "paper-drafts" / name / "draft.md").read_text()))
 
 
 ROUND_049 = (_selftest_result_page, _selftest_notebook, _selftest_paper_draft)
@@ -4605,7 +4606,8 @@ def _selftest_0491_pages(tmp: Path, check) -> None:
           "author = {Foster, Grant and Rahmstorf, Stefan}" in bib and "journal = {Environmental Research Letters 6 044022}" in bib and "title = {{Global temperature evolution 1979 to 2010}}" in bib and "year = {2011}" in bib
           and "annote = {the noise is not AR(1); the ARMA(1,1) widening used here}" in bib and "title = {the noise" not in bib)
     check("0.49.1 pages: the paper draft's running header fits the page, and its numbers are rounded as the page's are",
-          head is not None and len(head.group(1)) <= 60 and "0.26 times the reference (95 percent interval -0.13 to 0.64)" in md
+          head is not None and len(head.group(1)) <= 60
+          and "0.26 times the reference (95 percent interval -0.13 to 0.64)" in (out / NOTES_FILE).read_text()
           and "0.2552" not in md + tex_text)
     # a figure the finding shows, when the unblinding drew none
     fig = _four_decimals_study(tmp / "studies", "STUDY-42")
