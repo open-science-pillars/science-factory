@@ -436,6 +436,20 @@ def number_in_passage(value, text: str) -> bool:
     return any(t.replace("\u2212", "-") == want for t in NUMBER_IN_TEXT.findall(str(text or "")))
 
 
+def bracketed_in_passage(value, plus_minus, text: str) -> bool:
+    """Whether a passage prints this uncertainty in brackets as the final digits of this number (after the recheck of 0.57.0, T2): 0.27(3)
+    is 0.27 plus or minus 0.03, 1.52(13) is 1.52 plus or minus 0.13, 12(3) is 12 plus or minus 3. The digits are scaled to the number's
+    last decimal as the passage prints it; the brackets of another number, or the same digits at another scale, are not this one's."""
+    import decimal
+    want = str(value).strip().lstrip("+").replace("\u2212", "-")
+    try:
+        pm = decimal.Decimal(str(plus_minus).strip())
+    except decimal.InvalidOperation:
+        return False
+    return any(decimal.Decimal(m.group(3)).scaleb(-len(m.group(2) or "")) == pm
+               for m in re.finditer(r"(?<![\w.(/])([-\u2212]?\d+(?:\.(\d+))?)\((\d{1,3})\)", str(text or "")) if m.group(1).replace("\u2212", "-") == want)
+
+
 def confirmed_passages(m) -> dict:
     """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation)."""
     c = m.last("literature.confirmed") if m is not None else None
@@ -505,7 +519,7 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, 
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
     missing = [k for k in numbers if k not in vals]
     for k, pm in (src.get("plus_minus") if isinstance(src.get("plus_minus"), dict) else {}).items():  # the uncertainty the passage gives beside a number
-        if k not in vals or not number_in_passage(pm, passage.get("text")):
+        if k not in vals or not (number_in_passage(pm, passage.get("text")) or bracketed_in_passage(vals[k], pm, passage.get("text"))):
             missing.append(f"{k}, plus or minus {pm}")
             continue
         import decimal
@@ -569,8 +583,8 @@ def comparison_problems(draw, srcs: list) -> tuple:
                              "which years), in words the scientist confirms with the plan: unlike quantities are not set side by side unsaid")
                 held = f in (spec.get("plus_minus") if isinstance(spec.get("plus_minus"), dict) else {})
                 if not held and UNCERTAINTY_SHOWN.search(str(src.get("passage_text") or "")) and len(str(spec.get("no_interval") or "").split()) < 4:
-                    p.append(f"{where}: the passage gives an uncertainty beside {f}: name it as the passage has it (`plus_minus: {{{f}: <value>}}`) so "
-                             "that the figure draws it, or say in `no_interval` why the passage holds none for this number")
+                    p.append(f"{where}: the passage gives an uncertainty beside {f}: name it as the passage has it (`plus_minus: {{{f}: <value>}}`; for digits in brackets "
+                             "the value they stand for, 0.03 for 0.27(3)) so that the figure draws it, or say in `no_interval` why the passage holds none for this number")
                 elif held and not with_interval:
                     p.append(f"{where}: {f} is drawn without its interval, which the passage gives: draw it as a category with `low: {f}_low` and "
                              f"`high: {f}_high`")

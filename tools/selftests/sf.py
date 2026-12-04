@@ -8267,3 +8267,24 @@ def _selftest_057_recheck_n4(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_n4,)
+
+
+def _selftest_057_recheck_t2(tmp: Path, check) -> None:
+    """After the recheck, T2 (found making the demo's Figure 2): an uncertainty a passage prints in brackets as the final digits of a number,
+    0.27(3) for 0.27 plus or minus 0.03, may be given as that number's plus_minus; the plan step reads the brackets as an uncertainty and
+    refused the number drawn without one, while this step reported the uncertainty missing from the passage."""
+    entries = [{"id": "foster2011", "authors": ["Foster, Grant", "Rahmstorf, Stefan"], "year": 2011, "passages": [
+        {"at": "Table 1", "sha256": "t1", "text": "NASA 0.27(3) 0.36(3) 2013/APR 2028. Land 1.52(13). Sea level 12(3) and -0.175(11)."}]}]
+    take = lambda numbers, pm: source_values(None, {}, [], {"work": "foster2011", "passage": "Table 1", "numbers": numbers, "plus_minus": pm},  # noqa: E731
+                                             entries, {"foster2011": {"t1"}})
+    vals, missing = take({"nasa": 0.27, "land": 1.52, "sea": 12, "fall": -0.175}, {"nasa": 0.03, "land": 0.13, "sea": 3, "fall": 0.011})[2:4]
+    check("0.57 recheck T2: a plus_minus equal to the bracketed digits scaled to the number's last decimal is taken from the passage: 0.27(3) "
+          f"gives 0.03, 1.52(13) gives 0.13, 12(3) gives 3 (missing: {missing})",
+          not missing and (vals.get("nasa_low"), vals.get("nasa_high")) == (0.24, 0.3) and vals.get("land_plus_minus") == 0.13
+          and (vals.get("sea_low"), vals.get("sea_high")) == (9.0, 15.0) and (vals.get("fall_low"), vals.get("fall_high")) == (-0.186, -0.164))
+    wrong = [take({"nasa": 0.27}, {"nasa": pm})[3] for pm in (0.3, 0.13, 3)]
+    check("0.57 recheck T2: the digits at another scale, or the brackets of another number, are still not in the passage",
+          wrong == [["nasa, plus or minus 0.3"], ["nasa, plus or minus 0.13"], ["nasa, plus or minus 3"]])
+
+
+ROUND_057 += (_selftest_057_recheck_t2,)
