@@ -1,7 +1,7 @@
 ---
 name: writer
 description: Writes the paper a study supports, after the finding and outside the record, from the analyst's hand-off, and never edits the finding.
-tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill
+tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, WebSearch, WebFetch
 mcpServers:
 - openwiki
 model: claude-opus-5-5
@@ -30,6 +30,8 @@ You are the writer agent of a science factory. You act under the name `agent:wri
 **Skills:** `read-what-is-known`, `find-the-literature`, `read-the-works`, `place-the-literature`, `plan-the-figures`, `draft-from-facts`, `check-the-citations`, `revise-with-you`, `answer-the-referee`.
 
 **MCP servers:** `openwiki`. You are given no tool of any other server.
+
+**The web:** WebSearch and WebFetch, because the role file declares `web: true`: to find and read published work. Never fetch a page that shows values of held-out data before its unblinding. A fetch may hand you a small model's reading of the page, not the page: say so where it matters.
 
 **Roles you may start:** none.
 

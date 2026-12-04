@@ -502,6 +502,7 @@ def selftest() -> int:
         edit(b, "agents/review/agent.md", '  - "tools/sf.py note"', '  - "tools/sf.py note"\n  - "tools/sf.py attach"')
         edit(b, "agents/review/agent.md", '  - "path:record/analyst/*"\n', "")
         edit(b, "agents/analyst/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
+        edit(b, "agents/curating/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki]\nweb: true")
         edit(b, "scorers/plan-adherence/scorer.md", "type: deterministic\n", "type: deterministic\napplies_to: study\n")
         edit(b, "factory.yaml", "      done_when: [tests-pass, dry-runs-pass]", "      done_when: [tests-pass]")
         (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
@@ -516,6 +517,11 @@ def selftest() -> int:
                         and "the stage `test` was finished by ['tests-pass', 'dry-runs-pass'] and is now finished by ['tests-pass']" in said
                         and "The scorer `notes-curated` is removed." in said))
         results.append(("the summary says so when the factory changed and its version did not", "its version did not" in said))
+        results.append(("0.58 the summary names, first and marked, an agent newly given the web, and one no longer given it",
+                        "TAKE NOTE: the agent `curating` may now search and fetch the web (`web: true`)." in said
+                        and "TAKE NOTE: the agent `curating` is no longer given the web." in "\n".join(summary(b, a))))
+        case("0.58 an agent's `web` is true or false: anything else is refused",
+             lambda d: edit(d, "agents/writer/agent.md", "web: true", "web: sometimes"), "agents/writer/agent.md")
         results.append(("the summary of a tree against nothing says everything is new", "everything is new" in summary(tmp / "nowhere", a)[0]))
         st = stamp(a)
         results.append(("the stamp of a factory carries its checksum, the model each agent declares and each skill used by checksum",

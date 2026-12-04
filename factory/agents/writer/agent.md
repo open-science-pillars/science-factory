@@ -4,6 +4,7 @@ harness: claude-code
 model: claude-opus-5-5
 runner: local
 mcp_servers: [openwiki]
+web: true                 # WebSearch and WebFetch: this role reads published work (factory version 0.58.0)
 may_call:
   - "tools/sf.py status"
   - "tools/sf.py library"

@@ -17,7 +17,9 @@ What a rendered agent file carries:
   tools     the tools the role needs and no others: Read, Glob and Grep
             always; Bash when `may_call` names a command; Write and Edit
             when `writes` is not empty; Skill when it names a skill;
-            Agent(<roles>) when it names roles to start
+            Agent(<roles>) when it names roles to start; WebSearch and
+            WebFetch when it declares `web: true` (factory version 0.58.0:
+            the writer and the review roles, which read published work)
   skills    the role's skills, loaded when the role starts
   the wiki  the two read-only wiki tools, openwiki_search and openwiki_read,
             from the server named `openwiki` in `.mcp.json`, which this
@@ -173,6 +175,8 @@ def tools_for(fm: dict, declared: dict | None = None) -> list:
         tools += ["Write", "Edit"]
     if any(c.startswith("skill:") for c in calls):
         tools.append("Skill")
+    if fm.get("web") is True:  # factory version 0.58.0: a role that reads published work declares it; no other is given the web
+        tools += ["WebSearch", "WebFetch"]
     roles = [c[5:] for c in calls if c.startswith("role:")]
     if roles:
         tools.append(f"Agent({', '.join(roles)})")
@@ -214,6 +218,9 @@ def render_agent(name: str, fm: dict, body: str, default: dict | None = None, de
         "**You may call:** " + (", ".join(commands) or "no commands") + ".", "",
         "**Skills:** " + (", ".join(f"`{s}`" for s in skills) or "none") + ".", "",
         "**MCP servers:** " + (", ".join(f"`{n}`" for n in fm.get("mcp_servers") or []) or "none") + ". You are given no tool of any other server.", "",
+        *(["**The web:** WebSearch and WebFetch, because the role file declares `web: true`: to find and read published work. Never fetch a "
+           "page that shows values of held-out data before its unblinding. A fetch may hand you a small model's reading of the page, not the "
+           "page: say so where it matters.", ""] if fm.get("web") is True else []),
         "**Roles you may start:** " + (", ".join(c[5:] for c in calls if c.startswith("role:")) or "none") + ".", "",
         "**You must never see:**", "", bullets(fm.get("must_never_see")), "",
         "**You read:**", "", bullets(fm.get("reads")), "",
@@ -329,11 +336,28 @@ def selftest() -> int:
         n = write(tmp)
         results.append(("after rendering, the check passes", n > 0 and drift(tmp) == []))
         agent = (tmp / ".claude/agents/review.md").read_text()
-        results.append(("the review role gets no Write outside its pattern and no Agent tool", "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill\n" in agent and "Agent(" not in agent))
+        results.append(("the review role gets no Write outside its pattern and no Agent tool", "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, WebSearch, WebFetch\n" in agent and "Agent(" not in agent))
         coord = (tmp / ".claude/agents/coordinating.md").read_text()
         results.append(("the coordinating role gets Write for the files of intake its file lists, its one skill (the fit note), and may start the four other roles",
                         "tools: Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill, Agent(analyst, review, curating, writer)\n" in coord))
         heads = {p.stem: yaml.safe_load(p.read_text().split("\n---\n")[0][4:]) for p in (tmp / ".claude/agents").glob("*.md")}
+        # factory version 0.58.0: the web for the two roles that read published work after the finding, and for no other
+        web = {n: [x for x in str(h.get("tools") or "").split(", ") if x in ("WebSearch", "WebFetch")] for n, h in heads.items()}
+        results.append(("0.58 the writer and the review roles, which declare web: true, get WebSearch and WebFetch, and their files say what for "
+                        "and that no page showing values of held-out data is fetched before its unblinding",
+                        web["writer"] == web["review"] == ["WebSearch", "WebFetch"]
+                        and all("**The web:** WebSearch and WebFetch" in (tmp / f".claude/agents/{n}.md").read_text()
+                                and "values of held-out data before its unblinding" in (tmp / f".claude/agents/{n}.md").read_text() for n in ("writer", "review"))))
+        results.append(("0.58 the analyst, coordinating and curating roles, which hold data out, explore or curate, get no web tool and no line about the web",
+                        all(web[n] == [] and "**The web:**" not in (tmp / f".claude/agents/{n}.md").read_text() for n in ("analyst", "coordinating", "curating"))))
+        plain = load(tmp / "factory/agents/analyst/agent.md")
+        results.append(("0.58 a role without web renders as before: its tools are those of 0.57.1, and its file is the same with web: false, and with "
+                        "anything but true",
+                        heads["analyst"]["tools"] == "Read, Glob, Grep, mcp__openwiki__openwiki_search, mcp__openwiki__openwiki_read, Bash, Write, Edit, Skill"
+                        and "web" not in plain[0]
+                        and render_agent("analyst", plain[0], plain[1]) == render_agent("analyst", {**plain[0], "web": False}, plain[1])
+                        == render_agent("analyst", {**plain[0], "web": "true"}, plain[1])
+                        and "WebFetch" in render_agent("analyst", {**plain[0], "web": True}, plain[1])))
         denied = {n: [x.strip() for x in str(h.get("disallowedTools") or "").split(", ")] for n, h in heads.items()}
         results.append(("ASK 8: the review agent is denied a Read and an Edit of the analyst's account (record/analyst/), and of every "
                         "other agent's place in record/, and not of its own",
@@ -380,7 +404,7 @@ def selftest() -> int:
         results.append(("the factory server is named for a person's own session, and no rendered agent is given its tools",
                         mcp["factory"]["args"][:4] == ["run", "--no-config", "--script", "tools/factory_server.py"] and "openwiki" in mcp
                         and not any("mcp__factory" in str(yaml.safe_load(q.read_text().split("\n---\n")[0][4:]).get("tools")) for q in (tmp / ".claude/agents").glob("*.md"))))
-        (tmp / ".claude/agents/review.md").write_text(agent.replace("Write, Edit, Skill\n", "Write, Edit, Skill, WebFetch\n"))
+        (tmp / ".claude/agents/review.md").write_text(agent.replace("Write, Edit, Skill, WebSearch, WebFetch\n", "Write, Edit, Skill, WebSearch, WebFetch, NotebookEdit\n"))
         results.append(("a rendered file edited by hand fails the check", any("not what the source renders to" in q for q in drift(tmp))))
         write(tmp)
         role = tmp / "factory/agents/analyst/agent.md"

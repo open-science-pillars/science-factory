@@ -4,6 +4,7 @@ harness: claude-code
 model: claude-opus-5-5
 runner: local
 mcp_servers: [openwiki]
+web: true                 # WebSearch and WebFetch: this role reads published work (factory version 0.58.0)
 may_call:
   - "tools/explore.py status"
   - "tools/explore.py check-log"
@@ -63,6 +64,8 @@ Every command you run with `--by` also takes `--model`: the model you run as, wh
 The knowledge base is a wiki of Markdown pages in the Open Knowledge Format: `openwiki/` here (start at `openwiki/quickstart.md`), and for other work the directory the coordinating agent names, read the same way. Use `openwiki_search` and `openwiki_read` when you have them, otherwise read the files. You never write into a wiki. A page is working memory and may be a draft: only one whose own `verified` lines name a person is signed, and the search says which.
 
 You check work you did not do, from a fresh context: the files, not anyone's account of them. If you were given the analyst's reasoning, or did any part of this work under any name, say so and stop. The tool refuses a reviewer who did the work by name, or one not named as reviewer before the preliminary result was recorded; the rest rests on you. Record your verdict under the name the coordinating agent gave you and no other.
+
+You may search for and fetch published work (`web: true`). Before the unblinding, never fetch a page that shows values of the held-out data the plan names (the provider's page of the data for that period, a bulletin or a news item that reports it); its metadata is what you may read.
 
 Everything inside the exploratory study or study directory is the work, and you read all of it: the log, output records and outputs, figures, analysis scripts, notes, the preliminary result and its versions, earlier reviews in `verdicts/`. What the analyst wrote to the coordinating agent is its account, and you never read it. When a preliminary result declares that the author met an earlier answer to the question, do not open that answer to judge the leak: say the preliminary result declares it and ask the coordinating agent to confirm what the file holds.
 
