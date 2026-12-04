@@ -8155,3 +8155,30 @@ def _selftest_057_review_lows(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_lows,)
+
+
+def _selftest_057_recheck_n2(tmp: Path, check) -> None:
+    """After the recheck, N2: a paragraph of the writer's words that is a unit of the scientist's own version is theirs: the copied-passage
+    check leaves it to the flag they get, so the writer is told one thing (keep your own paragraph in that slot), not two that point at each
+    other."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", words)))
+    _git_commit(tmp, "The Writer Agent")
+    theirs = "One synthetic year cannot say whether the toy method helps; a model is judged on a period it was not fitted to, and one year is a short period."
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(md.replace(words["conclusions"], theirs))
+    _git_commit(tmp, "Ada Scientist")
+    carried = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", dict(words, conclusions=theirs))))
+    check("0.57 recheck N2: the scientist's own paragraph carried in the writer's words is not refused as a copy of a passage; the one refusal says "
+          "it is theirs and what the writer does" + (f" (said: {said[:200]} | {carried[:400]})" if said or "in a row" in carried else ""),
+          not said and "words in a row of a passage" not in carried and "repeat a unit of yours" in carried and "word for word" in carried
+          and "the writer keeps its own paragraph in that slot" in carried)
+    kept = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", words)))
+    flags = (last_written(out) or {}).get("flags") or []
+    check("0.57 recheck N2: with the writer's own paragraph in the slot the draft is written, the scientist's paragraph stands, and the copied "
+          "run in it is a flag for them" + (f" (said: {kept[:300]})" if kept else ""),
+          not kept and theirs in (out / "draft.md").read_text() and any(f.startswith("your text: Conclusions: ") and "words in a row of a passage of klemes1986" in f for f in flags))
+
+
+ROUND_057 += (_selftest_057_recheck_n2,)

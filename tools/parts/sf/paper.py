@@ -865,9 +865,10 @@ def keys_cited(words: dict) -> set:
     return {k for m in MARK_PAREN.finditer(text) for k in re.findall(r"@([\w:-]+)", m.group(1))} | set(MARK_TEXT.findall(MARK_PAREN.sub("", text)))
 
 
-def paper_words_problems(words, facts: dict, entries: list | None = None) -> list:
+def paper_words_problems(words, facts: dict, entries: list | None = None, yours: set = frozenset()) -> list:
     """Why the agent's words file is not a draft the tool can assemble: slots unknown or missing, prose a paper would not print, the
-    venue's lengths, figures the fact sheet does not hold."""
+    venue's lengths, figures the fact sheet does not hold. `yours`: the units of the scientist's own versions; a paragraph of the words
+    that is one of them is theirs, and the copied-passage check leaves it to the flag they get (after the recheck of 0.57.0, N2)."""
     if not isinstance(words, dict):
         return ["the words file is a mapping of the draft's slots: " + ", ".join(PAPER_SLOTS)]
     venue, p = facts["venue"], []
@@ -897,7 +898,10 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
         for u in works_cited_in(x, entries if entries is not None else [])[1]:
             if not u.startswith("@"):
                 p.append(f"{slot}: {u} names no entry of the study's library (cite only what it holds, by its key; a work enters through `sf.py library add`)")
-        p += copied_problems(slot, x, entries or [])  # after the referee's report: a passage's own sentence is quoted, or said in other words
+        for para in paragraphs(x):  # after the referee's report: a passage's own sentence is quoted, or said in other words
+            as_set = norm(cite_md(para, {c["key"]: c for c in facts.get("citations") or []}))
+            if not {as_set, "- " + as_set, "# " + as_set} & set(yours):
+                p += copied_problems(slot, para, entries or [])
     for c in facts.get("citations") or []:  # factory version 0.53.0: a work the analysis relied on appears in the paper
         if c.get("role") in RELIED_ON and c["key"] not in cited:
             p.append(f"@{c['key']} ({c['in_a_sentence']}) is a work the analysis relied on (role {c['role']}): cite it, in {c['goes_in']}, "
@@ -2159,7 +2163,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
             words = yaml.safe_load(src.read_text())
         except (OSError, yaml.YAMLError) as e:
             raise Refused(f"the words file {words_file} cannot be read as YAML ({' '.join(str(e).split())[:120]})")
-        problems = paper_words_problems(words, facts, [e for e in study_library(study) if (e.get("retraction") or {}).get("status") != RETRACTED])
+        problems = paper_words_problems(words, facts, [e for e in study_library(study) if (e.get("retraction") or {}).get("status") != RETRACTED],
+                                        mine_in(history_of(m)) if yours_exist else frozenset())
         if problems:
             raise Refused("the draft's words are not yet a paper's: " + "; ".join(problems) + ". Nothing was written")
     for f in facts["figures"]:
@@ -2222,7 +2227,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         if hit and hit not in freed:
             moved.append(f"the writer's words repeat a unit of yours, \"{k[:60]}\" ({u['section'] or 'the head'}), "
                          + ("word for word" if hit == k else f"as a near copy of \"{hit[:50]}\", so edited from yours")
-                         + ": your text stays where you put it, and the writer changes it only with --rewrite-yours")
+                         + ": your text stays where you put it whatever the writer's words hold there, so the writer keeps its own paragraph in "
+                           "that slot (the one it wrote before you changed it), and changes yours only with --rewrite-yours")
     if moved:
         raise Refused("the writer never rewrites or moves your text without asking: " + "; ".join(moved) + ". Nothing was written")
     folder_to_write(out, "paper draft")
