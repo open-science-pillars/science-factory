@@ -1,6 +1,6 @@
 ---
 name: place-the-literature
-description: "Propose a role for every work of the study's library (method, data, comparison, context, contradicts, background) and what each work concludes, each from a passage, with a reason the scientist can judge, and record their confirmation of all of it, passages included, in one pass, as their word told to the agent. Use first, before the figures and the draft; it never edits the finding."
+description: "Propose a role for every work of the study's library (method, data, comparison, context, contradicts, background) and what each work concludes, each from a passage, with a reason the scientist can judge, and record their confirmation of all of it, passages included, in one pass, as their word told to the agent. Use after find-the-literature, before the figures and the draft; it never edits the finding."
 ---
 
 # Place the literature
@@ -9,7 +9,7 @@ Each work a study used takes one role, and the role decides where it goes in the
 
 ## Steps
 
-1. **List the library**: `uv run tools/sf.py library list --study studies/<STUDY>`. A work the study needs and the library lacks enters through `sf.py library add` first, never from memory. When the network refuses a DOI, give its title, authors and year as the work gives them.
+1. **List the library**: `uv run tools/sf.py library list --study studies/<STUDY>`. Find the works a paper of the genre cites first (the skill `find-the-literature`): a work the study needs and the library lacks enters through `sf.py library find` or `sf.py library add`, never from memory. When the network refuses a DOI, give its title, authors and year as the work gives them.
 2. **Read each work's passages** and the roles the analyst proposed. Propose a role for every work, in one file:
 
    ```yaml
