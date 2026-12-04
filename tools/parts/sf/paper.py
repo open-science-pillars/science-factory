@@ -1536,18 +1536,24 @@ def png_shape(f: Path) -> float | None:
     return None
 
 
-def room_needed(blocks: list) -> dict:
-    """Where the LaTeX asks for room, by the place of a block in the list (factory version 0.57.0): before a paragraph that its figure follows,
-    or before the heading right above that paragraph, the room the paragraph, the figure and its caption take, so that the three stay on one
-    page: a figure never opens a page whose paragraph closed the page before. A line of text is taken as 13 words."""
-    out = {}
-    for i, (kind, x) in enumerate(blocks):
-        if kind != "figure" or i == 0 or blocks[i - 1][0] != "p":
-            continue
-        lines = 4 + (len(str(blocks[i - 1][1]).split()) + len(str(x.get("caption") or "").split())) // 13
-        at = i - 2 if i >= 2 and blocks[i - 2][0] in ("h1", "h2") else i - 1
-        out[at] = f"\\sfneed{{\\dimexpr {0.9 * float(x.get('shape') or 0.6):.3f}\\linewidth + {lines + (3 if at == i - 2 else 0)}\\baselineskip\\relax}}"
-    return out
+# After the review of 0.57.0 (M5, L1, L2): how a figure is set, and how it stays with its paragraph. A figure is no wider than 0.9 of the line
+# and no taller than 0.55 of the page's text height, its shape kept, so a tall one never runs off the page. The last three lines of the
+# paragraph before it, the figure and its caption are one piece no page break divides (e-TeX's \widowpenalties for the lines, a
+# \nopagebreak before the [H] figure): when the piece does not fit on what is left of a page, the page breaks inside the paragraph, which so
+# begins on the page before; no room is asked before the paragraph, and no page ends early for a whole paragraph.
+FIGURE_SIZE = "width=0.9\\linewidth,height=0.55\\textheight,keepaspectratio"
+KEEP_LINES = "\\widowpenalties 3 10000 10000 0"  # the last three lines of a paragraph stay together
+TALL_FIGURE = 1.1  # a figure whose height is more than this many times its width is flagged: the height's limit makes it narrow
+
+
+def tall_figures(figs: list) -> list:
+    return [f for f in figs if isinstance(f.get("shape"), (int, float)) and f["shape"] > TALL_FIGURE]
+
+
+def tall_figure_flag(f: dict) -> str:
+    return (f"the figure {f.get('id') or f.get('dest')} is much taller than it is wide (its height is {float(f['shape']):.2f} times its width): it is "
+            "set no taller than 0.55 of the page's text height, so it comes out narrow, with white beside it; a figure wider than tall reads "
+            "better under its paragraph (the plan's `size`, width then height)")
 
 
 def render_tex(blocks: list, facts: dict) -> str:
@@ -1564,10 +1570,6 @@ def render_tex(blocks: list, facts: dict) -> str:
     # a table wider than the line is scaled down to it; a narrower one keeps its size (it was scaled up to the line before 0.57.0)
     t += ["\\newsavebox{\\sftable}", "\\newcommand{\\fittable}[1]{\\sbox{\\sftable}{#1}\\ifdim\\wd\\sftable>\\linewidth"
           "\\resizebox{\\linewidth}{!}{\\usebox{\\sftable}}\\else\\usebox{\\sftable}\\fi}"]
-    # room for a paragraph and the figure it opens with on one page: when less is left on the page, the page ends here (as the needspace
-    # package does it, written out so that no package beyond float is needed)
-    t += ["\\newcommand{\\sfneed}[1]{\\par\\penalty-100\\begingroup\\dimen0=#1\\dimen2=\\pagegoal\\advance\\dimen2 by -\\pagetotal"
-          "\\ifdim\\dimen0>\\dimen2\\ifdim\\dimen2>0pt\\vfil\\fi\\break\\fi\\endgroup}"]
     title = next((x for k, x in blocks if k == "title"), facts["study"])
     stamp = next((x for k, x in blocks if k == "stamp"), facts["stamp"])
     if cls == "agujournal2019":
@@ -1578,12 +1580,10 @@ def render_tex(blocks: list, facts: dict) -> str:
     authors = next((x for k, x in blocks if k == "authors" and x), None)  # your authors line, when you wrote one (0.54.0)
     t += [f"\\noindent\\fbox{{\\parbox{{0.97\\linewidth}}{{\\small {tex(stamp)}}}}}", "",
           f"\\noindent {tex(authors)}" if authors else f"\\noindent\\emph{{{FOR_YOU}: the authors and their affiliations.}}", ""]
-    abstract_next, room = False, room_needed(blocks)
+    abstract_next = False
     for at, (kind, x) in enumerate(blocks):
         if kind in ("stamp", "title", "authors"):
             continue
-        if at in room:
-            t.append(room[at])
         if kind == "h" and x == "Abstract":
             abstract_next = True
             continue
@@ -1606,6 +1606,8 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "table":
             t += ["\\begin{center}", "\\fittable{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
             t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
+        elif kind == "p" and at + 1 < len(blocks) and blocks[at + 1][0] == "figure":  # its last lines stay with the figure that follows
+            t += ["{" + KEEP_LINES + "\\relax", cite_tex(x, cites), "\\par}\\nopagebreak", ""]
         elif kind == "p":
             t += [cite_tex(x, cites), ""]
         elif kind == "note":
@@ -1613,7 +1615,7 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "list":
             t += ["\\begin{itemize}"] + [f"\\item {cite_tex(i, cites)}" for i in x] + ["\\end{itemize}", ""]
         elif kind == "figure":
-            inc = f"\\includegraphics[width=0.9\\linewidth]{{{x.get('tex_dest') or x['dest']}}}"  # an SVG as the PDF it was converted to
+            inc = f"\\includegraphics[{FIGURE_SIZE}]{{{x.get('tex_dest') or x['dest']}}}"  # an SVG as the PDF it was converted to
             t += [f"\\begin{{figure}}[{FIGURE_PLACEMENT}]", "\\centering", inc, f"\\caption{{{cite_tex(x['caption'], cites)}}}", "\\end{figure}", ""]
         elif kind == "references":
             if cites:
@@ -1975,7 +1977,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
-        "not_applied": skipped, "flags": (summary_repeats(words) if words else []) + your_flags + lit_flags + (
+        "not_applied": skipped, "flags": (summary_repeats(words) if words else []) + your_flags + lit_flags
+        + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
              "say them in a paper's words there"] if s1_words else []),
         "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "told_by": told[0], "said": told[1], "standing": TOLD}

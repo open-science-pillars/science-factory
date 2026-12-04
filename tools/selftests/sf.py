@@ -6974,11 +6974,10 @@ def _selftest_057_figures(tmp: Path, check) -> None:
         tx = (out / "draft.tex").read_text() if (out / "draft.tex").is_file() else ""
         results = tx.split("\\section{Results}")[1].split("\\section{Discussion}")[0] if "\\section{Results}" in tx else ""
         check("0.57 figures: every figure is set [H] with the float package, inside Results, each right after the paragraph that opens with it, "
-              "with room asked for the paragraph and its figure on one page, above a heading where one comes first"
+              "the paragraph's last lines tied to it (after the review, M5: no page break asked before the paragraph)"
               + (f" (said: {said[:300]})" if said else ""),
               not said and "\\usepackage{float}" in tx and tx.count("\\begin{figure}[H]") == 3 == tx.count("\\begin{figure}") == results.count("\\begin{figure}")
-              and tx.count("\\sfneed{\\dimexpr") == 3 and re.search(r"\\sfneed\{[^\n]*\}\n\\section\{Results\}\nFigure 1 shows", tx)
-              and re.search(r"\\sfneed\{[^\n]*\}\nFigure 2 sets", tx)
+              and "\\sfneed" not in tx and len(re.findall(r"\{\\widowpenalties 3 10000 10000 0\\relax\n[^\n]+\n\\par\}\\nopagebreak\n\n\\begin\{figure\}\[H\]", tx)) == 3
               and results.index("Figure 1 shows") < results.index("the-result.png") < results.index("Figure 2 sets") < results.index("where-it-sits.png")
               < results.index("Figure 3 gives") < results.index("coverage.png"))
         md = (out / "draft.md").read_text()
@@ -7705,3 +7704,65 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m4,)
+
+
+def _blank_png(path: Path, w: int, h: int) -> None:
+    """A white PNG of w by h pixels, written with the standard library (a figure of a given shape, for the LaTeX to place)."""
+    import struct
+    import zlib
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)  # noqa: E731
+    raw = b"".join(b"\x00" + b"\xff" * (3 * w) for _ in range(h))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def _prose(n_words: int, seed: int) -> str:
+    """Plain sentences of about n words, for a paragraph of a given length."""
+    stock = ["The later months warm faster than the earlier decades in this record.", "An interval this wide includes no change at all.",
+             "The estimate rests on nine years, and nine years are few for a trend.", "Year to year the record moves more than the trend does in a decade.",
+             "A warm end to the window raises the fitted rate.", "The simulations put a known change in and ask how often it is found."]
+    out, k = [], seed
+    while sum(len(x.split()) for x in out) < n_words:
+        out.append(stock[k % len(stock)])
+        k += 1
+    return " ".join(out)
+
+
+def _selftest_057_review_m5(tmp: Path, check) -> None:
+    """After the review, M5, L1 and L2: a figure is set no taller than 0.55 of the page's text height; the last lines of its paragraph, the
+    figure and its caption are one piece that no page break divides, so a paragraph begins on the page before and no page ends early for a
+    whole paragraph; a tall figure is flagged. Where pdflatex is installed the LaTeX is compiled and its log read."""
+    shapes = {1: (720, 380), 2: (400, 640), 3: (600, 600)}
+    lengths = {1: 60, 2: 150, 3: 420}
+    blocks = [("stamp", "DRAFT"), ("title", "A paper to place figures in"), ("h1", "Results")]
+    for n in (1, 2, 3):
+        blocks.append(("p", f"STARTPARA{n} {_prose(lengths[n], n)} ENDPARA{n}."))
+        blocks.append(("figure", {"n": n, "id": f"f{n}", "dest": f"figures/f{n}.png", "shape": shapes[n][1] / shapes[n][0], "caption": f"CAPMARK{n} The figure, with its marks."}))
+    blocks += [("h1", "Discussion"), ("p", _prose(120, 4))]
+    facts = {"study": "STUDY-X", "stamp": "DRAFT", "citations": [], "venue": dict(common.VENUES["plain"], key="plain", class_installed=True)}
+    tx = render_tex(blocks, facts)
+    check("0.57 review M5: a figure is included no wider than 0.9 of the line and no taller than 0.55 of the text height, its shape kept, and the "
+          "last lines of the paragraph before it are tied to it, with no page break asked before the paragraph",
+          tx.count("\\includegraphics[width=0.9\\linewidth,height=0.55\\textheight,keepaspectratio]") == 3 and "\\sfneed" not in tx
+          and tx.count("\\widowpenalties 3 10000 10000 0") == 3 and tx.count("\\par}\\nopagebreak") == 3)
+    check("0.57 review M5: a figure much taller than it is wide is flagged, with what the page does to it; a wide or a square one is not",
+          [f["id"] for f in tall_figures([x for k, x in blocks if k == "figure"])] == ["f2"] and "taller than it is wide" in tall_figure_flag(blocks[6][1]))
+    if not shutil.which("pdflatex"):
+        return  # compiled only where TeX is installed; the runners of checks.yml have none
+    work = tmp / "compiled"
+    (work / "figures").mkdir(parents=True)
+    for n, (w, h) in shapes.items():
+        _blank_png(work / "figures" / f"f{n}.png", w, h)
+    marked = re.sub(r"(START|END)PARA(\d)", lambda m: f"\\write-1{{SFMARK {m.group(1)[0].lower()}{m.group(2)} \\thepage}}", tx)
+    marked = re.sub(r"CAPMARK(\d)", lambda m: f"\\protect\\write-1{{SFMARK f{m.group(1)} \\thepage}}", marked)
+    (work / "draft.tex").write_text(marked)
+    done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "draft.tex"], cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+    log = (work / "draft.log").read_text(errors="replace") if (work / "draft.log").is_file() else done.stdout
+    page = {m.group(1): int(m.group(2)) for m in re.finditer(r"SFMARK (\w\d) (\d+)", log)}
+    ok = (done.returncode == 0 and "Overfull \\vbox" not in log and all(page.get(f"e{n}") == page.get(f"f{n}") for n in (1, 2, 3)) and len(page) == 9
+          and page["s2"] == page["f1"] and page["s3"] == page["f2"] and page["s2"] < page["e2"])
+    check("0.57 review M5, compiled: no box overflows the page, the tall figure included; each figure's caption is on the page of its paragraph's "
+          "last lines; a paragraph begins on the page before when its figure does not fit, and no page ends early for it"
+          + ("" if ok else f" (pages: {page}; exit {done.returncode}; overfull: {'Overfull' in log})"), ok)
+
+
+ROUND_057 += (_selftest_057_review_m5,)
