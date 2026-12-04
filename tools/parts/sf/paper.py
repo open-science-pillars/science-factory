@@ -268,6 +268,18 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
             got = ((last["data"].get("rates") or {}).get(r["id"]) or {}).get(c["field"])
             crit.append({"rate": common.rate_name(c["field"]), "needed": bound_words(c["op"], c["value"]),
                          "measured": rounded(got, 2) if is_num(got) else None})
+            before = []  # what an earlier run of the same simulation study measured for this criterion, where it differs (finding 2)
+            for e in runs:
+                if e is last or e["seq"] >= last["seq"]:
+                    continue
+                for item, rates in (e["data"].get("rates") or {}).items():
+                    v = (rates or {}).get(c["field"])
+                    if is_num(v) and is_num(got) and rounded(v, 2) != rounded(got, 2):
+                        over = ((e["data"].get("cases") or {}).get(item) or {}).get(c["field"])
+                        before.append({"measured": rounded(v, 2), "date": dated(e["at"]), "met": bool(OPS[c["op"]](float(v), float(c["value"]))) if c.get("op") in OPS else None,
+                                       **({"over": list(over)} if isinstance(over, list) else {})})
+            if before:
+                crit[-1]["earlier"] = [x for i, x in enumerate(before) if x["measured"] not in [y["measured"] for y in before[:i]]]
     fixed = criteria_fixed_event(ev)
     facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit,
              "criteria_fixed": dated(fixed["at"]) if fixed else None, "criteria_changed_after": bool(criteria_changes(ev)),
@@ -439,6 +451,119 @@ STANDING_IN_A_PAPER = {  # factory version 0.57.0: how an approval stands, in a 
 }
 
 
+# ---- the unit as a paper prints it (after the referee's report: C in the tool's text, with a degree sign in the authors') -----------
+DEGREE_C = re.compile(r"(?<![\w\u00b0.-])C(?= per (?:decade|year|century|month|day|doubling)\b)|(?<=\d )C(?=[\s,.;:)]|$)")
+
+
+def is_celsius(units) -> bool:
+    u = str(units or "").strip()
+    return u == "C" or u.startswith("C per")
+
+
+def with_degrees(v):
+    """A text, or every text of a mapping or a list, with a unit written C (0.26 C per decade, in C per decade, 0.05 C) as a paper prints it."""
+    if isinstance(v, str):
+        return DEGREE_C.sub("\u00b0C", v)
+    if isinstance(v, dict):
+        return {k: with_degrees(x) for k, x in v.items()}
+    return [with_degrees(x) for x in v] if isinstance(v, list) else v
+
+
+def unit_problems(where: str, text: str, facts: dict) -> list:
+    """The writer's words that give a Celsius unit without its degree sign, where the fact sheet's unit has it."""
+    units = str(((facts.get("results") or {}).get("estimate") or {}).get("units") or "")
+    m = DEGREE_C.search(str(text or "")) if units.startswith("\u00b0C") else None
+    return [f"{where}: \"{norm(text)[max(0, m.start() - 12):m.end() + 12]}\" gives the unit as C: write the unit as a paper prints it, {units}"] if m else []
+
+
+# ---- the word preregistered, against how the approval of the plan stands (after the referee's report, finding 7) -----------------------
+# A reader takes "preregistered" to mean a public, time-stamped record of the plan. That exists only when the registration is approved
+# and checked on the shared platform (or once the authors deposit the plan and say so). Otherwise the tool's own sentences say what is
+# true: the plan was fixed and checksummed before the later data were read, and is not deposited where a reader can check.
+AS_FIXED = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), says) for pat, says in (
+    (r"not preregistered", "not preregistered"),  # an analysis outside the plan is that whatever the plan's standing: left as it is
+    (r"approving the preregistration", "approving the analysis plan"), (r"the preregistered analysis plan|the preregistered plan", "the analysis plan fixed in advance"),
+    (r"the preregistered analysis", "the planned analysis"), (r"as preregistered", "as fixed in the plan"),
+    (r"a preregistered (estimate|test)", r"an \1 fixed in advance"), (r"preregistered", "fixed in advance"),
+    (r"the preregistration", "the fixing of the plan"), (r"preregistration", "fixing of the plan")))
+
+
+def plan_is_public(facts: dict) -> bool:
+    """Whether the fact sheet says a public, time-stamped approval of the plan exists (a sheet written before this was recorded: yes)."""
+    return ((facts.get("method") or {}).get("preregistration") or {}).get("public", True) is not False
+
+
+def as_it_stands(text, facts: dict):
+    """A sentence of the tool's in the words the plan's standing allows: as written where the approval is public; else with each
+    "preregistered" put as what happened (fixed in advance). A mapping or a list is walked."""
+    if plan_is_public(facts):
+        return text
+    if isinstance(text, dict):
+        return {k: as_it_stands(x, facts) for k, x in text.items()}
+    if isinstance(text, list):
+        return [as_it_stands(x, facts) for x in text]
+    if not isinstance(text, str):
+        return text
+    out, at = [], 0
+    while at < len(text):  # one pass, the first rule that matches at a place taking it (not preregistered stays)
+        hit = min(((m.start(), -len(m.group(0)), m, says) for rx, says in AS_FIXED for m in [rx.search(text, at)] if m), default=None, key=lambda x: x[:2])
+        if not hit:
+            break
+        m, says = hit[2], hit[3]
+        new = m.expand(says)
+        out.append(text[at:m.start()] + (new[0].upper() + new[1:] if m.group(0)[:1].isupper() else new))
+        at = m.end()
+    return "".join(out) + text[at:]
+
+
+def registration_public(study: Study, ev: list, factory=None) -> bool:
+    """Whether the plan's approval is public and time-stamped: its registration stands approved and checked on the shared platform."""
+    reg = study.last("registration.recorded")
+    return bool(reg) and str(standing_of(ev, reg, ask_now(study, ev, reg, "registration", factory)) or "").startswith("approved and checked")
+
+
+def not_in_the_plan(facts: dict) -> list:
+    """Each figure and analysis of the paper that was not part of the plan, for Methods to say once (after the referee's report, finding 8)."""
+    out = [f"Figure {n} ({f.get('id')}), drawn from {in_a_list(f.get('drawn_from') or ['an analysis made after the plan'])}"
+           for n, f in enumerate(facts.get("figures") or [], 1) if f.get("not_preregistered")]
+    return out + [f"the sensitivity analysis \"{v['label']}\"" for v in facts.get("sensitivity_not_preregistered") or [] if v.get("label")]
+
+
+def variation_settings(study: Study, label: str, sha: str | None) -> dict | None:
+    """The settings of a simulation a notebook variation ran, for the simulation facts: the single values its output record holds (its
+    runs, its seed, its grid), read from the record the notebook logged under this label when it is the record a figure was drawn from."""
+    log = beside_the_studies(study, "notebooks") / "runs.jsonl"
+    found = None
+    for line in (log.read_text(errors="replace").splitlines() if log.is_file() else []):
+        with contextlib.suppress(ValueError):
+            e = json.loads(line)
+            if e.get("kind") == "variation" and norm(e.get("label")) == norm(label) and isinstance(e.get("record"), dict):
+                found = e
+    f = log.parent / str(((found or {}).get("record") or {}).get("file") or "")
+    if not found or not f.is_file() or (sha and sha_file(f) != sha):
+        return None
+    with contextlib.suppress(OSError, ValueError):
+        data = json.loads(f.read_text())
+        return {str(k): v for k, v in (data.items() if isinstance(data, dict) else []) if isinstance(v, (int, float, str)) and not isinstance(v, bool)
+                and len(str(v)) <= 40}
+    return None
+
+
+def both_numbers_flags(words: dict, facts: dict) -> list:
+    """Flags: a summary or a paragraph that quotes what a criterion of the simulation study measured and leaves out what an earlier run of
+    the same study measured for it (after the referee's report, finding 2: 0.92 quoted alone where the first run gave 0.86)."""
+    out = []
+    for c in (facts.get("simulation") or {}).get("criteria") or []:
+        for slot in ("key_points", "plain_summary", "abstract", "methods", "simulation", "results", "conclusions"):
+            text = " ".join(as_list(words.get(slot)))
+            nums = [m.group(0) for m in PAGE_NUMBER.finditer(without_marks(text))]
+            before = [x["measured"] for x in c.get("earlier") or []]
+            if before and c.get("measured") in nums and not any(x in nums for x in before):
+                out.append(f"{slot.replace('_', ' ')}: it quotes {c['measured']} for the {c['rate']}, and an earlier run of the same simulation study "
+                           f"measured {' and '.join(before)}: give both wherever one is quoted")
+    return out
+
+
 def paper_standing(study: Study, ev: list, factory=None) -> str:
     """How the result stands, in the words of a manuscript's header (factory version 0.57.0; the result page keeps the scientist's words)."""
     sig = study.last("sign-off.recorded")
@@ -449,7 +574,7 @@ def paper_standing(study: Study, ev: list, factory=None) -> str:
     how = next((v for k, v in STANDING_IN_A_PAPER.items() if s.startswith(k)), "not yet confirmed")
     if sig and sig["data"].get("decision") != "signed":
         return "An author declined to approve the result."
-    return f"The result was {how}." if sig else f"The result has not been approved yet; the preregistration was {how}."
+    return f"The result was {how}." if sig else f"The result has not been approved yet; the analysis plan was {how}."
 
 
 def repository_of_record(factory=None) -> str | None:
@@ -563,6 +688,22 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
             "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "signed_off": bool(sig and sig["data"].get("decision") == "signed"),
             "notebook": f"notebooks/{study.d.name}" if beside_the_studies(study, "notebooks").is_dir() else None},
     }
+    public = registration_public(study, ev, factory)
+    when = facts["method"]["preregistered"]["in_words"] if facts["method"].get("preregistered") else None
+    if not public:  # the tool's own words for the plan follow its standing (the referee's finding 7)
+        for k in ("method", "results", "simulation", "contributions"):
+            if facts.get(k):
+                facts[k] = as_it_stands(facts[k], {"method": {"preregistration": {"public": False}}})
+    facts["method"]["preregistration"] = {"public": True, "say": f"The plan, its code and the data were preregistered{' on ' + when if when else ''}."} if public else {
+        "public": False,
+        "say": (f"The plan, its code and the data were fixed and checksummed{' on ' + when if when else ''}, before the later data were read; the plan has not "
+                "been deposited where a reader can check that date."),
+        "do_not_say": "preregistered, in the title, the key points or the abstract: no public, time-stamped approval of the plan exists yet ("
+                      + paper_standing(study, ev, factory) + ")"}
+    if hv and is_celsius(hv.get("units")):  # the unit as a paper prints it, wherever the tool writes it; your own words stay as you said them
+        for k in ("data", "method", "simulation", "results", "the_result_in_words", "sensitivity_not_preregistered", "next_test"):
+            facts[k] = with_degrees(facts.get(k))
+        facts["question"] = {k: (v if k in ("as_asked", "the_scientist's_reasons") else with_degrees(v)) for k, v in facts["question"].items()}
     facts["dates_in_words"] = dates_in(facts)
     return facts
 
@@ -748,7 +889,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
     tokens = fact_numbers(facts)
     for k in PROSE_SLOTS:
         if words.get(k):
-            p += prose_problems(k, str(words[k]), keys, tokens)
+            p += prose_problems(k, str(words[k]), keys, tokens) + unit_problems(k, str(words[k]), facts)
     cited = keys_cited(words)
     texts = [(k, x) for k in PAPER_SLOTS if k not in ("figures", "captions") for x in as_list(words.get(k))]
     texts += [(f"the caption of {k}", str(v)) for k, v in (words.get("captions") or {}).items()] if isinstance(words.get("captions"), dict) else []
@@ -763,7 +904,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
                      f"saying {c['must_say']}")
     kp = as_list(words.get("key_points"))
     for i, x in enumerate(kp, 1):
-        p += prose_problems(f"key point {i}", x, keys, tokens)
+        p += prose_problems(f"key point {i}", x, keys, tokens) + unit_problems(f"key point {i}", x, facts)
         if len(x) > venue["key_point_chars"]:
             p.append(f"key point {i} takes {len(x)} characters, and {venue['name']} allows {venue['key_point_chars']}")
     if venue["key_points"] and len(kp) > venue["key_points"]:
@@ -790,6 +931,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
     for f in chosen:
         if f in ids:
             p += prose_problems(f"the caption of {f}", str(caps.get(f) or ids[f]["caption"]), keys, tokens)
+            p += unit_problems(f"the caption of {f}", str(caps.get(f) or ids[f]["caption"]), facts)
     for k in caps:
         if k not in chosen:
             p.append(f"`captions`: {k} is not a figure the draft shows")
@@ -996,7 +1138,8 @@ def product_cited(product: str, entries: list) -> list:
     return [i for _, _, i in sorted(own, key=lambda x: x[:2])] + by_title
 
 
-FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count")  # what a flag is answered by (`library find --answer`)
+# what a flag is answered by (`library find --answer`); `preregistered` since the referee's report: the word used up front without a public record of the plan
+FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count", "preregistered")
 
 
 def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None, answered: dict | None = None,
@@ -1088,6 +1231,10 @@ def sentence_one(para: str) -> str:
 OPENS_WITH_FIGURE = re.compile(r"(?i)^\W*(?:Figures?|Figs?\.?)\s*\d")
 
 
+NOT_IN_PLAN_WORDS = re.compile(r"(?i)not preregistered|not (?:a )?part of the (?:\w+ ){0,3}plan|outside the (?:\w+ ){0,3}plan")
+FIXED_WORDS = re.compile(r"(?i)preregist|fixed (?:and checksummed )?(?:in advance|before)")
+
+
 def results_first_flags(words: dict, facts: dict) -> list:
     """Flags, never refusals: a Results paragraph of an approved plan that opens with its figure ("Figure 1 shows") where a paper leads with
     the finding and names the figure in the same sentence (after the referee's report on the walkthrough's paper)."""
@@ -1113,8 +1260,11 @@ def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, 
                 p.append(f"Results, paragraph {k}: its first sentence gives the finding Figure {k} carries and names the figure, in the text or "
                          f"in parentheses (Figure {k})")
         for f in facts["figures"]:
-            if f.get("not_preregistered") and "not preregistered" not in str(caps.get(f["id"]) or f["caption"]).lower():
-                p.append(f"the caption of {f['id']}: the figure draws on an analysis that was not preregistered, and its caption says so (not preregistered)")
+            said_once = any(figure_mentioned(k, x, len(chosen)) and NOT_IN_PLAN_WORDS.search(x)
+                            for k in [facts["figures"].index(f) + 1] for x in SENTENCE_END.split(without_marks(str(words.get("methods") or ""))))
+            if f.get("not_preregistered") and not said_once and not NOT_IN_PLAN_WORDS.search(str(caps.get(f["id"]) or f["caption"])):
+                p.append(f"the caption of {f['id']}: the figure draws on an analysis that was not part of the plan: Methods says so once, naming the "
+                         "figure (the fact sheet lists what was not part of the plan), or its caption says so (not preregistered)")
     g = facts.get("genre")
     if not g:
         return p
@@ -1125,9 +1275,10 @@ def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, 
     if len(mp) > g["methods_paragraphs"]:
         p.append(f"Methods takes {len(mp)} paragraphs, and {g['name']} keeps it to {g['methods_paragraphs']}: what a reader needs to judge the "
                  "figures; the rest of the process goes to the Supporting Information")
-    pre = [x for x in mp if re.search(r"(?i)preregist", x)]
+    pre = [x for x in mp if FIXED_WORDS.search(x)]
     if len(pre) != 1:
-        p.append(f"Methods gives the preregistration in one paragraph (it is in {len(pre)})")
+        p.append(f"Methods gives the preregistration in one paragraph (it is in {len(pre)})" if plan_is_public(facts) else
+                 f"Methods says in one paragraph when and how the plan was fixed before the later data were read (it is in {len(pre)})")
     for slot, most in (("data", g["data_paragraphs"]), ("conclusions", g["conclusions_paragraphs"])):
         if len(paragraphs(words.get(slot))) > most:
             p.append(f"{slot.capitalize()} takes {len(paragraphs(words.get(slot)))} paragraphs, and {g['name']} keeps it to {most}")
@@ -1222,7 +1373,7 @@ def evidence_lists(facts: dict) -> tuple:
     est = (facts["results"].get("estimate") or {}).get("in_words")
     if est:
         verdict = str(facts["results"].get("verdict") or "")
-        disc.append(f"The estimate: {est}" + ("; a preregistered estimate with its interval, and no decision rule" if verdict.startswith("none")
+        disc.append(f"The estimate: {est}" + (as_it_stands("; a preregistered estimate with its interval, and no decision rule", facts) if verdict.startswith("none")
                                               else f"; {verdict}" if verdict else ""))
     words = facts.get("the_result_in_words") or {}  # its caveats and the scientist's sections; its `means` is the agent's prose, not evidence
     for c in words.get("caveats") or []:
@@ -1263,6 +1414,20 @@ def retraction_lines(facts: dict) -> list:
         out.insert(0, "Whether these works have been retracted could not be asked when this draft was written"
                    + (f" ({'; '.join(uniq)})" if uniq else "") + "; ask again with `sf.py library check` before you submit:")
     return out
+
+
+def preregistered_flags(words: dict, facts: dict, answered: dict | None = None) -> list:
+    """Flags, for the scientist to answer: the word preregistered in the title, the key points or the abstract while no public,
+    time-stamped approval of the plan exists (after the referee's report, finding 7). Their answer (`library find --answer preregistered`,
+    in their words: where the plan is deposited) ends it."""
+    if plan_is_public(facts) or "preregistered" in (answered or {}):
+        return []
+    how = ((facts.get("method") or {}).get("preregistration") or {}).get("do_not_say") or ""
+    where = [n for n, t in (("the title", words.get("title")), ("the key points", " ".join(as_list(words.get("key_points")))), ("the abstract", words.get("abstract")))
+             if re.search(r"(?i)preregist", str(t or ""))]
+    return [f"{in_a_list(where)} says preregistered, and no public, time-stamped approval of the plan exists yet: say that the plan was fixed and "
+            "checksummed before the later data were read; or, once the plan is deposited where a reader can check its date, record the scientist's "
+            f"word on it (`sf.py library find --answer preregistered`). {how[how.find('('):] if '(' in how else ''}".strip()] if where else []
 
 
 def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None = None) -> str:
@@ -1318,9 +1483,14 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
     lines.append("The code of the analysis" + (", with a notebook that reproduces the preregistered result," if o.get("notebook") else "")
                  + f" is archived at {'<' + link + '>' if link else give}.")
     pre = o["preregistration"]
-    lines.append("The analysis plan was preregistered" + (f" on {pre['date']['in_words']}" if pre.get("date") else "")
-                 + f", with its code and data, and is archived at {'<' + link + '>' if link else give}; the Supporting Information lists the "
-                 "checksums that identify the plan, the code, the data and the archived output.")
+    on = f" on {pre['date']['in_words']}" if pre.get("date") else ""
+    if plan_is_public(facts):
+        lines.append(f"The analysis plan was preregistered{on}, with its code and data, and is archived at {'<' + link + '>' if link else give}; the "
+                     "Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
+    else:  # after the referee's report: no public, time-stamped record of the plan exists, and the paper says so
+        lines.append(f"The analysis plan, its code and the data were fixed and checksummed{on}, before the later data were read. The plan has not been "
+                     "deposited where a reader can check that date: [for you to give: a DOI or link to a deposit of the plan with its date]. The "
+                     "Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
     return lines
 
 
@@ -1329,7 +1499,7 @@ def checksum_rows(facts: dict) -> list:
     o = facts["open_research"]
     rows = [["What", "Identifier or SHA-256 checksum"], ["the study", str(o["study"])]]
     if (o.get("preregistration") or {}).get("plan_sha256"):
-        rows.append(["the preregistered plan", o["preregistration"]["plan_sha256"]])
+        rows.append([as_it_stands("the preregistered plan", facts), o["preregistration"]["plan_sha256"]])
     for k, v in (o.get("code") or {}).items():
         rows.append([f"code or input, {re.sub(r'^[{][^}]*[}]/', '', str(k))}", str(v)])
     if o["data"].get("later_file"):
@@ -1381,7 +1551,7 @@ def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = 
 FIELD_WORDS = {"phi": "autoregressive coefficient (phi)", "theta": "moving-average coefficient (theta)", "sd": "standard deviation",
                "sd_innovation": "standard deviation of the innovations", "se": "standard error", "n": "number of values",
                "ci_low": "lower bound of the interval", "ci_high": "upper bound of the interval", "coverage": "coverage of the interval",
-               "half_width": "half-width of the interval", "mean_estimate": "mean of the estimates", "runs_per_case": "simulated runs per case",
+               "half_width": "half-width of the interval", "mean_estimate": "mean of the estimates", "runs_per_case": "simulated runs per case", "runs": "simulated runs",
                "supported": "share of runs judged supported", "refuted": "share of runs ruled out", "inconclusive": "share of runs inconclusive",
                **common.RATE_WORDS}
 
@@ -1419,13 +1589,20 @@ def supplement_lines(facts: dict) -> tuple:
                   "The decision rule is part of the preregistered plan, which is archived with the code; the table at the end of this Supporting "
                   "Information gives the plan's checksum.")
     s1 += [f"A limitation stated in advance: {x}" for x in facts["method"].get("limitations") or []]
-    worded = [common.in_paper_words(x) for x in s1]
+    worded = [as_it_stands(common.in_paper_words(x), facts) for x in s1]
     if worded != s1:
         worded.append("The plan's sentences are given here in a paper's terms; the archived plan holds them as written.")
     s1 = worded
     sim, s2 = facts.get("simulation") or {}, []
     for c in sim.get("criteria") or []:
-        s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}.")
+        s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}."
+                  + "".join(f" In an earlier run of the same simulations{' (' + x['date']['in_words'] + ')' if x.get('date') else ''}"
+                            + (f", measured over {len(x['over'])} cases ({', '.join(common.in_paper_words(str(k)) for k in x['over'])})" if x.get("over") else "")
+                            + f", it was {x['measured']}, which {'met' if x.get('met') else 'missed'} the criterion." for x in c.get("earlier") or []))
+    for d in sim.get("drawn_on_by_figures") or []:  # a simulation a figure draws on, run outside the plan: its runs, seed and grid (finding 8)
+        s2.append(f"Figure {d['figure']} draws on simulations that were not part of the plan, run in the notebook"
+                  + (f" on {d['date']['in_words']}" if (d.get("date") or {}).get("in_words") else "") + f" (\"{d['variation']}\")"
+                  + (": " + ", ".join(f"{field_words(k)} {v}" for k, v in d["settings"].items()) if d.get("settings") else "") + ".")
     if sim.get("criteria_fixed"):
         s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
                   + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
@@ -1521,7 +1698,7 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
     b.append(("references", None))
     s1, s2 = supplement_lines(facts)
     n = 1
-    b += [("h", "Supporting Information"), ("hs", f"S{n}. The preregistered plan"), ("evidence", s1)]
+    b += [("h", "Supporting Information"), ("hs", as_it_stands(f"S{n}. The preregistered plan", facts)), ("evidence", s1)]
     n += 1
     b.append(("hs", f"S{n}. The simulation study in full"))
     if genre and w.get("simulation"):
@@ -1766,6 +1943,10 @@ def words_template(facts: dict) -> str:
     relied = [f"@{c['key']} ({c['role']}, in {c['goes_in']}: {c['must_say']})" for c in facts.get("citations") or [] if c.get("role") in RELIED_ON]
     if relied:
         lines += ["# The works the analysis relied on, from the study's library: each is cited, or the draft is refused:"] + [f"#   {x}" for x in relied]
+    outside = (facts.get("method") or {}).get("not_part_of_the_plan") or []
+    if outside:
+        lines += ["# Not part of the plan (the fact sheet's method.not_part_of_the_plan): Methods says so once, naming each figure; a caption need not:"
+                  ] + [f"#   {x}" for x in outside]
     lines += ["data: \"\"   # the data and their provenance: products, releases, versions, the change between them, the windows",
               "methods: \"\"   # past tense: the quantity, the estimator, the interval, when it was preregistered and analysed"]
     if has_sim:
@@ -1955,6 +2136,19 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     planned = plan_figures_for_draft(out) if (out / MANUSCRIPT_LOG).is_file() else None
     if planned is not None:
         facts["figures"], facts["figure_plan"] = planned, True
+    facts["method"]["not_part_of_the_plan"] = not_in_the_plan(facts)  # for Methods to say once
+    drawn_on = []
+    for n, f in enumerate(planned or [], 1):
+        for src_words, src_sha in zip(f.get("drawn_from") or [], f.get("source_shas") or []):
+            mm = re.match(r"the notebook's variation \"(.*)\", not preregistered$", str(src_words))
+            got = variation_settings(study, mm.group(1), src_sha) if mm else None
+            if mm:
+                at = next((v.get("date") for v in facts.get("sensitivity_not_preregistered") or [] if norm(v.get("label")) == norm(mm.group(1))), None)
+                drawn_on.append({"figure": n, "variation": mm.group(1), "date": at, "settings": got})
+    if drawn_on and facts.get("simulation") is not None:
+        facts["simulation"]["drawn_on_by_figures"] = drawn_on
+    elif drawn_on:
+        facts["simulation"] = {"drawn_on_by_figures": drawn_on}
     words = None
     if words_file:
         src = Path(words_file).resolve()
@@ -2078,7 +2272,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
-        "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts) if words else [])
+        "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts)
+                                          + both_numbers_flags(words, facts) + preregistered_flags(words, facts, answered_flags(m)) if words else [])
         + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "

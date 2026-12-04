@@ -4837,7 +4837,7 @@ def _paper_study(tmp: Path, name: str = "STUDY-PD", figure: bool = True, change=
                                                     "    open(os.path.join(os.path.dirname(sys.argv[2]), '..', 'figures', 'sim.svg'), 'w').write(\"<svg xmlns='http://www.w3.org/2000/svg'/>\")", 1))
     _to_registration(study, by="human:throwaway-placeholder")
     cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
-    (tmp / f"{name}-f.md").write_text(PRACTICE_WORDS + "\n\nThe estimate is 0.26 times the reference (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
+    (tmp / f"{name}-f.md").write_text(PRACTICE_WORDS + f"\n\nThe estimate is 0.26 {plan['headline']['units']} (95 percent interval -0.13 to 0.64).\n\n" + ESTIMATE_WORDS + "\n")
     cmd_attach(study, A(by="agent:analyst", file=str(tmp / f"{name}-f.md")))
     _result_page(study, tmp, {"means": "The gain stays small in this one synthetic case.", "caveats": ["A single synthetic case cannot speak for real records."]})
     return study
@@ -4869,7 +4869,7 @@ def _selftest_050_facts(tmp: Path, check) -> None:
     md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
     heads = ["## Key Points", "## Abstract", "## 1 Introduction", "## 2 Data", "## 3 Methods", "### 3.2 Simulation study", "## 4 Results",
              "## 5 Discussion", "## 6 Conclusions", "## Open Research", "## Use of AI", "## Author Contributions", "## References",
-             "## Supporting Information", "### S1. The preregistered plan", "### S2. The simulation study in full"]
+             "## Supporting Information", "### S1. The analysis plan fixed in advance", "### S2. The simulation study in full"]
     check("0.50 skeleton: the whole outline, the Introduction and the Discussion marked for you to write with their evidence lists, the "
           "parts the record supports saying what to write them from" + (f" (missing: {[h for h in heads if h not in md]})" if [h for h in heads if h not in md] else ""),
           all(h in md for h in heads) and md.count("For you to write:") == 3 and "cite it as [@klemes1986]" in (out / NOTES_FILE).read_text()
@@ -6048,7 +6048,8 @@ def _selftest_054_draft_plan_and_genre(tmp: Path, check) -> None:
         check("0.54 plan: a Results paragraph that does not begin with what its figure shows is refused", "paragraph 2: its first sentence gives the finding Figure 2 carries and names the figure" in said)
         w = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + "\n\nThe plan was preregistered before the year was read.\n\nIt was preregistered once.")
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "prereg", w)))
-        check("0.54 genre: Methods gives the preregistration in one paragraph", "Methods gives the preregistration in one paragraph (it is in 2)" in said)
+        check("0.54 genre: Methods says in one paragraph when the plan was fixed (preregistered, where its approval is public)",
+              "Methods says in one paragraph when and how the plan was fixed before the later data were read (it is in 2)" in said)
         w = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The plan was preregistered before the withheld year was read.")
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "good", w)))
         md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
@@ -7019,8 +7020,8 @@ def _selftest_057_body(tmp: Path, check) -> None:
     table = md.split("Identifiers and checksums")[1] if "Identifiers and checksums" in md else ""
     plan_sha = study.last("registration.recorded")["data"]["plan_sha"]
     check("0.57 body: Open Research is prose with no checksum, and the checksums are one table of the Supporting Information",
-          not re.search(r"\b[0-9a-f]{40,}\b", o) and "The analysis plan was preregistered" in o and "\n- " not in o
-          and f"| the preregistered plan | {plan_sha} |" in table and "| the seed of the simulations |" in table)
+          not re.search(r"\b[0-9a-f]{40,}\b", o) and "The analysis plan, its code and the data were fixed and checksummed" in o and "\n- " not in o
+          and f"| the analysis plan fixed in advance | {plan_sha} |" in table and "| the seed of the simulations |" in table)
     for name, slot, text, shows in (
             ("field", "conclusions", "One synthetic year cannot say whether the toy method helps (the_result_in_words.caveats).", "the_result_in_words.caveats"),
             ("error", "data", PAPER_WORDS_GOOD["data"] + " The check of the record ended with Tunnel connection failed, as the proxy said.", "Tunnel connection failed")):
@@ -7646,7 +7647,7 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
     out = tmp / "paper-drafts" / "STUDY-RULE"
     md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
-    s1 = md.split("S1. The preregistered plan")[1].split("### S2")[0] if "S1. The preregistered plan" in md else ""
+    s1 = md.split("### S1. ")[1].split("### S2")[0] if "### S1. " in md else ""
     check("0.57 review M4: the paper of a study with a decision rule is written, and S1 gives the rule in a paper's words (the bounds of the "
           "interval, at least and at most), never by the names of its fields" + (f" (said: {said[:300]})" if said else ""),
           not said and "the claim counts as supported when the lower bound of its interval is at least 0.9 and the upper bound of its interval is at most 1.1" in s1
@@ -7657,7 +7658,7 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
     facts = dict(yaml.safe_load((out / FACTS_FILE).read_text()))
     facts["results"] = dict(facts["results"], decision_rule_in_a_paper=rule_in_a_paper(other))
     check("0.57 review M4: a rule on a field that is neither the estimate nor a bound of its interval is left out of S1, which points to the archived plan",
-          rule_in_a_paper(other) is None and rule_in_a_paper(PLAN) and any("The decision rule is part of the preregistered plan" in x for x in supplement_lines(facts)[0])
+          rule_in_a_paper(other) is None and rule_in_a_paper(PLAN) and any("The decision rule is part of the" in x and "archived with the code" in x for x in supplement_lines(facts)[0])
           and not any("skill_score" in x for x in supplement_lines(facts)[0]))
     plan_words = ("The gain over the working release, on the held-out year, beside the 0.05 the scientist named; no verdict. The unblinding analyses "
                   "no month on or before the cut-off, and nothing is used up twice.")
@@ -7675,7 +7676,7 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
     said = _refusal(cmd_paper_draft, est, A(by="agent:writer", no_compile=True))
     eo = tmp / "paper-drafts" / "STUDY-WORDS"
     md = (eo / "draft.md").read_text() if (eo / "draft.md").is_file() else ""
-    s1 = md.split("S1. The preregistered plan")[1].split("### S2")[0] if "S1. The preregistered plan" in md else ""
+    s1 = md.split("### S1. ")[1].split("### S2")[0] if "### S1. " in md else ""
     tx = (eo / "draft.tex").read_text() if (eo / "draft.tex").is_file() else ""
     check("0.57 review M4: S1 of a draft is the plan in a paper's words, and says the archived plan has it as written" + (f" (said: {said[:300]})" if said else ""),
           not said and "on the later year, beside the 0.05 the authors named; no decision rule" in s1 and "The first analysis of the later data analyses no value of the earlier release" in s1
@@ -7926,3 +7927,98 @@ def _selftest_057_referee_references(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_referee_references,)
+
+
+def _selftest_057_referee_units_and_standing(tmp: Path, check) -> None:
+    """After the referee's report (findings 7 and 10a): the unit a record gives as C is printed as a paper prints it, in the tool's own
+    text and in the writer's; where no public, time-stamped approval of the plan exists the tool's sentences say the plan was fixed and
+    checksummed before the later data were read and is not deposited, and the word preregistered up front is a flag the scientist answers."""
+    def celsius(plan):
+        plan["headline"]["units"] = "C per decade"
+        plan["question"] = "How much faster do the later months warm, in C per decade, beside the 0.05 C per decade that would matter?"
+        plan["estimates"][0]["statement"] = "The excess rate in C per decade, registered in advance with its 95 percent interval."
+    study, out = _paper_study(tmp, "STUDY-UNIT", change=celsius), tmp / "paper-drafts" / "STUDY-UNIT"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    facts = yaml.safe_load((out / FACTS_FILE).read_text()) if (out / FACTS_FILE).is_file() else {}
+    md, tx = ((out / n).read_text() if (out / n).is_file() else "" for n in ("draft.md", "draft.tex"))
+    est = (facts.get("results") or {}).get("estimate") or {}
+    check("0.57 referee, units: a record's unit of C is printed with its degree sign in the fact sheet, the Supporting Information and the "
+          "LaTeX, so the tool's text and the authors' agree" + (f" (said: {said[:200]})" if said else ""),
+          not said and est.get("units") == "°C per decade" and "0.26 °C per decade" in str(est.get("in_words"))
+          and "in °C per decade, beside the 0.05 °C per decade that would matter" in md and "\\textdegree{}C per decade" in tx
+          and "0.26 °C per decade" in (out / NOTES_FILE).read_text())
+    bare = dict(PAPER_WORDS_GOOD, results="The later months warmed faster by 0.26 C per decade (95 percent interval -0.13 to 0.64; Figure 1).")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "bare", bare)))
+    good = dict(bare, results=bare["results"].replace("0.26 C per", "0.26 °C per"))
+    buf, said2 = io.StringIO(), ""
+    try:
+        with contextlib.redirect_stdout(buf):
+            cmd_paper_draft(study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "degrees", good)))
+    except Refused as r:
+        said2 = str(r)
+    check("0.57 referee, units: the writer's words that give the unit without its degree sign are refused, with the unit to write; with it they "
+          "are written" + (f" (said: {said2[:200]})" if said2 else ""), "°C per decade" in said and "the unit" in said and not said2)
+    md = (out / "draft.md").read_text()
+    o = md.split("## Open Research")[1].split("## Use of AI")[0]
+    pre = (facts.get("method") or {}).get("preregistration") or {}
+    check("0.57 referee, standing: where the plan's approval is not public and time-stamped, the tool's own sentences say the plan was fixed and "
+          "checksummed before the later data were read and is not deposited where a reader can check, and do not call it preregistered",
+          pre.get("public") is False and "fixed and checksummed" in str(pre.get("say")) and "fixed and checksummed on" in o
+          and "has not been deposited where a reader can check" in o and "preregistered" not in o
+          and "### S1. The analysis plan fixed in advance" in md and "The question, as fixed in the plan:" in md
+          and "registered in advance" not in md and "fixed in advance with its 95 percent interval" in md and "| the analysis plan fixed in advance |" in md)
+    flags = (last_written(out) or {}).get("flags") or []
+    library_find(A(study=str(study.d), by="agent:writer", answer="preregistered", told_by="Ada Scientist", in_words="The plan is deposited with a time stamp; the link goes in Open Research."))
+    said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "degrees", good)))
+    check("0.57 referee, standing: the word preregistered in the abstract is then a flag, never a refusal, and the scientist's answer ends it",
+          sum("says preregistered" in f and "abstract" in f for f in flags) == 1 and "answer preregistered" in " ".join(flags)
+          and not said3 and not any("says preregistered" in f for f in (last_written(out) or {}).get("flags") or []))
+    public = copy_of(facts)
+    public["method"]["preregistration"]["public"] = True
+    check("0.57 referee, standing: where the approval was checked on the shared platform the tool keeps the word preregistered; the words' page "
+          "says when a paper may use it",
+          "The analysis plan was preregistered on" in " ".join(open_research_lines(public, None)) and supplement_lines(public)[0][0].startswith("The question, as preregistered:")
+          and "fixed and checksummed before the later data were read" in (REPO / "docs" / "WORDS.md").read_text())
+
+
+def _selftest_057_referee_not_in_the_plan(tmp: Path, check) -> None:
+    """After the referee's report (findings 2 and 8): the fact sheet lists, for Methods, each figure and analysis that was not part of the
+    plan; a simulation a figure draws on is described with its runs, seed and grid; where a criterion was measured otherwise in an earlier
+    run of the same simulation study, both numbers are given, and a summary that quotes one alone is flagged."""
+    study = _paper_study(tmp, "STUDY-BOTH")
+    ev = study.events()
+    last = [e for e in ev if e["kind"] == "test.run" and e["data"].get("test") == "simulation-study"][-1]
+    earlier = {"kind": "test.run", "at": "2031-01-01T00:00:00Z", "seq": -1, "data": {
+        "test": "simulation-study", "exit": 0, "plan_sha": last["data"].get("plan_sha"), "rates": {"e": {"coverage_when_true": 0.858}},
+        "cases": {"e": {"coverage_when_true": ["0", "0.05", "0.10", "0.25", "0 warm end", "0.05 warm end"]}}}}
+    sim = simulation_facts(study, study.plan(), [earlier] + ev, 2) or {}
+    crit = next((c for c in sim.get("criteria") or [] if c["rate"] == "interval coverage"), {})
+    facts = {"question": {"as_preregistered": "q"}, "results": {}, "method": {}, "simulation": sim}
+    s2 = " ".join(x for kind, block in supplement_lines(facts)[1] if kind == "evidence" for x in block)
+    check("0.57 referee, both numbers: a criterion measured otherwise in an earlier run of the same simulation study carries that number too, "
+          "with whether it met the criterion and the cases it was measured over, and the Supporting Information gives both",
+          crit.get("measured") == "0.94" and [(x["measured"], x["met"], len(x.get("over") or [])) for x in crit.get("earlier") or []] == [("0.86", False, 6)]
+          and "measured 0.94" in s2 and "an earlier run" in s2 and "0.86" in s2 and "missed" in s2 and "6 cases" in s2)
+    flags = both_numbers_flags({"abstract": "Simulations with the truth known gave an interval coverage of 0.94.", "results": "Coverage was 0.94 and, in an earlier run, 0.86."}, {"simulation": sim})
+    check("0.57 referee, both numbers: a summary that quotes the later number alone is flagged; a text that gives both is not",
+          len(flags) == 1 and flags[0].startswith("abstract: ") and "0.86" in flags[0] and "give both" in flags[0])
+    nb = tmp / "notebooks" / "STUDY-BOTH"
+    nb.mkdir(parents=True, exist_ok=True)
+    (nb / "power.json").write_text(json.dumps({"runs": 1000, "seed": 20261204, "grid": 0.005, "years": [5, 9, 60], "detectable": [1.05, 0.475, 0.065]}))
+    (nb / "runs.jsonl").write_text(json.dumps({"kind": "variation", "label": "how long a record would need", "at": "2031-02-01T00:00:00Z",
+                                               "record": {"file": "power.json", "sha256": sha_file(nb / "power.json")}}) + "\n")
+    got = variation_settings(study, "how long a record would need", sha_file(nb / "power.json"))
+    figs = [{"id": "the-result", "message": "m", "not_preregistered": False, "drawn_from": ["the output record output-records/held-out.json"]},
+            {"id": "when", "message": "m", "not_preregistered": True, "drawn_from": ["the notebook's variation \"how long a record would need\", not preregistered"]}]
+    listed = not_in_the_plan({"figures": figs, "sensitivity_not_preregistered": [{"label": "the later data cut at mid-year"}]})
+    sim2 = dict(sim, drawn_on_by_figures=[{"figure": 2, "variation": "how long a record would need", "date": {"in_words": "1 February 2031"}, "settings": got}])
+    s2 = " ".join(x for kind, block in supplement_lines(dict(facts, simulation=sim2))[1] if kind == "evidence" for x in block)
+    skill = (FACTORY / "agents" / "writer" / "skills" / "draft-from-facts" / "SKILL.md").read_text()
+    check("0.57 referee, not in the plan: the fact sheet lists for Methods each figure and analysis that was not part of the plan; a simulation "
+          "a figure draws on is described with its runs, seed and grid; the skill says Methods says it once, and to give both numbers of a criterion",
+          got == {"runs": 1000, "seed": 20261204, "grid": 0.005} and len(listed) == 2 and listed[0].startswith("Figure 2") and "cut at mid-year" in listed[1]
+          and "Figure 2 draws on simulations" in s2 and "simulated runs 1000" in s2 and "seed 20261204" in s2 and "grid 0.005" in s2
+          and "says it once" in skill and "give both" in skill)
+
+
+ROUND_057 += (_selftest_057_referee_units_and_standing, _selftest_057_referee_not_in_the_plan)

@@ -1039,6 +1039,7 @@ def plan_figures_for_draft(out: Path) -> list | None:
         figs.append({"id": f["id"], "file": d["file"], "dest": d["file"], "caption": f["message"], "message": f["message"],
                      "source": "the figure plan", "not_preregistered": f["not_preregistered"],
                      "values": [s["values"] for s in f["sources"]], "drawn_from": [s["from"] for s in f["sources"]],
+                     "source_shas": [s.get("sha256") for s in f["sources"]],
                      "drawn_by": d.get("drawn_by") or FREE_CODE})
     return figs
 

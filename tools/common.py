@@ -695,7 +695,8 @@ GENRES = {
 # what a paper says instead. Matched as whole words, any case; `sf.py paper-draft --words` refuses a draft that uses one.
 PAPER_WORDS = (
     (r"pre-?registered in advance|registered in advance", "preregistered"),
-    (r"(?<!pre)(?<!pre-)regist(?:er|ered|ering|ers|ration)(?: of the plan)?", "preregistered, preregistration"),
+    (r"(?<!pre)(?<!pre-)regist(?:er|ered|ering|ers|ration)(?: of the plan)?",
+     "preregistered, preregistration, where the plan's approval is public and time-stamped; else fixed and checksummed before the later data were read"),
     (r"hold-?outs?(?: data)?|held[- ]out(?: data)?", "the later data, the out-of-sample data, or what it is (the 2026 release)"),
     (r"unblind(?:ed|ing|s)?", "analysed for the first time, the first analysis of the later data"),
     (r"(?:the )?factory(?:'s)?", "nothing: a paper describes the method, not the tool"),
