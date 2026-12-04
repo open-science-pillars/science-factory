@@ -563,6 +563,27 @@ def variation_settings(study: Study, label: str, sha: str | None) -> dict | None
     return None
 
 
+def ran_simulations(settings) -> bool:
+    """Whether the single values of a variation's output record show that it ran simulations: it holds runs or a seed."""
+    return any(re.search(r"(?i)(?:^|_)(?:runs|seeds?)(?:$|_)", str(k)) for k in settings or {})
+
+
+def figures_drawn_on(study: Study, planned: list | None, facts: dict) -> list:
+    """Each figure of the plan that draws on a variation the notebook logged, outside the plan: the figure's number, the variation, its
+    date, and whether it ran simulations (`ran_simulations`); the settings of its output record for one that did (after the recheck of
+    0.57.0, T1: the single values an analysis recorded are its results, not settings)."""
+    out = []
+    for n, f in enumerate(planned or [], 1):
+        for src_words, src_sha in zip(f.get("drawn_from") or [], f.get("source_shas") or []):
+            mm = re.match(r"the notebook's variation \"(.*)\", not preregistered$", str(src_words))
+            got = variation_settings(study, mm.group(1), src_sha) if mm else None
+            if mm:
+                at = next((v.get("date") for v in facts.get("sensitivity_not_preregistered") or [] if norm(v.get("label")) == norm(mm.group(1))), None)
+                out.append({"figure": n, "variation": mm.group(1), "date": at, "simulation": ran_simulations(got)}
+                           | ({"settings": got} if ran_simulations(got) else {}))
+    return out
+
+
 def both_numbers_flags(words: dict, facts: dict) -> list:
     """Flags: a summary or a paragraph that quotes what a criterion of the simulation study measured and leaves out what an earlier run of
     the same study measured for it (after the referee's report, finding 2: 0.92 quoted alone where the first run gave 0.86)."""
@@ -1640,10 +1661,12 @@ def supplement_lines(facts: dict) -> tuple:
                   + "".join(f" In an earlier run of the same simulations{' (' + x['date']['in_words'] + ')' if x.get('date') else ''}"
                             + (f", measured over {len(x['over'])} cases ({', '.join(common.in_paper_words(str(k)) for k in x['over'])})" if x.get("over") else "")
                             + f", it was {x['measured']}, which {'met' if x.get('met') else 'missed'} the criterion." for x in c.get("earlier") or []))
-    for d in sim.get("drawn_on_by_figures") or []:  # a simulation a figure draws on, run outside the plan: its runs, seed and grid (finding 8)
-        s2.append(f"Figure {d['figure']} draws on simulations that were not part of the plan, run in the notebook"
+    for d in sim.get("drawn_on_by_figures") or []:  # what a figure draws on that was run outside the plan (finding 8)
+        simulated = ran_simulations(d.get("settings"))  # simulations only where the record holds runs or a seed (the recheck's T1)
+        s2.append(f"Figure {d['figure']} draws on " + ("simulations that were not part of the plan, run" if simulated else
+                                                        "an analysis that was not part of the plan, made") + " in the notebook"
                   + (f" on {d['date']['in_words']}" if (d.get("date") or {}).get("in_words") else "") + f" (\"{d['variation']}\")"
-                  + (": " + ", ".join(f"{field_words(k)} {v}" for k, v in d["settings"].items()) if d.get("settings") else "") + ".")
+                  + (": " + ", ".join(f"{field_words(k)} {v}" for k, v in d["settings"].items()) if simulated else "") + ".")
     if sim.get("criteria_fixed"):
         s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
                   + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
@@ -2178,14 +2201,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     if planned is not None:
         facts["figures"], facts["figure_plan"] = planned, True
     facts["method"]["not_part_of_the_plan"] = not_in_the_plan(facts)  # for Methods to say once
-    drawn_on = []
-    for n, f in enumerate(planned or [], 1):
-        for src_words, src_sha in zip(f.get("drawn_from") or [], f.get("source_shas") or []):
-            mm = re.match(r"the notebook's variation \"(.*)\", not preregistered$", str(src_words))
-            got = variation_settings(study, mm.group(1), src_sha) if mm else None
-            if mm:
-                at = next((v.get("date") for v in facts.get("sensitivity_not_preregistered") or [] if norm(v.get("label")) == norm(mm.group(1))), None)
-                drawn_on.append({"figure": n, "variation": mm.group(1), "date": at, "settings": got})
+    drawn_on = figures_drawn_on(study, planned, facts)
     if drawn_on and facts.get("simulation") is not None:
         facts["simulation"]["drawn_on_by_figures"] = drawn_on
     elif drawn_on:

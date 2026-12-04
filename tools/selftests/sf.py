@@ -8288,3 +8288,33 @@ def _selftest_057_recheck_t2(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_t2,)
+
+
+def _selftest_057_recheck_t1(tmp: Path, check) -> None:
+    """After the recheck, T1 (found making the demo's supplement): the Supporting Information said of every figure drawn from a notebook
+    variation that it draws on simulations. It says simulations only when the variation's output record holds runs or a seed, with those
+    settings; any other variation is an analysis that was not part of the plan, and its recorded values are not given as settings."""
+    study = _paper_study(tmp, "STUDY-T1")
+    nb = tmp / "notebooks" / "STUDY-T1"
+    nb.mkdir(parents=True, exist_ok=True)
+    (nb / "power.json").write_text(json.dumps({"runs": 1000, "seed": 20261204, "grid": 0.005, "detectable": [1.05, 0.475]}))
+    (nb / "intervals.json").write_text(json.dumps({"window_years": 30, "trend": 0.19, "series": [0.1, 0.2]}))
+    (nb / "runs.jsonl").write_text("".join(json.dumps({"kind": "variation", "label": label, "at": "2031-02-01T00:00:00Z",
+                                                       "record": {"file": name, "sha256": sha_file(nb / name)}}) + "\n"
+                                           for label, name in (("how long a record would need", "power.json"), ("each trend with its interval", "intervals.json"))))
+    planned = [{"id": "a", "drawn_from": ["the output record output-records/held-out.json"], "source_shas": ["x"]},
+               {"id": "b", "drawn_from": ["the notebook's variation \"each trend with its interval\", not preregistered"], "source_shas": [sha_file(nb / "intervals.json")]},
+               {"id": "c", "drawn_from": ["the notebook's variation \"how long a record would need\", not preregistered"], "source_shas": [sha_file(nb / "power.json")]}]
+    drawn = figures_drawn_on(study, planned, {"sensitivity_not_preregistered": [{"label": "each trend with its interval", "date": {"in_words": "1 February 2031"}}]})
+    facts = {"question": {"as_preregistered": "q"}, "results": {}, "method": {}, "simulation": {"drawn_on_by_figures": drawn}}
+    s2 = [x for kind, block in supplement_lines(facts)[1] if kind == "evidence" for x in block]
+    check("0.57 recheck T1: a figure drawn from a notebook variation whose record holds no runs and no seed draws on an analysis that was not "
+          f"part of the plan, not on simulations, and its recorded values are not listed as settings ({s2[:1]})",
+          [(d["figure"], d.get("simulation")) for d in drawn] == [(2, False), (3, True)] and "settings" not in drawn[0] and len(s2) == 2
+          and s2[0] == "Figure 2 draws on an analysis that was not part of the plan, made in the notebook on 1 February 2031 (\"each trend with its interval\").")
+    check("0.57 recheck T1: a variation whose record holds runs or a seed is still given as simulations, with its runs, seed and grid",
+          len(s2) == 2 and s2[1].startswith("Figure 3 draws on simulations that were not part of the plan, run in the notebook (\"how long a record would need\"): ")
+          and "simulated runs 1000" in s2[1] and "seed 20261204" in s2[1] and "grid 0.005" in s2[1])
+
+
+ROUND_057 += (_selftest_057_recheck_t1,)
