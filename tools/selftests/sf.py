@@ -8182,3 +8182,55 @@ def _selftest_057_recheck_n2(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_n2,)
+
+
+COPY_LIBRARY = [{"id": "team2026", "passages": [
+    {"at": "the dataset's page", "text": "The GISS Surface Temperature Analysis version 4 (GISTEMP v4) is an estimate of global surface temperature change."},
+    {"at": "abstract", "text": "We stress the importance of the El Niño-Southern Oscillation, and remove El Niño, volcanic and solar variability from the record."}]},
+    {"id": "others2024", "passages": [
+        {"at": "abstract", "text": "In 2023 global temperature leaped more than 0.4°C, and a restriction on aerosol emissions by ships is one cause; internal "
+                                   "variability was a strong contributor."},
+        {"at": "abstract, end", "text": "We find no evidence of a detectable change in the global warming trend since about 1970. “The truth is known,” they add."}]}]
+
+
+def _selftest_057_recheck_n3(tmp: Path, check) -> None:
+    """After the recheck, N3 and L1: a name or an acronym is no content of a copied run, so a dataset named in full passes; in the writer's
+    words a run of eight or more ordinary words is refused and one of six or seven is a flag; the message says a name or a standard phrase
+    may stand and how; the scientist answers the flag once. A quotation is read as one in single curly marks, in LaTeX's marks, as a block
+    quote, over two sentences, and around a passage that holds marks of its own. The copies the referee quoted are still caught."""
+    level = lambda t: (copied_from(t, COPY_LIBRARY) or (None, None, None, None))[3]  # noqa: E731
+    check("0.57 recheck N3: a dataset named in full, and a phrase made of a name, are no copy of the passage that names them",
+          level("We analysed the GISS Surface Temperature Analysis version 4 (GISTEMP v4), as released in 2026.") is None
+          and level("Others stress the importance of the El Niño-Southern Oscillation for such years.") is None)
+    check("0.57 recheck N3: the copies the referee quoted are still caught: a run of six or seven words as a flag, one of eight or more as a refusal",
+          [level("In 2023 global temperature leaped more than 0.4 °C (Others, 2024)."), level("A restriction on aerosol emissions by ships followed."),
+           level("They found that internal variability was a strong contributor."), level("With adjustment, El Niño, volcanic and solar variability is removed."),
+           level("They report no evidence of a detectable change in the global warming trend since about 1970.")] == ["refuse", "flag", "flag", "flag", "refuse"])
+    quoted = ("They report ‘no evidence of a detectable change in the global warming trend since about 1970’ (Others, 2024).",
+              "They report ``no evidence of a detectable change in the global warming trend since about 1970'' (Others, 2024).",
+              "> We find no evidence of a detectable change in the global warming trend since about 1970.",
+              "In their words: “We find no evidence of a detectable change in the global warming trend since about 1970. “The truth is known,” they add.”",
+              "As they put it, \"In 2023 global temperature leaped more than 0.4°C, and a restriction on aerosol emissions by ships is one cause. Internal "
+              "variability was a strong contributor.\" We agree.")
+    got = [copied_problems("Discussion", t, COPY_LIBRARY) for t in quoted]
+    check("0.57 recheck L1: a quotation is read as one in single curly marks, in LaTeX's marks, as a block quote, around a passage that holds "
+          "marks of its own, and over two sentences" + (f" ({[g for g in got if g][:2]})" if any(got) else ""), not any(got))
+    study, out = _writer_study(tmp)
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"] + " A check of this kind holds out 30 percent of the record [@klemes1986].")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "seven", words)))
+    flags = (last_written(out) or {}).get("flags") or []
+    hit = next((f for f in flags if "words in a row of a passage of klemes1986" in f), "")
+    check("0.57 recheck N3: in the writer's words a run of seven words is a flag, not a refusal, and the flag says a name or a standard phrase may "
+          "stand and how the scientist says so once" + (f" (said: {said[:300]})" if said else ""),
+          not said and "repeats 7 words in a row" in hit and "a name or a standard phrase of the field may stand" in hit and "--answer copied" in hit)
+    library_find(A(study=str(study.d), by="agent:writer", answer="copied", told_by="Ada Scientist", in_words="That is the standard way to say what the test does; leave it."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "seven", words)))
+    long = dict(words, methods=PLAN_WORDS_GOOD["methods"] + " A model is judged on a period it was not fitted to [@klemes1986].")
+    refused = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "twelve", long)))
+    check("0.57 recheck N3: the scientist's answer ends the flag for the paper, in their words; a run of eight or more in the writer's words is "
+          "still refused" + (f" (said: {said[:300]})" if said else ""),
+          not said and not any("words in a row" in f for f in (last_written(out) or {}).get("flags") or [])
+          and "copied" in answered_flags(Manuscript(out)) and "repeats 12 words in a row of a passage of klemes1986" in refused)
+
+
+ROUND_057 += (_selftest_057_recheck_n3,)

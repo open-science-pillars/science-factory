@@ -1224,41 +1224,86 @@ def near_repeats(texts: list, times: int = REPEATED_TIMES) -> list:
 
 
 COPIED_WORDS = 6  # a run of this many words of a library passage, outside quotation marks, is the work's sentence, not the paper's
-COPIED_CONTENT = 3  # of which at least this many are neither numbers, units nor small words (30 percent of the record for the ... is no copy)
+COPIED_CONTENT = 3  # of which at least this many are ordinary words: written in lower case, and neither numbers, units nor small words
+COPIED_REFUSED = 8  # in the writer's words a run of this many words, four of them ordinary, is refused; a shorter one is a flag
+QUOTED = re.compile(r'"[^"]*"|``.*?\'\'|\u2018(?:[^\u2019]|\u2019(?=\w))*\u2019(?!\w)', re.S)  # straight marks, LaTeX's, single curly marks
+
+
+def without_quotations(text: str) -> str:
+    """A text with its quotations taken out, each leaving a mark that ends a run (after the recheck of 0.57.0, L1): double curly marks,
+    a passage inside them that holds marks of its own included; straight double marks; LaTeX's two backticks and two apostrophes; single
+    curly marks (an apostrophe inside a word is no closing mark); a block quote whole. Taken out of the whole text, before it is read
+    sentence by sentence, so that a quotation of two sentences is one quotation."""
+    t = str(text or "")
+    if t.lstrip().startswith(">"):
+        return " "
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(t):
+        if ch == "\u201c":
+            if depth == 0:
+                out.append(t[start:i])
+                start = i
+            depth += 1
+        elif ch == "\u201d" and depth:
+            depth -= 1
+            if depth == 0:
+                out.append(" \x00 ")
+                start = i + 1
+    out.append(t[start:])  # a first mark that is never closed is no quotation: the text after it is read
+    return QUOTED.sub(" \x00 ", "".join(out))
 
 
 def copy_tokens(text) -> list:
-    """Words for comparing a sentence with a passage: lower case, a decimal whole, a hyphenated word as its parts."""
-    return re.findall(r"[^\W_]+(?:[.'\u2019][^\W_]+)*", str(text or "").lower())
+    """Words for comparing a sentence with a passage, as written: a decimal whole, a hyphenated word as its parts."""
+    return re.findall(r"[^\W_]+(?:[.'\u2019][^\W_]+)*", str(text or ""))
 
 
 def copied_from(sentence: str, entries: list) -> tuple | None:
-    """(the words, the work's id, the passage's place) when a sentence repeats COPIED_WORDS or more words in a row of a passage of the
-    study's library outside quotation marks (after the referee's report on the walkthrough's paper: citing sentences that follow an
-    abstract word for word); None otherwise. A run mostly of numbers, units and small words (the standard form of a result) is not counted."""
-    parts = [copy_tokens(x) for x in re.split(r'"[^"]*"|\u201c[^\u201d]*\u201d', without_marks(str(sentence or "")))]
+    """(the words, the work's id, the passage's place, `refuse` or `flag`) when a text repeats COPIED_WORDS or more words in a row of a
+    passage of the study's library outside quotation marks (after the referee's report on the walkthrough's paper: citing sentences that
+    follow an abstract word for word); None otherwise. A run counts by its ordinary words, those the text writes in lower case that are
+    neither numbers, units nor small words: a name or an acronym is no content (after the recheck, N3: a dataset named in full is no copy
+    of the passage that names it), so a run needs three ordinary words, a third of it at least. The longest such run is given, and is to
+    be refused in the writer's words when it holds COPIED_REFUSED words, four of them ordinary; a shorter one is a flag."""
+    best = None
+    parts = [copy_tokens(x) for x in without_quotations(without_marks(str(sentence or ""))).split("\x00")]
     for e in entries or []:
         for x in e.get("passages") or []:
-            words = copy_tokens(x.get("text"))
+            words = [w.lower() for w in copy_tokens(x.get("text"))]
             for part in parts:
                 if len(part) < COPIED_WORDS or len(words) < COPIED_WORDS:
                     continue
-                for b in difflib.SequenceMatcher(None, part, words, autojunk=False).get_matching_blocks():
+                for b in difflib.SequenceMatcher(None, [w.lower() for w in part], words, autojunk=False).get_matching_blocks():
                     run = part[b.a:b.a + b.size]
-                    if b.size >= COPIED_WORDS and sum(1 for t in run if t not in LIGHT_WORDS and not re.fullmatch(r"[\d.]+", t)) >= COPIED_CONTENT:
-                        return " ".join(run), e["id"], x.get("at")
-    return None
+                    content = sum(1 for t in run if t == t.lower() and t.isalpha() and t not in LIGHT_WORDS)
+                    if b.size >= COPIED_WORDS and content >= COPIED_CONTENT and content * 3 >= b.size and (best is None or b.size > len(best[0].split())):
+                        best = (" ".join(t.lower() for t in run), e["id"], x.get("at"), "refuse" if b.size >= COPIED_REFUSED and content > COPIED_CONTENT else "flag")
+    return best
 
 
-def copied_problems(where: str, text: str, entries: list) -> list:
-    """Each sentence of a text that repeats a run of a library passage outside quotation marks, in words."""
+def copied_runs(text: str, entries: list) -> list:
+    """[(the sentence, the run found in it)] for each sentence of a text that repeats a run of a library passage; quotations are taken out
+    of the whole text first."""
     out = []
-    for sent in SENTENCE_END.split(norm(text)):
+    for sent in SENTENCE_END.split(without_quotations(norm(text))):
         hit = copied_from(sent, entries)
         if hit:
-            out.append(f"{where}: \"{sent[:60]}\" repeats {len(hit[0].split())} words in a row of a passage of {hit[1]} ({hit[2]}), \"{hit[0]}\", "
-                       "outside quotation marks: say what the work found in your own words, with its number and what the number is for, or quote it")
+            out.append((" ".join(sent.replace("\x00", "\"...\"").split()), hit))
     return out
+
+
+MAY_STAND = ("a name or a standard phrase of the field may stand, and the scientist can say so once for the paper (`sf.py library find --answer "
+             "copied`, with their reason)")
+
+
+def copied_problems(where: str, text: str, entries: list, level: str | None = None) -> list:
+    """Each sentence of a text that repeats a run of a library passage outside quotation marks, in words; `level` keeps the runs to refuse
+    (`refuse`) or those to flag (`flag`) in the writer's words, None every run (your own text, where each is a flag)."""
+    return [f"{where}: \"{sent[:60]}\" repeats {len(run.split())} words in a row of a passage of {wid} ({at}), \"{run}\", outside quotation marks: "
+            + ("say what the work found in your own words, with its number and what the number is for, or quote it; where the run is a name or a "
+               "standard phrase of the field, word the sentence around it so that fewer than eight words run together" if lv == "refuse" and level == "refuse" else
+               f"if these are the work's own words, say what it found in your own words or quote it; {MAY_STAND}")
+            for sent, (run, wid, at, lv) in copied_runs(text, entries) if level in (None, lv)]
 
 
 def same_reading_flags(words: dict, facts: dict) -> list:
@@ -1883,10 +1928,12 @@ def manuscript_check_citations(study: Study, a) -> None:
             why = direction_problem(body, i, concl.get(i) or [], numbers)
             if why:
                 p.append(f"\"{s[:60]}\" reverses what the work concludes: {why}")
-        flags += framing_flags(body, ids, concl) + copied_problems(sec, s, entries)  # a copied run is refused in the writer's words at the draft
+        flags += framing_flags(body, ids, concl)
         done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
+    if "copied" not in answered_flags(m):  # a copied run, unit by unit so that a quotation of two sentences is read as one (the recheck's L1)
+        flags += [q for u in md_units(md) if counted(u, tool_texts(facts)) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
     renewed, yours_flag = renew_ai_statement(study, out, m, a.by, model)
     if renewed and (out / "draft.pdf").is_file():  # a PDF that was compiled says what its .tex says

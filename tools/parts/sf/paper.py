@@ -901,7 +901,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
         for para in paragraphs(x):  # after the referee's report: a passage's own sentence is quoted, or said in other words
             as_set = norm(cite_md(para, {c["key"]: c for c in facts.get("citations") or []})) if yours else ""
             if not {as_set, "- " + as_set, "# " + as_set} & set(yours):
-                p += copied_problems(slot, para, entries or [])
+                p += copied_problems(slot, para, entries or [], "refuse")  # a shorter run is a flag at the draft (`copied_word_flags`)
     for c in facts.get("citations") or []:  # factory version 0.53.0: a work the analysis relied on appears in the paper
         if c.get("role") in RELIED_ON and c["key"] not in cited:
             p.append(f"@{c['key']} ({c['in_a_sentence']}) is a work the analysis relied on (role {c['role']}): cite it, in {c['goes_in']}, "
@@ -1146,7 +1146,7 @@ def product_cited(product: str, entries: list) -> list:
 
 
 # what a flag is answered by (`library find --answer`); `preregistered` since the referee's report: the word used up front without a public record of the plan
-FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count", "preregistered")
+FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count", "preregistered", "copied")
 
 
 def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None, answered: dict | None = None,
@@ -1420,6 +1420,23 @@ def retraction_lines(facts: dict) -> list:
         uniq = list(dict.fromkeys(r for r in reasons if r))
         out.insert(0, "Whether these works have been retracted could not be asked when this draft was written"
                    + (f" ({'; '.join(uniq)})" if uniq else "") + "; ask again with `sf.py library check` before you submit:")
+    return out
+
+
+def copied_word_flags(words: dict, facts: dict, entries: list, yours: set = frozenset(), answered: dict | None = None) -> list:
+    """Flags in the writer's words: a run of six or seven words of a library passage (a longer one is refused), until the scientist says
+    once that such phrases may stand (`library find --answer copied`). A paragraph that is the scientist's own is left to their flag."""
+    if "copied" in (answered or {}):
+        return []
+    cites = {c["key"]: c for c in facts.get("citations") or []}
+    texts = [(k, x) for k in PAPER_SLOTS if k not in ("figures", "captions") for x in as_list(words.get(k))]
+    texts += [(f"the caption of {k}", str(v)) for k, v in (words.get("captions") or {}).items()] if isinstance(words.get("captions"), dict) else []
+    out = []
+    for slot, x in texts:
+        for para in paragraphs(x):
+            as_set = norm(cite_md(para, cites)) if yours else ""
+            if not {as_set, "- " + as_set, "# " + as_set} & set(yours):
+                out += copied_problems(slot, para, entries, "flag")
     return out
 
 
@@ -2278,7 +2295,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys, names) if q not in leak_problems(pure, cite_keys, names)]
     if prov and yours_exist and norm(use_of_ai_block(merged)) in mine and norm(use_of_ai_block(merged)) != norm(use_of_ai_block(pure)):
         your_flags.append(yours_statement_flag(prov))  # the flag the citation check prints, at the draft too
-    your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
+    your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine and "copied" not in answered_flags(m)
                    for q in copied_problems(u["section"] or "the head", u["text"], study_library(study))]
     n = len(m.versions()) + 1
     saved = m.keep(merged, n, "writer")
@@ -2290,7 +2307,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
         "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts)
-                                          + both_numbers_flags(words, facts) + preregistered_flags(words, facts, answered_flags(m)) if words else [])
+                                          + both_numbers_flags(words, facts) + preregistered_flags(words, facts, answered_flags(m))
+                                          + copied_word_flags(words, facts, study_library(study), mine, answered_flags(m)) if words else [])
         + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
@@ -2608,7 +2626,8 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     p = list(dict.fromkeys(p))
     # flags, never refusals, in the draft as it stands: the writer's own words were held to these when it wrote them
     flags = lit_flags + [f"your text: {q}" for q in dict.fromkeys(leak_flags)]
-    flags += [q for u in md_units(md) if counted(u, tool) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
+    flags += [q for u in md_units(md) if counted(u, tool) and "copied" not in answered_flags(m)
+              for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     if p:
         raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p) + "".join(f"\nflag: {f}" for f in flags))
     relied = sum(1 for e in entries if (e.get("role") or {}).get("is") in RELIED_ON)
