@@ -74,6 +74,7 @@ def selftest() -> int:
 
         # 1. no conflict: upstream changed an agent's file; this repository named itself
         plain_repo = study_repo("plain")
+        old_branch_repo = study_repo("old-branch")  # for 0.57.0's check below, copied before upstream moves
         check("before upstream moves, status says the source has not moved and nothing is to update",
               (lambda s: not s["moved"] and not s["update_needed"])(cmd_status(args(plain_repo))))
         review = up / "factory" / "agents" / "review" / "agent.md"
@@ -111,6 +112,15 @@ def selftest() -> int:
         check("the work tree is clean after the update: everything is in one commit on the branch", not g(plain_repo, "status", "--porcelain").stdout.strip())
         g(plain_repo, "switch", "-q", "main")
         check("an update is not made twice for the same version", any("exists" in r for r in cmd_update(args(plain_repo))["refused"]))
+        # factory version 0.57.0: a branch named factory-update, left by an older update, does not stop the next (git cannot make
+        # factory-update/<version> beside it); the update takes factory-update-<version>, and a refusal says to name another with --branch
+        g(old_branch_repo, "branch", "factory-update")
+        done = cmd_update(args(old_branch_repo))
+        check("0.57 an update in a repository that holds a branch named factory-update goes on factory-update-<version>",
+              not done["refused"] and done["branch"] == "factory-update-0.90.0")
+        g(old_branch_repo, "switch", "-q", "main")
+        check("0.57 an update already on a branch is refused with a word on --branch",
+              any("--branch" in r for r in cmd_update(args(old_branch_repo))["refused"]))
 
         # 1b. a study repository copied before factory version 0.34.0, whose registration, sign-off and decision each named its repository:
         # the update carries this repository's own values into the one platform block, and refuses values that differ

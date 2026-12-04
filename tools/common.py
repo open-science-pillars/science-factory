@@ -679,6 +679,14 @@ GENRES = {
         "sections": ["Introduction", "Data", "Methods", "Results", "Discussion", "Conclusions"],
         "supporting": ["the preregistered plan", "the simulation study in full", "from a test to an estimate", "sensitivity analyses, not preregistered"],
         "words": 3000, "abstract": 150, "key_points": 3, "methods_paragraphs": 4, "data_paragraphs": 2, "conclusions_paragraphs": 1,
+        # factory version 0.57.0: the works a letter of this kind cites (the skill find-the-literature finds them; the draft check flags a
+        # kind missing, and refuses a product used without its data citation): each kind with the least a referee expects, and the range
+        "literature": {"works": (15, 30), "kinds": {
+            "data": (2, "a data citation for every product used, with the paper that describes its uncertainty, and the other records it is set beside"),
+            "prior": (4, "the main prior results on the question, both those that find a change and those that do not"),
+            "method": (2, "the sources of the method: the trend and its interval, the correction for autocorrelation, the simulation study"),
+            "review": (1, "a review or assessment of the question, such as an assessment of the indicators of global climate change"),
+            "out-of-sample": (1, "preregistration and testing out of sample, on data not seen when the method was fixed")}},
     },
 }
 # The words of a paper (factory version 0.50.0): the second column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
@@ -687,7 +695,8 @@ GENRES = {
 # what a paper says instead. Matched as whole words, any case; `sf.py paper-draft --words` refuses a draft that uses one.
 PAPER_WORDS = (
     (r"pre-?registered in advance|registered in advance", "preregistered"),
-    (r"(?<!pre)(?<!pre-)regist(?:er|ered|ering|ers|ration)(?: of the plan)?", "preregistered, preregistration"),
+    (r"(?<!pre)(?<!pre-)regist(?:er|ered|ering|ers|ration)(?: of the plan)?",
+     "preregistered, preregistration, where the plan's approval is public and time-stamped; else fixed and checksummed before the later data were read"),
     (r"hold-?outs?(?: data)?|held[- ]out(?: data)?", "the later data, the out-of-sample data, or what it is (the 2026 release)"),
     (r"unblind(?:ed|ing|s)?", "analysed for the first time, the first analysis of the later data"),
     (r"(?:the )?factory(?:'s)?", "nothing: a paper describes the method, not the tool"),
@@ -699,6 +708,7 @@ PAPER_WORDS = (
     (r"working (?:data|release)", "the earlier release, the data the method was developed on"),
     (r"dry runs?", "nothing (Open Research, if anywhere)"),
     (r"(?:the )?difference that matters", "the smallest effect size of interest"),
+    (r"(?:the )?smallest (?:change|difference) (?:of interest|that matters)", "the smallest effect size of interest"),  # 0.57.0: a figure's label too
     (r"headlines?", "the estimate"),
     (r"verdicts?", "a conclusion"),
     (r"is it worth testing\??", "nothing"),
@@ -709,6 +719,41 @@ PAPER_WORDS = (
     (r"seed(?:ed|s)?", "nothing in the text; the seed goes in Open Research"),
 )
 PAPER_WORD_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), instead) for pat, instead in PAPER_WORDS)
+# The same words, each with the one thing a paper says in its place (factory version 0.57.0, after its review): the plan's own sentences
+# are printed in the Supporting Information of a paper draft, and are put into a paper's words there (`in_paper_words`). In order: a longer
+# phrase before the word it holds. A word with nothing to say in its place (the factory, the sandbox) is left, and flagged.
+IN_A_PAPER = (
+    (r"pre-?registered in advance|registered in advance", "preregistered"),
+    (r"(?<!pre)(?<!pre-)registration", "preregistration"), (r"(?<!pre)(?<!pre-)registered", "preregistered"),
+    (r"(?<!pre)(?<!pre-)registering", "preregistering"), (r"(?<!pre)(?<!pre-)registers", "preregisters"), (r"(?<!pre)(?<!pre-)register", "preregister"),
+    (r"held[- ]out data|hold-?out data", "later data"), (r"the hold-?outs?", "the later data"), (r"hold-?outs?", "later data"), (r"held[- ]out", "later"),
+    (r"working release", "earlier release"), (r"working data", "earlier data"),
+    (r"unblindings", "first analyses of the later data"), (r"unblinding", "first analysis of the later data"),
+    (r"unblinded", "analysed for the first time"), (r"unblinds", "analyses for the first time"), (r"unblind", "analyse for the first time"),
+    (r"no verdict", "no decision rule"), (r"verdicts", "conclusions"), (r"verdict", "conclusion"),
+    (r"(?:the )?difference that matters", "the smallest effect size of interest"),
+    (r"(?:the )?smallest (?:change|difference) (?:of interest|that matters)", "the smallest effect size of interest"),
+    (r"the responsible scientists?", "the authors"), (r"responsible scientists?", "authors"), (r"the scientists?", "the authors"),
+    (r"output records", "archived outputs"), (r"output record", "archived output"),
+    (r"(?:the )?factory's usual values?|(?:the )?usual values?", "conventional thresholds"),
+    (r"preliminary results", "exploratory results"), (r"preliminary result", "exploratory result"),
+    (r"signed[- ]off", "approved"), (r"sign-offs?|signing off|sign off", "approval"),
+    (r"dry runs", "trial runs"), (r"dry run", "trial run"),
+    (r"judge?ment calls", "analysis choices"), (r"judge?ment call", "analysis choice"),
+    (r"used up", "already analysed"), (r"headlines", "estimates"), (r"headline", "estimate"), (r"refuted", "ruled out"),
+    (r"the edge", "the boundary case"),
+    (r"(?<!random )seeds", "random seeds"), (r"(?<!random )seed", "random seed"),  # after the recheck of 0.57.0, L9
+)
+IN_A_PAPER_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), says) for pat, says in IN_A_PAPER)
+
+
+def in_paper_words(text: str) -> str:
+    """A sentence of the plan in a paper's words: each word of the factory's vocabulary that a paper says another way, put that way (the
+    second column of docs/WORDS.md), a capital kept where a sentence began with it."""
+    out = str(text or "")
+    for rx, says in IN_A_PAPER_RE:
+        out = rx.sub(lambda m, says=says: says[0].upper() + says[1:] if m.group(0)[:1].isupper() else says, out)
+    return out
 
 
 def factory_words_in(text: str) -> list:

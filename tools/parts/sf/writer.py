@@ -436,6 +436,27 @@ def number_in_passage(value, text: str) -> bool:
     return any(t.replace("\u2212", "-") == want for t in NUMBER_IN_TEXT.findall(str(text or "")))
 
 
+def bracketed_uncertainties(text) -> list:
+    """[(a number as a text prints it, the uncertainty its brackets stand for)] for each number printed with its uncertainty in brackets as
+    the final digits (after the recheck of 0.57.0, T2): 0.27(3) is 0.27 plus or minus 0.03, 1.52(13) is 1.52 plus or minus 0.13, 12(3) is 12
+    plus or minus 3. The digits are scaled to the number's last decimal as printed."""
+    import decimal
+    return [(m.group(1).replace("\u2212", "-"), decimal.Decimal(m.group(3)).scaleb(-len(m.group(2) or "")))
+            for m in re.finditer(r"(?<![\w.(/])([-\u2212]?\d+(?:\.(\d+))?)\((\d{1,3})\)", str(text or ""))]
+
+
+def bracketed_in_passage(value, plus_minus, text: str) -> bool:
+    """Whether a passage prints this uncertainty in brackets after this number (`bracketed_uncertainties`), or, with no number named, after
+    any number. The brackets of another number, or the same digits at another scale, are not this one's."""
+    import decimal
+    want = None if value is None else str(value).strip().lstrip("+").replace("\u2212", "-")
+    try:
+        pm = decimal.Decimal(str(plus_minus).strip().replace("\u2212", "-"))
+    except decimal.InvalidOperation:
+        return False
+    return any(d == pm and want in (None, n) for n, d in bracketed_uncertainties(text))
+
+
 def confirmed_passages(m) -> dict:
     """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation)."""
     c = m.last("literature.confirmed") if m is not None else None
@@ -503,7 +524,92 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, 
     if why:
         raise Refused(why)
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
-    return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, [k for k in numbers if k not in vals], False)
+    missing = [k for k in numbers if k not in vals]
+    for k, pm in (src.get("plus_minus") if isinstance(src.get("plus_minus"), dict) else {}).items():  # the uncertainty the passage gives beside a number
+        if k not in vals or not (number_in_passage(pm, passage.get("text")) or bracketed_in_passage(vals[k], pm, passage.get("text"))):
+            missing.append(f"{k}, plus or minus {pm}")
+            continue
+        import decimal
+        v, d = decimal.Decimal(str(vals[k])), decimal.Decimal(str(pm))
+        vals.update({f"{k}_plus_minus": pm, f"{k}_low": float(v - d), f"{k}_high": float(v + d)})
+    return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, missing, False)
+
+
+# ---- a figure that sets the study's own value beside a work's (after the referee's report on the walkthrough's paper, finding 1) --------
+# Four bare points, two of them another paper's rates for another series, were read as a result. In a panel that draws a value of the study
+# (from an output record or a notebook's variation) and a value from a work's passage, each value is drawn with its interval where the
+# record or the passage holds one, each carries a label, and the work's source says what its numbers measure. Where no output record holds
+# an interval for the study's value, the plan step says so, with what would record it, and the caption says none is shown.
+INTERVAL_END = re.compile(r"(?:^|[._])(?:ci_)?(?:low|high|lower|upper)$|_plus_minus$")
+UNCERTAINTY_SHOWN = re.compile(r"\u00b1|\+/-|\+-|\(\d{1,2}\)|(?i:standard error|uncertaint|confidence|interval)")
+NO_INTERVAL_SAID = re.compile(r"(?i)\bno (?:interval|uncertaint|error bar)|\bwithout (?:(?:an?|its|their|any) )?(?:interval|uncertaint|error bar)|"
+                              r"(?:intervals?|uncertaint(?:y|ies)|error bars?) (?:is|are) (?:not shown|omitted)")
+
+
+def record_interval(whole, path: str) -> list | None:
+    """The fields of an output record that hold the interval of the value at a dotted path: <leaf>_ci_low and <leaf>_ci_high (or _low and
+    _high) beside it, or ci_low and ci_high (low and high) beside an estimate; None when the record holds none."""
+    keys = str(path).split(".")
+    leaf, up = keys[-1], keys[:-1]
+    try:
+        parent = field_of(whole, up) if up else whole
+    except KeyError:
+        return None
+    if not isinstance(parent, dict):
+        return None
+    pairs = [(f"{leaf}_ci_low", f"{leaf}_ci_high"), (f"{leaf}_low", f"{leaf}_high")] + ([("ci_low", "ci_high"), ("low", "high")] if leaf in ("estimate", "value", "mean") else [])
+    return next(([".".join(up + [lo]), ".".join(up + [hi])] for lo, hi in pairs if is_num(parent.get(lo)) and is_num(parent.get(hi))), None)
+
+
+def comparison_problems(draw, srcs: list) -> tuple:
+    """(problems, notes for the plan step, the study's own values drawn with no interval because no output record holds one) for the
+    panels of a drawing that set a value of the study beside a value from a work."""
+    if not isinstance(draw, dict) or not isinstance(draw.get("panels"), list):
+        return [], [], []
+    source_of = {f: src for src in srcs for f in src["values"]}
+    p, notes, bare = [], [], []
+    for n, panel in enumerate(draw["panels"], 1):
+        drawn = []  # (field, has an interval drawn, label, may carry one)
+        for m in [x for x in panel.get("marks") or [] if isinstance(x, dict)]:
+            if m.get("kind") == "interval":
+                drawn.append((m.get("estimate"), True, m.get("label"), True))
+            elif m.get("kind") == "reference":
+                drawn.append((m.get("x", m.get("y")), False, m.get("label"), False))
+            elif m.get("kind") == "categories":
+                drawn += [(it.get("x"), "low" in it and "high" in it, it.get("label"), True) for it in m.get("items") or [] if isinstance(it, dict)]
+        drawn = [d for d in drawn if isinstance(d[0], str) and d[0] in source_of and not INTERVAL_END.search(d[0])]
+        if not (any(source_of[f]["spec"].get("work") for f, *_ in drawn) and any(not source_of[f]["spec"].get("work") for f, *_ in drawn)):
+            continue
+        for f, with_interval, label, can in drawn:
+            src, where = source_of[f], f"panel {n}"
+            if not str(label or "").strip():
+                p.append(f"{where}: {f} is set beside another value with no label: each value compared says what it is")
+            if src["spec"].get("work"):
+                spec = src["spec"]
+                if len(str(spec.get("measures") or "").split()) < 4:
+                    p.append(f"{where}: the source {spec['work']} says what its numbers measure (`measures`: which series, adjusted or as measured, "
+                             "which years), in words the scientist confirms with the plan: unlike quantities are not set side by side unsaid")
+                held = f in (spec.get("plus_minus") if isinstance(spec.get("plus_minus"), dict) else {})
+                if not held and UNCERTAINTY_SHOWN.search(str(src.get("passage_text") or "")) and len(str(spec.get("no_interval") or "").split()) < 4:
+                    p.append(f"{where}: the passage gives an uncertainty beside {f}: name it as the passage has it (`plus_minus: {{{f}: <value>}}`; for digits in brackets "
+                             "the value they stand for, 0.03 for 0.27(3)) so that the figure draws it, or say in `no_interval` why the passage holds none for this number")
+                elif held and not with_interval:
+                    p.append(f"{where}: {f} is drawn without its interval, which the passage gives: draw it as a category with `low: {f}_low` and "
+                             f"`high: {f}_high`")
+                elif not held:
+                    notes.append(f"the passage of {spec['work']} gives no interval for {f}: the figure shows none for it")
+            else:
+                ends = record_interval(src.get("whole"), f) if src.get("whole") is not None else None
+                if ends and not with_interval:
+                    p.append(f"{where}: {f} is set beside a work's value without its interval, which the output record holds ({', '.join(ends)}): "
+                             "draw it (an `interval` mark, or `low` and `high` on the item, with those fields among the source's `fields`)")
+                elif not ends and not with_interval:
+                    bare.append(str(label or f))
+                    notes.append(f"no output record holds an interval for {f}, which the figure sets beside a published value: the figure shows none, "
+                                 f"and its caption must say so. An analysis that records it (the interval's two ends beside the value, such as "
+                                 f"{f.rsplit('.', 1)[-1]}_ci_low and {f.rsplit('.', 1)[-1]}_ci_high, in a notebook variation with its own output record) "
+                                 "would let the figure draw it: a comparison without intervals is not a result")
+    return p, notes, bare
 
 
 def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=None) -> tuple:
@@ -534,7 +640,16 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=No
         srcs, missing, not_prereg = [], [], False
         for s in f.get("sources") or []:
             what, sha, vals, miss, np_ = source_values(study, plan, ev, s, entries, confirmed_passages(m))
-            srcs.append({"from": what, "sha256": sha, "values": vals, "spec": s})
+            whole, text = None, None
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                if s.get("record"):
+                    whole = json.loads((study.d / str(s["record"])).read_text())
+                elif s.get("notebook"):
+                    whole = {"record": notebook_variation(study, s["notebook"])["record_data"]}
+                else:
+                    text = " ".join(str(x.get("text") or "") for x in next(e for e in entries if e["id"] == s["work"]).get("passages") or [] if x.get("at") == s.get("passage"))
+            srcs.append({"from": what + (f", which measures {norm(s['measures'])}" if s.get("work") and s.get("measures") else ""), "sha256": sha, "values": vals,
+                         "spec": s, "whole": whole, "passage_text": text})
             missing += [f"{k} ({what})" for k in miss]
             not_prereg |= np_
         if not srcs:
@@ -546,14 +661,18 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=No
         if bool(draw) == bool(script):
             p.append(f"figure {n} ({fid}): it is drawn either by the tool, from `draw` (its panels and marks, each from a field of its data), or "
                      "by free code, from `script` (marked drawn by free code, values not checked); give one")
+        notes, bare = [], []
         if draw and not missing:
             merged = {k: v for x in srcs for k, v in x["values"].items()}
             p += [f"figure {n} ({fid}): {q}" for q in spec_problems(draw, merged)]
+            q, notes, bare = comparison_problems(draw, srcs)
+            p += [f"figure {n} ({fid}): {x}" for x in q]
         needs = " ".join(str(f.get("needs_analysis") or "").split())
         if missing and len(needs.split()) < 6:
             p.append(f"figure {n} ({fid}) needs {', '.join(missing)}, which no output record holds: say in `needs_analysis` what analysis would produce it")
         out.append({"id": fid, "n": n, "message": msg, "held": not missing, "missing": missing, "needs_analysis": needs or None,
                     "not_preregistered": not_prereg, "script": script, "draw": draw, "drawn_by": FREE_CODE if script else BY_THE_TOOL,
+                    "comparison_notes": notes, "no_interval_for": bare,
                     "sources": [{"from": s["from"], "sha256": s["sha256"], "fields": sorted(s["values"]), **({"values": s["values"]})} for s in srcs]})
     return out, p
 
@@ -636,6 +755,25 @@ def script_problems(script: Path) -> list:
     return out
 
 
+# How a figure writes a number (after the referee's report: one rounding rule, and one more digit where two values that differ would read
+# the same), as source text the tool's drawing carries and the tool itself runs.
+FIGURE_NUMBERS_SOURCE = '''
+
+def figure_num(v, d=2):
+    """A value as the figure writes it: at most d decimals, rounded half up, and never more digits than the data hold."""
+    if not isinstance(v, float):
+        return str(v)
+    t = half_up(v, d)
+    return t.rstrip("0").rstrip(".") if "." in t else t
+
+
+def apart(values, d=2):
+    """Each value as the figure writes it; where two values that differ would read the same, each is written with one more digit."""
+    out = [figure_num(v, d) for v in values]
+    clash = [i for i, v in enumerate(values) if any(j != i and out[j] == out[i] and values[j] != v for j in range(len(values)))]
+    return [figure_num(v, d + 1) if i in clash else out[i] for i, v in enumerate(values)]
+'''
+exec(FIGURE_NUMBERS_SOURCE)  # defines figure_num and apart here too
 FREE_CODE = "drawn by free code, values not checked"
 BY_THE_TOOL = "drawn by the tool from the figure plan's data"
 MARKS = ("points", "line", "interval", "reference", "categories")
@@ -651,6 +789,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+''' + HALF_UP_SOURCE + FIGURE_NUMBERS_SOURCE + '''
 
 d = json.load(open(sys.argv[1]))
 spec = d["draw"]
@@ -675,13 +814,12 @@ def get(f):
     raise SystemExit("no field " + str(f))
 
 
-def num(v):
-    """A value as the figure writes it: at most two decimals, and never more digits than the data hold."""
-    return format(v, ".2f").rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+num = figure_num
 
 
 def text(t):
-    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: format(get(m.group(1)), m.group(2)) if m.group(2) else num(get(m.group(1))),
+    """A text of the plan with each {field} written as the figure writes a number, and {field:.3f} at the decimals asked, by the same rule."""
+    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: half_up(get(m.group(1)), int(m.group(2)[1])) if m.group(2) else num(get(m.group(1))),
                   str(t or ""))
 
 
@@ -708,10 +846,16 @@ for ax, p in zip(axes[0], panels):
             (ax.axvline if "x" in m else ax.axhline)(get(m["x"] if "x" in m else m["y"]), color=c, lw=1.1, ls=ls, label=lab)
         elif k == "categories":
             items = m["items"]
+            shown = apart([get(it["x"]) for it in items])
             for i, it in enumerate(items):
                 x, y = get(it["x"]), len(items) - 1 - i
+                if "low" in it and "high" in it:  # a value with its interval, as an error bar with its numbers beside it
+                    lo, hi = get(it["low"]), get(it["high"])
+                    ax.errorbar([x], [y], xerr=[[x - lo], [hi - x]], fmt="o", color=COLORS.get(it.get("color"), c), ms=6, capsize=4, lw=1.6)
+                    ax.annotate(shown[i] + ", from " + num(lo) + " to " + num(hi), (x, y), textcoords="offset points", xytext=(5, 6), fontsize=7)
+                    continue
                 ax.plot([x], [y], "o", color=COLORS.get(it.get("color"), c), ms=6)
-                ax.annotate(num(x), (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
+                ax.annotate(shown[i], (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
             ax.set_yticks(range(len(items)))
             ax.set_yticklabels([text(it["label"]) for it in items][::-1], fontsize=7.5)
             ax.set_ylim(-0.6, len(items) - 0.4)
@@ -800,6 +944,11 @@ def spec_problems(spec, values: dict) -> list:
                     field(m.get("x", m.get("y")), where)
             for it in m.get("items") or []:
                 field(it.get("x"), where)
+                if ("low" in it) != ("high" in it):
+                    p.append(f"{where}: an item's interval gives both `low` and `high`")
+                for k in ("low", "high"):
+                    if k in it:
+                        field(it[k], where)
         for t in re.findall(r"\{([^{}:]+)", " ".join(str(x) for x in [panel.get("title"), panel.get("x_label"), panel.get("y_label")]
                                                     + [mm.get("label") for mm in panel.get("marks") or []]
                                                     + [it.get("label") for mm in panel.get("marks") or [] for it in mm.get("items") or []] if x)):
@@ -812,6 +961,8 @@ def spec_problems(spec, values: dict) -> list:
     loose = figure_text_problems(spec_texts(spec), [values])
     if loose:
         p.append(f"the drawing's texts give {', '.join(loose)}, which the figure's data does not hold: write a value as a field, {{field:.2f}}")
+    for w, instead in common.factory_words_in(" | ".join(spec_texts(spec))):  # factory version 0.57.0: a figure's words are a paper's too
+        p.append(f"the drawing's texts say \"{w}\", the record's word, not a paper's ({instead})")
     return p
 
 
@@ -850,7 +1001,7 @@ def manuscript_figures(study: Study, a) -> None:
                           + ". The analyst runs it first, or the plan takes the figure out")
         m.append(a.by, model, "figures.approved", {"plan_sha": planned["data"]["plan_sha"], "told_by": told_by, "said": in_words, "standing": TOLD})
         print(f"figure plan approved, as {told_by} told the agent (standing: {TOLD}): " + "; ".join(
-            f"Figure {f['n']}, {f['message']}" for f in planned["data"]["figures"]) + " Next, `sf.py manuscript draw`.")
+            f"Figure {f['n']}, {f['message'].rstrip('.')}" for f in planned["data"]["figures"]) + ". Next, `sf.py manuscript draw`.")
         return
     if told_by:
         raise Refused("--told-by and --in-words go with --approve: the plan is the agent's, the approval the scientist's")
@@ -874,7 +1025,8 @@ def manuscript_figures(study: Study, a) -> None:
     m.append(a.by, model, "figures.planned", {"plan_sha": sha_file(out / FIGURE_PLAN), "figures": figs})
     lines = [f"Figure {f['n']} ({f['id']}): {f['message']} From " + "; ".join(s["from"] for s in f["sources"])
              + ("" if f["held"] else f". Refused for now: it needs {', '.join(f['missing'])}, which no output record holds; the analysis that "
-                                     f"would produce it: {f['needs_analysis']}") for f in figs]
+                                     f"would produce it: {f['needs_analysis']}")
+             + "".join(f"\n  To tell the scientist: {x}." for x in f.get("comparison_notes") or []) for f in figs]
     print("figure plan recorded, for the scientist to approve or change:\n" + "\n".join(lines)
           + ("\nOnce every figure is held, record their approval with `sf.py manuscript figures --approve --told-by <their name> --in-words \"<what they said>\"`."))
 
@@ -1017,6 +1169,7 @@ def plan_figures_for_draft(out: Path) -> list | None:
         figs.append({"id": f["id"], "file": d["file"], "dest": d["file"], "caption": f["message"], "message": f["message"],
                      "source": "the figure plan", "not_preregistered": f["not_preregistered"],
                      "values": [s["values"] for s in f["sources"]], "drawn_from": [s["from"] for s in f["sources"]],
+                     "source_shas": [s.get("sha256") for s in f["sources"]], "no_interval_for": list(f.get("no_interval_for") or []),
                      "drawn_by": d.get("drawn_by") or FREE_CODE})
     return figs
 
@@ -1092,6 +1245,115 @@ def near_repeats(texts: list, times: int = REPEATED_TIMES) -> list:
     return out
 
 
+COPIED_WORDS = 6  # a run of this many words of a library passage, outside quotation marks, is the work's sentence, not the paper's
+COPIED_CONTENT = 3  # of which at least this many are ordinary words: written in lower case, and neither numbers, units nor small words
+COPIED_REFUSED = 8  # in the writer's words a run of this many words, four of them ordinary, is refused; a shorter one is a flag
+QUOTED = re.compile(r'"[^"]*"|``.*?\'\'|\u2018(?:[^\u2019]|\u2019(?=\w))*\u2019(?!\w)', re.S)  # straight marks, LaTeX's, single curly marks
+
+
+def without_quotations(text: str) -> str:
+    """A text with its quotations taken out, each leaving a mark that ends a run (after the recheck of 0.57.0, L1): double curly marks,
+    a passage inside them that holds marks of its own included; straight double marks; LaTeX's two backticks and two apostrophes; single
+    curly marks (an apostrophe inside a word is no closing mark); a block quote whole. Taken out of the whole text, before it is read
+    sentence by sentence, so that a quotation of two sentences is one quotation."""
+    t = str(text or "")
+    if t.lstrip().startswith(">"):
+        return " "
+    out, depth, start = [], 0, 0
+    for i, ch in enumerate(t):
+        if ch == "\u201c":
+            if depth == 0:
+                out.append(t[start:i])
+                start = i
+            depth += 1
+        elif ch == "\u201d" and depth:
+            depth -= 1
+            if depth == 0:
+                out.append(" \x00 ")
+                start = i + 1
+    out.append(t[start:])  # a first mark that is never closed is no quotation: the text after it is read
+    return QUOTED.sub(" \x00 ", "".join(out))
+
+
+def copy_tokens(text) -> list:
+    """Words for comparing a sentence with a passage, as written: a decimal whole, a hyphenated word as its parts."""
+    return re.findall(r"[^\W_]+(?:[.'\u2019][^\W_]+)*", str(text or ""))
+
+
+def copied_from(sentence: str, entries: list) -> tuple | None:
+    """(the words, the work's id, the passage's place, `refuse` or `flag`) when a text repeats COPIED_WORDS or more words in a row of a
+    passage of the study's library outside quotation marks (after the referee's report on the walkthrough's paper: citing sentences that
+    follow an abstract word for word); None otherwise. A run counts by its ordinary words, those the text writes in lower case that are
+    neither numbers, units nor small words: a name or an acronym is no content (after the recheck, N3: a dataset named in full is no copy
+    of the passage that names it), so a run needs three ordinary words, a third of it at least. The longest such run is given, and is to
+    be refused in the writer's words when it holds COPIED_REFUSED words, four of them ordinary; a shorter one is a flag."""
+    best = None
+    parts = [copy_tokens(x) for x in without_quotations(without_marks(str(sentence or ""))).split("\x00")]
+    for e in entries or []:
+        for x in e.get("passages") or []:
+            words = [w.lower() for w in copy_tokens(x.get("text"))]
+            for part in parts:
+                if len(part) < COPIED_WORDS or len(words) < COPIED_WORDS:
+                    continue
+                for b in difflib.SequenceMatcher(None, [w.lower() for w in part], words, autojunk=False).get_matching_blocks():
+                    run = part[b.a:b.a + b.size]
+                    content = sum(1 for t in run if t == t.lower() and t.isalpha() and t not in LIGHT_WORDS)
+                    if b.size >= COPIED_WORDS and content >= COPIED_CONTENT and content * 3 >= b.size and (best is None or b.size > len(best[0].split())):
+                        best = (" ".join(t.lower() for t in run), e["id"], x.get("at"), "refuse" if b.size >= COPIED_REFUSED and content > COPIED_CONTENT else "flag")
+    return best
+
+
+def copied_runs(text: str, entries: list) -> list:
+    """[(the sentence, the run found in it)] for each sentence of a text that repeats a run of a library passage; quotations are taken out
+    of the whole text first."""
+    out = []
+    for sent in SENTENCE_END.split(without_quotations(norm(text))):
+        hit = copied_from(sent, entries)
+        if hit:
+            out.append((" ".join(sent.replace("\x00", "\"...\"").split()), hit))
+    return out
+
+
+MAY_STAND = ("a name or a standard phrase of the field may stand, and the scientist can say so once for the paper (`sf.py library find --answer "
+             "copied`, with their reason)")
+
+
+def copied_problems(where: str, text: str, entries: list, level: str | None = None) -> list:
+    """Each sentence of a text that repeats a run of a library passage outside quotation marks, in words; `level` keeps the runs to refuse
+    (`refuse`) or those to flag (`flag`) in the writer's words, None every run (your own text, where each is a flag)."""
+    return [f"{where}: \"{sent[:60]}\" repeats {len(run.split())} words in a row of a passage of {wid} ({at}), \"{run}\", outside quotation marks: "
+            + ("say what the work found in your own words, with its number and what the number is for, or quote it; where the run is a name or a "
+               "standard phrase of the field, word the sentence around it so that fewer than eight words run together" if lv == "refuse" and level == "refuse" else
+               f"if these are the work's own words, say what it found in your own words or quote it; {MAY_STAND}")
+            for sent, (run, wid, at, lv) in copied_runs(text, entries) if level in (None, lv)]
+
+
+def same_reading_flags(words: dict, facts: dict) -> list:
+    """Flags: a number in the writer's words that two values of one series of a figure's data would both give at its digits (0.07 for a
+    recorded 0.07 and a recorded 0.065). Where two recorded values would print the same and differ, a paper gives one more digit. Not
+    flagged (after the recheck of 0.57.0, T5): a number the results hold at these digits, which a reader takes for the result (the estimate
+    is one of its figure's values); and a number one of whose two values the words also give with one more digit, which tells them apart."""
+    own = {t.replace("\u2212", "-").lstrip("-") for t in fact_numbers(facts.get("results") or {})}
+    series = [(f.get("id"), [x for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)])
+              for f in facts.get("figures") or [] for src in f.get("values") or [] if isinstance(src, dict) for v in src.values() if isinstance(v, list)]
+    out = []
+    texts = [x for k in ("key_points", "plain_summary", "abstract", "results", "conclusions") for x in as_list(words.get(k))]
+    texts += [str(v) for v in (words.get("captions") or {}).values()] if isinstance(words.get("captions"), dict) else []
+    tokens = list(dict.fromkeys(m.group(0).replace("\u2212", "-") for t in texts for m in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", without_marks(t))) if "." in m.group(0)))
+    given = {t.lstrip("-") for t in tokens}
+    for tok in tokens:
+        dec = len(tok.partition(".")[2])
+        if tok.lstrip("-") in own:
+            continue
+        for fid, vals in series:
+            same = sorted({v for v in vals if rounded(abs(v), dec) == tok.lstrip("-") and len(repr(float(v)).partition(".")[2]) >= dec}, reverse=True)
+            if len(same) > 1 and not any(rounded(abs(v), dec + 1) in given for v in same):
+                out.append(f"{tok} is what {' and '.join(repr(v) for v in same)} of the data of figure {fid} both read at these digits: give the one you "
+                           "mean with one more digit, so that a reader can tell them apart")
+                break
+    return out
+
+
 def summary_repeats(words: dict) -> list:
     """Flags: a sentence of the abstract, the plain-language summary, a key point or the conclusions whose words are mostly a
     Results sentence's. A summary says the result again in fewer words; it does not copy the Results."""
@@ -1163,24 +1425,36 @@ def counted(u: dict, tool: set) -> bool:
         return False
     if u["kind"] == "heading":
         return t.startswith("# ")
-    if t.startswith(("![", "|", ">", "*For you to write", "[To be written", "- [To be written")):
+    if t.startswith(("![", "|", ">", "*For you to write", "*[For you to write", "[To be written", "- [To be written", "[For you to give")):
         return False
     return True
 
 
+SENTENCE_START = re.compile(r"(?<=[.!?])\s+(?=(?:[\"\u201c\u2018]|``)?[A-Z@])")  # a sentence may begin with a citation mark or a quotation mark
+
+
 def sentences_of(text: str) -> list:
+    """The sentences of a unit of the draft, for its origin and for the citation check. A sentence begins with a capital letter, with a
+    citation mark (@key found ...) or with a quotation mark before either (after the recheck of 0.57.0, T8: such a sentence was read as
+    the end of the one before, which then cited every work of both)."""
     t = re.sub(r"^(?:- |# )", "", norm(text))
-    return [s for s in SENTENCE_END.split(t) if s.strip()]
+    return [s for s in SENTENCE_START.split(t) if s.strip()]
+
+
+DATE_IN_TEXT = re.compile(r"\b(?:\d{1,2} )?(?:" + "|".join(MONTHS) + r")(?: \d{1,2},)? \d{4}\b|\b\d{4}-\d{2}(?:-\d{2})?\b")
+FACT_PLACES = ("results", "sensitivity_not_preregistered", "simulation", "data", "method", "next_test")  # where a number is looked for first
 
 
 def fact_ids_of(text: str, facts: dict) -> list:
-    """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, years and the citations' fields left out;
-    at most twelve."""
+    """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, at most twelve (factory version 0.57.0, after
+    the walkthrough): a date's day and year, a count of one digit (said in words), and a number in a sentence that credits a work (it is the
+    work's, from its passage) are not looked up; a series' single values are not facts a sentence quotes; and a Results paragraph that opens
+    with its figure is read against that figure's values first, then the results, the sensitivity analyses and the simulation study."""
     index = []
 
     def walk(v, at=""):
-        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations",
-                                "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words"):
+        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations", "literature",
+                                "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words", "contributions"):
             return
         if isinstance(v, dict):
             for k, x in v.items():
@@ -1188,21 +1462,40 @@ def fact_ids_of(text: str, facts: dict) -> list:
         elif isinstance(v, list):
             for i, x in enumerate(v):
                 walk(x, f"{at}.{i}")
+        elif at.rsplit(".", 1)[-1] in ("decimals", "n", "seq", "shape") or re.search(r"\.\d+\.\d+$|\.\d+$", at) and ".record." in at:
+            return  # a setting of the page, or one value of a series
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
             index.append((at, str(v)))
         elif isinstance(v, str) and PAGE_NUMBER.fullmatch(v.strip()):
             index.append((at, v.strip()))
     walk(facts)
+    named = sorted(figure_numbers(sentence_one(str(text)), len(facts.get("figures") or []) or None))  # the figure its first sentence names
+    first = f"figures.{named[0] - 1}." if named else None
+    rank = lambda at: (0 if first and at.startswith(first) else 1 + next((i for i, k in enumerate(FACT_PLACES) if at.startswith(k + ".")), len(FACT_PLACES)))  # noqa: E731
+    index.sort(key=lambda x: rank(x[0]))
+    forms = [f for c in facts.get("citations") or [] for f in (c.get("in_a_sentence"), str(c.get("in_parentheses") or "")[1:-1]) if f]
+    own = " ".join(x for x in SENTENCE_END.split(norm(text)) if not MARK_PAREN.search(x) and not MARK_TEXT.search(x) and not any(f in x for f in forms))
     found = []
-    for m in PAGE_NUMBER.finditer(without_marks(text)):
-        tok = m.group(0)
-        if re.fullmatch(r"(?:18|19|20)\d\d", tok):
+    for mt in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", DATE_IN_TEXT.sub(" ", without_marks(own)))):
+        tok = mt.group(0)
+        if re.fullmatch(r"(?:18|19|20)\d\d", tok) or re.fullmatch(r"\d", tok):
             continue
         for at, val in index:
             if number_backed(tok, [val]) and at not in found:
                 found.append(at)
                 break
     return found[:12]
+
+
+def utc_minute(at) -> str:
+    """A time as provenance shows it (factory version 0.57.0): in UTC to the minute, whatever offset it was written with (git gives the
+    author's own), so that every row of the When column is read on one clock."""
+    t = str(at or "")
+    with contextlib.suppress(ValueError):
+        d = dt.datetime.fromisoformat(t.replace("Z", "+00:00"))
+        if d.tzinfo is not None:
+            return d.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return t[:16]
 
 
 def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
@@ -1370,33 +1663,36 @@ def study_library_at(out: Path) -> list:
     return []
 
 
-def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None) -> str:
-    """The sentences of the Use of AI statement the manuscript log gives, from the whole history: where each part of the prose came from,
-    who checked the citations, and who drew the figures (the tool, or code the writer wrote)."""
+def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None, read: str = "") -> str:
+    """The sentences of the Use of AI statement the manuscript log gives, from the whole history, as a journal would print them (after the
+    referee's report): which parts the authors wrote or edited, as the versions they committed show (the counts by origin are in
+    provenance.md); who checked the sentences that credit published work; how much of each cited work was read (`read`, in words); and a
+    figure drawn by code the writer wrote."""
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
-    who = f"an AI agent, the {writer or 'writer'} ({model}, as declared)," if model else f"an AI agent, the {writer or 'writer'},"
-    were = lambda k: f"{k} {'was' if k == 1 else 'were'}"
-    what = "parts of the prose of this draft (its title, paragraphs, key points, list items and captions) outside the sections written from the record"
-    if not c[EDITED] and not c[YOURS]:
-        s = f"All {n} {what} were drafted by {who} from a fact sheet drawn from the study's record; the authors have not yet edited or added any."
+    named = lambda sec: "the title" if not sec else sec if sec.lower().startswith("the ") else f"the {sec}"  # noqa: E731
+    wrote = list(dict.fromkeys(named(p["section"]) for p in prov["paragraphs"] if p["origin"] == YOURS))
+    edited = [x for x in dict.fromkeys(named(p["section"]) for p in prov["paragraphs"] if p["origin"] == EDITED) if x not in wrote]
+    if not wrote and not edited:
+        s = "The authors have not yet written or edited any part of this draft."
     else:
-        s = (f"Of the {n} {what}, {were(c[DRAFTED])} drafted by {who} from a fact sheet drawn from the study's record, {were(c[EDITED])} "
-             f"drafted that way and then edited by the authors, and {were(c[YOURS])} written by the authors.")
-    s += " Each origin is worked out from the differences between all versions of the draft, which its manuscript log records."
+        s = ("The authors " + " and ".join(x for x in (f"wrote {in_a_list(wrote)}" if wrote else "", f"edited parts of {in_a_list(edited)}" if edited else "") if x)
+             + ", as the versions of the draft they committed show.")
     k = len(prov["sentences"])
-    if k:
-        s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against the passage of the work "
-              "each relies on and the conclusion the authors confirmed for that work; no person checked them.")
+    if k and prov["checked"]:
+        s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against a passage of the work each "
+              "relies on, and no person has checked them")
+    elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
+        s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
+    if read:  # after the review, M2: a passage from an excerpt is not a work that was read
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"
+    s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
-    if figs and len(free) < len(figs):
-        s += (" The tool drew " + ("the figures" if not free else "the other figures") + " from the figure plan the authors approved, from "
-              "values held in the study's output records and the library's passages alone.")
     if free:
         s += (f" {'Figure' if len(free) == 1 else 'Figures'} {', '.join(map(str, free))} {'was' if len(free) == 1 else 'were'} drawn by code the "
-              "writer agent wrote, whose values the tool did not check.")
+              "writer agent wrote, and the values shown were not checked.")
     return s
 
 
@@ -1453,6 +1749,9 @@ def released_units(yours: list, rewrite: list) -> tuple:
             p.append(f"--rewrite-yours \"{r}\" names a unit of yours by fewer than {RELEASE_WORDS} words: give at least {RELEASE_WORDS} of its first words")
             continue
         hit = [u for u in yours if re.sub(r"^(?:- |# )", "", norm(u["text"])).startswith(re.sub(r"^(?:- |# )", "", r))]
+        # after the recheck of 0.57.0 (N1): a paragraph you made of a writer's one begins as the writer's did, which counts among the units
+        # you deleted; the words name the paragraph that stands in your version, not also the one it replaced
+        hit = [u for u in hit if not u.get("deleted")] if len(hit) > 1 and sum(1 for u in hit if not u.get("deleted")) == 1 else hit
         if len(hit) != 1:
             p.append(f"--rewrite-yours \"{r[:60]}\" matches {len(hit)} units of yours, and must match exactly one")
             continue
@@ -1653,7 +1952,7 @@ def manuscript_check_citations(study: Study, a) -> None:
             continue
         body = strip_citations(s, entries)
         numbers = [t.group(0) for t in NUMBER_IN_TEXT.finditer(FIGURE_REF.sub(" ", body))]  # "Figure 2" is no number of the work's
-        loose = [t for t in numbers if not any(number_in_passage(t, x) for x in texts)]
+        loose = [t for t in numbers if not any(number_in_passage(t, x) or bracketed_in_passage(None, t, x) for x in texts)]  # 0.03 is in 0.27(3)
         if loose:
             p.append(f"\"{s[:60]}\" gives {', '.join(loose)} beside a work whose passages do not give it: a number a sentence credits to a work "
                      "is in a passage of that work (say this study's own numbers in a sentence of their own)")
@@ -1668,9 +1967,62 @@ def manuscript_check_citations(study: Study, a) -> None:
         done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
+    if "copied" not in answered_flags(m):  # a copied run, unit by unit so that a quotation of two sentences is read as one (the recheck's L1)
+        flags += [q for u in md_units(md) if counted(u, tool_texts(facts)) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
+    renewed, yours_flag = renew_ai_statement(study, out, m, a.by, model)
+    if renewed and (out / "draft.pdf").is_file():  # a PDF that was compiled says what its .tex says
+        compile_draft(out)
     print(f"{len(done)} sentence(s) that credit a work checked against the passages each relies on and what each work concludes, by the writer, "
-          "and recorded in the manuscript log." + "".join(f"\nflag: {f}" for f in flags))
+          "and recorded in the manuscript log." + (" The Use of AI statement now says how many were checked." if renewed else "")
+          + "".join(f"\nflag: {f}" for f in flags + ([yours_flag] if yours_flag else [])))
+
+
+def yours_statement_flag(prov: dict) -> str:
+    """The flag for a Use of AI paragraph that is yours: it stands, and the tool says what its own statement would now count, at the
+    citation check and at each draft (after the recheck of 0.57.0, N1)."""
+    return (f"the Use of AI paragraph is yours, so it stands as you wrote it; the tool's own statement would now count {prov['checked']} of the "
+            f"{len(prov['sentences'])} sentences that credit published work as checked by the writer agent against their passages, with no person "
+            "having checked them: say so there if you want the paragraph to carry the count")
+
+
+def use_of_ai_block(md: str) -> str | None:
+    """The paragraph under Use of AI in a draft's Markdown (the first, where there are several); None when there is none."""
+    return next((u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block"), None)
+
+
+def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -> tuple:
+    """(renewed?, a flag or None). Factory version 0.57.0: after the citation check, the Use of AI statement of the draft the writer last
+    wrote is written again with the check counted (it was written with the draft, before the check, and said none was checked). Only the
+    tool's own section changes, in the draft and its pure copy alike, and only while the paragraph there is the tool's own text, that is,
+    the paragraph of the writer's own rendering (after the review, H2): a paragraph you wrote or changed stands word for word, and the tool
+    says, as a flag, what its own statement would now count, for you to take or not. The new version is recorded as the writer's, with the
+    reason. Nothing is done when the draft is not the writer's last version (an edit of yours since: the next draft counts the check)."""
+    last = m.last("written")
+    draft = out / "draft.md"
+    if not last or m.versions()[-1]["seq"] != last["seq"] or sha_file(draft) != last["data"].get("draft_sha"):
+        return False, None
+    facts = yaml.safe_load((out / FACTS_FILE).read_text()) or {}
+    md = draft.read_text(errors="replace")
+    prov = provenance_of(out, md, facts, entries=study_library(study))
+    writer = str(last["by"])[6:] if str(last["by"]).startswith("agent:") else None
+    old_line = use_of_ai_block(md)
+    new_line = " ".join(statement_lines(facts, writer, ai_use_from(prov, writer, last.get("model"), facts.get("figures") if facts.get("figure_plan") else None,
+                                                                  read_in_words(facts.get("literature"))))[0])
+    if not old_line or norm(old_line) == norm(new_line):
+        return False, None
+    pure = writer_text(m, last) or md
+    tools_own = use_of_ai_block(pure)
+    if tools_own is None or norm(old_line) != norm(tools_own):  # the paragraph is yours: it stands, and the count is yours to take
+        return False, yours_statement_flag(prov)
+    md, pure = md.replace(old_line, new_line, 1), pure.replace(old_line, new_line, 1)
+    draft.write_text(md)
+    (out / "draft.tex").write_text(render_tex(md_to_blocks(md, facts), facts))
+    n = len(m.versions()) + 1
+    saved, pure_saved = m.keep(md, n, "writer"), m.keep(pure, n, "writer-pure")
+    m.append(by, model, "written", {**last["data"], "draft_sha": sha_file(draft), "saved": saved, "pure": pure_saved, "pure_sha": sha_file(out / pure_saved),
+                                    "tex_sha": sha_file(out / "draft.tex"), "renewed": "the Use of AI statement, after the citation check"})
+    return True, None
 
 
 # ---- revise with you ----------------------------------------------------------------------------------------------------------------
@@ -1686,15 +2038,18 @@ def manuscript_revise(study: Study, a) -> None:
     md = (out / "draft.md").read_text(errors="replace")
     prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = next((e for e in reversed(m.versions()) if e["kind"] == "written"), None)
-    statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"))
+    statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"), None, read_in_words(facts.get("literature")))
     rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']} | "
-            + (p.get("author") or p.get("by") or "") + f" | {str(p.get('at') or '')[:16]} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
+            + (p.get("author") or p.get("by") or "") + f" | {utc_minute(p.get('at'))} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
     rows += [f"| {' '.join(c['sentence'].split()[:10])}... | {c['section']} | {FROM_A_WORK} | {', '.join(c['works'])} | | "
              + (", ".join(f"{k} {v}" for k, v in (c["passages"] or {}).items()) or "passage not yet checked") + " |" for c in prov["sentences"]]
     (out / PROVENANCE_FILE).write_text("# Where each paragraph of the draft came from\n\nWorked out by `sf.py manuscript revise` from the differences "
                                        "between versions of draft.md (the writer's, kept by the tool; yours, from git). Nobody tags anything by hand.\n\n"
                                        "| Opens with | Section | Origin | Who | When | Facts or passages |\n|---|---|---|---|---|---|\n"
-                                       + "\n".join(rows) + f"\n\n## The AI-use statement these give\n\n{statement}\n")
+                                       + "\n".join(rows) + "\n\n## Counts by origin\n\n" + f"Of {len(prov['paragraphs'])} parts of the prose (the title, "
+                                       "paragraphs, key points, list items and captions, outside the sections the tool writes from the record): "
+                                       + ", ".join(f"{v} {k}" for k, v in prov["counts"].items()) + f". {len(prov['sentences'])} sentence(s) credit a "
+                                       f"work, {prov['checked']} checked against their passages by the writer.\n\n## The AI-use statement these give\n\n{statement}\n")
     m.append(a.by, model, "provenance", {"draft_sha": sha_file(out / "draft.md"), "counts": prov["counts"], "cites": len(prov["sentences"]),
                                          "checked": prov["checked"], "paragraphs": [{k: p.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")}
                                                                                      for p in prov["paragraphs"]]})
@@ -1780,10 +2135,286 @@ def handoff_decisions(study: Study, ev: list) -> list:
                 asked[d.get("id")] = " ".join(str(d.get("question") or "").split())
             elif e["kind"] == "judgement.answered":
                 out.append({"kind": "a judgement call", "question": asked.get(d.get("call")), "chose": d.get("chose"),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "early.answered":
                 out.append({"kind": "an early answer", "question": " ".join(str(d.get("question") or "").split()),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "decision.recorded":
-                out.append({"kind": "the decision to test it", "chose": d.get("answer"), "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                out.append({"kind": "the decision to test it", "chose": d.get("answer"), "in_their_words": " ".join(str(d.get("in_words") or "").split()),
+                            "told_by": d.get("told_by")})
     return out
+
+
+# ---- find the literature (factory version 0.57.0) -----------------------------------------------------------------------------------
+# A paper of a genre cites kinds of work a referee expects: a data citation for every product used, the main prior results on the question
+# for and against, the sources of the method, a review, and preregistration and out-of-sample testing. The analyst or the writer searches
+# for them (the skill find-the-literature), proposes each with its kind, role, the address it was read at and a passage quoted from what was
+# read, and the scientist confirms them, as their word told to the agent; each then enters through `sf.py library add`, as given when the
+# network refuses its DOI. The proposals and the confirmation are kept in the manuscript log, beside the draft.
+FIND_LIST, FOUND_FILE, FOUND_PAGE = "literature-to-find.yaml", "literature-found.yaml", "literature-found.md"
+KIND_IN_WORDS = {"data": "a data citation", "prior": "a prior result", "method": "a source of the method", "review": "a review or assessment",
+                 "out-of-sample": "on preregistration or testing out of sample", "other": "another work the argument needs"}
+FINDERS = re.compile(r"agent:(?:writer|analyst)(?:[-.][\w-]+)?")
+KNOWN_PRODUCTS = ("GISTEMP", "HadCRUT", "Berkeley Earth", "NOAAGlobalTemp", "ERA5", "JRA-55", "MERRA-2", "GPCP", "CRU TS", "HadSST", "ERSST",
+                  "MODIS", "Landsat", "Sentinel", "CMIP6", "GRACE", "SMAP", "CERES", "GHCN")
+
+
+def products_named(study: Study, plan: dict) -> list:
+    """The data products the plan's data names, from a short list of well-known names: a hint for the finder, never a decision."""
+    d = plan.get("data") or {}
+    text = " ".join(str(x) for x in [d.get("working"), (d.get("held_out") or {}).get("values"), plan.get("independence")] if x)
+    # a name is read as a whole word (HadCRUT5 and Sentinel-2 are HadCRUT and Sentinel; Landsats is not Landsat), and a name written all
+    # in capitals only in capitals: "a grace period" names no product (after the review of 0.57.0, L4)
+    return [n for n in KNOWN_PRODUCTS if re.search(("" if n.isupper() and n.isalpha() else "(?i)") + r"(?<![\w-])" + re.escape(n) + r"(?![A-Za-z])", text)]
+
+
+def finder_of(study: Study, a) -> tuple:
+    """(the paper's folder, its manuscript log, the model): the analyst or the writer finds the literature; the scientist confirms it."""
+    study.check_actor(a.by)
+    if not FINDERS.fullmatch(str(a.by or "")):
+        raise Refused("`sf.py library find` is the analyst's or the writer's (`--by agent:analyst` or `--by agent:writer`); the scientist's "
+                      "word on what they found is recorded with --confirm, --told-by and --in-words")
+    model = actor_for_library(a, study)
+    return paper_out(study, None), Manuscript(paper_out(study, None)), model
+
+
+def found_problems(given, entries: list, genre: dict | None) -> tuple:
+    """(the works proposed, products used, problems): each work with its kind, its role, its title, authors and year, the address it was
+    read at, a passage quoted from what was read, and why, in a sentence; a data citation for each product used; nothing the library holds."""
+    if not isinstance(given, dict) or not isinstance(given.get("works"), list) or not given["works"]:
+        return [], [], ["the file holds `works:`, a list of the works proposed, and `products_used:`, the data products the study used (with no "
+                        "work to propose, the products used are stated or corrected in the scientist's words: `sf.py library find --products`)"]
+    products = [" ".join(str(x).split()) for x in given.get("products_used") or [] if str(x).strip()]
+    p, works, names = [], [], set()
+    for n, w in enumerate(given["works"], 1):
+        if not isinstance(w, dict):
+            p.append(f"work {n} is a mapping")
+            continue
+        name = " ".join(str(w.get("name") or "").split()) or f"work {n}"
+        where = f"{name}"
+        if name in names:
+            p.append(f"{where}: two works have this name")
+        names.add(name)
+        for k in ("title", "authors", "year", "url", "why"):
+            if not str(w.get(k) or "").strip():
+                p.append(f"{where}: give its {k}")
+        if str(w.get("year") or "").strip() and not re.fullmatch(r"\d{4}", str(w["year"]).strip()):  # "n.d." on a dataset's page is no year
+            p.append(f"{where}: its year is four digits, the year the work or this version of the dataset appeared (it gives \"{w['year']}\")")
+        if w.get("kind") not in LITERATURE_KINDS:
+            p.append(f"{where}: its kind is one of {', '.join(LITERATURE_KINDS)}")
+        if w.get("role") not in LIBRARY_ROLES:
+            p.append(f"{where}: its role is one of {', '.join(LIBRARY_ROLES)}")
+        if w.get("kind") == "data" and (w.get("role") != "data" or not str(w.get("product") or "").strip()):
+            p.append(f"{where}: a data citation has role data and names its product")
+        if w.get("url") and not re.match(r"https?://\S+$", str(w["url"]).strip()):
+            p.append(f"{where}: url is the address the work was found and read at (https://...)")
+        if w.get("doi") and not norm_doi(w["doi"]):
+            p.append(f"{where}: {w['doi']} is not a DOI")
+        if len(str(w.get("why") or "").split()) < 6:
+            p.append(f"{where}: say why a paper of this kind cites it, in a sentence the scientist can judge (`why`)")
+        if w.get("read") not in READ_KINDS:  # after the review, M2: an excerpt of an abstract is not the abstract, and neither is the paper
+            p.append(f"{where}: say how much of it you read (`read`), one of: {', '.join(READ_KINDS)}")
+        given_ps = (w["passages"] if isinstance(w.get("passages"), list) else []) + ([w["passage"]] if isinstance(w.get("passage"), dict) else [])
+        passages = [{"at": " ".join(str(x.get("at") or "").split()), "text": " ".join(str(x.get("text") or "").split())} for x in given_ps if isinstance(x, dict)]
+        if not passages or any(not x["text"] or not x["at"] for x in passages):
+            p.append(f"{where}: quote a passage from what you read (`passage: {{at, text}}`, or several under `passages`), as the work has it")
+        elif any(word_count(x["text"]) > PASSAGE_WORDS or len(x["text"]) > PASSAGE_CHARS for x in passages):
+            p.append(f"{where}: a passage is at most {PASSAGE_WORDS} words and {PASSAGE_CHARS} characters")
+        elif work_words_problem(passages):
+            p.append(f"{where}: {work_words_problem(passages)}")
+        doi = norm_doi(w.get("doi")) if w.get("doi") else None
+        for e in entries:
+            if (doi and e.get("doi") == doi) or (e.get("stable_id") and e.get("stable_id") == str(w.get("url") or "").strip()) or (
+                    str(e.get("title") or "").lower() == str(w.get("title") or "").lower() and str(e.get("year")) == str(w.get("year"))):
+                p.append(f"{where}: the study's library already holds it as {e['id']}")
+        as_given = DOI_FORM.match(str(w.get("doi") or "").strip())  # the form given, printed so (after the recheck of 0.57.0, T4)
+        works.append({**{k: v for k, v in w.items() if k != "passage"}, "name": name, "doi": doi, "passages": passages,
+                      **({"doi_as_given": as_given.group(1).rstrip(".")} if doi and as_given and as_given.group(1).rstrip(".") != doi else {})})
+    proposed_data = [{"role": {"is": "data"}, "id": w["name"], "title": w.get("title"), "found": {"product": w.get("product")}}
+                     for w in works if w.get("kind") == "data"]
+    for prod in products:
+        if not product_cited(prod, entries + proposed_data):
+            p.append(f"{prod} is a product the study used, and nothing proposed or held is its data citation: find the provider's citation "
+                     "for it (a DOI, or the page that says how to cite it)")
+    if not products:
+        p.append("say which data products the study used (`products_used`): each has its data citation")
+    return works, products, p
+
+
+THIN_PASSAGE_WORDS = 25  # fewer words than this, for a work set beside the result, is half a sentence: a flag at the proposal
+
+
+def passages_of_found(w: dict) -> list:
+    """The passages of a work proposed, as recorded: several (`passages`), or the one an earlier proposal recorded (`passage`)."""
+    return list(w.get("passages") or ([w["passage"]] if isinstance(w.get("passage"), dict) else []))
+
+
+def found_flags(works: list) -> list:
+    """Flags at the proposal, never refusals: a work set beside the result whose passages are a few words (what it concludes is then read
+    from half a sentence), and how many of the works were read as an excerpt only."""
+    out = []
+    for w in works:
+        n = sum(word_count(x["text"]) for x in passages_of_found(w))
+        if w.get("role") in NEEDS_A_CONCLUSION and n < THIN_PASSAGE_WORDS:
+            out.append(f"{w['name']}: its passages hold {n} words, and the work is set beside the result (role {w['role']}): where the page gives the "
+                       f"abstract, keep the sentences that state what the work concludes, both halves of it, in up to {PASSAGE_WORDS} words a passage "
+                       "(`passages` takes several); what a work concludes is not written from half a sentence")
+    return out
+
+
+def excerpt_line(n_excerpt: int, n: int, what: str = "works proposed") -> str:
+    return f"{n_excerpt} of the {n} {what} {'was' if n_excerpt == 1 else 'were'} read as an excerpt only"
+
+
+def library_find(a) -> int:
+    """Find the literature (factory version 0.57.0): --list writes what the genre expects beside what the library holds; --file records the
+    works proposed, each with its kind, role, address and passage, for the scientist; --confirm adds each through `library add`, as the
+    scientist told the agent, and records the products the study used, whose data citations the draft must give."""
+    study = Study(a.study)
+    if not study.log.is_file():
+        raise Refused(f"{study.d} is not a started study (no study log)")
+    out, m, model = finder_of(study, a)
+    genre = paper_genre(getattr(a, "factory", None))
+    lit = (genre or {}).get("literature")
+    entries = Library.of_study(study.d).entries()
+    told_by, in_words = told_words(a)
+    if getattr(a, "confirm", False):
+        if not told_by:
+            raise Refused("the scientist confirms the works found, as their word told to the agent: --confirm with --told-by and --in-words")
+        e = m.last("literature.found")
+        if not e:
+            raise Refused("no works are proposed yet: propose them first (`sf.py library find --file <works>`)")
+        if (out / FOUND_FILE).is_file() and sha_file(out / FOUND_FILE) != e["data"]["file_sha"]:
+            raise Refused(f"{FOUND_FILE} is not the proposal recorded: propose it again")
+        seen = getattr(a, "works", None)  # after the review, L8: the scientist's yes is to the list they saw, not to one proposed since
+        if seen is None:
+            raise Refused("the confirmation names how many works the list the scientist saw held (--works <count>): their yes is to that list, "
+                          f"and the proposal on record holds {len(e['data']['works'])}")
+        if not str(seen).strip().isdigit():
+            raise Refused(f"--works is a number, how many works the list the scientist saw held (the proposal on record holds {len(e['data']['works'])})")
+        if int(seen) != len(e["data"]["works"]):
+            raise Refused(f"the proposal on record holds {len(e['data']['works'])} work(s), and the list the scientist saw held {seen}: put the "
+                          "proposal on record to them, then record their answer. Nothing was added")
+        leave = {" ".join(str(x).split()) for x in getattr(a, "leave_out", None) or []}
+        unknown = leave - {w["name"] for w in e["data"]["works"]}
+        if unknown:
+            raise Refused(f"--leave-out names no work proposed: {', '.join(sorted(unknown))}")
+        added, refused = [], []
+        for w in e["data"]["works"]:
+            if w["name"] in leave:
+                continue
+            ps = passages_of_found(w)
+            # the agent found it and the scientist confirmed the list: found by the agent, with their confirmation beside it (the review's M2)
+            ns = argparse.Namespace(what_to_add=w.get("doi_as_given") or w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
+                                    kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), read=w.get("read"), title=w["title"],
+                                    authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"],
+                                    year=int(w["year"]) if re.fullmatch(r"\d{4}", str(w["year"]).strip()) else None,
+                                    where=w.get("where"), doi=None, unpublished=False, stable_id=None, origin=None, told_by=None, in_words=None,
+                                    found_confirmed=(told_by, in_words), no_lookup=False, passage_at=[x["at"] for x in ps], passage=[x["text"] for x in ps])
+            try:  # one work's failure, whatever it is, goes to the refused list: the others are added and the confirmation is recorded
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    library_add(ns)
+                added.append(ns.added_id)  # the id the add gave; the library may hold Crossref's title, not the one proposed
+            except Refused as r:
+                refused.append(f"{w['name']}: {r}")
+            except Exception as ex:  # noqa: BLE001
+                refused.append(f"{w['name']}: it could not be added ({type(ex).__name__}: {' '.join(str(ex).split())[:160]})")
+        now_held = Library.of_study(study.d).entries()
+        # after the review, M6: a product whose data citation was left out (or refused) is asked about, not kept among the products used
+        kept = [x for x in e["data"]["products_used"] if product_cited(x, now_held)]
+        asked = [x for x in e["data"]["products_used"] if x not in kept]
+        m.append(a.by, model, "literature.found.confirmed", {"added": added, "left_out": sorted(leave), "refused": refused,
+                                                             "products_used": kept, "products_asked": asked, "told_by": told_by, "said": in_words,
+                                                             "standing": TOLD})
+        _, flags = literature_problems(now_held, genre, kept, None, answered_flags(m))
+        print(f"{len(added)} work(s) added to the study's library, found by the agent and confirmed as {told_by} told the agent (standing: {TOLD}): "
+              f"{', '.join(added) or 'none'}"
+              + (f"; left out: {', '.join(sorted(leave))}" if leave else "") + (f"; refused: {'; '.join(refused)}" if refused else "")
+              + ". Next, place the literature (the skill place-the-literature)."
+              + (" A refused work is not in the library: propose it again with what its record has (`sf.py library find --file`, that work "
+                 "alone), and ask the scientist once more." if refused else "")
+              + "".join(f"\nTo ask the scientist: did the study use {x}? Its data citation was not added. If it did, find its data citation; if not, "
+                        "record their word on which products the study used with `sf.py library find --products <each product used> --told-by "
+                        "<their name> --in-words \"<what they said>\"`. The draft waits for one or the other." for x in asked)
+              + "".join(f"\nflag: {f}" for f in flags))
+        return 1 if refused else 0
+    if getattr(a, "products", None) or getattr(a, "no_products", False):  # the products used, corrected or stated in the scientist's words (M6)
+        if getattr(a, "products", None) and getattr(a, "no_products", False):
+            raise Refused("give --products <each product the study used>, or --no-products for a study that used no data product with a citation of its own")
+        if not told_by:
+            raise Refused("which data products the study used is the scientist's word, told to the agent: --products (or --no-products) with "
+                          "--told-by and --in-words")
+        names = list(dict.fromkeys(" ".join(str(x).split()) for x in (getattr(a, "products", None) or []) if str(x).strip()))
+        m.append(a.by, model, "literature.products", {"products_used": names, "told_by": told_by, "said": in_words, "standing": TOLD})
+        missing = [x for x in names if not product_cited(x, entries)]
+        print(f"the data products the study used, as {told_by} told the agent (standing: {TOLD}): {', '.join(names) or 'none with a citation of its own'}. "
+              "The draft holds each to a data citation in the study's library, and no longer counts the products the plan names or an earlier list."
+              + (f" Still without a data citation: {', '.join(missing)} (the skill find-the-literature)." if missing else ""))
+        return 0
+    if getattr(a, "answer", None):  # a flag the scientist answers: why the paper does without a kind of work, in their words
+        if a.answer not in FLAG_NAMES:
+            raise Refused("--answer names the flag answered, one of " + ", ".join(FLAG_NAMES))
+        if not told_by:
+            raise Refused("a flag is answered by the scientist, as their word told to the agent: --answer with --told-by and --in-words")
+        m.append(a.by, model, "literature.flag.answered", {"flag": a.answer, "told_by": told_by, "said": in_words, "standing": TOLD})
+        state = products_state(m, study)
+        still = literature_problems(entries, genre, state["used"], None, answered_flags(m), state["asked"])[0]
+        print(f"the flag on {a.answer} is answered, as {told_by} told the agent (standing: {TOLD}); the notes for the authors keep the answer, "
+              "and the checks no longer raise it."
+              + (" The next draft says, in the fact sheet's sentence for Methods and in Open Research, that the plan is deposited where a reader can "
+                 "check its date, as the authors state; the tool has not checked the deposit, and the link is still theirs to give, at the marked "
+                 "place in Open Research." if a.answer == "preregistered" else "")
+              + ("".join(f"\nAn answered flag does not lift a refusal: {x}" for x in still) if still else ""))
+        return 0
+    if told_by:
+        raise Refused("--told-by and --in-words go with --confirm, --answer or --products: the works are the agent's proposal, the confirmation the scientist's")
+    if getattr(a, "file", None):
+        try:
+            given = yaml.safe_load(Path(a.file).read_text()) or {}
+        except (OSError, yaml.YAMLError) as ex:
+            raise Refused(f"the works file {a.file} cannot be read as YAML ({' '.join(str(ex).split())[:100]})")
+        works, products, p = found_problems(given, entries, genre)
+        if p:
+            raise Refused("the works found cannot be proposed: " + "; ".join(p) + ". Nothing was written")
+        folder_to_write(out, "paper draft")
+        shutil.copyfile(Path(a.file), out / FOUND_FILE)
+        m.append(a.by, model, "literature.found", {"file_sha": sha_file(out / FOUND_FILE), "works": works, "products_used": products})
+        cite = lambda w: who_of({"authors": authors_of(w["authors"]) if isinstance(w["authors"], str) else list(w["authors"]), "id": w["name"]})  # noqa: E731
+        # after the review, L12: the scientist is shown one sorting at each step: the kind of work when finding, its role when placing
+        lines = [f"- {w['name']}: {cite(w)} ({w['year']}), {w['title']}, {KIND_IN_WORDS[w['kind']]}; {' '.join(str(w['why']).split())} "
+                 f"Read {READ_AS[w['read']]}, at {w['url']}; it says " + "; ".join(f"(\"{x['at']}\"): \"{x['text']}\"" for x in w["passages"]) for w in works]
+        how_read = excerpt_line(sum(1 for w in works if w["read"] == "excerpt"), len(works)) + ": a passage from an excerpt was checked against nothing else."
+        (out / FOUND_PAGE).write_text(f"# The works found for the paper on {study.d.name}, for you to confirm\n\nThe data products the study "
+                                      f"used: {', '.join(products)}.\n\n{how_read}\n\n" + "\n".join(lines) + "\n")
+        flags = literature_problems(entries + [{"id": w["name"], "role": {"is": w["role"]}, "found": {"kind": w["kind"], "product": w.get("product")}}
+                                               for w in works], genre, products, None, answered_flags(m))[1] + found_flags(works)
+        print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE} ({how_read[:-1].split(':')[0]}):\n" + "\n".join(lines)
+              + f"\nWhen they agree, record it with `sf.py library find --confirm --works {len(works)} --told-by <their name> --in-words \"<what they "
+                "said>\"` (and --leave-out <name> for each they do not want). The role each takes in the paper is put to them when the literature is "
+                "placed." + "".join(f"\nflag: {f}" for f in flags))
+        return 0
+    kinds, named = {}, []
+    for e in entries:
+        kinds.setdefault(entry_kind(e), []).append(e["id"])
+    with contextlib.suppress(Refused, OSError, ValueError, TypeError):
+        named = products_named(study, study.plan())
+    sheet = {"says": "What a paper of this genre cites, beside what the study's library holds. Search for the works missing (the skill "
+                     "find-the-literature), read each, and propose them with `sf.py library find --file`.",
+             "genre": (genre or {}).get("name"), "works_usually": list(lit["works"]) if lit else None,
+             "kinds": {k: {"at_least": least, "what": what, "held": kinds.get(k, [])} for k, (least, what) in (lit or {}).get("kinds", {}).items()},
+             "products_named_in_the_plan": named,
+             "held": {e["id"]: {"kind": entry_kind(e), "role": (e.get("role") or {}).get("is"), "title": e.get("title")} for e in entries},
+             "a_work_proposed": {"name": "a short name", "kind": "|".join(LITERATURE_KINDS), "role": "|".join(LIBRARY_ROLES),
+                                 "product": "a data citation: the product", "title": "", "authors": "Family, Given; Family, Given (a team whole)",
+                                 "year": 2020, "where": "the journal, volume and pages", "doi": "10.xxxx/... where it has one",
+                                 "url": "the address you read it at", "read": "|".join(READ_KINDS), "why": "why a paper of this kind cites it",
+                                 "passages": [{"at": "abstract, or a section or page", "text": "the words as the work has them; several where one "
+                                                                                              "sentence does not hold what the work concludes"}]}}
+    folder_to_write(out, "paper draft")
+    (out / FIND_LIST).write_text(yaml.safe_dump(sheet, sort_keys=False, allow_unicode=True, width=120))
+    flags = literature_problems(entries, genre, [], None, answered_flags(m))[1]
+    print(f"what {(genre or {}).get('name') or 'the paper'} cites, beside the study's library: {out / FIND_LIST}"
+          + (f". Such a paper usually cites {lit['works'][0]} to {lit['works'][1]} works, and the library holds {len(entries)}; the range is what is "
+             "usual, never a number to reach: propose a work only if the paper needs it" if lit else "")
+          + "".join(f"\nflag: {f}" for f in flags))
+    return 0

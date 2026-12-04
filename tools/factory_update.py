@@ -673,9 +673,12 @@ def cmd_update(a) -> dict:
         if p["refused"]:
             return p
         before = run_git("rev-parse", "HEAD", cwd=repo).stdout.decode().strip()
+        has = lambda b: run_git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", cwd=repo, check=False).returncode == 0  # noqa: E731
         branch = a.branch or f"factory-update/{p['to']['version']}"
-        if run_git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=repo, check=False).returncode == 0:
-            p["refused"].append(f"the branch {branch} exists: an update for this version is already on a branch")
+        if not a.branch and has("factory-update"):  # factory version 0.57.0: a branch named factory-update (an older update's) takes the folder name
+            branch = f"factory-update-{p['to']['version']}"
+        if has(branch):
+            p["refused"].append(f"the branch {branch} exists: an update for this version is already on a branch (name another with --branch)")
             return p
         old = t / "old-factory"
         shutil.copytree(repo / "factory", old)

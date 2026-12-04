@@ -32,6 +32,10 @@ LIBRARY_ROLES = {
 }
 RELIED_ON = ("method", "data", "comparison")  # a work the analysis relied on: it must appear in the paper
 ORIGINS = {"found": "found by the agent", "added": "added by the scientist", "seeded": "seeded from the scientist's own work"}
+# after the review of 0.57.0 (M2): how much of a work was read by whoever found it, kept in the entry (`found.read`) and counted in the notes
+# for the authors, the referee's task and the Use of AI statement
+READ_KINDS = ("full text", "abstract", "excerpt", "the dataset's page")
+READ_AS = {"full text": "in full", "abstract": "as an abstract", "excerpt": "as an excerpt", "the dataset's page": "on the dataset's page"}
 OWN_WORDS = "the scientist's own work"  # how a seeded work is marked, in your library and in a study's
 CANDIDATE_KINDS = {"claim": "a claim the work makes", "method": "a method the work used, with its code where there is any",
                    "dataset": "a dataset the work used: its product, version or release, period and region"}
@@ -159,17 +163,59 @@ def library_sha(study) -> str | None:
 
 
 # ---- reading a DOI --------------------------------------------------------------------------------------------------------------
+class NoSuchRecord(OSError):
+    """Crossref answered, and holds no record of what was asked (HTTP 404): not the same as a network that could not be reached."""
+
+
+NOT_AT_CROSSREF = "Crossref holds no record of this DOI"
+DOI_ORG = "https://doi.org/api/handles/"  # the DOI system's own answer on whether a DOI is registered, whoever registered it
+USER_AGENT = "science-factory-library/1 (sf.py library)"
+
+
 def crossref_get(path: str) -> dict:
-    """Crossref's answer to one path (works/<doi>, or a query), over https; raises OSError when it cannot be read: no network, the host
-    refused, or no such DOI."""
-    if DOI_FETCH is not None:
-        return DOI_FETCH(path)
-    req = urllib.request.Request(CROSSREF + path, headers={"Accept": "application/json", "User-Agent": "science-factory-library/1 (sf.py library)"})
+    """Crossref's answer to one path (works/<doi>, or a query), over https; raises NoSuchRecord when Crossref answers that it holds no such
+    record (404), and any other OSError when it cannot be read: no network, or the host refused (after the review of 0.57.0, M1)."""
     try:
+        if DOI_FETCH is not None:
+            return DOI_FETCH(path)
+        req = urllib.request.Request(CROSSREF + path, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise NoSuchRecord(NOT_AT_CROSSREF)
+        raise OSError(" ".join(str(e).split())[:160])
     except (urllib.error.URLError, ValueError, TimeoutError) as e:
         raise OSError(" ".join(str(getattr(e, "reason", None) or e).split())[:160])
+
+
+def doi_registered(doi: str):
+    """Whether doi.org knows a DOI: True; False when it answers that no such DOI is registered; else, in words, why it could not be asked.
+    Asked only when Crossref holds no record of the DOI: a dataset's DOI is usually registered with DataCite."""
+    try:
+        if DOI_FETCH is not None:
+            ans = DOI_FETCH("doi.org:" + doi)
+        else:
+            req = urllib.request.Request(DOI_ORG + urllib.parse.quote(doi, safe="/:;()"), headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                ans = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return False if e.code == 404 else " ".join(str(e).split())[:160]
+    except (OSError, ValueError) as e:  # URLError and a timeout are OSErrors
+        return " ".join(str(getattr(e, "reason", None) or e).split())[:160] or "no answer"
+    code = ans.get("responseCode") if isinstance(ans, dict) else None
+    return True if code == 1 else False if code == 100 else "its answer could not be read"
+
+
+def same_family(a, b) -> bool:
+    """Two family names (or team names) that are one: accents, capitals, spaces and hyphens apart (Müller and Muller)."""
+    fold = lambda x: re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFKD", str(x or "")) if not unicodedata.combining(c)).lower())  # noqa: E731
+    return bool(fold(a)) and fold(a) == fold(b)
+
+
+def first_family(authors) -> str:
+    """The family name of a work's first author as given (Family, Given), or a team's name whole."""
+    return family_of((list(authors or []) or [""])[0])
 
 
 def notices_of(doi: str, record: dict) -> list:
@@ -217,13 +263,15 @@ def from_crossref(doc: dict, doi: str) -> dict:
     except OSError as e:
         retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None, "how": f"the record was read, the notices that update it could not be ({e})"}
     return {"title": title, "authors": authors, "year": year, "where": where or None, "journal": journal,
-            "volume": m.get("volume"), "pages": pages, "retraction": retraction}
+            "volume": m.get("volume"), "number": m.get("issue"), "pages": pages, "retraction": retraction}
 
 
 def read_doi(doi: str) -> tuple:
     """(what Crossref says, None) or (None, why it could not be read)."""
     try:
         return from_crossref(crossref_get(f"works/{urllib.parse.quote(doi, safe='/:;()')}"), doi), None
+    except NoSuchRecord:
+        return None, NOT_AT_CROSSREF
     except OSError as e:
         return None, str(e) or "no answer"
 
@@ -262,8 +310,7 @@ def ask_retractions(lib: "Library", ids, by: str, model) -> tuple:
 # ---- an entry -------------------------------------------------------------------------------------------------------------------
 def entry_key(authors: list, year, taken: set) -> str:
     """The entry's id, which is its citation key: the first author's family name and the year (foster2011), a letter added on a clash."""
-    first = str((authors or ["work"])[0])
-    fam = first.split(",")[0] if "," in first else (first.split() or ["work"])[-1]
+    fam = family_of((authors or ["work"])[0])  # an author without a comma, or in braces, is a team or an agency, named whole (0.57.0)
     plain = "".join(c for c in unicodedata.normalize("NFKD", fam) if not unicodedata.combining(c))  # Müller as muller
     base = (re.sub(r"[^a-z]", "", plain.lower()) or "work") + str(year or "")
     k, n = base, 0
@@ -323,9 +370,31 @@ def retraction_problems(e: dict) -> list:
         if r.get("status") == RETRACTED else []
 
 
+ET_AL = ("others", "et al", "et al.")  # an author given as `others` stands for the authors a page did not show
+
+
+def family_of(author) -> str:
+    """How one author is cited: the family name (Family, Given); or a team or an agency whole: an author written without a comma
+    (GISTEMP Team), or, when its name holds a comma, in braces ({National Academies of Sciences, Engineering, and Medicine})."""
+    a = str(author or "").strip()
+    return a[1:-1].strip() if a.startswith("{") and a.endswith("}") else (a.split(",")[0].strip() if "," in a else a)
+
+
+def is_team(author) -> bool:
+    a = str(author or "").strip()
+    return (a.startswith("{") and a.endswith("}")) or ("," not in a and a.lower() not in ET_AL)
+
+
 def who_of(e: dict) -> str:
-    fams = [a.split(",")[0].strip() if "," in a else a.split()[-1] for a in e.get("authors") or []]
-    return (fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}" if len(fams) == 2 else f"{fams[0]} et al." if fams else e.get("title") or e["id"])
+    """How a work is cited: the family names, a team whole (factory version 0.57.0); three or more authors, or one or two with `others`
+    after them (the page showed only the first), as the first et al. (after the review, L3)."""
+    authors = [a for a in e.get("authors") or [] if str(a).strip()]
+    fams = [family_of(a) for a in authors if str(a).strip().lower() not in ET_AL]
+    if not fams:
+        return e.get("title") or e["id"]
+    if len(fams) > 2 or len(fams) < len(authors):
+        return f"{fams[0]} et al."
+    return fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}"
 
 
 def cited_forms(e: dict, entries: list | None = None) -> tuple:
@@ -339,7 +408,15 @@ def cited_forms(e: dict, entries: list | None = None) -> tuple:
 
 
 def link_of(e: dict) -> str | None:
-    return f"https://doi.org/{e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
+    return f"https://doi.org/{e.get('doi_as_given') or e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
+
+
+def origin_words(e: dict) -> str:
+    """An entry's origin as a person reads it: found by the agent (with the scientist's confirmation beside it, when they confirmed a list
+    the agent found), added by the scientist, or seeded from their own work."""
+    o = e.get("origin") or {}
+    c = o.get("confirmed") or {}
+    return ORIGINS.get(o.get("kind"), "?") + (f", confirmed by {c.get('told_by')} ({c.get('standing')})" if c.get("told_by") else "")
 
 
 def entry_line(e: dict, scope: str, entries: list | None = None) -> str:
@@ -350,7 +427,7 @@ def entry_line(e: dict, scope: str, entries: list | None = None) -> str:
         c = r.get("confirmed")
         role = f"; role {r.get('is')}, " + (f"confirmed (standing: {c.get('standing')}, by {c.get('told_by')})" if c else
                                              f"proposed by {(r.get('proposed') or {}).get('by')}, not confirmed")
-    return (f"- {e['id']} ({scope}): {text}, {e.get('title')}. {link_of(e) or e.get('stable_id') or ''}; {ORIGINS.get((e.get('origin') or {}).get('kind'), '?')}"
+    return (f"- {e['id']} ({scope}): {text}, {e.get('title')}. {link_of(e) or e.get('stable_id') or ''}; {origin_words(e)}"
             f"{role}; {len(e.get('passages') or [])} passage(s); {retraction_words(e)}"
             + (f"; your own work, {len(e.get('candidates') or [])} candidate(s), {sum(1 for c in e.get('candidates') or [] if c.get('confirmed'))} "
                "confirmed" if e.get("own") and "candidates" in e else "; your own work" if e.get("own") else ""))
@@ -432,7 +509,7 @@ def repository_of(study) -> Path | None:
 
 
 def cmd_library(a) -> int:
-    return {"add": library_add, "seed": library_seed, "candidate": library_candidate, "confirm": library_confirm, "list": library_list,
+    return {"add": library_add, "find": library_find, "seed": library_seed, "candidate": library_candidate, "confirm": library_confirm, "list": library_list,
             "show": library_show, "role": library_role, "passage": library_passage, "check": library_check}[a.what](a)
 
 
@@ -449,7 +526,12 @@ def library_add(a, seeding: bool = False) -> int:
         raise Refused("a work of the scientist's own enters through `library seed`, which marks it as theirs and keeps its full text in your library")
     what = str(a.what_to_add).strip()
     doi, src = norm_doi(what), None
-    if not doi:
+    url = what if re.match(r"https?://\S+$", what) and not doi else None  # factory version 0.57.0: a published work with no DOI, by its address
+    if url:
+        if getattr(a, "stable_id", None) and " ".join(str(a.stable_id).split()) != url:
+            raise Refused("a work added by its address takes that address as its stable id: leave --stable-id out")
+        a.stable_id = url
+    elif not doi:
         src = Path(what).expanduser()
         if not src.is_file():
             raise Refused(f"`{what}` is neither a DOI (10.xxxx/...) nor a file: add a work by its DOI, or a PDF or a text of an unpublished one")
@@ -490,13 +572,27 @@ def library_add(a, seeding: bool = False) -> int:
     meta, why_not = None, None
     if doi and not getattr(a, "no_lookup", False):
         meta, why_not = read_doi(doi)
+        if why_not == NOT_AT_CROSSREF:  # "no such DOI" is told from "could not be reached": doi.org says whether anybody registered it
+            known = doi_registered(doi)
+            if known is False:
+                raise Refused(f"the DOI {doi} does not exist: Crossref holds no record of it, and doi.org says no such DOI is registered. "
+                              "Check the DOI against the work's own page. Nothing was added")
+            why_not = ("the DOI is registered, not with Crossref (a dataset's DOI is usually registered elsewhere), so its record was not read"
+                       if known is True else f"{NOT_AT_CROSSREF}, and doi.org could not be asked whether it is registered ({known})")
     elif doi:
         why_not = "not asked (--no-lookup)"
     given = {"title": " ".join(str(getattr(a, "title", None) or "").split()) or None, "authors": authors_of(getattr(a, "authors", None)),
              "year": getattr(a, "year", None), "where": " ".join(str(getattr(a, "where", None) or "").split()) or None}
     if meta:
         source = {"from": "the DOI, read from Crossref", "at": now()[:10]}
-        differ = [k for k in ("title", "year") if given[k] and str(given[k]).lower() != str(meta[k]).lower()]
+        other = ([] if not given["authors"] or not meta["authors"] or same_family(first_family(given["authors"]), first_family(meta["authors"]))
+                 else ["first author"]) + (["year"] if given["year"] and meta["year"] and str(given["year"]) != str(meta["year"]) else [])
+        if other:  # after the review of 0.57.0, M1: the cheapest guard against a DOI that is another paper's
+            raise Refused(f"the DOI {doi} is {first_family(meta['authors']) or 'a work with no author named'} ({meta['year'] or 'no year'}), {meta['title']}; "
+                          f"what was given is {first_family(given['authors']) or 'no author'} ({given['year'] or 'no year'})"
+                          + (f", {given['title']}" if given["title"] else "") + f": the {' and the '.join(other)} {'differ' if len(other) > 1 else 'differs'}. Check the DOI against the "
+                          "work's own page; if the DOI is right, give the first author and the year as its record has them. Nothing was added")
+        differ = [k for k in ("title",) if given[k] and " ".join(str(given[k]).lower().split()) != " ".join(str(meta[k]).lower().split())]
         if differ:
             print(f"note: the DOI's record differs from what was given ({', '.join(differ)}); the DOI's is kept", file=sys.stderr)
         fields = {k: meta[k] or given[k] for k in ("title", "authors", "year", "where")}
@@ -511,7 +607,8 @@ def library_add(a, seeding: bool = False) -> int:
             source["doi_not_read"] = why_not
         fields = given
         retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None,
-                      "how": (f"the DOI could not be read: {why_not}" if doi else "an unpublished work has no DOI to ask")}
+                      "how": (f"the DOI could not be read: {why_not}" if doi else "a work with no DOI has none to ask" if url
+                              else "an unpublished work has no DOI to ask")}
     for e in have:  # the same work by another door: the same first author, year and title
         if (fields.get("title") and str(e.get("title") or "").lower() == str(fields["title"]).lower() and e.get("year") == fields.get("year")
                 and str((e.get("authors") or [""])[0]).split(",")[0].lower() == str((fields.get("authors") or [""])[0]).split(",")[0].lower()):
@@ -528,7 +625,10 @@ def library_add(a, seeding: bool = False) -> int:
              entry_key(fields["authors"], fields["year"], {e["id"] for e in have}),
              "doi": doi, "stable_id": stable if not doi else (stable or None), "title": fields["title"], "authors": list(fields["authors"]),
              "year": fields["year"], "where": fields.get("where"),
-             **{k: (meta or mine or {}).get(k) for k in ("journal", "volume", "pages") if (meta or mine or {}).get(k)}, "metadata": source}
+             **{k: (meta or mine or {}).get(k) for k in ("journal", "volume", "number", "pages") if (meta or mine or {}).get(k)}, "metadata": source}
+    given_doi = DOI_FORM.match(what if norm_doi(what) else str(getattr(a, "doi", None) or "").strip())
+    if doi and given_doi and given_doi.group(1).rstrip(".") != doi:  # a DOI is found in any case, and printed as it was given
+        entry["doi_as_given"] = given_doi.group(1).rstrip(".")
     kind = "added" if (told_by or str(a.by).startswith("human:")) else "found"
     if seeding or ((mine or {}).get("origin") or {}).get("kind") == "seeded":
         kind = "seeded"  # a study's entry of one of your own works keeps that it is yours
@@ -537,13 +637,35 @@ def library_add(a, seeding: bool = False) -> int:
                                                                if kind == "found" else "a work a person adds, or asks for, is added by the scientist"))
     entry["origin"] = {"kind": kind, "in_words": ORIGINS[kind], "by": a.by, **({"model": model} if model else {}), "at": now(),
                        **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else {})}
+    confirmed = getattr(a, "found_confirmed", None)  # `library find --confirm`: the agent found it, and the scientist said yes to the list
+    if confirmed and kind == "found":
+        entry["origin"]["confirmed"] = {"told_by": confirmed[0], "said": confirmed[1], "standing": TOLD, "at": now()}
     if seeding:
         entry["own"] = {"is": OWN_WORDS, "by": a.by, "at": now(), **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else
                                                                      {"standing": "your own command"})}
         entry["candidates"] = []
     elif (mine or {}).get("own"):
         entry["own"] = {"is": OWN_WORDS, "from": "your library", "library_id": mine.get("id")}
+    found = {k: " ".join(str(getattr(a, k2, None) or "").split()) for k, k2 in (("kind", "kind"), ("product", "product"), ("at", "found_at"), ("read", "read"))}
+    if any(found.values()):  # factory version 0.57.0: what the skill find-the-literature found it as, where it was read and how much of it
+        if study is None:
+            raise Refused("--kind, --product, --found-at and --read describe a work's place in one study: give them with --study")
+        if found["read"] and found["read"] not in READ_KINDS:
+            raise Refused("--read says how much of the work was read, one of: " + ", ".join(READ_KINDS))
+        if found["kind"] and found["kind"] not in LITERATURE_KINDS:
+            raise Refused("--kind is one of " + ", ".join(LITERATURE_KINDS))
+        if found["at"] and not re.match(r"https?://\S+$", found["at"]):
+            raise Refused("--found-at is the address the work was found and read at (https://...)")
+        if found["kind"] == "data" and not found["product"]:
+            raise Refused("a data citation names its product (--product), as the provider names it")
+        entry["found"] = {k: v for k, v in found.items() if v}
     entry["passages"] = passages_given(a)
+    # after the review of 0.57.0 (L7): a work the writer adds itself, with no word of the scientist's and no list they confirmed, says where
+    # it was read and holds a passage from there; a DOI, a title and a year alone could be written from memory
+    if (study is not None and WRITER_ACTOR.fullmatch(str(a.by)) and not told_by and not getattr(a, "found_confirmed", None)
+            and not (found["at"] and entry["passages"])):
+        raise Refused("a work the writer adds itself gives the address it was read at (--found-at https://...) and a passage from what was read "
+                      "(--passage-at \"<where>\" --passage \"<the words, as the work has them>\"): a work is never added from memory. Nothing was added")
     too_much = work_words_problem(entry["passages"])
     if too_much:
         raise Refused(too_much)
@@ -561,12 +683,14 @@ def library_add(a, seeding: bool = False) -> int:
         raise Refused("; ".join(problems) + ". Nothing was added")
     lib.save(have + [entry], a.by, model, f"added {entry['id']}" + (f", role {roles} proposed" if roles else ""))
     said = ("read from the DOI" if meta else f"the DOI could not be read ({why_not}), so as given" if doi and not mine
-            else "from your library" if mine else "as given; an unpublished work has no DOI to ask")
-    print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({ORIGINS[kind]}; metadata {said}; "
+            else "from your library" if mine else "as given; a work with no DOI has none to ask" if url
+            else "as given; an unpublished work has no DOI to ask")
+    print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({origin_words(entry)}; metadata {said}; "
           f"{retraction_words(entry)})"
           + (f"; role {roles}, proposed by {a.by}, for the scientist to confirm" if study is not None else "")
           + (f"; {len(entry['passages'])} passage(s)" if entry["passages"] else "")
           + ("; its full text is kept in your library, on this machine" if kept else ""))
+    a.added_id = entry["id"]  # the id the add gave, for a caller that goes on with the entry (`library find --confirm`); never looked up by title
     return 0
 
 
@@ -1028,8 +1152,8 @@ def seeded_papers() -> list:
 
 
 def build_library_parser(p, by_help: str) -> None:
-    """`sf.py library add|seed|candidate|confirm|list|show|role|passage|check`, under the parser sf.py made for `library`."""
-    lsub = p.add_subparsers(dest="what", required=True, metavar="<add|seed|candidate|confirm|list|show|role|passage|check>")
+    """`sf.py library add|find|seed|candidate|confirm|list|show|role|passage|check`, under the parser sf.py made for `library`."""
+    lsub = p.add_subparsers(dest="what", required=True, metavar="<add|find|seed|candidate|confirm|list|show|role|passage|check>")
 
     def actor(q, required=True):
         q.add_argument("--by", required=required, help=by_help)
@@ -1085,7 +1209,28 @@ def build_library_parser(p, by_help: str) -> None:
     scope(q)
     actor(q)
     q.add_argument("--role", default=None, help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
+    q.add_argument("--kind", default=None, help="in a study, the kind of work, for the genre: " + ", ".join(LITERATURE_KINDS))
+    q.add_argument("--product", default=None, help="a data citation: the product it cites, as the provider names it")
+    q.add_argument("--found-at", dest="found_at", default=None, help="the address the work was found and read at (https://...)")
+    q.add_argument("--read", default=None, help="how much of the work was read: " + ", ".join(READ_KINDS))
     work(q)
+    q = lsub.add_parser("find", allow_abbrev=False, description="find the literature a paper of its genre needs: list what is expected, propose "
+                                                               "works with a role and a passage each, and add them on the scientist's word")
+    q.add_argument("--study", required=True, help="the study (studies/STUDY-n)")
+    actor(q)
+    q.add_argument("--list", action="store_true", help="write what the genre expects and what the library holds (literature-to-find.yaml)")
+    q.add_argument("--file", default=None, help="the works proposed (YAML: products_used, works: [{kind, role, title, authors, year, url, passage, why}])")
+    q.add_argument("--confirm", action="store_true", help="the works proposed added, on the scientist's word, with --told-by and --in-words")
+    q.add_argument("--works", default=None, help="with --confirm: how many works the list the scientist saw held, so that their yes is to that list")
+    q.add_argument("--leave-out", dest="leave_out", action="append", default=None, help="with --confirm: a proposed work the scientist did not want (its name); repeatable")
+    q.add_argument("--answer", default=None, help="a flag the scientist answers, by its name (" + ", ".join(FLAG_NAMES) + "), with --told-by and --in-words")
+    q.add_argument("--products", action="append", default=None, help="a data product the study used, as the scientist says (repeatable; the whole list, "
+                   "in place of any earlier one), with --told-by and --in-words")
+    q.add_argument("--no-products", dest="no_products", action="store_true", help="the scientist says the study used no data product with a citation of "
+                   "its own (its own measurements, synthetic values), with --told-by and --in-words")
+    q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it")
+    q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
+    q.add_argument("--factory", default=str(FACTORY), help="the factory (default: factory/, this factory's own)")
     q = lsub.add_parser("list", allow_abbrev=False, description="both libraries: yours, and the study's")
     scope(q, "a study: its library is listed after yours")
     q.add_argument("--json", action="store_true", help="print both as JSON")
