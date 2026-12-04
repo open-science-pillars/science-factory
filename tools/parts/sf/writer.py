@@ -1241,8 +1241,8 @@ def fact_ids_of(text: str, facts: dict) -> list:
         elif isinstance(v, str) and PAGE_NUMBER.fullmatch(v.strip()):
             index.append((at, v.strip()))
     walk(facts)
-    m = re.match(r"\s*Figure (\d+)\b", without_marks(str(text)))
-    first = f"figures.{int(m.group(1)) - 1}." if m else None
+    named = sorted(figure_numbers(sentence_one(str(text)), len(facts.get("figures") or []) or None))  # the figure its first sentence names
+    first = f"figures.{named[0] - 1}." if named else None
     rank = lambda at: (0 if first and at.startswith(first) else 1 + next((i for i, k in enumerate(FACT_PLACES) if at.startswith(k + ".")), len(FACT_PLACES)))  # noqa: E731
     index.sort(key=lambda x: rank(x[0]))
     forms = [f for c in facts.get("citations") or [] for f in (c.get("in_a_sentence"), str(c.get("in_parentheses") or "")[1:-1]) if f]

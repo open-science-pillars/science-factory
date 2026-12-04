@@ -6045,7 +6045,7 @@ def _selftest_054_draft_plan_and_genre(tmp: Path, check) -> None:
         check("0.54 plan: Results with fewer paragraphs than the plan has figures is refused", "one paragraph per figure of the plan" in said)
         w = dict(PLAN_WORDS_GOOD, results=PLAN_WORDS_GOOD["results"].replace("Figure 2 sets that interval", "That interval sits"))
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "noref", w)))
-        check("0.54 plan: a Results paragraph that does not begin with what its figure shows is refused", "paragraph 2: it begins with what Figure 2 shows" in said)
+        check("0.54 plan: a Results paragraph that does not begin with what its figure shows is refused", "paragraph 2: its first sentence gives the finding Figure 2 carries and names the figure" in said)
         w = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + "\n\nThe plan was preregistered before the year was read.\n\nIt was preregistered once.")
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "prereg", w)))
         check("0.54 genre: Methods gives the preregistration in one paragraph", "Methods gives the preregistration in one paragraph (it is in 2)" in said)
@@ -7766,3 +7766,49 @@ def _selftest_057_review_m5(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m5,)
+
+
+def _selftest_057_review_m8(tmp: Path, check) -> None:
+    """After the review, M8: one reading of the ways a figure is named (Fig, Fig., Figs., figure; lists with and, & and a serial comma;
+    ranges with to, a hyphen or a dash), a number above the count of figures never taken for a figure, another work's figure not counted;
+    the body starts at the first heading after the abstract, numbered or not; a Results paragraph names its figure in its first sentence,
+    in the text or in parentheses."""
+    named = {"Figs. 2 and 3": {2, 3}, "Fig 2": {2}, "Fig.2": {2}, "figure 2": {2}, "Figures 1-3": {1, 2, 3}, "Figures 1–3": {1, 2, 3},
+             "Figures 1 & 2": {1, 2}, "Figures 1, 2, and 3": {1, 2, 3}, "(Figure 2a)": {2}, "Fig. 2(a)": {2}, "Figures 1 to 3": {1, 2, 3},
+             "Figure 1, 2015 to 2020": {1}, "their Figure 2 (Foster and Rahmstorf, 2011)": set(), "Figure 2 of Foster and Rahmstorf (2011)": set(),
+             "their Figure 2 [@foster2011]": set(), "Figure S2": set(), "Figure 3 - 0.26 per decade": {3}}
+    got = {t: figure_numbers(f"As {t} shows, the gain is small.", 3) for t in named}
+    check("0.57 review M8: a figure is read however it is named; a year after a comma is no figure; another work's figure is not this paper's"
+          + (f" (wrong: {[(t, sorted(got[t])) for t in named if got[t] != named[t]]})" if got != named else ""), got == named)
+    md = ("# A title\n\nAda Scientist\n\n## Abstract\n\nWe estimate a gain.\n\n## Introduction\n\nThe question is old.\n\n## Results\n\n"
+          "![Figure 1](figures/a.png)\n\n**Figure 1.** A caption.\n\nThe gain is small (Fig. 1).\n")
+    facts = {"citations": [], "figures": [{"dest": "figures/a.png", "id": "a"}]}
+    late = figure_order_problems(md_to_blocks(md, facts))
+    fine = figure_order_problems(md_to_blocks(md.replace("![Figure 1](figures/a.png)\n\n**Figure 1.** A caption.\n\nThe gain is small (Fig. 1).\n",
+                                                         "The gain is small (Fig. 1).\n\n![Figure 1](figures/a.png)\n\n**Figure 1.** A caption.\n"), facts))
+    check("0.57 review M8: with headings that carry no number the body still starts after the abstract: a figure before its paragraph is found, "
+          "and one after a paragraph that names it as (Fig. 1) passes", any("Figure 1 appears before any text refers to it" in x for x in late) and not fine)
+    study, out = _writer_study(tmp)
+    _plan_figures(tmp, study, out)
+    finding_first = dict(PLAN_WORDS_GOOD, results=(
+        "On the withheld year the toy method gained 0.26 times the reference, with a 95 percent interval from -0.13 to 0.64 (Figure 1).\n\n"
+        "That interval is wide beside the 30 percent share a split-sample test keeps back [@klemes1986], and it spans both signs (Fig. 2).\n\n"
+        "The simulations run before any withheld value was read covered the known gain often enough to meet the bound fixed in advance, as Figure 3 shows."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "finding-first", finding_first)))
+    flags = (last_written(out) or {}).get("flags") or []
+    check("0.57 review M8: a Results paragraph that leads with its finding and names its figure in parentheses in that first sentence is written, "
+          "with no flag for how it opens" + (f" (said: {said[:300]})" if said else ""), not said and not any("opens with the figure" in f for f in flags))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "shows", PLAN_WORDS_GOOD)))
+    flags = (last_written(out) or {}).get("flags") or []
+    none = dict(finding_first, results=finding_first["results"].replace(" (Fig. 2)", ""))
+    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "none", none)))
+    check("0.57 review M8: a paragraph that opens \"Figure 1 shows\" is flagged, not refused; one whose first sentence names no figure is refused"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and sum("opens with the figure" in f for f in flags) == 3 and "paragraph 2: its first sentence gives the finding Figure 2 carries and names the figure" in said2)
+    texts = [(FACTORY / "agents" / "writer" / "skills" / "draft-from-facts" / "SKILL.md").read_text(), (FACTORY / "agents" / "writer" / "agent.md").read_text()]
+    check("0.57 review M8: the drafting skill and the writer's file say a Results paragraph leads with the finding and names its figure in that "
+          "sentence, in the text or in parentheses, not \"Figure 1 shows\"",
+          all("leads with the finding" in t and "(Figure 1)" in t and "beginning with what" not in t for t in texts) and "not \"Figure 1 shows" in texts[0])
+
+
+ROUND_057 += (_selftest_057_review_m8,)

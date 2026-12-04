@@ -595,7 +595,34 @@ def fact_numbers(facts) -> list:
 # ---- the checks of the agent's prose ----------------------------------------------------------------------------------------
 MARK_PAREN = re.compile(r"\[(@[\w:-]+(?:\s*;\s*@[\w:-]+)*)\]")
 MARK_TEXT = re.compile(r"(?<![\w\[@;])@([\w:-]+)")
-FIGURE_REF = re.compile(r"\b(?:Figures?|Fig\.|Tables?|Sections?|Supplement)\s+S?\d+(?:\s*(?:,|and|to)\s*S?\d+)*")
+# The ways a paper names its figures, in one pattern (after the review of 0.57.0, M8): Figure, Figures, Fig, Fig., Figs., any case, a space
+# or none; a letter or a letter in brackets after the number (2a, 2(a)); a list with a comma, and, & or a serial comma; a range with to, a
+# hyphen or a dash. `figure_numbers` reads which figures a text names; FIGURE_REF takes a reference out before the numbers are counted.
+FIGURE_NUMBER = r"S?\d{1,2}(?!\d)(?!\.\d)[a-z]?(?:\([a-z]\))?"
+FIGURE_NAMED = re.compile(r"(?i:(?<![\w.])(?:Figures?|Figs?\.?)\s*(" + FIGURE_NUMBER + r")((?:\s*(?:,\s*and|,\s*&|,|and|&|to|-|\u2013|\u2014)\s*" + FIGURE_NUMBER + r")*))")
+FIGURE_REF = re.compile(r"\b(?:Tables?|Sections?|Supplement)\s+S?\d+(?:\s*(?:,|and|to)\s*S?\d+)*|" + FIGURE_NAMED.pattern)
+ANOTHER_WORKS = re.compile(r"\s*(?:\((?:[A-Z][^()]*,\s*)?(?:1[5-9]|20)\d\d[a-z]?\)|\[@|(?:of|in|from)\s+(?:@|[A-Z][\w'\u00c0-\u024f-]+(?:\s+et al\.?|\s+(?:and|&)\s+[A-Z][\w'\u00c0-\u024f-]+)?"
+                           r",?\s*\(?(?:1[5-9]|20)\d\d))")
+
+
+def figure_numbers(text: str, count: int | None = None) -> set:
+    """The figures of this paper a text names. A number above `count` (the paper's figures) is no figure, and ends a list (Figure 1, 2015 to
+    2020 names Figure 1); a figure of the Supporting Information (Figure S2) and a figure of another work (their Figure 2; Figure 2 of Foster
+    and Rahmstorf (2011); Figure 2 (Ruiz, 2020)) are not this paper's."""
+    out, text = set(), str(text or "")
+    for m in FIGURE_NAMED.finditer(text):
+        if re.search(r"(?i)\b(?:their|his|her)\s+$", text[:m.start()]) or ANOTHER_WORKS.match(text, m.end()):
+            continue
+        last = None
+        for sep, tok in [("", m.group(1))] + re.findall(r"(,\s*and|,\s*&|,|and|&|to|-|\u2013|\u2014)\s*(" + FIGURE_NUMBER + ")", m.group(2), flags=re.I):
+            if tok[:1] in "sS":
+                break
+            n = int(re.match(r"\d+", tok).group(0))
+            if n < 1 or (count is not None and n > count):
+                break
+            out.update(range(last + 1, n + 1) if last is not None and sep.lower() in ("to", "-", "\u2013", "\u2014") and n > last else [n])
+            last = n
+    return out
 IDENTIFIER = re.compile(r"\b[A-Z]{2,}(?:-[A-Z0-9]+)+\b|\b(?:agent|human|platform):[\w.-]*|\b[0-9a-f]{12,}\b")
 FILE_NAME = re.compile(r"`|\b[\w.-]+\.(?:py|jsonl?|ya?ml|csv|md|tex|bib|png|svg|pdf)\b|(?:[\w.-]+/){2,}")
 LABEL = re.compile(r"^\s*[A-Z][\w ,'()/-]{0,48}:\s")
@@ -800,18 +827,23 @@ def caption_problems(where: str, caption: str) -> list:
     return p
 
 
+FRONT_HEADINGS = ("Key Points", "Plain Language Summary", "Abstract")
+
+
 def figure_order_problems(blocks: list) -> list:
     """Every figure is referred to in the body's text before it appears (the abstract and the key points apart): the reader meets the
-    paragraph, then its figure."""
+    paragraph, then its figure. The body starts at the first heading after the abstract, whether it carries a number or not (after the
+    review of 0.57.0, M8: your own headings may carry none)."""
     seen, body, p = [], False, []
+    count = sum(1 for kind, _ in blocks if kind == "figure")
     for kind, x in blocks:
-        if kind == "h1":
+        if kind == "h1" or (kind == "h" and str(x).strip() not in FRONT_HEADINGS):
             body = True
         if not body:
             continue
         if kind in ("p", "list", "note"):
-            seen += [without_marks(t) for t in (x if isinstance(x, list) else [x])]
-        elif kind == "figure" and not any(figure_mentioned(x["n"], t) for t in seen):
+            seen += [str(t) for t in (x if isinstance(x, list) else [x])]
+        elif kind == "figure" and not any(figure_mentioned(x["n"], t, count) for t in seen):
             p.append(f"Figure {x['n']} appears before any text refers to it: the paragraph that discusses it names it (Figure {x['n']}) and comes first")
     return p
 
@@ -1007,9 +1039,28 @@ def products_used(m, study=None) -> list:
     return products_state(m, study)["used"]
 
 
+def sentence_one(para: str) -> str:
+    """A paragraph's first sentence, a full stop inside Fig. 2 or et al. not ending it."""
+    held = re.sub(r"(?i)\b(Figs?|et al|e\.g|i\.e|cf|vs)\.(?=\s)", lambda m: m.group(1) + "\u2024", " ".join(str(para or "").split()))
+    return SENTENCE_END.split(held)[0].replace("\u2024", ".")
+
+
+OPENS_WITH_FIGURE = re.compile(r"(?i)^\W*(?:Figures?|Figs?\.?)\s*\d")
+
+
+def results_first_flags(words: dict, facts: dict) -> list:
+    """Flags, never refusals: a Results paragraph of an approved plan that opens with its figure ("Figure 1 shows") where a paper leads with
+    the finding and names the figure in the same sentence (after the referee's report on the walkthrough's paper)."""
+    if not facts.get("figure_plan"):
+        return []
+    return [f"Results, paragraph {k} opens with the figure (\"{sentence_one(without_marks(para))[:40]}\"): lead with the finding the figure carries, "
+            f"and name the figure in that sentence, in the text or in parentheses (Figure {k})"
+            for k, para in enumerate(paragraphs(words.get("results")), 1) if OPENS_WITH_FIGURE.match(without_marks(para))]
+
+
 def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, n: int) -> list:
-    """Factory version 0.54.0. With an approved figure plan: Results is one paragraph per figure, in its order, each beginning with what its
-    figure shows; a figure drawn from an analysis not preregistered says so in its caption. With a genre: the plan comes first, Methods
+    """Factory version 0.54.0. With an approved figure plan: Results is one paragraph per figure, in its order, each naming its figure in its
+    first sentence, in the text or in parentheses; a figure drawn from an analysis not preregistered says so in its caption. With a genre: the plan comes first, Methods
     holds what a reader needs to judge the figures with the preregistration in one paragraph, and the genre's lengths hold."""
     p = []
     if facts.get("figure_plan"):
@@ -1017,9 +1068,10 @@ def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, 
         if len(paras) != len(chosen):
             p.append(f"Results has one paragraph per figure of the plan: the plan has {len(chosen)} figures and Results {len(paras)} paragraphs")
         for k, para in enumerate(paras[:len(chosen)], 1):
-            first = SENTENCE_END.split(without_marks(para))[0]
-            if not re.search(rf"\bFigure {k}\b", first):
-                p.append(f"Results, paragraph {k}: it begins with what Figure {k} shows (its first sentence names Figure {k})")
+            first = sentence_one(para)
+            if not figure_mentioned(k, first, len(chosen)):
+                p.append(f"Results, paragraph {k}: its first sentence gives the finding Figure {k} carries and names the figure, in the text or "
+                         f"in parentheses (Figure {k})")
         for f in facts["figures"]:
             if f.get("not_preregistered") and "not preregistered" not in str(caps.get(f["id"]) or f["caption"]).lower():
                 p.append(f"the caption of {f['id']}: the figure draws on an analysis that was not preregistered, and its caption says so (not preregistered)")
@@ -1352,13 +1404,9 @@ def supplement_lines(facts: dict) -> tuple:
     return s1, blocks
 
 
-def figure_mentioned(n: int, text: str) -> bool:
-    """Whether a text refers to Figure n (Figure 2, Figures 1 and 2, Figures 1 to 3, Fig. 2, Figure 2a)."""
-    for m in re.finditer(r"\b(?:Figures?|Fig\.)\s+(\d+)[a-z]?((?:\s*(?:,|and|to)\s*\d+[a-z]?)*)", str(text or "")):
-        nums = [int(m.group(1))] + [int(x) for x in re.findall(r"\d+", m.group(2))]
-        if n in nums or ("to" in m.group(2) and nums[0] <= n <= nums[-1]):
-            return True
-    return False
+def figure_mentioned(n: int, text: str, count: int | None = None) -> bool:
+    """Whether a text refers to this paper's Figure n, however it names it (`figure_numbers`)."""
+    return n in figure_numbers(text, count)
 
 
 def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: dict | None = None, from_the_log: str | None = None) -> list:
@@ -1410,7 +1458,7 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
         for x in paragraphs(w.get("results")) if w.get("results") else [to_write("the results")]:
             b.append(("p", x))
             for n, fid in enumerate(shown, 1):
-                if n not in placed and figure_mentioned(n, without_marks(x)):
+                if n not in placed and figure_mentioned(n, x, len(shown)):
                     placed.add(n)
                     b.append(fig_block(n, fid))
         b += [fig_block(n, fid) for n, fid in enumerate(shown, 1) if n not in placed]
@@ -1675,8 +1723,9 @@ def words_template(facts: dict) -> str:
     if became:
         lines.append("from_test_to_estimate: \"\"   # why the test became an estimate before the later data were read")
     if facts.get("figure_plan"):
-        lines += ["# Results: one paragraph per figure of the approved plan, in its order, separated by a blank line, each beginning with what",
-                  "# its figure shows (Figure 1 shows ...):"] + [f"#   Figure {i}: {f['message']}" for i, f in enumerate(facts["figures"], 1)]
+        lines += ["# Results: one paragraph per figure of the approved plan, in its order, separated by a blank line. Each leads with the finding",
+                  "# its figure carries and names the figure in that first sentence, in the text or in parentheses (Figure 1), not \"Figure 1 shows\":"
+                  ] + [f"#   Figure {i}: {f['message']}" for i, f in enumerate(facts["figures"], 1)]
     if facts.get("genre"):
         g = facts["genre"]
         lines += [f"# The genre is {g['name']}: Methods in at most {g['methods_paragraphs']} paragraphs with the preregistration in one; the",
@@ -1977,7 +2026,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
-        "not_applied": skipped, "flags": (summary_repeats(words) if words else []) + your_flags + lit_flags
+        "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) if words else []) + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
              "say them in a paper's words there"] if s1_words else []),
