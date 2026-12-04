@@ -21,7 +21,29 @@ uv run tools/sf.py library add ~/papers/foster-2011.pdf --doi 10.1088/1748-9326/
 uv run tools/sf.py library add ~/drafts/my-notes.md --unpublished --title "Notes on the second sensor" --authors "Okafor, Ana" --year 2026 --study studies/STUDY-1 --by <who> --role context
 ```
 
-The first gives a published paper by its DOI; the second a PDF of a published paper you hold, whose full text stays in your library; the third your own unpublished work. Where the DOI's record cannot be read (no network), give `--title`, `--authors "Family, Given; Family, Given"` and `--year` as the work itself gives them; the entry says the record could not be read and why. Add each passage you rely on with `--passage-at "<page or section>" --passage "<the words, as the work has them>"`. An agent also gives `--model`; a work you asked it for, it adds with `--told-by` and `--in-words`, your words.
+The first gives a published paper by its DOI; the second a PDF of a published paper you hold, whose full text stays in your library; the third your own unpublished work. A published work with no DOI, such as a dataset's own page, is added by its address (`sf.py library add https://data.example.org/the-record ...`), which becomes its stable id. Where the DOI's record cannot be read (no network), give `--title`, `--authors "Family, Given; Family, Given"` and `--year` as the work itself gives them; the entry says the record could not be read and why. Add each passage you rely on with `--passage-at "<page or section>" --passage "<the words, as the work has them>"`. An agent also gives `--model`; a work you asked it for, it adds with `--told-by` and `--in-words`, your words.
+
+## Finding the literature
+
+A paper cites more than the works an analysis relied on. Before the literature is placed, the writer finds what a paper of the study's genre cites and the library lacks (the skill `find-the-literature`), by kind:
+
+| Kind | What it is | Its usual role |
+|---|---|---|
+| **data** | a data citation for every product used, as its provider asks, and the paper that describes it | data |
+| **prior** | the main prior results on the question, for and against | comparison, context or contradicts |
+| **method** | the sources of the method | method |
+| **review** | an assessment or review of the question | context or background |
+| **out-of-sample** | preregistration, and testing on data not seen when the method was fixed | method or context |
+
+```
+uv run tools/sf.py library find --study studies/STUDY-1 --by agent:writer --model <model> --list
+uv run tools/sf.py library find --study studies/STUDY-1 --by agent:writer --model <model> --file <works>
+uv run tools/sf.py library find --study studies/STUDY-1 --by agent:writer --model <model> --confirm --told-by "<your name>" --in-words "<what you said>"
+```
+
+`--list` says what the genre expects, kind by kind, beside what the library holds, and how many works a paper of the genre usually cites. The writer searches, reads each work it finds, and proposes it (`--file`) with its kind, a role, the address it was read at, why a paper of this kind cites it, and a passage in the work's own words with its place; when only the abstract could be read, the passage is from the abstract and says so. It also says which data products the study used. You confirm the list, or name the works you do not want (`--leave-out`); each work then enters through `library add`, as given when the network refuses its DOI, with the address it was read at. Nothing is added from memory.
+
+A draft is refused while a product the study used has no data citation. A kind that is missing, prior results that all point one way, and a count of works outside the genre's range are flags in `notes-for-the-authors.md`: have the writer find the work, or tell it why the paper does without (`library find --answer <name>`, in your words), and the flag is not raised again.
 
 ## An entry
 
@@ -29,7 +51,8 @@ Each work in the study's library holds:
 
 - **its id**, which is also its citation key in a paper draft (`foster2011`: the first author's family name and the year, a letter added on a clash; two works cited the same way take 2011a and 2011b);
 - **the DOI**, or for unpublished work another stable id (`--stable-id`: a handle, an arXiv id, a URL that will not move; for a file, its checksum by default);
-- **the title, authors and year**, and the journal, volume and pages, read from the DOI's record (Crossref's) or given, and which;
+- **the title, authors and year**, and the journal, volume and pages, read from the DOI's record (Crossref's) or given, and which; an author written without a comma is a team or an agency, cited whole (`GISTEMP Team`);
+- **how it was found**, for a work the writer found: its kind and the address it was read at (`found`);
 - **its origin**: found by the agent, added by you (your own command, or your word told to the agent), or seeded from your own work (`library seed`, below), which the study's entry of one of your own works keeps;
 - **the passages relied on**, each with its location, its words (at most 60 words and 400 characters) and the checksum of those words; all of one work's passages add up to at most 300 words, a fair quotation;
 - **its role**, one of the six below, with who proposed it and whether you confirmed it (your word, told to the agent, standing `told the agent`), and the history of every proposal and confirmation;
@@ -40,7 +63,8 @@ Every change to a study's library goes through the tool and into the study log (
 ## The commands
 
 ```
-uv run tools/sf.py library add <a DOI, or a file with --doi or --unpublished> [--study <dir>] --by <who> [--model <model>] [--role <role>] [--passage-at "<where>" --passage "<words>"]
+uv run tools/sf.py library add <a DOI, an https address, or a file with --doi or --unpublished> [--study <dir>] --by <who> [--model <model>] [--role <role>] [--kind <kind> --found-at <address>] [--passage-at "<where>" --passage "<words>"]
+uv run tools/sf.py library find --study <dir> --by <agent> --model <model> (--list | --file <works> | --confirm ... | --answer <name> ...)
 uv run tools/sf.py library list [--study <dir>]
 uv run tools/sf.py library show <id> [--study <dir>]
 uv run tools/sf.py library role <id> <role> --study <dir> --by <agent> --model <model> [--told-by "<your name>" --in-words "<what you said>"]
@@ -67,7 +91,7 @@ The role says where a work goes in a paper and what must be said of it. The agen
 
 - A plan's `published` names entries of the study's library (`{library: <id>, says: ...}`, `says` at most 60 words and citing nothing the library lacks), or says nothing was found or no search was to hand; the plan check refuses anything else, and a retracted work. Before the request to register, each cited work's retraction is asked again; the request shows each one's status with its date, or that it could not be checked; at the registration it is asked again, and a work retracted since is refused.
 - A paper draft's citations are the study's library. Before a draft is written each DOI is asked again; the writer's words may cite only the library's works (by key, or by an author and year that match an entry), must cite every work the analysis relied on (method, data, comparison), and a draft is refused while one of those is retracted, as last checked.
-- `sf.py paper-draft --check` holds the draft as it stands, after you write the Introduction and the Discussion, in each form the tool wrote: `draft.md`, `draft.tex` and `references.bib`. Every citation names an entry (a key, `\cite` and its kin, an author and year in a sentence, in parentheses, with a page or two years, a reference-list item, a DOI, an arXiv id), the References hold only the items the tool wrote from the library, the works relied on appear in its paragraphs, a work marked contradicts is discussed in a paragraph of the Discussion (a sentence that cites it and says at least eight words more; a list, a bare key or a passing mention is not a discussion), and nothing cited is retracted. Each cited DOI is asked again; one that could not be is named with the date of its last check.
+- `sf.py paper-draft --check` holds the draft as it stands, after you write the Introduction and the Discussion, in each form the tool wrote: `draft.md`, `draft.tex` and `references.bib`. Every citation names an entry (a key, `\cite` and its kin, an author and year in a sentence, in parentheses, with a page or two years, a reference-list item, a DOI, an arXiv id), the References hold only the items the tool wrote from the library, the works relied on appear in its paragraphs, a work marked contradicts is discussed in a paragraph of the Discussion (a sentence that cites it and says at least eight words more; a list, a bare key or a passing mention is not a discussion), and nothing cited is retracted. Each cited DOI is asked again; one that could not be is named with the date of its last check. A product the study used has a data citation, and nothing in the draft is a field's name, a tool's message or an error.
 
 ## Seeding with your own work
 
@@ -99,4 +123,4 @@ Onboarding from the whole of a scientist's work is a later design; this is one w
 
 The tool asks Crossref twice for a DOI: the work's own record, where a notice that takes it back may stand under `updated-by`, and the records that update it (`updates:<doi>`), where a retraction notice names it under `update-to`, the place Crossref's documentation gives for retractions, including those from Retraction Watch. A retraction, withdrawal or removal in either, or a title that says it is retracted, makes it retracted. When the second answer cannot be read, the status is not checked, never not retracted. Not checked: a retraction that Crossref does not hold, a work with no DOI (your own unpublished work, which has none to ask), and anything after the date shown. The network that built this refused Crossref, so the answers the self-test uses are written in Crossref's documented shape, not captured from it.
 
-What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100, and seeding in rows 1.108 to 1.111.
+What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100, seeding in rows 1.108 to 1.111, and finding the literature in row 1.115.

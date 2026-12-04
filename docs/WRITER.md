@@ -6,13 +6,20 @@ An agent, the writer (`factory/agents/writer/`), drafts the paper a study suppor
 
 | Step | What the writer does | What you do |
 |---|---|---|
+| 0, finding the literature | searches for the works a paper of this kind cites and the library lacks (a data citation for every product used, the main prior results for and against, the sources of the method, a review, preregistration), reads each, and proposes it with a role and a passage | confirm the list, or say which you do not want |
 | 1, the literature | proposes a role for every work of the library, and what each work concludes, one line from a passage | confirm it all at once, or change a line |
 | 2, the figures | proposes three or four, each with the one sentence a reader should take from it and the output records it is drawn from | approve or change the plan |
 | 3, the draft | writes Results a paragraph per figure, Methods with only what a reader needs to judge them, the process in the Supporting Information, the abstract last | nothing yet |
 | 4, the citations | reads each sentence that credits a work against the passages it relies on and what the work concludes | nothing; the referee reads them again |
-| 5, your rounds | drafts again after each round, around your text | write the Introduction and the Discussion, edit anything in `draft.md`, and commit each round in git |
+| 5, your rounds | drafts again after each round, around your text | write the Introduction and the Discussion from `notes-for-the-authors.md`, edit anything in `draft.md`, and commit each round in git |
 
-A figure that needs a number no output record holds waits until the analyst has run the analysis that gives it; the tool runs that analysis's code again itself before its numbers go into a figure. The tool draws each figure itself, from the plan, with a few kinds of mark (points, lines, intervals, reference lines, labelled rows), every value taken from the records by name. A figure drawn by the writer's own code instead says so in its caption: "drawn by free code, values not checked". Set `outputs.paper_draft.genre: trend-detection-letter` for a letter on whether a trend has changed: it asks for the figure plan first, keeps Methods to four paragraphs with the preregistration in one, and puts the process in the Supporting Information.
+A figure that needs a number no output record holds waits until the analyst has run the analysis that gives it; the tool runs that analysis's code again itself before its numbers go into a figure. The tool draws each figure itself, from the plan, with a few kinds of mark (points, lines, intervals, reference lines, labelled rows), every value taken from the records by name. A figure drawn by the writer's own code instead says so in its caption: "drawn by free code, values not checked". In the PDF each figure sits right after the Results paragraph that opens with it, never in another section, with a caption of at most 60 words that stands on its own. Set `outputs.paper_draft.genre: trend-detection-letter` for a letter on whether a trend has changed: it asks for the figure plan first, keeps Methods to four paragraphs with the preregistration in one, and puts the process in the Supporting Information.
+
+## What the draft holds, and what it leaves out
+
+The draft is a paper, not the record in paragraphs. The Introduction and the Discussion each show one marked line until you write them; the evidence the record holds for them (your question and reasons, each work with its passage, the caveats, the sensitivity analyses, what would settle it) is in `notes-for-the-authors.md`, beside the draft and never in its PDF. That file also lists what the checks of the literature flag, for you to answer, and the works whose retraction could not be asked. The draft prints no name of a field, no message of a tool and no error: the tool refuses them. Open Research names the data, the code and the preregistration in prose, each with one DOI or link, or a marked place for the link you give; the seed, the checksums and the identifiers are one table at the end of the Supporting Information.
+
+A letter cites more than the three or four works an analysis relied on. The genre says which kinds of work it expects and roughly how many (a trend-detection letter, 15 to 30). The writer finds them ([finding the literature](LIBRARY.md#finding-the-literature)); a product the study used without a data citation refuses the draft, and a kind that is missing is a flag you answer.
 
 ## Your text
 
@@ -38,4 +45,7 @@ The Use of AI statement in the draft is computed from these counts, over the tit
 - That the line a work concludes is a fair reading of it: the scientist confirms it, from the passage it rests on.
 - What a figure drawn by free code shows: it is marked so in the image itself, at the end of its caption, in the manuscript log and in the referee's task, and the referee checks it. A figure the tool drew shows only its records' values, with two gaps: a sign or a number written into a category's label, and a notebook variation whose code writes or derives a constant (it reproduces, so it is drawn). Both are deliberate acts; the factory's protections stop honest mistakes and an agent's slips, not forgery, and the referee reads for these.
 
-[What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107, says what each command holds, the manuscript log and the sandbox included.
+- That a work the writer found exists and says what its passage says: you confirm the list, from the address and the passage it gives for each, and the referee reads them again. A passage read through a search tool may be only a short excerpt of an abstract; the list says so.
+- What each page of the PDF shows: the tool sets each figure after its paragraph, and the writer is told to view every page.
+
+[What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107 and 1.113 to 1.116, says what each command holds, the manuscript log and the sandbox included.
