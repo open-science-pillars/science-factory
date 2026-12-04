@@ -587,6 +587,7 @@ def library_add(a, seeding: bool = False) -> int:
           + (f"; role {roles}, proposed by {a.by}, for the scientist to confirm" if study is not None else "")
           + (f"; {len(entry['passages'])} passage(s)" if entry["passages"] else "")
           + ("; its full text is kept in your library, on this machine" if kept else ""))
+    a.added_id = entry["id"]  # the id the add gave, for a caller that goes on with the entry (`library find --confirm`); never looked up by title
     return 0
 
 

@@ -1900,6 +1900,8 @@ def found_problems(given, entries: list, genre: dict | None) -> tuple:
         for k in ("title", "authors", "year", "url", "why"):
             if not str(w.get(k) or "").strip():
                 p.append(f"{where}: give its {k}")
+        if str(w.get("year") or "").strip() and not re.fullmatch(r"\d{4}", str(w["year"]).strip()):  # "n.d." on a dataset's page is no year
+            p.append(f"{where}: its year is four digits, the year the work or this version of the dataset appeared (it gives \"{w['year']}\")")
         if w.get("kind") not in LITERATURE_KINDS:
             p.append(f"{where}: its kind is one of {', '.join(LITERATURE_KINDS)}")
         if w.get("role") not in LIBRARY_ROLES:
@@ -1965,15 +1967,18 @@ def library_find(a) -> int:
                 continue
             ns = argparse.Namespace(what_to_add=w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
                                     kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), title=w["title"],
-                                    authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"], year=int(w["year"]),
+                                    authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"],
+                                    year=int(w["year"]) if re.fullmatch(r"\d{4}", str(w["year"]).strip()) else None,
                                     where=w.get("where"), doi=None, unpublished=False, stable_id=None, origin=None, told_by=told_by, in_words=in_words,
                                     no_lookup=False, passage_at=[w["passage"]["at"]], passage=[w["passage"]["text"]])
-            try:
-                with contextlib.redirect_stdout(io.StringIO()):
+            try:  # one work's failure, whatever it is, goes to the refused list: the others are added and the confirmation is recorded
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     library_add(ns)
-                added.append(next(x["id"] for x in Library.of_study(study.d).entries()[::-1] if x.get("title") == w["title"]))
+                added.append(ns.added_id)  # the id the add gave; the library may hold Crossref's title, not the one proposed
             except Refused as r:
                 refused.append(f"{w['name']}: {r}")
+            except Exception as ex:  # noqa: BLE001
+                refused.append(f"{w['name']}: it could not be added ({type(ex).__name__}: {' '.join(str(ex).split())[:160]})")
         m.append(a.by, model, "literature.found.confirmed", {"added": added, "left_out": sorted(leave), "refused": refused,
                                                              "products_used": e["data"]["products_used"], "told_by": told_by, "said": in_words,
                                                              "standing": TOLD})

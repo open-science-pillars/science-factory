@@ -7175,3 +7175,78 @@ def _selftest_057_faults(tmp: Path, check) -> None:
 
 
 ROUND_057 = (_selftest_057_figures, _selftest_057_body, _selftest_057_literature, _selftest_057_faults)
+
+
+# ---- factory version 0.57.0, after its review (2 high, 8 medium, 12 low) and the referee's report on the walkthrough's paper --------
+def _crossref_of(records: dict, registered=()):
+    """Crossref and doi.org as the library asks them, for a few works: `records` {doi: Crossref's message for it}; a DOI Crossref does not
+    hold answers 404, as Crossref does; doi.org says a DOI of `records` or `registered` exists, and answers 404 for any other."""
+    def fetch(path: str) -> dict:
+        if path.startswith("works?"):
+            return {"status": "ok", "message-type": "work-list", "message": {"items": []}}
+        if path.startswith("doi.org:"):
+            doi = path[len("doi.org:"):].lower()
+            if doi in records or doi in registered:
+                return {"responseCode": 1, "handle": doi}
+            raise urllib.error.HTTPError("https://doi.org/api/handles/" + doi, 404, "Not Found", None, None)
+        doi = urllib.parse.unquote(path.split("works/", 1)[1]).lower()
+        if doi not in records:
+            raise urllib.error.HTTPError(CROSSREF + path, 404, "Not Found", None, None)
+        return {"status": "ok", "message-type": "work", "message": dict(records[doi], DOI=doi)}
+    return fetch
+
+
+RUIZ_AT_CROSSREF = {"title": ["A TOY METHOD GAINS NOTHING ON NEW DATA"], "author": [{"family": "Ruiz", "given": "Ana"}, {"family": "Okafor", "given": "Ben"}],
+                    "issued": {"date-parts": [[2025, 3, 1]]}, "container-title": ["Journal of Toy Results"], "volume": "3", "issue": "2", "page": "1-9"}
+FOUND_BREAKS = {"name": "breaks", "kind": "method", "role": "method", "title": "A correction for toy records", "authors": "Lind, Mia", "year": 2024,
+                "where": "Journal of Toy Methods 1, 5-9", "doi": "10.5555/breaks-2024", "url": "https://journal.example.org/breaks-2024", "read": "abstract",
+                "why": "It is the source of the correction the toy method applies.",
+                "passage": {"at": "abstract", "text": "A correction for toy records widens the interval when the values are correlated."}}
+
+
+def _confirm_found(study: Study, **more):
+    """`library find --confirm` as the writer runs it, on the scientist's word; what it returned, or the exception it ended with."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, add those works.", **more))
+    except BaseException as e:  # noqa: BLE001 (a crash is what the check is for)
+        return f"{type(e).__name__}: {e}"
+
+
+def _selftest_057_review_h1(tmp: Path, check) -> None:
+    """After the review, H1: `library find --confirm` never stops part way. Each work added is named by the id the add gave, never looked
+    up by its title (Crossref's title may differ in capitals or spaces); one work's failure goes to the refused list and the others are
+    added; the confirmation is always on the record; a year is four digits."""
+    global DOI_FETCH
+    study, out = _writer_study(tmp)
+    given = copy_of(FOUND_GOOD)
+    for w in given["works"]:
+        w["read"] = "abstract" if w["kind"] != "data" else "the dataset's page"
+    given["works"].append(copy_of(FOUND_BREAKS))
+    undated = copy_of(given)
+    undated["works"][1]["year"] = "n.d."
+    check("0.57 review H1: a year that is not four digits is refused at the proposal, in words",
+          "ruiz: its year is four digits" in _found(tmp, study, undated))
+    said = _found(tmp, study, given)
+
+    def fetch(path: str) -> dict:
+        if "breaks" in path:
+            raise RuntimeError("the stand-in breaks on this work")
+        return _crossref_of({"10.5555/ruiz-2025": RUIZ_AT_CROSSREF})(path)
+    DOI_FETCH = fetch
+    try:
+        code = _confirm_found(study)
+    finally:
+        DOI_FETCH = _no_network
+    e = Manuscript(out).last("literature.found.confirmed")
+    held = {x["id"]: x for x in Library.of_study(study.d).entries()}
+    check("0.57 review H1: the confirmation finishes when Crossref answers with the title in other capitals and when one work's lookup breaks: "
+          "each work added is named by the id the add gave, the broken one is among the refused with the reason, and the confirmation is on the "
+          "manuscript's record with the products used" + ("" if code == 1 else f" (ended: {code}; the proposal said: {said[:120]})"),
+          code == 1 and e is not None and e["data"]["added"] == ["toyrecordteam2026", "ruiz2025"] and len(e["data"]["refused"]) == 1
+          and e["data"]["refused"][0].startswith("breaks: ") and "RuntimeError" in e["data"]["refused"][0]
+          and e["data"]["products_used"] == ["Toy record"] and held.get("ruiz2025", {}).get("title") == "A TOY METHOD GAINS NOTHING ON NEW DATA"
+          and "lind2024" not in held)
+
+
+ROUND_057 += (_selftest_057_review_h1,)
