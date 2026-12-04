@@ -7777,7 +7777,7 @@ def _selftest_057_review_m8(tmp: Path, check) -> None:
     ranges with to, a hyphen or a dash), a number above the count of figures never taken for a figure, another work's figure not counted;
     the body starts at the first heading after the abstract, numbered or not; a Results paragraph names its figure in its first sentence,
     in the text or in parentheses."""
-    named = {"Figs. 2 and 3": {2, 3}, "Fig 2": {2}, "Fig.2": {2}, "figure 2": {2}, "Figures 1-3": {1, 2, 3}, "Figures 1–3": {1, 2, 3},
+    named = {"Figs. 2 and 3": {2, 3}, "Fig 2": {2}, "Fig.2": {2}, "figure 2": {2}, "Figures 1-3": {1, 2, 3}, "Figures 1\u20133": {1, 2, 3},
              "Figures 1 & 2": {1, 2}, "Figures 1, 2, and 3": {1, 2, 3}, "(Figure 2a)": {2}, "Fig. 2(a)": {2}, "Figures 1 to 3": {1, 2, 3},
              "Figure 1, 2015 to 2020": {1}, "their Figure 2 (Foster and Rahmstorf, 2011)": set(), "Figure 2 of Foster and Rahmstorf (2011)": set(),
              "their Figure 2 [@foster2011]": set(), "Figure S2": set(), "Figure 3 - 0.26 per decade": {3}}
