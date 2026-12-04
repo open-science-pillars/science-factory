@@ -2061,6 +2061,8 @@ def handoff_decisions(study: Study, ev: list) -> list:
 # read, and the scientist confirms them, as their word told to the agent; each then enters through `sf.py library add`, as given when the
 # network refuses its DOI. The proposals and the confirmation are kept in the manuscript log, beside the draft.
 FIND_LIST, FOUND_FILE, FOUND_PAGE = "literature-to-find.yaml", "literature-found.yaml", "literature-found.md"
+KIND_IN_WORDS = {"data": "a data citation", "prior": "a prior result", "method": "a source of the method", "review": "a review or assessment",
+                 "out-of-sample": "on preregistration or testing out of sample", "other": "another work the argument needs"}
 FINDERS = re.compile(r"agent:(?:writer|analyst)(?:[-.][\w-]+)?")
 KNOWN_PRODUCTS = ("GISTEMP", "HadCRUT", "Berkeley Earth", "NOAAGlobalTemp", "ERA5", "JRA-55", "MERRA-2", "GPCP", "CRU TS", "HadSST", "ERSST",
                   "MODIS", "Landsat", "Sentinel", "CMIP6", "GRACE", "SMAP", "CERES", "GHCN")
@@ -2191,6 +2193,15 @@ def library_find(a) -> int:
             raise Refused("no works are proposed yet: propose them first (`sf.py library find --file <works>`)")
         if (out / FOUND_FILE).is_file() and sha_file(out / FOUND_FILE) != e["data"]["file_sha"]:
             raise Refused(f"{FOUND_FILE} is not the proposal recorded: propose it again")
+        seen = getattr(a, "works", None)  # after the review, L8: the scientist's yes is to the list they saw, not to one proposed since
+        if seen is None:
+            raise Refused("the confirmation names how many works the list the scientist saw held (--works <count>): their yes is to that list, "
+                          f"and the proposal on record holds {len(e['data']['works'])}")
+        if not str(seen).strip().isdigit():
+            raise Refused(f"--works is a number, how many works the list the scientist saw held (the proposal on record holds {len(e['data']['works'])})")
+        if int(seen) != len(e["data"]["works"]):
+            raise Refused(f"the proposal on record holds {len(e['data']['works'])} work(s), and the list the scientist saw held {seen}: put the "
+                          "proposal on record to them, then record their answer. Nothing was added")
         leave = {" ".join(str(x).split()) for x in getattr(a, "leave_out", None) or []}
         unknown = leave - {w["name"] for w in e["data"]["works"]}
         if unknown:
@@ -2271,7 +2282,8 @@ def library_find(a) -> int:
         shutil.copyfile(Path(a.file), out / FOUND_FILE)
         m.append(a.by, model, "literature.found", {"file_sha": sha_file(out / FOUND_FILE), "works": works, "products_used": products})
         cite = lambda w: who_of({"authors": authors_of(w["authors"]) if isinstance(w["authors"], str) else list(w["authors"]), "id": w["name"]})  # noqa: E731
-        lines = [f"- {w['name']}: {cite(w)} ({w['year']}), {w['title']}, {w['kind']}, role {w['role']}; {' '.join(str(w['why']).split())} "
+        # after the review, L12: the scientist is shown one sorting at each step: the kind of work when finding, its role when placing
+        lines = [f"- {w['name']}: {cite(w)} ({w['year']}), {w['title']}, {KIND_IN_WORDS[w['kind']]}; {' '.join(str(w['why']).split())} "
                  f"Read {READ_AS[w['read']]}, at {w['url']}; it says " + "; ".join(f"(\"{x['at']}\"): \"{x['text']}\"" for x in w["passages"]) for w in works]
         how_read = excerpt_line(sum(1 for w in works if w["read"] == "excerpt"), len(works)) + ": a passage from an excerpt was checked against nothing else."
         (out / FOUND_PAGE).write_text(f"# The works found for the paper on {study.d.name}, for you to confirm\n\nThe data products the study "
@@ -2279,8 +2291,9 @@ def library_find(a) -> int:
         flags = literature_problems(entries + [{"id": w["name"], "role": {"is": w["role"]}, "found": {"kind": w["kind"], "product": w.get("product")}}
                                                for w in works], genre, products, None, answered_flags(m))[1] + found_flags(works)
         print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE} ({how_read[:-1].split(':')[0]}):\n" + "\n".join(lines)
-              + "\nWhen they agree, record it with `sf.py library find --confirm --told-by <their name> --in-words \"<what they said>\"` "
-                "(and --leave-out <name> for each they do not want)." + "".join(f"\nflag: {f}" for f in flags))
+              + f"\nWhen they agree, record it with `sf.py library find --confirm --works {len(works)} --told-by <their name> --in-words \"<what they "
+                "said>\"` (and --leave-out <name> for each they do not want). The role each takes in the paper is put to them when the literature is "
+                "placed." + "".join(f"\nflag: {f}" for f in flags))
         return 0
     kinds, named = {}, []
     for e in entries:

@@ -660,6 +660,12 @@ def library_add(a, seeding: bool = False) -> int:
             raise Refused("a data citation names its product (--product), as the provider names it")
         entry["found"] = {k: v for k, v in found.items() if v}
     entry["passages"] = passages_given(a)
+    # after the review of 0.57.0 (L7): a work the writer adds itself, with no word of the scientist's and no list they confirmed, says where
+    # it was read and holds a passage from there; a DOI, a title and a year alone could be written from memory
+    if (study is not None and WRITER_ACTOR.fullmatch(str(a.by)) and not told_by and not getattr(a, "found_confirmed", None)
+            and not (found["at"] and entry["passages"])):
+        raise Refused("a work the writer adds itself gives the address it was read at (--found-at https://...) and a passage from what was read "
+                      "(--passage-at \"<where>\" --passage \"<the words, as the work has them>\"): a work is never added from memory. Nothing was added")
     too_much = work_words_problem(entry["passages"])
     if too_much:
         raise Refused(too_much)
@@ -1215,6 +1221,7 @@ def build_library_parser(p, by_help: str) -> None:
     q.add_argument("--list", action="store_true", help="write what the genre expects and what the library holds (literature-to-find.yaml)")
     q.add_argument("--file", default=None, help="the works proposed (YAML: products_used, works: [{kind, role, title, authors, year, url, passage, why}])")
     q.add_argument("--confirm", action="store_true", help="the works proposed added, on the scientist's word, with --told-by and --in-words")
+    q.add_argument("--works", default=None, help="with --confirm: how many works the list the scientist saw held, so that their yes is to that list")
     q.add_argument("--leave-out", dest="leave_out", action="append", default=None, help="with --confirm: a proposed work the scientist did not want (its name); repeatable")
     q.add_argument("--answer", default=None, help="a flag the scientist answers, by its name (" + ", ".join(FLAG_NAMES) + "), with --told-by and --in-words")
     q.add_argument("--products", action="append", default=None, help="a data product the study used, as the scientist says (repeatable; the whole list, "

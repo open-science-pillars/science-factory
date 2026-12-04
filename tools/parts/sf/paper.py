@@ -2253,7 +2253,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     (out / "draft.tex").write_text(tex_text)
     (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c) for c in facts["citations"]]) + "\n")
     if words:
-        shutil.copyfile(Path(words_file).resolve(), out / WORDS_COPY)
+        if Path(words_file).resolve() != (out / WORDS_COPY).resolve():  # the tool's own copy given back as the words is already there (L9)
+            shutil.copyfile(Path(words_file).resolve(), out / WORDS_COPY)
         (out / TEMPLATE_FILE).unlink(missing_ok=True)
     else:
         (out / TEMPLATE_FILE).write_text(words_template(facts))
@@ -2599,7 +2600,8 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p) + "".join(f"\nflag: {f}" for f in flags))
     relied = sum(1 for e in entries if (e.get("role") or {}).get("is") in RELIED_ON)
     return (f"the paper draft in {out} (draft.md, draft.tex with what it inputs, and {len(bibs)} bibliography file(s)) holds to the study's "
-            f"library: every citation names an entry, the {relied} work(s) the analysis relied on appear in its paragraphs, every work that "
+            f"library: every citation names an entry, the {relied} work{'' if relied == 1 else 's'} with role method, data or comparison appear in its "
+            "paragraphs, every work that "
             "contradicts it is discussed in the Discussion, and nothing cited is retracted as last checked"
             + (f". The retraction status of {len(unchecked)} could not be checked now: " + " ".join(retraction_lines({"retraction_not_checked_now": unchecked})[:1])
                + " " + ", ".join(str(x).partition(": ")[0] for x in unchecked) if unchecked else

@@ -7076,12 +7076,12 @@ def _selftest_057_literature(tmp: Path, check) -> None:
         check("0.57 find: a product the study used with no data citation proposed or held is refused at the proposal",
               "Toy record is a product the study used, and nothing proposed or held is its data citation" in _found(tmp, study, none))
         said = _found(tmp, study, FOUND_GOOD)
-        check("0.57 find: the works proposed are listed for the scientist, each as a paper cites it, with its kind, its role, how much was read, the address read and its passage",
-              "2 work(s) proposed" in said and "- ruiz: Ruiz and Okafor (2025), A toy method gains nothing on new data, prior, role context" in said
+        check("0.57 find: the works proposed are listed for the scientist, each as a paper cites it, with its kind, how much was read, the address read and its passage",
+              "2 work(s) proposed" in said and "- ruiz: Ruiz and Okafor (2025), A toy method gains nothing on new data, a prior result;" in said
               and "Read as an abstract, at https://journal.example.org/ruiz-2025" in said and (out / FOUND_PAGE).is_file())
         check("0.57 find: the confirmation is the scientist's word, never the agent's own",
-              "as their word told to the agent" in _refusal(library_find, A(study=str(study.d), by="agent:writer", confirm=True)))
-        library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Add Ruiz; leave the data citation, I will find a better one.",
+              "as their word told to the agent" in _refusal(library_find, A(study=str(study.d), by="agent:writer", confirm=True, works=2)))
+        library_find(A(study=str(study.d), by="agent:writer", confirm=True, works=2, told_by="Ada Scientist", in_words="Add Ruiz; leave the data citation, I will find a better one.",
                        leave_out=["toy-data"]))
         entries = {e["id"]: e for e in Library.of_study(study.d).entries()}
         ruiz = entries.get("ruiz2025") or {}
@@ -7231,11 +7231,11 @@ FOUND_BREAKS = {"name": "breaks", "kind": "method", "role": "method", "title": "
                 "passage": {"at": "abstract", "text": "A correction for toy records widens the interval when the values are correlated."}}
 
 
-def _confirm_found(study: Study, **more):
+def _confirm_found(study: Study, works: int = 3, **more):
     """`library find --confirm` as the writer runs it, on the scientist's word; what it returned, or the exception it ended with."""
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            return library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, add those works.", **more))
+            return library_find(A(study=str(study.d), by="agent:writer", confirm=True, works=works, told_by="Ada Scientist", in_words="Yes, add those works.", **more))
     except BaseException as e:  # noqa: BLE001 (a crash is what the check is for)
         return f"{type(e).__name__}: {e}"
 
@@ -7283,7 +7283,7 @@ def _check_the_citations(tmp: Path, study: Study, out: Path) -> str:
     _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
     rows = yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"]
     for r in rows:
-        r["relies_on"] = {i: {"foster2011": "section 3", "klemes1986": ["p. 13", "abstract"]}.get(i, "abstract") for i in r["works"]}
+        r["relies_on"] = {i: {"foster2011": "section 3", "klemes1986": ["p. 13", "abstract"]}.get(i) or r["passages_available"][i] for i in r["works"]}
         r.update(supports="yes", why="the passage says just this")
     (tmp / "checks.yaml").write_text(yaml.safe_dump({"sentences": rows}))
     buf = io.StringIO()
@@ -7530,7 +7530,7 @@ def _selftest_057_review_m6_m7(tmp: Path, check) -> None:
         _found(tmp, study, given)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="We did not use ERA5, leave it out.", leave_out=["era5"]))
+            library_find(A(study=str(study.d), by="agent:writer", confirm=True, works=3, told_by="Ada Scientist", in_words="We did not use ERA5, leave it out.", leave_out=["era5"]))
         m = Manuscript(out)
         e = m.last("literature.found.confirmed")["data"]
         check("0.57 review M6: a product whose data citation the scientist leaves out is asked about, not kept among the products used",
@@ -8085,3 +8085,59 @@ def _selftest_057_referee_comparison(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_referee_comparison,)
+
+
+def _selftest_057_review_lows(tmp: Path, check) -> None:
+    """After the review, the cheap lows: L5 (the check's count says what it counts), L7 (the writer's own `library add` gives the address
+    read and a passage), L8 (the confirmation names how many works the scientist saw), L9 (`--words` given the tool's own copy), L10 (the
+    small faults of 0.57 that had no check of their own), L12 (the scientist is shown the kind when finding, the role when placing)."""
+    study, out = _writer_study(tmp)
+    said = _refusal(library_add, A(what_to_add="10.5555/made-up-2024", study=str(study.d), by="agent:writer", role="context", title="A work nobody fetched",
+                                   authors="Nobody, Ann", year=2024))
+    check("0.57 review L7: a work the writer adds itself gives the address it was read at and a passage of it; without them it does not enter",
+          "--found-at" in said and "--passage" in said and Library.of_study(study.d).find("nobody2024") is None)
+    told = _found(tmp, study, FOUND_GOOD)
+    check("0.57 review L12: the list of works found shows the scientist each work's kind, in words, and leaves its role to the placing step",
+          "- ruiz: Ruiz and Okafor (2025), A toy method gains nothing on new data, a prior result;" in told
+          and not any(", role " in ln for ln in told.splitlines() if ln.startswith("- ")) and "when the literature is placed" in told)
+    wrong = _confirm_found(study, works=5)
+    none_yet = Manuscript(out).last("literature.found.confirmed") is None
+    right = _confirm_found(study, works=2)
+    check("0.57 review L8: the confirmation names how many works the list the scientist saw held, and a count that is not the proposal's is refused "
+          "before anything is added" + ("" if right == 0 else f" (ended: {right})"),
+          "Refused" in str(wrong) and "the list the scientist saw" in str(wrong) and none_yet and right == 0
+          and "names how many works" in _refusal(library_find, A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, add those.")))
+    roles = copy_of(ROLES_GOOD)
+    roles["works"]["ruiz2025"] = {"role": "context", "why": "It is the main prior result against a gain.", "concludes": {
+        "says": "On data withheld in advance the toy method shows no gain.", "passage": "abstract", "direction": "no-change"}}
+    roles["works"]["toyrecordteam2026"] = {"role": "data", "why": "It is the provider's citation for the data analysed."}
+    (tmp / "roles-l.yaml").write_text(yaml.safe_dump(roles))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-l.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, as placed."))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _plan_figures(tmp, study, out)
+    words = dict(PLAN_WORDS_GOOD, data="The data were synthetic values of the Toy record, made for testing methods [@toyrecordteam2026], withheld from the "
+                                       "analysis until the plan, its code and the data were fixed together.")
+    said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", words)))
+    again = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=str(out / WORDS_COPY)))
+    check("0.57 review L9: `--words` given the tool's own copy of the words beside the draft writes the draft again, with no error about the file"
+          + (f" (said: {said[:200]} | {again[:200]})" if said or again else ""), not said and not again)
+    check("0.57 review L10: the approval of the figure plan lists the figures with no full stop before a semicolon", ".;" not in buf.getvalue() and "figure plan approved" in buf.getvalue())
+    _check_the_citations(tmp, study, out)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True))
+    check("0.57 review L5: the draft's check says how many works have the role method, data or comparison, not that the analysis relied on them"
+          + (f" (said: {ok[:300]})" if ok else ""), not ok and "the 2 works with role method, data or comparison" in buf.getvalue() and "relied on appear" not in buf.getvalue())
+    (tmp / "report.md").write_text("# Referee's report\n\nRead as a referee would.\n\n```flags\nnone\n```\n")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report.md")))
+    harness = yaml.safe_load((FACTORY / "harnesses" / "local" / "harness.yaml").read_text())
+    check("0.57 review L10: the tool's own last line after a referee's report names the writer; the local launcher makes the folder of exploratory "
+          "studies at the start" + (f" (said: {said[:200]})" if said else ""),
+          not said and "the writer takes the flags into a new words file" in buf.getvalue() and "explorations" in (harness.get("folders_made_at_start") or []))
+
+
+ROUND_057 += (_selftest_057_review_lows,)
