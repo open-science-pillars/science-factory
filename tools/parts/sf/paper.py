@@ -135,8 +135,13 @@ def literature_read(entries: list) -> dict:
     read = {}
     for e in live:
         read[read_of(e) or "not said"] = read.get(read_of(e) or "not said", 0) + 1
+    # the review of 0.58.0, M3: a page an agent declares it read was read through a fetch tool, which may hand it to another model; the paper
+    # says so where the counts rest on an agent's declaration
+    by_agent = sum(1 for e in live if ((e.get("found") or {}).get("read") and str((e.get("origin") or {}).get("by") or "").startswith("agent:"))
+                   or any(str(x.get("by") or "").startswith("agent:") for x in e.get("readings") or []))
     return {"works": len(live), "read": read, "excerpt_only": [e["id"] for e in live if read_of(e) == "excerpt"],
-            **({"read_again": sum(1 for e in live if e.get("readings"))} if any(e.get("readings") for e in live) else {})}
+            **({"read_again": sum(1 for e in live if e.get("readings"))} if any(e.get("readings") for e in live) else {}),
+            **({"read_by_an_agent": by_agent} if by_agent else {})}
 
 
 def read_in_words(lit: dict | None) -> str:
@@ -146,6 +151,7 @@ def read_in_words(lit: dict | None) -> str:
     parts = [f"{r[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),
                                         ("the dataset's page", "on the dataset's own page")) if r.get(k)]
     return (in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
+            + (" through a web fetch tool that may hand each page to another model to read" if parts and (lit or {}).get("read_by_an_agent") else "")
             # nothing checks it (0.57.1); a later reading is declared as the first was (0.58.0, `library read`)
             + (", as declared when each work was added" + (" or read again" if (lit or {}).get("read_again") else "") if parts else ""))
 

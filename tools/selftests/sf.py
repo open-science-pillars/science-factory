@@ -9259,3 +9259,21 @@ def _selftest_058_review_m2(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_review_m2,)
+
+
+def _selftest_058_review_m3(tmp: Path, check) -> None:
+    """The review of 0.58.0, M3: where the counts of works read rest on an agent's declaration, the Use of AI statement says the pages were
+    read through a web fetch tool that may hand each page to another model; a count resting only on people's declarations says nothing more."""
+    agent = [{"id": "a2020", "origin": {"by": "agent:writer"}, "found": {"read": "full text"}, "retraction": {}},
+             {"id": "b2021", "origin": {"by": "human:throwaway-placeholder"}, "found": {"read": "abstract"}, "retraction": {},
+              "readings": [{"read": "full text", "by": "agent:writer", "at": "https://example.org/b"}]}]
+    person = [{"id": "c2022", "origin": {"by": "human:throwaway-placeholder"}, "found": {"read": "full text"}, "retraction": {}}]
+    said, plain = read_in_words(literature_read(agent)), read_in_words(literature_read(person))
+    check(f"0.58 review M3: the statement says the agents' pages were read through a fetch tool that may hand them to another model, and says "
+          f"nothing of the kind for works only people declared ({said} | {plain})",
+          said == "2 in full through a web fetch tool that may hand each page to another model to read, as declared when each work was added or read again"
+          and plain == "1 in full, as declared when each work was added")
+
+
+ROUND_058 += (_selftest_058_review_m3,)
+
