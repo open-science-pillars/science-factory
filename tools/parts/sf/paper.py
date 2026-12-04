@@ -43,7 +43,10 @@ def bib_entry(c: dict) -> str:
     """One entry of references.bib from a library entry as the fact sheet gives it: @article when it appeared somewhere and has a
     DOI, else @misc; the title in double braces so BibTeX keeps its capitals, the link as a url note, what it says in annote."""
     kind = "article" if c.get("where") and str(c.get("link") or "").startswith("https://doi.org/") else "misc"
-    lines = [f"  author = {{{tex(c['authors'])}}}"] if c.get("authors") else []
+    # factory version 0.57.0: an author written without a comma is a team or an agency (GISTEMP Team), braced so BibTeX keeps the name
+    # whole and does not read its last word as a family name; "others" is BibTeX's own word for et al.
+    who = " and ".join(tex(a) if "," in a or a.strip() == "others" else f"{{{tex(a)}}}" for a in str(c.get("authors") or "").split(" and ") if a.strip())
+    lines = [f"  author = {{{who}}}"] if c.get("authors") else []
     lines += [f"  title = {{{{{tex(c['title'])}}}}}"] + ([f"  year = {{{c['year']}}}"] if c.get("year") else [])
     if c.get("journal") and kind == "article":
         lines += [f"  {k} = {{{tex(c[k])}}}" for k in ("journal", "volume", "pages") if c.get(k)]
@@ -704,8 +707,8 @@ FIELD_ID = re.compile(r"(?<![\w/.\\-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[\w-]
 TOOL_TEXT = re.compile(r"(?i)tunnel connection failed|\b40[0-9] (?:forbidden|not found|proxy)|agent proxy|proxy authentication|traceback \(most recent|"
                        r"\[errno|urlopen error|connection (?:refused|reset|timed out)|name or service not known|could not be asked now|"
                        r"\bsf\.py\b|\bexplore\.py\b|\bcite (?:it )?as \[@|\(role (?:method|data|comparison|context|contradicts|background)[:;)]|"
-                       r"to be written by the writer from|\bfacts\.yaml\b|\bwords-template\b|approved by you|on this machine \(local\)|"
-                       r"\[@[\w:-]+\]|(?<![\w@])@[a-z][\w-]*\d{4}[a-z]?\b")
+                       r"to be written by the writer from|\bfacts\.yaml\b|\bwords-template\b|approved by you|on this machine \(local\)")
+RAW_KEY = re.compile(r"(?<![\w@])@([a-z][\w:-]*\d{4}[a-z]?)\b")
 LINKS = re.compile(r"<https?://[^>]*>|https?://\S+|\\url\{[^}]*\}")
 
 
@@ -738,17 +741,19 @@ def figure_order_problems(blocks: list) -> list:
     return p
 
 
-def leak_problems(md: str) -> list:
+def leak_problems(md: str, keys=()) -> list:
     """What a paper never prints (factory version 0.57.0): a field of the fact sheet or of an output record by its name, a tool's message, an
-    error's text, a citation key left raw, the factory's words for the scientist. Read in every unit of draft.md, links taken out; the
-    tables of the Supporting Information, where the record's own names and checksums are kept, apart."""
-    p = []
+    error's text, a citation key left raw that the study's library does not hold (`keys`: a key it holds, in your text, is how a draft cites
+    and is set as the citation), the factory's words for the scientist. Read in every unit of draft.md, links taken out; the tables of
+    the Supporting Information, where the record's own names and checksums are kept, apart."""
+    p, keys = [], set(keys or ())
     for u in md_units(md):
         t = u["text"]
         if u["section"] == "Supporting Information" and t.lstrip().startswith("|"):
             continue
         plain = LINKS.sub(" ", t)
-        hits = [m.group(0) for m in FIELD_ID.finditer(plain)] + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
+        hits = ([m.group(0) for m in FIELD_ID.finditer(plain)] + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
+                + [m.group(0) for m in RAW_KEY.finditer(plain) if m.group(1) not in keys])
         if hits:
             p.append(f"{u['section'] or 'the head'}: \"{norm(t)[:60]}\" shows {', '.join(dict.fromkeys(hits))}, which a paper never prints "
                      "(a field's name, a tool's message, an error or a raw citation key); say it in words, or leave it to the notes for the authors")
@@ -775,38 +780,51 @@ def product_cited(product: str, entries: list) -> list:
     return out
 
 
-def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None) -> tuple:
+FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count")  # what a flag is answered by (`library find --answer`)
+
+
+def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None, answered: dict | None = None) -> tuple:
     """(refused, flags) for the works a paper of its genre cites (factory version 0.57.0). Refused: a product the study used with no data
-    citation in the study's library, or no data citation at all. Flagged, for the scientist to answer: a kind of work the genre expects that
-    the library lacks, prior results that all point one way, and a count of works outside the genre's range."""
+    citation in the study's library. Flagged, for the scientist to answer: a kind of work the genre expects that the library lacks, prior
+    results that all point one way, and a count of works outside the genre's range. A flag the scientist answered, as their word told to
+    the agent (`answered`, by the flag's name), is no longer raised: the notes for the authors keep the answer."""
     live = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
-    refused, flags = [], []
+    refused, flags, answered = [], [], answered or {}
     data = [e for e in live if (e.get("role") or {}).get("is") == "data"]
     for prod in products:
         if not product_cited(prod, live):
             refused.append(f"{prod} is data the study used, and the study's library holds no data citation for it (a work with role data that "
                            "names the product, with its DOI or link): find it (the skill find-the-literature) and add it with `sf.py library add`")
-    if not data:
+    lit = (genre or {}).get("literature")
+    if not data and not (lit and "data" in lit["kinds"]) and "data" not in answered:
         flags.append("the study's library holds no data citation (a work with role data): every product a paper analyses is cited, with "
                      "its version and its DOI or link (the skill find-the-literature)")
-    lit = (genre or {}).get("literature")
     if not lit:
         return refused, flags
     kinds = {}
     for e in live:
         kinds.setdefault(entry_kind(e), []).append(e["id"])
     for k, (least, what) in lit["kinds"].items():
-        if len(kinds.get(k, [])) < least:
+        if len(kinds.get(k, [])) < least and k not in answered:
             flags.append(f"{genre['name']} usually cites {what} ({k}: at least {least}, the library holds {len(kinds.get(k, []))})")
-    if concl is not None and kinds.get("prior"):
+    if concl is not None and kinds.get("prior") and "both-sides" not in answered:
         dirs = {c.get("direction") for wid in kinds["prior"] for c in concl.get(wid) or []}
         if dirs and not ({"increase", "decrease"} & dirs and "no-change" in dirs):
             flags.append("the prior results cited all point one way, as their confirmed conclusions read: a referee expects the main results "
-                         "both for and against a change")
+                         "both for and against a change (both-sides)")
     low, high = lit["works"]
-    if not low <= len(live) <= high:
-        flags.append(f"{genre['name']} usually cites {low} to {high} works, and the study's library holds {len(live)}")
+    if not low <= len(live) <= high and "count" not in answered:
+        flags.append(f"{genre['name']} usually cites {low} to {high} works (count), and the study's library holds {len(live)}")
     return refused, flags
+
+
+def answered_flags(m) -> dict:
+    """The flags of the literature the scientist answered, by name, each with their words (the manuscript log's literature.flag.answered)."""
+    out = {}
+    for e in (m.events() if m is not None else []):
+        if e["kind"] == "literature.flag.answered":
+            out[e["data"]["flag"]] = {"told_by": e["data"].get("told_by"), "said": e["data"].get("said")}
+    return out
 
 
 def products_used(m, study=None) -> list:
@@ -871,14 +889,21 @@ def cite_md(text: str, cites: dict) -> str:
     return MARK_TEXT.sub(lambda m: cites[m.group(1)]["in_a_sentence"] if m.group(1) in cites else m.group(0), out)
 
 
+LINK_IN_PROSE = re.compile(r"<(https?://[^>\s]+)>")
+
+
 def cite_tex(text: str, cites: dict) -> str:
-    """Prose as LaTeX: [@a; @b] as \\citep{a,b}, @a as \\citet{a}, every other character escaped."""
+    """Prose as LaTeX: [@a; @b] as \\citep{a,b}, @a as \\citet{a}, a link written <https://...> as \\url{...} (factory version 0.57.0),
+    every other character escaped."""
     out, at = [], 0
-    marks = sorted([(m.start(), m.end(), "p", re.findall(r"@([\w:-]+)", m.group(1))) for m in MARK_PAREN.finditer(text)]
-                   + [(m.start(), m.end(), "t", [m.group(1)]) for m in MARK_TEXT.finditer(MARK_PAREN.sub(lambda x: " " * len(x.group(0)), text))])
+    blank = lambda x: " " * len(x.group(0))  # noqa: E731
+    links = [(m.start(), m.end(), "u", [m.group(1)]) for m in LINK_IN_PROSE.finditer(text)]
+    rest = LINK_IN_PROSE.sub(blank, text)
+    marks = sorted(links + [(m.start(), m.end(), "p", re.findall(r"@([\w:-]+)", m.group(1))) for m in MARK_PAREN.finditer(rest)]
+                   + [(m.start(), m.end(), "t", [m.group(1)]) for m in MARK_TEXT.finditer(MARK_PAREN.sub(blank, rest))])
     for s, e, kind, ks in marks:
         out.append(tex(text[at:s]) if text[at:s].strip() else text[at:s])
-        out.append(f"\\cite{kind}{{{','.join(k for k in ks if k in cites)}}}")
+        out.append(f"\\url{{{ks[0]}}}" if kind == "u" else f"\\cite{kind}{{{','.join(k for k in ks if k in cites)}}}")
         at = e
     out.append(tex(text[at:]) if text[at:].strip() else text[at:])
     return "".join(out)
@@ -968,6 +993,7 @@ def retraction_lines(facts: dict) -> list:
         wid, _, rest = str(x).partition(": ")
         m = re.search(r"could not be asked now \((.*?)\)(?:\)|;)", rest + ";")
         why = " ".join((m.group(1) if m else rest).split())[:120]
+        why += ")" * max(0, why.count("(") - why.count(")"))
         last = re.search(r"as last checked on (\d{4}-\d{2}-\d{2})", rest)
         out.append(f"{wid}: " + (f"last checked on {last.group(1)}" if last else "never checked"))
         reasons.append(why)
@@ -978,7 +1004,7 @@ def retraction_lines(facts: dict) -> list:
     return out
 
 
-def notes_for_the_authors(facts: dict, flags: list = ()) -> str:
+def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None = None) -> str:
     """The notes for the authors (factory version 0.57.0): the evidence the record holds for the parts that are yours to write, what the
     checks of the literature flag, and the works whose retraction could not be asked. Beside the draft, never in it or its PDF."""
     intro, disc = evidence_lists(facts)
@@ -991,9 +1017,11 @@ def notes_for_the_authors(facts: dict, flags: list = ()) -> str:
     if against:
         lines += ["", f"The Discussion discusses {in_a_list(against)} in a paragraph of its own: the check refuses a work "
                       "that contradicts the result and is only named."]
-    if flags:
-        lines += ["", "## What the checks of the literature flag", "", "Each is yours to answer: add the work through the writer, or say why "
-                  "the paper does without it."] + [f"- {f}" for f in flags]
+    if flags or answered:
+        lines += ["", "## What the checks of the literature flag", "", "Each is yours to answer: have the writer find the work, or tell it why "
+                  "the paper does without it, and it records your answer under the name in brackets (`sf.py library find --answer`).", ""]
+        lines += [f"- {f}" for f in flags]
+        lines += [f"- answered ({k}), as {v.get('told_by')} told the agent: \"{v.get('said')}\"" for k, v in (answered or {}).items()]
     rl = retraction_lines(facts)
     if rl:
         lines += ["", "## Retraction not checked", "", rl[0]] + [f"- {x}" for x in rl[1:]]
@@ -1011,7 +1039,9 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
     one DOI or link each, or a marked placeholder for the link the authors give; the checksums go to the Supporting Information."""
     o = facts["open_research"]
     lines = [" ".join(str(notice).split())] if notice else []
+    named = o.get("data_citations")  # one data citation for each product the study used; without the find step, the first the library holds
     data = [c for c in facts.get("citations") or [] if c.get("role") == "data"]
+    data = [c for c in data if c["key"] in named] if named else data[:1]
     if data:
         lines.append("The data analysed are " + "; ".join(f"{c['title']} [@{c['key']}], at <{c['link']}>" if c.get("link") else
                                                           f"{c['title']} [@{c['key']}]" for c in data) + ".")
@@ -1099,8 +1129,10 @@ def supplement_lines(facts: dict) -> tuple:
         for ch in sim.get("criteria_changes") or []:
             s2.append(f"Changed after it ({ch['date']['in_words']}), {ch['what']}: {ch['change']} Because {ch['because'].rstrip('.')}.")
     tables = sim.get("tables") or {}
-    rest = [[plain_name(k), str(v)] for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
+    rest = [[k, str(v)] for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
             and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
+    short = [plain_name(k) for k, _ in rest]  # named in words, by its last two keys; by every key where two would share a name
+    rest = [[n if short.count(n) == 1 else " ".join(str(k).split(".")).replace("_", " "), v] for n, (k, v) in zip(short, rest)]
     b = sim.get("became_an_estimate")
     if b:
         s2.append(f"The first plan, with {b['first_plan']}, missed its criteria on {b['date']['in_words']}: "
@@ -1226,7 +1258,8 @@ FIGURE_PLACEMENT = "H"  # factory version 0.57.0: a figure stays right after the
 
 def reference_line(c: dict) -> str:
     """One item of the References, as the tool writes it from the study's library."""
-    return (f"{names_in_words(c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {c['title']}." + (f" {c['where']}." if c.get("where") else "")
+    title = str(c["title"]) + ("" if str(c["title"]).rstrip()[-1:] in "?!." else ".")
+    return (f"{names_in_words(c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {title}" + (f" {c['where']}." if c.get("where") else "")
             + f" <{c['link']}>")
 
 
@@ -1278,6 +1311,9 @@ def render_tex(blocks: list, facts: dict) -> str:
         cls, ["\\documentclass[11pt]{article}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage[margin=1in]{geometry}",
               "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}", "\\setlength{\\emergencystretch}{3em}"])
     t.append("\\usepackage{float}")  # factory version 0.57.0: each figure [H], where its paragraph puts it, never floated into another section
+    # a table wider than the line is scaled down to it; a narrower one keeps its size (it was scaled up to the line before 0.57.0)
+    t += ["\\newsavebox{\\sftable}", "\\newcommand{\\fittable}[1]{\\sbox{\\sftable}{#1}\\ifdim\\wd\\sftable>\\linewidth"
+          "\\resizebox{\\linewidth}{!}{\\usebox{\\sftable}}\\else\\usebox{\\sftable}\\fi}"]
     title = next((x for k, x in blocks if k == "title"), facts["study"])
     stamp = next((x for k, x in blocks if k == "stamp"), facts["stamp"])
     if cls == "agujournal2019":
@@ -1312,7 +1348,7 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "evidence":
             t += ["\\begin{itemize}"] + [f"\\item {tex(i)}" for i in x] + ["\\end{itemize}", ""]
         elif kind == "table":
-            t += ["\\begin{center}", "\\resizebox{\\linewidth}{!}{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
+            t += ["\\begin{center}", "\\fittable{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
             t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
         elif kind == "p":
             t += [cite_tex(x, cites), ""]
@@ -1546,6 +1582,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     ev = study.events()
     facts = paper_facts(study, plan, ev, factory)
     facts["retraction_not_checked_now"] = unchecked
+    live = [e for e in study_library(study) if (e.get("retraction") or {}).get("status") != RETRACTED]
+    facts["open_research"]["data_citations"] = list(dict.fromkeys(ids[0] for ids in (product_cited(prod, live) for prod in products_used(m, study)) if ids))
     genre = paper_genre(factory)
     if genre:
         facts["genre"] = json.loads(json.dumps(genre))  # tuples as lists, at every depth, for the fact sheet's YAML
@@ -1599,7 +1637,9 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         pure, merged, skipped = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged
-    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), products_used(m, study), confirmed_conclusions(m))
+    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), products_used(m, study), confirmed_conclusions(m),
+                                                 answered_flags(m))
+    cite_keys = {c["key"] for c in facts.get("citations") or []}
     leaks = leak_problems(pure)
     order = figure_order_problems(draft_blocks(facts, words, writer, None, statement)) if words else []
     if leaks or order or (words and lit_refused):
@@ -1636,12 +1676,12 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     else:
         (out / TEMPLATE_FILE).write_text(words_template(facts))
     (out / TASK_FILE).write_text(referee_task(facts, out, study))
-    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags))
+    (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m)))
     prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study)) if words else None
     keys, tokens = {c["key"] for c in facts.get("citations") or []}, fact_numbers(facts)
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]
-    your_flags += [f"your text: {q}" for q in leak_problems(merged) if q not in leak_problems(pure)]
+    your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys) if q not in leak_problems(pure, cite_keys)]
     n = len(m.versions()) + 1
     saved = m.keep(merged, n, "writer")
     pure_saved = m.keep(pure, n, "writer-pure")
@@ -1945,8 +1985,9 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         live = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
         p += [f"draft.md, {sec}: \"{s[:70]}\" credits a work and is not checked against its passage (`sf.py manuscript check-citations`)"
               for sec, s, _ in citing_sentences(md, tool, live) if sha_text(s) not in ok]
-    p += leak_problems(md) + figure_order_problems(md_to_blocks(md, facts))  # factory version 0.57.0: the draft as it stands is a paper
-    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), products_used(m, study), confirmed_conclusions(m))
+    # factory version 0.57.0: the draft as it stands is a paper
+    p += leak_problems(md, {c["key"] for c in facts.get("citations") or []}) + figure_order_problems(md_to_blocks(md, facts))
+    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), products_used(m, study), confirmed_conclusions(m), answered_flags(m))
     p += lit_refused
     p = list(dict.fromkeys(p))
     if p:

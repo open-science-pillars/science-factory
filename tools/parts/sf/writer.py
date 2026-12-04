@@ -1413,9 +1413,12 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
              f"drafted that way and then edited by the authors, and {were(c[YOURS])} written by the authors.")
     s += " Each origin is worked out from the differences between all versions of the draft, which its manuscript log records."
     k = len(prov["sentences"])
-    if k:
+    if k and prov["checked"]:
         s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against the passage of the work "
               "each relies on and the conclusion the authors confirmed for that work; no person checked them.")
+    elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
+        s += (f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version "
+              "was written.")
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
     if figs and len(free) < len(figs):
@@ -1972,13 +1975,22 @@ def library_find(a) -> int:
         m.append(a.by, model, "literature.found.confirmed", {"added": added, "left_out": sorted(leave), "refused": refused,
                                                              "products_used": e["data"]["products_used"], "told_by": told_by, "said": in_words,
                                                              "standing": TOLD})
-        _, flags = literature_problems(Library.of_study(study.d).entries(), genre, e["data"]["products_used"])
+        _, flags = literature_problems(Library.of_study(study.d).entries(), genre, e["data"]["products_used"], None, answered_flags(m))
         print(f"{len(added)} work(s) added to the study's library, as {told_by} told the agent (standing: {TOLD}): {', '.join(added) or 'none'}"
               + (f"; left out: {', '.join(sorted(leave))}" if leave else "") + (f"; refused: {'; '.join(refused)}" if refused else "")
               + ". Next, place the literature (the skill place-the-literature)." + "".join(f"\nflag: {f}" for f in flags))
         return 1 if refused else 0
+    if getattr(a, "answer", None):  # a flag the scientist answers: why the paper does without a kind of work, in their words
+        if a.answer not in FLAG_NAMES:
+            raise Refused("--answer names the flag answered, one of " + ", ".join(FLAG_NAMES))
+        if not told_by:
+            raise Refused("a flag is answered by the scientist, as their word told to the agent: --answer with --told-by and --in-words")
+        m.append(a.by, model, "literature.flag.answered", {"flag": a.answer, "told_by": told_by, "said": in_words, "standing": TOLD})
+        print(f"the flag on {a.answer} is answered, as {told_by} told the agent (standing: {TOLD}); the notes for the authors keep the answer, "
+              "and the checks no longer raise it.")
+        return 0
     if told_by:
-        raise Refused("--told-by and --in-words go with --confirm: the works are the agent's proposal, the confirmation the scientist's")
+        raise Refused("--told-by and --in-words go with --confirm or --answer: the works are the agent's proposal, the confirmation the scientist's")
     if getattr(a, "file", None):
         try:
             given = yaml.safe_load(Path(a.file).read_text()) or {}
@@ -1990,12 +2002,13 @@ def library_find(a) -> int:
         folder_to_write(out, "paper draft")
         shutil.copyfile(Path(a.file), out / FOUND_FILE)
         m.append(a.by, model, "literature.found", {"file_sha": sha_file(out / FOUND_FILE), "works": works, "products_used": products})
-        lines = [f"- {w['name']}: {w['title']} ({w['year']}), {w['kind']}, role {w['role']}; {' '.join(str(w['why']).split())} "
+        cite = lambda w: who_of({"authors": authors_of(w["authors"]) if isinstance(w["authors"], str) else list(w["authors"]), "id": w["name"]})  # noqa: E731
+        lines = [f"- {w['name']}: {cite(w)} ({w['year']}), {w['title']}, {w['kind']}, role {w['role']}; {' '.join(str(w['why']).split())} "
                  f"Read at {w['url']}; it says (\"{w['passage']['at']}\"): \"{w['passage']['text']}\"" for w in works]
         (out / FOUND_PAGE).write_text(f"# The works found for the paper on {study.d.name}, for you to confirm\n\nThe data products the study "
                                       f"used: {', '.join(products)}.\n\n" + "\n".join(lines) + "\n")
         flags = literature_problems(entries + [{"id": w["name"], "role": {"is": w["role"]}, "found": {"kind": w["kind"], "product": w.get("product")}}
-                                               for w in works], genre, products)[1]
+                                               for w in works], genre, products, None, answered_flags(m))[1]
         print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE}:\n" + "\n".join(lines)
               + "\nWhen they agree, record it with `sf.py library find --confirm --told-by <their name> --in-words \"<what they said>\"` "
                 "(and --leave-out <name> for each they do not want)." + "".join(f"\nflag: {f}" for f in flags))
@@ -2018,7 +2031,7 @@ def library_find(a) -> int:
                                  "passage": {"at": "abstract, or a section or page", "text": "the words as the work has them"}}}
     folder_to_write(out, "paper draft")
     (out / FIND_LIST).write_text(yaml.safe_dump(sheet, sort_keys=False, allow_unicode=True, width=120))
-    flags = literature_problems(entries, genre, [])[1]
+    flags = literature_problems(entries, genre, [], None, answered_flags(m))[1]
     print(f"what {(genre or {}).get('name') or 'the paper'} cites, beside the study's library: {out / FIND_LIST}"
           + "".join(f"\nflag: {f}" for f in flags))
     return 0

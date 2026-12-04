@@ -580,7 +580,8 @@ def library_add(a, seeding: bool = False) -> int:
         raise Refused("; ".join(problems) + ". Nothing was added")
     lib.save(have + [entry], a.by, model, f"added {entry['id']}" + (f", role {roles} proposed" if roles else ""))
     said = ("read from the DOI" if meta else f"the DOI could not be read ({why_not}), so as given" if doi and not mine
-            else "from your library" if mine else "as given; an unpublished work has no DOI to ask")
+            else "from your library" if mine else "as given; a work with no DOI has none to ask" if url
+            else "as given; an unpublished work has no DOI to ask")
     print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({ORIGINS[kind]}; metadata {said}; "
           f"{retraction_words(entry)})"
           + (f"; role {roles}, proposed by {a.by}, for the scientist to confirm" if study is not None else "")
@@ -1116,6 +1117,7 @@ def build_library_parser(p, by_help: str) -> None:
     q.add_argument("--file", default=None, help="the works proposed (YAML: products_used, works: [{kind, role, title, authors, year, url, passage, why}])")
     q.add_argument("--confirm", action="store_true", help="the works proposed added, on the scientist's word, with --told-by and --in-words")
     q.add_argument("--leave-out", dest="leave_out", action="append", default=None, help="with --confirm: a proposed work the scientist did not want (its name); repeatable")
+    q.add_argument("--answer", default=None, help="a flag the scientist answers, by its name (" + ", ".join(FLAG_NAMES) + "), with --told-by and --in-words")
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it")
     q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
     q.add_argument("--factory", default=str(FACTORY), help="the factory (default: factory/, this factory's own)")
