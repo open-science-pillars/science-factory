@@ -8414,3 +8414,26 @@ def _selftest_057_recheck_flags(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_flags,)
+
+
+def _selftest_057_recheck_t4(tmp: Path, check) -> None:
+    """After the recheck, T4 (the referee's finding 13 on the path through the works file): a DOI given with capitals in the works the
+    writer found is printed as it was given. The proposal lower-cased it before the library saw it, so the form given was lost."""
+    global DOI_FETCH
+    study, out = _writer_study(tmp)
+    given = copy_of(FOUND_GOOD)
+    given["works"][1]["doi"] = "10.5555/2025GL-Ruiz"
+    said = _found(tmp, study, given)
+    DOI_FETCH = _crossref_of({"10.5555/2025gl-ruiz": RUIZ_AT_CROSSREF})
+    try:
+        code = _confirm_found(study, works=2)
+    finally:
+        DOI_FETCH = _no_network
+    held = {x["id"]: x for x in Library.of_study(study.d).entries()}.get("ruiz2025") or {}
+    check("0.57 recheck T4: a DOI given with capitals in the works file is held in the form given and linked so, while the library still finds "
+          f"the work by it in any case (ended: {code}; the proposal said: {said[:100]}; held: {held.get('doi')}, {held.get('doi_as_given')})",
+          code == 0 and held.get("doi") == "10.5555/2025gl-ruiz" and held.get("doi_as_given") == "10.5555/2025GL-Ruiz"
+          and link_of(held) == "https://doi.org/10.5555/2025GL-Ruiz")
+
+
+ROUND_057 += (_selftest_057_recheck_t4,)

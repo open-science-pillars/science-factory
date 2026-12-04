@@ -2226,7 +2226,9 @@ def found_problems(given, entries: list, genre: dict | None) -> tuple:
             if (doi and e.get("doi") == doi) or (e.get("stable_id") and e.get("stable_id") == str(w.get("url") or "").strip()) or (
                     str(e.get("title") or "").lower() == str(w.get("title") or "").lower() and str(e.get("year")) == str(w.get("year"))):
                 p.append(f"{where}: the study's library already holds it as {e['id']}")
-        works.append({**{k: v for k, v in w.items() if k != "passage"}, "name": name, "doi": doi, "passages": passages})
+        as_given = DOI_FORM.match(str(w.get("doi") or "").strip())  # the form given, printed so (after the recheck of 0.57.0, T4)
+        works.append({**{k: v for k, v in w.items() if k != "passage"}, "name": name, "doi": doi, "passages": passages,
+                      **({"doi_as_given": as_given.group(1).rstrip(".")} if doi and as_given and as_given.group(1).rstrip(".") != doi else {})})
     proposed_data = [{"role": {"is": "data"}, "id": w["name"], "title": w.get("title"), "found": {"product": w.get("product")}}
                      for w in works if w.get("kind") == "data"]
     for prod in products:
@@ -2302,7 +2304,7 @@ def library_find(a) -> int:
                 continue
             ps = passages_of_found(w)
             # the agent found it and the scientist confirmed the list: found by the agent, with their confirmation beside it (the review's M2)
-            ns = argparse.Namespace(what_to_add=w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
+            ns = argparse.Namespace(what_to_add=w.get("doi_as_given") or w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
                                     kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), read=w.get("read"), title=w["title"],
                                     authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"],
                                     year=int(w["year"]) if re.fullmatch(r"\d{4}", str(w["year"]).strip()) else None,
