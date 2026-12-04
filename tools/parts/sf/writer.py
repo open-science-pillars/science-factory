@@ -636,6 +636,25 @@ def script_problems(script: Path) -> list:
     return out
 
 
+# How a figure writes a number (after the referee's report: one rounding rule, and one more digit where two values that differ would read
+# the same), as source text the tool's drawing carries and the tool itself runs.
+FIGURE_NUMBERS_SOURCE = '''
+
+def figure_num(v, d=2):
+    """A value as the figure writes it: at most d decimals, rounded half up, and never more digits than the data hold."""
+    if not isinstance(v, float):
+        return str(v)
+    t = half_up(v, d)
+    return t.rstrip("0").rstrip(".") if "." in t else t
+
+
+def apart(values, d=2):
+    """Each value as the figure writes it; where two values that differ would read the same, each is written with one more digit."""
+    out = [figure_num(v, d) for v in values]
+    clash = [i for i, v in enumerate(values) if any(j != i and out[j] == out[i] and values[j] != v for j in range(len(values)))]
+    return [figure_num(v, d + 1) if i in clash else out[i] for i, v in enumerate(values)]
+'''
+exec(FIGURE_NUMBERS_SOURCE)  # defines figure_num and apart here too
 FREE_CODE = "drawn by free code, values not checked"
 BY_THE_TOOL = "drawn by the tool from the figure plan's data"
 MARKS = ("points", "line", "interval", "reference", "categories")
@@ -651,6 +670,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+''' + HALF_UP_SOURCE + FIGURE_NUMBERS_SOURCE + '''
 
 d = json.load(open(sys.argv[1]))
 spec = d["draw"]
@@ -675,13 +695,12 @@ def get(f):
     raise SystemExit("no field " + str(f))
 
 
-def num(v):
-    """A value as the figure writes it: at most two decimals, and never more digits than the data hold."""
-    return format(v, ".2f").rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+num = figure_num
 
 
 def text(t):
-    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: format(get(m.group(1)), m.group(2)) if m.group(2) else num(get(m.group(1))),
+    """A text of the plan with each {field} written as the figure writes a number, and {field:.3f} at the decimals asked, by the same rule."""
+    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: half_up(get(m.group(1)), int(m.group(2)[1])) if m.group(2) else num(get(m.group(1))),
                   str(t or ""))
 
 
@@ -708,10 +727,11 @@ for ax, p in zip(axes[0], panels):
             (ax.axvline if "x" in m else ax.axhline)(get(m["x"] if "x" in m else m["y"]), color=c, lw=1.1, ls=ls, label=lab)
         elif k == "categories":
             items = m["items"]
+            shown = apart([get(it["x"]) for it in items])
             for i, it in enumerate(items):
                 x, y = get(it["x"]), len(items) - 1 - i
                 ax.plot([x], [y], "o", color=COLORS.get(it.get("color"), c), ms=6)
-                ax.annotate(num(x), (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
+                ax.annotate(shown[i], (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
             ax.set_yticks(range(len(items)))
             ax.set_yticklabels([text(it["label"]) for it in items][::-1], fontsize=7.5)
             ax.set_ylim(-0.6, len(items) - 0.4)
@@ -1129,6 +1149,25 @@ def copied_problems(where: str, text: str, entries: list) -> list:
         if hit:
             out.append(f"{where}: \"{sent[:60]}\" repeats {len(hit[0].split())} words in a row of a passage of {hit[1]} ({hit[2]}), \"{hit[0]}\", "
                        "outside quotation marks: say what the work found in your own words, with its number and what the number is for, or quote it")
+    return out
+
+
+def same_reading_flags(words: dict, facts: dict) -> list:
+    """Flags: a number in the writer's words that two values of one series of a figure's data would both give at its digits (0.07 for a
+    recorded 0.07 and a recorded 0.065). Where two recorded values would print the same and differ, a paper gives one more digit."""
+    series = [(f.get("id"), [x for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)])
+              for f in facts.get("figures") or [] for src in f.get("values") or [] if isinstance(src, dict) for v in src.values() if isinstance(v, list)]
+    out = []
+    texts = [x for k in ("key_points", "plain_summary", "abstract", "results", "conclusions") for x in as_list(words.get(k))]
+    texts += [str(v) for v in (words.get("captions") or {}).values()] if isinstance(words.get("captions"), dict) else []
+    for tok in dict.fromkeys(m.group(0).replace("\u2212", "-") for t in texts for m in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", without_marks(t))) if "." in m.group(0)):
+        dec = len(tok.partition(".")[2])
+        for fid, vals in series:
+            same = sorted({v for v in vals if rounded(abs(v), dec) == tok.lstrip("-") and len(repr(float(v)).partition(".")[2]) >= dec}, reverse=True)
+            if len(same) > 1:
+                out.append(f"{tok} is what {' and '.join(repr(v) for v in same)} of the data of figure {fid} both read at these digits: give the one you "
+                           "mean with one more digit, so that a reader can tell them apart")
+                break
     return out
 
 

@@ -1292,10 +1292,26 @@ def headline_decimals(hv: dict) -> int:
     return min(by_width, reported) if isinstance(reported, int) else by_width
 
 
-def rounded(x: float, d: int) -> str:
-    """x at d decimals, with no minus sign on a zero."""
-    t = f"{float(x):.{d}f}"
+# One rule wherever a recorded number is printed (factory version 0.57.0, after the referee's report on the walkthrough's paper): round
+# half up on the number's decimal string as recorded, away from zero for a negative one. A float's own formatting rounds on its binary
+# value, so 0.475 read 0.47 and 0.065 read 0.07, in opposite directions. The rule is kept as source text because the tool's drawing of a
+# figure runs as a script of its own and carries the same text (tools/parts/sf/writer.py, RENDERER).
+HALF_UP_SOURCE = '''import decimal
+
+
+def half_up(x, d):
+    """x at d decimals, rounded half up on its decimal string as recorded (0.475 is 0.48, 0.065 is 0.07, -0.125 is -0.13), with no
+    minus sign on a zero."""
+    q = decimal.Decimal(repr(float(x))).quantize(decimal.Decimal(1).scaleb(-int(d)), rounding=decimal.ROUND_HALF_UP)
+    t = format(q, "f")
     return t[1:] if t.startswith("-") and float(t) == 0 else t
+'''
+exec(HALF_UP_SOURCE)  # defines half_up here, from the text the figure's drawing carries
+
+
+def rounded(x: float, d: int) -> str:
+    """x at d decimals, by the one rule (`half_up`), with no minus sign on a zero."""
+    return half_up(x, d)  # noqa: F821 (defined by the exec above)
 
 
 def headline_words(hv: dict) -> str:

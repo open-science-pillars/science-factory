@@ -7812,3 +7812,26 @@ def _selftest_057_review_m8(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m8,)
+
+
+def _selftest_057_referee_rounding(tmp: Path, check) -> None:
+    """After the referee's report (finding 8): one rule wherever a recorded number is printed, round half up on its decimal string as
+    recorded, so 0.475 and 0.065 are not rounded in opposite directions; the prose is held to the same rule; a figure writes one more digit
+    where two values that differ would read the same, and the prose that does not is flagged."""
+    check("0.57 referee, rounding: a recorded number is rounded half up on its decimal string, a negative one away from zero, and a zero has no sign",
+          [rounded(0.475, 2), rounded(0.065, 2), rounded(-0.125, 2), rounded(-0.004, 2), rounded(0.2552, 2), rounded(2.5, 0), rounded(1, 2)]
+          == ["0.48", "0.07", "-0.13", "0.00", "0.26", "3", "1.00"])
+    check("0.57 referee, rounding: the prose is held to the same rule: 0.48 stands for a recorded 0.475, and 0.47 does not",
+          number_backed("0.48", ["0.475"]) and not number_backed("0.47", ["0.475"]) and number_backed("0.07", ["0.065"]) and number_backed("0.475", ["0.475"]))
+    check("0.57 referee, rounding: the tool's drawing of a figure carries the same rule, and writes one more digit where two values that differ "
+          "would read the same",
+          HALF_UP_SOURCE in RENDERER and FIGURE_NUMBERS_SOURCE in RENDERER and apart([0.07, 0.065, 0.475, 3]) == ["0.07", "0.065", "0.48", "3"]
+          and apart([0.26, 0.64]) == ["0.26", "0.64"] and figure_num(0.475) == "0.48")
+    facts = {"figures": [{"id": "when", "values": [{"record.years": [9, 50, 60], "record.detectable": [0.475, 0.07, 0.065]}]}]}
+    flags = same_reading_flags({"results": "The speed-up detected was 0.48 with nine years of later data and still 0.07 with 60 (Figure 1)."}, facts)
+    check("0.57 referee, rounding: a number in the prose that two values of a figure's series would both give at its digits is flagged, with the "
+          "values it could be", len(flags) == 1 and "0.07" in flags[0] and "0.065" in flags[0] and "one more digit" in flags[0]
+          and not same_reading_flags({"results": "The speed-up detected was 0.48 with nine years and still 0.065 with 60 (Figure 1)."}, facts))
+
+
+ROUND_057 += (_selftest_057_referee_rounding,)

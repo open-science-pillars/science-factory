@@ -649,7 +649,7 @@ def number_backed(token: str, facts_tokens: list) -> bool:
         fdec = len(f.partition(".")[2])
         if dec == 0 and fv == v:
             return True
-        if dec and fdec >= dec and abs(round(fv, dec) - v) < 10 ** -(dec + 3):
+        if dec and fdec >= dec and abs(float(rounded(fv, dec)) - v) < 10 ** -(dec + 3):  # the one rule: half up on the number as recorded
             return True
     return False
 
@@ -2026,7 +2026,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
-        "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) if words else []) + your_flags + lit_flags
+        "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts) if words else [])
+        + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
              "say them in a paper's words there"] if s1_words else []),
