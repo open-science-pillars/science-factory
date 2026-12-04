@@ -1839,6 +1839,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     because the unit they would change is yours or gone)."""
     lat, bef, nw = md_units(latest), md_units(before), md_units(new)
     bef_keys = [norm(u["text"]) for u in bef]
+    restored = set()  # the writer's units a release puts back in place of yours: on your word, no longer weighed as deleted (0.58.0, T20)
     for r in release:
         at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
         if at is None:
@@ -1848,6 +1849,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         best = max(gone, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), norm(r["text"]).split()).ratio(), default=None)
         if best is not None:
             lat[at] = dict(best)
+            restored.add(norm(best["text"]))
         else:
             del lat[at]
     used = set()
@@ -1889,7 +1891,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             put.setdefault(("before", pos[i1]), []).extend(nw[j1:j2])
         else:
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
-    gone = deleted - {norm(r["text"]) for r in release}
+    gone = deleted - {norm(r["text"]) for r in release} - restored
 
     def kept(units):  # a unit you deleted is not put back, moved or reworded, nor merged into another in its section (0.54.0, R1 and 2)
         out = []

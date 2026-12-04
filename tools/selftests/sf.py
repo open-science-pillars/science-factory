@@ -9104,3 +9104,32 @@ def _selftest_058_t17_t18_t19(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_t17_t18_t19,)
+
+
+def _selftest_058_t20_release(tmp: Path, check) -> None:
+    """A regression of T20's fix, found by the paper agent's trial run: a Use of AI paragraph the scientist made by editing the tool's
+    statement, released with their word (--rewrite-yours), was refused as putting back a deletion, because the tool's earlier statement it
+    was made from stayed among the units deleted. On their word the writer's unit it replaced is no longer weighed as a deletion."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", words)))
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    tools = next(u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block")
+    yours = tools.replace("AI agents did much of this work.", "AI agents did much of this work, and an AI agent stood in for the scientist.", 1)
+    (out / "draft.md").write_text(md.replace(tools, yours, 1))
+    _git_commit(tmp, "Ada Scientist")
+    study.model = "model-two-2"  # the writer's model changes between rounds, so the tool's statement written again differs from the first (T19)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", words),
+                                                          rewrite_yours=[" ".join(yours.split()[:12])], told_by="Ada Scientist",
+                                                          in_words="Yes, write the statement again from the record."))
+    md2, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block = md2.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md2 else ""
+    check("0.58 T20, release: a Use of AI paragraph the scientist made by editing the tool's statement, released on their word, gives way to the "
+          "tool's statement written again, and nothing is reported as not applied" + (f" (said: {said[:200]}; not applied: {na})" if said or na else ""),
+          not said and yours not in md2 and "AI agents did much of this work." in block and "model-two-2" in block and not na and "not applied:" not in buf.getvalue())
+
+
+ROUND_058 += (_selftest_058_t20_release,)
