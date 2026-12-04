@@ -899,7 +899,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
             if not u.startswith("@"):
                 p.append(f"{slot}: {u} names no entry of the study's library (cite only what it holds, by its key; a work enters through `sf.py library add`)")
         for para in paragraphs(x):  # after the referee's report: a passage's own sentence is quoted, or said in other words
-            as_set = norm(cite_md(para, {c["key"]: c for c in facts.get("citations") or []}))
+            as_set = norm(cite_md(para, {c["key"]: c for c in facts.get("citations") or []})) if yours else ""
             if not {as_set, "- " + as_set, "# " + as_set} & set(yours):
                 p += copied_problems(slot, para, entries or [])
     for c in facts.get("citations") or []:  # factory version 0.53.0: a work the analysis relied on appears in the paper
