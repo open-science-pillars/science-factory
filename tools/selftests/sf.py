@@ -3646,6 +3646,19 @@ def selftest() -> int:
             finally:
                 os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_0571", ()):  # factory version 0.57.1: the paper draft after its second referee
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.57.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -4922,7 +4935,7 @@ def _selftest_050_words(tmp: Path, check) -> None:
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("For you to write:") == 3 and "the writer agent (selftest-model) drafted the text the authors did not write" in md and not tex_problems(tx)
+          and md.count("For you to write:") == 3 and "The writer agent (selftest-model) drafted the text the authors did not write" in md and not tex_problems(tx)
           and (out / "words.yaml").is_file() and json.loads((out / "manuscript-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
@@ -6096,7 +6109,7 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
     md2 = re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", intro + "\n", md2, flags=re.S)
     md2 = md2.replace("# How large is the gain of a toy method over its reference?", "# A toy method's gain, estimated on data nobody had seen")
     md2 = md2.replace("*For you to write: the authors and their affiliations.*", "Ada Scientist, Some Institute")
-    md2 = md2.replace("- Authors confirm and complete this list", "- Ada Scientist designed the study and wrote the Introduction.\n- Authors confirm and complete this list")
+    md2 = md2.replace("## Author Contributions\n\n", "## Author Contributions\n\n- Ada Scientist designed the study and wrote the Introduction.\n")  # since 0.57.1 the list ends with the logs' last line
     md2 = md2.replace(PAPER_WORDS_GOOD["data"] + "\n\n", "")
     (out / "draft.md").write_text(md2)
     said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", PAPER_WORDS_GOOD)))
@@ -7696,9 +7709,10 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
     md = (eo / "draft.md").read_text() if (eo / "draft.md").is_file() else ""
     s1 = md.split("### S1. ")[1].split("### S2")[0] if "### S1. " in md else ""
     tx = (eo / "draft.tex").read_text() if (eo / "draft.tex").is_file() else ""
-    check("0.57 review M4: S1 of a draft is the plan in a paper's words, and says the archived plan has it as written" + (f" (said: {said[:300]})" if said else ""),
+    check("0.57 review M4: S1 of a draft is the plan in a paper's words, and says that it is a paraphrase and where the plan's checksum is (since "
+          "0.57.1)" + (f" (said: {said[:300]})" if said else ""),
           not said and "on the later year, beside the 0.05 the authors named; no decision rule" in s1 and "The first analysis of the later data analyses no value of the earlier release" in s1
-          and not common.factory_words_in(s1) and "the archived plan holds them as written" in s1)
+          and not common.factory_words_in(s1) and "The plan is paraphrased here; its checksum is in Section S" in s1)
     check("0.57 review M4: an SVG figure is converted for the LaTeX, which includes the converted file and prints no message in its place",
           "{figures/sim.pdf}" in tx and (eo / "figures" / "sim.pdf").is_file() and "is an SVG" not in tx and "![Figure 1](figures/sim.svg)" in md)
     SVG_CONVERT = lambda src, dest: False  # noqa: E731 (no tool at hand)
@@ -7709,14 +7723,14 @@ def _selftest_057_review_m4(tmp: Path, check) -> None:
         SVG_CONVERT = _svg_stand_in
     check("0.57 review M4: with no tool at hand to convert it, the draft is refused, naming the figure and what would convert it, and no draft is written",
           "figures/sim.svg is an SVG" in said and "rsvg-convert" in said and not (tmp / "paper-drafts" / "STUDY-NOSVG" / "draft.tex").is_file())
-    s1x, blocks = supplement_lines(dict(facts, simulation=SIM_FACTS))
+    s1x, blocks = supplement_lines(dict(facts, results=dict(facts["results"], decision_rule="a rule"), simulation=SIM_FACTS))  # with a rule: its columns stay
     tables = [x for kind, x in blocks if kind == "table"]
     cells = [c for t in tables for row in t for c in row]
     check("0.57 review M4: the tables of the Supporting Information name their rows and columns in words: no underscore, a case by its words, the "
           "rule's outcomes as shares of the runs, the noise model's terms as a reader knows them" + (f" ({tables})" if any("_" in c for c in cells) else ""),
           not any("_" in c for c in cells) and "no speedup" in cells and "the boundary case, 0.05" in cells
           and "share of runs judged supported" in cells and "share of runs ruled out" in cells and "coverage of the interval" in cells
-          and any(c.startswith("noise: autoregressive coefficient") for c in cells) and "simulated runs per case" in cells)
+          and any(c.startswith("autoregressive coefficient (phi) of the noise") for c in cells) and "simulated runs per case" in cells)
     (eo / "draft.tex").write_text(tx.replace("\\end{document}", "The lookup ended with HTTP Error 403: Forbidden.\n\n\\end{document}"))
     said = _refusal(cmd_paper_draft, est, A(by="agent:writer", check=True))
     check("0.57 review M4: the draft's check reads the text of the LaTeX too: a tool's message that only draft.tex shows is refused"
@@ -7867,13 +7881,14 @@ def _selftest_057_referee_statement(tmp: Path, check) -> None:
     use = lambda: norm((out / "draft.md").read_text().split("## Use of AI")[1].split("## Author Contributions")[0])  # noqa: E731
     first = use()
     banned = ("the tool", "output record", "fact sheet", "manuscript log", "its caller declared", "The logs")
-    check("0.57 referee, statement: the Use of AI statement is at most five plain sentences, in a paper's words: no tool, output records, fact "
-          "sheet, manuscript log or caller; it says once that model names and authorship are as declared" + (f" (said: {said[:200]})" if said else f" ({first})" * any(b in first for b in banned)),
-          not said and not any(b in first for b in banned) and not common.factory_words_in(first) and len(SENTENCE_END.split(first)) <= 5
-          and first.count("as declared") == 1 and "not verified" in first)
+    check("0.57 referee, statement: the Use of AI statement is a few plain sentences (since 0.57.1 one for each role), in a paper's words: no "
+          "tool, output records, fact sheet, manuscript log or caller; it says once that model names and authorship are as declared"
+          + (f" (said: {said[:200]})" if said else f" ({first})" * (any(b in first for b in banned) or len(SENTENCE_END.split(first)) > 9)),
+          not said and not any(b in first for b in banned) and not common.factory_words_in(first) and len(SENTENCE_END.split(first)) <= 9
+          and first.count("as declared when the work was done") == 1 and "not verified" in first)
     check("0.57 referee, statement: it says what the agents did, that the figures were drawn by software to a plan the authors approved, what the "
           "authors have written so far, and what was checked",
-          "AI agents did much of this work" in first and "the writer agent (selftest-model) drafted the text" in first
+          "AI agents did much of this work" in first and "The writer agent (selftest-model) drafted the text" in first
           and "drawn by software from the archived results, to a plan the authors approved" in first
           and "The authors have not yet written or edited any part of this draft" in first and "had not yet been checked against the passages they rely on" in first)
     _git_commit(tmp, "The Writer Agent")
@@ -8035,7 +8050,7 @@ def _selftest_057_referee_not_in_the_plan(tmp: Path, check) -> None:
     check("0.57 referee, not in the plan: the fact sheet lists for Methods each figure and analysis that was not part of the plan; a simulation "
           "a figure draws on is described with its runs, seed and grid; the skill says Methods says it once, and to give both numbers of a criterion",
           got == {"runs": 1000, "seed": 20261204, "grid": 0.005} and len(listed) == 2 and listed[0].startswith("Figure 2") and "cut at mid-year" in listed[1]
-          and "Figure 2 draws on simulations" in s2 and "simulated runs 1000" in s2 and "seed 20261204" in s2 and "grid 0.005" in s2
+          and "Figure 2 draws on simulations" in s2 and "1000 simulated records" in s2 and "the random seed 20261204" in s2 and "a search step of 0.005" in s2
           and "says it once" in skill and "give both" in skill)
 
 
@@ -8315,10 +8330,10 @@ def _selftest_057_recheck_t1(tmp: Path, check) -> None:
     check("0.57 recheck T1: a figure drawn from a notebook variation whose record holds no runs and no seed draws on an analysis that was not "
           f"part of the plan, not on simulations, and its recorded values are not listed as settings ({s2[:1]})",
           [(d["figure"], d.get("simulation")) for d in drawn] == [(2, False), (3, True)] and "settings" not in drawn[0] and len(s2) == 2
-          and s2[0] == "Figure 2 draws on an analysis that was not part of the plan, made in the notebook on 1 February 2031 (\"each trend with its interval\").")
+          and s2[0] == "Figure 2 draws on an analysis that was not part of the plan, as run in the notebook on 1 February 2031.")  # in a sentence since 0.57.1
     check("0.57 recheck T1: a variation whose record holds runs or a seed is still given as simulations, with its runs, seed and grid",
-          len(s2) == 2 and s2[1].startswith("Figure 3 draws on simulations that were not part of the plan, run in the notebook (\"how long a record would need\"): ")
-          and "simulated runs 1000" in s2[1] and "seed 20261204" in s2[1] and "grid 0.005" in s2[1])
+          len(s2) == 2 and s2[1] == ("Figure 3 draws on simulations that were not part of the plan, as run in the notebook with 1000 simulated records, the "
+                                    "random seed 20261204 and a search step of 0.005."))
 
 
 ROUND_057 += (_selftest_057_recheck_t1,)
@@ -8490,7 +8505,7 @@ def _selftest_057_recheck_lows(tmp: Path, check) -> None:
     ai = statement_lines({"contributions": c, "figures": []}, "writer")[0]
     check(f"0.57 recheck T11: no sentence of the tool's Use of AI statement begins with a label and a colon, which is flagged in a paragraph the "
           f"scientist has made theirs ({ai[0][:90]})",
-          ai[0].startswith("AI agents did much of this work. The analyst agent (selftest-model) worked on the analysis; the writer agent drafted")
+          ai[0].startswith("AI agents did much of this work. The analyst agent (selftest-model) worked on the analysis. The writer agent drafted")
           and not any(LABEL.match(s) for line in ai for s in SENTENCE_END.split(line)))
 
 
@@ -8520,3 +8535,251 @@ def _selftest_057_recheck_t9(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_t9,)
+
+
+# ---- factory version 0.57.1: the paper draft after its second referee ----------------------------------------------------------------
+# A second referee, an agent in a fresh context, read the demo paper written with 0.57.0 (minor revision). These are the faults it found
+# in the tool's own text and drawing, items T-a to T-k of the round: each check fails on the tools of 0.57.0.
+def _selftest_0571_figures(tmp: Path, check) -> None:
+    """T-a and T-b (the referee's finding 5). A label of the tool's drawing writes its numbers at the same digits (0.27, from 0.24 to
+    0.30) and a negative one with the minus sign. A work's plus or minus may be drawn at a stated multiple, its label saying so; a panel
+    that draws the study's interval beside a work's plus or minus with no multiple stated is flagged at the plan step; a value may be
+    marked as a lower or an upper bound and is drawn as one."""
+    check("0.57.1 T-a: the numbers one label writes side by side keep the same digits, so an interval's end of 0.3 beside 0.27 and 0.24 is 0.30; "
+          f"a negative number carries the minus sign, not a hyphen ({together([0.27, 0.24, 0.3])}, {together([0.26, -0.13, 0.64])})",
+          together([0.27, 0.24, 0.3]) == ["0.27", "0.24", "0.30"] and together([0.26, -0.13, 0.64]) == ["0.26", "\u22120.13", "0.64"]
+          and together([30, 20, 40]) == ["30", "20", "40"] and together([0.065, 0.01, 0.1], first="0.065") == ["0.065", "0.01", "0.10"]
+          and minus("-0.2") == "\u22120.2" and minus("0.2") == "0.2")
+    check("0.57.1 T-a: the tool's drawing writes an interval's label and a category's by that rule, and a field written into a text with its "
+          "minus sign", RENDERER.count("together([") == 2 and "minus(shown[i])" in RENDERER and "minus(half_up(" in RENDERER and "minus(num(" in RENDERER)
+    entries = [{"id": "foster2011", "authors": ["Foster, Grant", "Rahmstorf, Stefan"], "year": 2011, "passages": [
+        {"at": "Table 1", "sha256": "t1", "text": "NASA 0.27(3) 0.36(3) 2013/APR 2028."}]}]
+    take = lambda **more: source_values(None, {}, [], {"work": "foster2011", "passage": "Table 1", "numbers": {"nasa": 0.27},  # noqa: E731
+                                                        "plus_minus": {"nasa": 0.03}, **more}, entries, {"foster2011": {"t1"}})[2]
+    twice, once = take(plus_minus_times=2), take()
+    said = _refusal(lambda: take(plus_minus_times=5))
+    check("0.57.1 T-b: a work's plus or minus may be drawn at a stated multiple (`plus_minus_times: 2` for two standard errors): the interval's "
+          f"ends are the value plus and minus that multiple, the plus or minus stays as the passage gives it ({twice})",
+          (twice.get("nasa_low"), twice.get("nasa_high"), twice.get("nasa_plus_minus")) == (0.21, 0.33, 0.03)
+          and (once.get("nasa_low"), once.get("nasa_high")) == (0.24, 0.3) and "plus_minus_times" in said and "from 1 to 3" in said)
+    study, out = _writer_study(tmp, place=False)
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 20", text="The gain reported there is 0.31 \u00b1 0.05 on the withheld record."))
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 21", text="The gain forecast for a longer record is at least 0.27."))
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 22", text="With a break allowed the gain is 0.36(3)."))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    plan = lambda fig2: {"figures": [FIGURE_PLAN_GOOD["figures"][0], fig2, FIGURE_PLAN_GOOD["figures"][2]]}  # noqa: E731
+
+    def told(fig2) -> str:
+        (tmp / "figure-plan.yaml").write_text(yaml.safe_dump(plan(fig2), sort_keys=False))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            said = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(tmp / "figure-plan.yaml")))
+        return f"REFUSED: {said}" if said else buf.getvalue()
+    first = told(COMPARED)
+    check("0.57.1 T-b: a panel that draws the study's interval beside a work's plus or minus, with no multiple stated, is flagged at the plan "
+          f"step: two kinds of interval on one axis, and how to draw them on one footing ({first[-300:]})",
+          not first.startswith("REFUSED") and "two kinds of interval on one axis" in first and "plus_minus_times" in first)
+    doubled = copy_of(COMPARED)
+    doubled["sources"][1]["plus_minus_times"] = 2
+    unsaid = told(doubled)
+    doubled["draw"]["panels"][0]["marks"][0]["items"][1]["label"] = "Klemes, the withheld record of that study, plus or minus two standard errors"
+    as_said = told(doubled)
+    check("0.57.1 T-b: an interval drawn at a multiple of the work's plus or minus is refused until its label says the multiple; then the plan "
+          f"is recorded and the flag is gone ({unsaid[:160]})",
+          unsaid.startswith("REFUSED") and "its label says so" in unsaid and "two standard errors" in unsaid
+          and not as_said.startswith("REFUSED") and "two kinds of interval" not in as_said)
+    bound = copy_of(doubled)
+    bound["sources"].append({"work": "klemes1986", "passage": "p. 21", "numbers": {"forecast": 0.27},
+                             "measures": "the gain forecast for a longer record of that study, a lower bound"})
+    bound["draw"]["panels"][0]["marks"][0]["items"].append({"x": "forecast", "bound": "lower", "label": "Klemes, a forecast of at least this", "color": "grey"})
+    wrong = copy_of(bound)
+    wrong["draw"]["panels"][0]["marks"][0]["items"][2]["bound"] = "sideways"
+    both = copy_of(bound)
+    both["draw"]["panels"][0]["marks"][0]["items"][2].update(low="theirs_low", high="theirs_high")
+    listed, bad, two = told(bound), told(wrong), told(both)
+    drawn = _plan_figures(tmp, study, out, plan(bound))
+    check("0.57.1 T-b: a value that is a bound is marked so on its item (`bound: lower` or `upper`), the list for the scientist says how it is "
+          f"drawn, and the tool draws the plan; another word, or a bound with an interval, is refused ({listed[-200:]} | {drawn[:200]})",
+          not listed.startswith("REFUSED") and "is drawn as a lower bound" in listed and "`bound` is `lower` or `upper`" in bad
+          and "a bound or an interval, not both" in two and not drawn
+          and "at least " in RENDERER and "at most " in RENDERER and "arrowprops" in RENDERER)
+    zero = copy_of(doubled)  # 0.36 plus or minus two times 0.03: the low end is 0.3, which the label writes as 0.30 beside 0.36 and 0.42
+    zero["sources"].append({"work": "klemes1986", "passage": "p. 22", "numbers": {"broken": 0.36}, "plus_minus": {"broken": 0.03}, "plus_minus_times": 2,
+                            "measures": "the gain of that study with a break allowed, with one standard error"})
+    zero["draw"]["panels"][0]["marks"][0]["items"].append({"x": "broken", "low": "broken_low", "high": "broken_high", "color": "grey",
+                                                           "label": "Klemes, with a break, plus or minus two standard errors"})
+    drawn = _plan_figures(tmp, study, out, plan(zero))
+    data = {"broken": 0.36, "broken_low": 0.3, "broken_high": 0.42}
+    check("0.57.1 T-a, as drawn (found in the demo paper's run): a label's trailing zero is no digit of its own, so 0.30 shown for an interval's "
+          f"end of 0.3 is a number the figure's data holds and the figure is drawn; a number the data does not hold is still refused ({drawn[:160]})",
+          not drawn and together([0.36, 0.3, 0.42]) == ["0.36", "0.30", "0.42"] and not figure_text_problems(["0.36, from 0.30 to 0.42"], [data])
+          and figure_text_problems(["0.36, from 0.31 to 0.42", "0.300 and 0.40"], [data]) == ["0.31", "0.40"])
+
+
+ROUND_0571 = (_selftest_0571_figures,)
+
+
+def _selftest_0571_supplement(tmp: Path, check) -> None:
+    """T-c, T-f, T-g, T-h and T-i (the referee's findings 1c and 7): the supplement the tool writes. The line on the criteria says which
+    were fixed first, which went with a decision rule the plan no longer has and which it keeps; S1 writes periods in words and says it
+    is a paraphrase; an analysis outside the plan is a sentence, the tables are numbered and captioned, and the columns of a dropped
+    rule are left out; the title of the section on analyses outside the plan follows the standing; each commit says what it fetched."""
+    crit = {"rate": "interval coverage", "needed": "at least 0.90", "measured": "0.92"}
+    before = {"measured": "0.86", "met": False, "date": {"in_words": "2 December 2026"}}
+    first = [{"rate": "interval coverage", "needed": "at least 0.90", "kept": True}, {"rate": "false-positive rate", "needed": "at most 0.05", "kept": False},
+             {"rate": "false-negative rate", "needed": "at most 0.05", "kept": False}, {"rate": "power", "needed": "at least 0.80", "kept": False}]
+    sim = {"criteria": [dict(crit, earlier=[before])], "criteria_fixed": {"in_words": "2 December 2026"}, "criteria_changed_after": False, "criteria_first": first,
+           "became_an_estimate": {"first_plan": "a decision rule", "date": {"in_words": "2 December 2026"}, "then": "the plan was rewritten",
+                                  "missed": [{"rate": "power", "measured": "0.02", "needed": "at least 0.80"}]}}
+    facts = {"question": {"as_preregistered": "q"}, "results": {}, "method": {}, "simulation": sim}
+    s2 = lambda f: [x for kind, block in supplement_lines(f)[1] if kind == "evidence" for x in block]  # noqa: E731
+    line = next((x for x in s2(facts) if "fixed on" in x), "")
+    check(f"0.57.1 T-c: the supplement's line on the criteria says which were fixed first, which went with the decision rule the plan dropped, "
+          f"and which the plan keeps at its value; it does not say that nothing changed ({line})",
+          line == ("Four criteria were fixed on 2 December 2026, before the first simulation ran: interval coverage at least 0.90, false-positive rate at "
+                   "most 0.05, false-negative rate at most 0.05 and power at least 0.80. Three of them (false-positive rate, false-negative rate and "
+                   "power) went with the decision rule of the first plan, which the plan as fixed does not have. The plan as fixed keeps interval "
+                   "coverage at least 0.90, at the value first fixed; the simulations were run more than once, and what each run measured for it is "
+                   "given above. The record does not name the cases over which each run measured it, so a change of the cases between the runs is "
+                   "not shown here."))
+    named = dict(sim, criteria=[dict(crit, over=["a", "b", "c", "d"], earlier=[dict(before, over=["a", "b", "c", "d", "e", "f"])])])
+    lines = s2(dict(facts, simulation=named))
+    same = s2(dict(facts, simulation=dict(sim, criteria=[crit], criteria_first=first[:1], became_an_estimate=None)))
+    check("0.57.1 T-c: where the record names the cases, the line says where they are given and each run's are printed with what it measured; "
+          "where no criterion was dropped and no run measured one otherwise, the line still says that none was changed",
+          any("measured 0.92 over 4 cases (a, b, c, d)." in x and "measured over 6 cases (a, b, c, d, e, f), it was 0.86" in x for x in lines)
+          and any("and over which cases, is given above." in x and "does not name" not in x for x in lines)
+          and any(x == "The criteria were fixed on 2 December 2026, before the first simulation ran; none was changed after." for x in same))
+    study = _paper_study(tmp, "STUDY-SUP")
+    ev = copy_of(study.events())
+    fixed = next(e for e in ev if e["kind"] == "criteria.fixed")
+    item = next(iter(fixed["data"]["criteria"]["items"]))
+    fixed["data"]["criteria"]["items"][item]["require"].append({"field": "power_to_refute_when_false", "op": ">=", "value": 0.8})
+    held_first = (simulation_facts(study, study.plan(), ev, 2) or {}).get("criteria_first") or []
+    check(f"0.57.1 T-c: the fact sheet holds every criterion as first fixed, and whether the plan as it stands keeps it ({held_first})",
+          len(held_first) >= 2 and held_first[-1] == {"rate": "power", "needed": "at least 0.80", "kept": False} and all(c["kept"] for c in held_first[:-1]))
+    worded = dict(facts, question={"as_preregistered": "q", "quantity": "The rate of the months from 1970-01 to 2009-12, fixed on 2026-12-02 (run 64b360f4-1970-01)."})
+    s1 = supplement_lines(worded, "Section S5")[0]
+    check(f"0.57.1 T-f: S1 writes a period in words and says that the plan is paraphrased and where its checksum is ({s1[-2:]})",
+          "from January 1970 to December 2009, fixed on 2 December 2026 (run 64b360f4-1970-01)." in s1[1]
+          and s1[-1] == "The plan is paraphrased here; its checksum is in Section S5." and not any("in a paper's terms" in x for x in s1))
+    out = tmp / "paper-drafts" / "STUDY-SUP"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    held = yaml.safe_load((out / FACTS_FILE).read_text()) if not said else {}
+    md = (out / "draft.md").read_text() if not said else ""
+    last = re.search(r"### S(\d+)\. Identifiers and checksums", md)
+    check("0.57.1 T-f: in the draft the sentence names the section of the identifiers by its number" + (f" (said: {said[:200]})" if said else ""),
+          bool(last) and f"- The plan is paraphrased here; its checksum is in Section S{last.group(1)}." in md)
+    labels = dict(facts, method={"limitations": ["One product, GISTEMP; GCAG is another product (HadCRUT5) in the release.", "The ARMA(1,1) factor is fixed."]})
+    found = s1_unexplained(labels, "We analysed GISTEMP beside HadCRUT5 with an ARMA(1,1) model.")
+    check(f"0.57.1 T-f: a label in capitals that the plan's sentences use and the paper's text never does is flagged for the scientist; once the "
+          f"draft holds it elsewhere, as in a sentence of S1 they made their own, the flag ends ({found})",
+          found == ["GCAG"] and "GCAG" in s1_labels_flag(found) and "or leave it" in s1_labels_flag(found) and not s1_labels_flag([])
+          and not s1_unexplained(labels, "We analysed GISTEMP beside HadCRUT5 with an ARMA(1,1) model. GCAG is the package's name for HadCRUT5."))
+    on = {"in_words": "4 December 2026"}
+    drawn = [{"figure": 1, "variation": "the series behind the result", "date": on, "simulation": False},
+             {"figure": 2, "variation": "each trend with its interval", "date": on, "simulation": False},
+             {"figure": 3, "variation": "when the record could decide", "date": on, "simulation": True,
+              "settings": {"runs": 1000, "seed": 20261202, "power": 0.8, "grid_step": 0.005, "warm_end_cases": 0}},
+             {"figure": 4, "variation": "where the later window ends", "date": on, "simulation": False}]
+    told = s2(dict(facts, simulation=dict(sim, drawn_on_by_figures=drawn)))
+    check(f"0.57.1 T-g: what a figure draws on outside the plan is said in a sentence: no internal label quoted, no row of fields ({told[1:3]})",
+          "Figures 1, 2 and 4 draw on analyses that were not part of the plan, as run in the notebook on 4 December 2026." in told
+          and "Figure 3 draws on simulations that were not part of the plan, as run in the notebook on 4 December 2026 with 1000 simulated records, the "
+              "random seed 20261202 and a search step of 0.005." in told and not any("\"" in x or "power 0.8" in x or "warm end" in x for x in told))
+    tabled = dict(sim, items=["excess-rate"], runs_per_case=1000, output={"runs_per_case": "1000", "noise.phi": "0.89", "interval.level": "0.95",
+                                                                          "excess-rate.coverage_when_true": "0.92"},
+                  tables={"cases": {"no speed-up": {"excess_put_in": "0.00", "coverage": "0.92", "supported": "0.02", "refuted": "0.07", "half_width": "0.32"},
+                                    "0.25": {"excess_put_in": "0.25", "coverage": "0.93", "supported": "0.30", "refuted": "0.00", "half_width": "0.32"}}})
+    blocks = supplement_lines(dict(facts, simulation=tabled))[1]
+    kinds = [k for k, _ in blocks]
+    notes, tables = [x for k, x in blocks if k == "note"], [x for k, x in blocks if k == "table"]
+    with_rule = [x for k, x in supplement_lines(dict(facts, results={"decision_rule": "r"}, simulation=tabled))[1] if k == "table"]
+    check(f"0.57.1 T-g: the tables of the simulation study are numbered and captioned, a quantity is named in words without the plan's own name "
+          f"for its estimate, and for an estimate the columns of a decision rule are left out ({notes} {tables[0][1:] if tables else ''})",
+          kinds[-4:] == ["note", "table", "note", "table"] and notes[0].startswith("Table S1. ") and notes[1].startswith("Table S2. The cases of the simulation study, 1000 simulated records each")
+          and [r[0] for r in tables[0][1:]] == ["simulated runs per case", "autoregressive coefficient (phi) of the noise", "level of the interval", "interval coverage"]
+          and tables[1][0] == ["case", "true excess put in", "coverage of the interval", "half-width of the interval"]
+          and "share of runs judged supported" in with_rule[1][0] and "share of runs ruled out" in with_rule[1][0])
+    private = {"method": {"preregistration": {"public": False}}}
+    check("0.57.1 T-h: the title of the section on analyses outside the plan follows the standing: not preregistered is a word for a study that was",
+          sensitivity_title(private) == "Sensitivity analyses outside the plan" and sensitivity_title({"method": {"preregistration": {"public": True}}})
+          == "Sensitivity analyses, not preregistered"
+          and any(x.endswith(". Sensitivity analyses outside the plan") for k, x in draft_blocks(
+              dict(held, genre=held.get("genre") or {"name": "a letter"}, sensitivity_not_preregistered=[{"label": "a window that ends earlier"}]), None, None) if k == "hs"))
+    a, b = "b90e8a349acb508d382d40d1cfa393c723bd82ef", "d92a358d24d02f30a0e431a8ac48f1b129e76db9"
+    fetched = fetched_at({"tests": {"held-out": {"fetch": ["python", "fetch.py", "--commit", a]}}, "dry_runs": [{"steps": [["python", "fetch.py", "--commit", b]]}]})
+    rows = checksum_rows({"open_research": {"study": "S", "data": {"fetched_by_commit": [a, b], "fetched": fetched}}}) if fetched else []
+    check(f"0.57.1 T-i: a row of the identifiers says what was fetched and at which commit of its source, not only fetched by the commit ({rows[1:]})",
+          fetched == [{"commit": a, "what": "the later data"}, {"commit": b, "what": "the data of a trial run"}]
+          and ["the commit of the source at which the later data were fetched", a] in rows
+          and ["the commit of the source at which the data of a trial run were fetched", b] in rows and not any(r[0] == "fetched by the commit" for r in rows))
+    check("0.57.1 T-e, T-j (in the draft): the request to confirm and complete the contributions is in the notes for the authors, not in the "
+          "paper; the Abstract stands before the Plain Language Summary, after the Key Points",
+          bool(md) and "Authors confirm and complete this list" not in md and "Confirm and complete the list of Author Contributions" in (out / NOTES_FILE).read_text()
+          and [x for k, x in draft_blocks(held, {"plain_summary": "A plain summary of it."}, None) if k == "h"
+               and x in ("Key Points", "Abstract", "Plain Language Summary")][-2:] == ["Abstract", "Plain Language Summary"])
+
+
+def _selftest_0571_statement_and_references(tmp: Path, check) -> None:
+    """T-d and T-k (the referee's findings 1b, 1d, 6 and 7): the Use of AI statement gives each role's work in a sentence, says both models
+    where the record holds two declarations for a role, says that a review was not independent where the review itself says so, and gives
+    the counts of works read as declared; a report or a book chapter is not set as a journal article, and a dataset cited by its page
+    carries the date it was read."""
+    c = {"ai_agents": {"the analyst agent (m1, as declared)": ["framing the question", "the exploratory analysis", "notes for the group's knowledge base"],
+                       "the review agent (m1, as declared)": ["reviewing the analysis"],
+                       "the curating agent (m1, as declared)": ["notes for the group's knowledge base"]},
+         "people": {"Ada": ["approving the result"]}, "models_at_registration": {"analyst": "m2"}, "review_not_independent": True}
+    ai, people = statement_lines({"contributions": c, "figures": []}, "writer")
+    check(f"0.57.1 T-d: each role's work is a sentence; a role with two declared models gives both; a review that says of itself that it was not "
+          f"independent is said so; no notes for the group's knowledge base ({ai[0]})",
+          ai[0] == ("AI agents did much of this work. The analyst agent (m1) framed the question, made the exploratory analysis and recorded what "
+                    "the study learned for later work. The review agent (m1) reviewed the analysis; that review was not made in a fresh context "
+                    "and was not independent, as the review itself says. The curating agent (m1) recorded what the study learned for later work. "
+                    "The models named here are those each step declared; the record of the plan's approval names m2 for the analyst agent. The "
+                    "writer agent drafted the text the authors did not write.")
+          and people == ["Ada worked on approving the result."])
+    study = _paper_study(tmp, "STUDY-ST")
+    (study.d / "verdicts").mkdir(exist_ok=True)
+    (study.d / "verdicts" / "001-R.md").write_text("# Review\n\nBy agent:review. No fresh context could be started; it is not an independent review.\n")
+    (study.d / "verdicts" / "002-R.md").write_text("# Review\n\nBy agent:review, in a fresh context, having done none of the work.\n")
+    seen = lambda f: review_independence(study, [{"kind": "review.verdict", "data": {"file": f}}])  # noqa: E731
+    asked = type("Asked", (), {"last": lambda self, kind: {"data": {"definition": {"models": {"analyst": {"model": "m2"}, "review": {"model": "m1"}}}}}})()
+    check("0.57.1 T-d: the tool reads the first lines of each review the log names: one that says it was not made in a fresh context is not "
+          "independent; of one that says nothing of the kind the tool knows nothing; the model the plan's approval names is held where it differs",
+          seen("verdicts/001-R.md") == (True, ["verdicts/001-R.md"]) and seen("verdicts/002-R.md") == (None, ["verdicts/002-R.md"])
+          and models_at_registration(asked, c["ai_agents"]) == {"analyst": "m2"})
+    prov = {"counts": {}, "paragraphs": [{"section": "Results", "origin": "drafted from facts"}], "sentences": [], "checked": 0}
+    read = ai_use_from(prov, "writer", None, None, "3 in full and 2 as an abstract")
+    out = tmp / "paper-drafts" / "STUDY-ST"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    held = yaml.safe_load((out / FACTS_FILE).read_text()) if not said else {"contributions": {}}
+    held["contributions"].update(reviews=["verdicts/002-R.md"], review_not_independent=None, models_at_registration={"analyst": "m2"})
+    notes = notes_for_the_authors(held) if not said else ""
+    check("0.57.1 T-d: the counts of works read are given as declared when each work was added; where no review says whether it was independent, "
+          "the notes for the authors ask them to read its first paragraph, and say that the record holds two declarations of a model"
+          + (f" (said: {said[:200]})" if said else ""),
+          "the agents read 3 in full and 2 as an abstract, as declared when each work was added." in read
+          and "read the first paragraph of verdicts/002-R.md" in notes and "two declarations of a model for the analyst agent" in notes)
+    ipcc = {"key": "ipcc2021", "authors": "IPCC", "authors_list": ["IPCC"], "year": 2021, "title": "Summary for Policymakers",
+            "where": "Climate Change 2021: The Physical Science Basis. Contribution of Working Group I to the Sixth Assessment Report, Cambridge University Press, pp. 3-32",
+            "link": "https://doi.org/10.1017/9781009157896.001"}
+    article = dict(ipcc, key="nosek2018", where="Proceedings of the National Academy of Sciences 115(11), 2600-2606")
+    check("0.57.1 T-k: a report or a chapter of a book (a publisher, pages marked pp.) is not set as a journal article; an article in a journal "
+          "still is, the Proceedings of an academy included",
+          bib_entry(ipcc).startswith("@misc{ipcc2021,") and "howpublished = {Climate Change 2021" in bib_entry(ipcc) and "journal =" not in bib_entry(ipcc)
+          and bib_entry(article).startswith("@article{nosek2018,") and "journal = {Proceedings of the National Academy of Sciences}" in bib_entry(article))
+    page = {"doi": None, "stable_id": "https://data.example.org/toy-record", "found": {"kind": "data"}, "origin": {"at": "2026-12-04T13:54:11Z"}}
+    data = {"key": "toy2026", "authors": "Toy Record Team", "authors_list": ["Toy Record Team"], "year": 2026, "title": "The Toy record", "where": "Some Data Centre",
+            "link": "https://data.example.org/toy-record", **accessed_of(page)}
+    check(f"0.57.1 T-k: a dataset cited by its page carries the date the entry says the page was read, in the reference list and in the BibTeX "
+          f"entry; a work with a DOI, or one that is no dataset, carries none ({reference_line(data)})",
+          accessed_of(page) == {"accessed": {"date": "2026-12-04", "in_words": "4 December 2026"}} and not accessed_of(dict(page, doi="10.5555/x"))
+          and not accessed_of(dict(page, found={"kind": "prior"}))
+          and reference_line(data).endswith("Some Data Centre. Accessed 4 December 2026. <https://data.example.org/toy-record>")
+          and "note = {Accessed 4 December 2026. \\url{https://data.example.org/toy-record}}" in bib_entry(data))
+
+
+ROUND_0571 += (_selftest_0571_supplement, _selftest_0571_statement_and_references)

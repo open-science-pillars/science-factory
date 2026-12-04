@@ -525,12 +525,16 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, 
         raise Refused(why)
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
     missing = [k for k in numbers if k not in vals]
+    times = src.get("plus_minus_times", 1)  # the multiple of the plus or minus at which the interval is drawn (factory version 0.57.1)
+    if isinstance(times, bool) or not isinstance(times, (int, float)) or not 1 <= times <= 3:
+        raise Refused(f"the source {src['work']}: `plus_minus_times` is the multiple of the passage's plus or minus at which the interval is "
+                      "drawn, a number from 1 to 3 (2 for two standard errors)")
     for k, pm in (src.get("plus_minus") if isinstance(src.get("plus_minus"), dict) else {}).items():  # the uncertainty the passage gives beside a number
         if k not in vals or not (number_in_passage(pm, passage.get("text")) or bracketed_in_passage(vals[k], pm, passage.get("text"))):
             missing.append(f"{k}, plus or minus {pm}")
             continue
         import decimal
-        v, d = decimal.Decimal(str(vals[k])), decimal.Decimal(str(pm))
+        v, d = decimal.Decimal(str(vals[k])), decimal.Decimal(str(pm)) * decimal.Decimal(str(times))
         vals.update({f"{k}_plus_minus": pm, f"{k}_low": float(v - d), f"{k}_high": float(v + d)})
     return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, missing, False)
 
@@ -561,6 +565,15 @@ def record_interval(whole, path: str) -> list | None:
     return next(([".".join(up + [lo]), ".".join(up + [hi])] for lo, hi in pairs if is_num(parent.get(lo)) and is_num(parent.get(hi))), None)
 
 
+NUMBER_WORDS = {2: "two", 3: "three"}
+
+
+def multiple_said(times, label) -> bool:
+    """Whether a label names the multiple its interval is drawn at: the number as given (2, 1.96) or, for two and three, the word."""
+    t = format(times, "g")
+    return bool(re.search(r"(?<![\d.])" + re.escape(t) + r"(?![\d.]*\d)|\b" + NUMBER_WORDS.get(times, "\x00") + r"\b", str(label or ""), re.I))
+
+
 def comparison_problems(draw, srcs: list) -> tuple:
     """(problems, notes for the plan step, the study's own values drawn with no interval because no output record holds one) for the
     panels of a drawing that set a value of the study beside a value from a work."""
@@ -569,7 +582,7 @@ def comparison_problems(draw, srcs: list) -> tuple:
     source_of = {f: src for src in srcs for f in src["values"]}
     p, notes, bare = [], [], []
     for n, panel in enumerate(draw["panels"], 1):
-        drawn = []  # (field, has an interval drawn, label, may carry one)
+        drawn, bounds = [], {}  # (field, has an interval drawn, label, may carry one); the fields drawn as a bound
         for m in [x for x in panel.get("marks") or [] if isinstance(x, dict)]:
             if m.get("kind") == "interval":
                 drawn.append((m.get("estimate"), True, m.get("label"), True))
@@ -577,11 +590,23 @@ def comparison_problems(draw, srcs: list) -> tuple:
                 drawn.append((m.get("x", m.get("y")), False, m.get("label"), False))
             elif m.get("kind") == "categories":
                 drawn += [(it.get("x"), "low" in it and "high" in it, it.get("label"), True) for it in m.get("items") or [] if isinstance(it, dict)]
+                bounds.update({it.get("x"): it.get("bound") for it in m.get("items") or [] if isinstance(it, dict) and it.get("bound") in ("lower", "upper")})
         drawn = [d for d in drawn if isinstance(d[0], str) and d[0] in source_of and not INTERVAL_END.search(d[0])]
         if not (any(source_of[f]["spec"].get("work") for f, *_ in drawn) and any(not source_of[f]["spec"].get("work") for f, *_ in drawn)):
             continue
+        own_interval = any(w for f, w, *_ in drawn if not source_of[f]["spec"].get("work"))
+        unstated = sorted({source_of[f]["spec"]["work"] for f, w, *_ in drawn if w and source_of[f]["spec"].get("work")
+                           and "plus_minus_times" not in source_of[f]["spec"]})
+        if own_interval and unstated:  # factory version 0.57.1 (the second referee's finding 5): a 95 percent interval beside one standard error
+            notes.append(f"panel {n} draws the study's interval beside the plus or minus of {in_a_list(unstated)} as the passage gives it. If "
+                         "that is one standard error and the study's is a 95 percent interval, these are two kinds of interval on one axis, and "
+                         "the eye compares their lengths: draw the work's at a stated multiple (`plus_minus_times: 2` on its source, its label "
+                         "saying so; `plus_minus_times: 1` where the passage's is already of the study's kind), or say in each label what its bar is")
         for f, with_interval, label, can in drawn:
             src, where = source_of[f], f"panel {n}"
+            if f in bounds:
+                notes.append(f"\"{norm(label)}\" is drawn as {'a lower' if bounds[f] == 'lower' else 'an upper'} bound, an arrow from the value "
+                             f"toward {'larger' if bounds[f] == 'lower' else 'smaller'} values, with \"{'at least' if bounds[f] == 'lower' else 'at most'}\" before its number")
             if not str(label or "").strip():
                 p.append(f"{where}: {f} is set beside another value with no label: each value compared says what it is")
             if src["spec"].get("work"):
@@ -596,6 +621,9 @@ def comparison_problems(draw, srcs: list) -> tuple:
                 elif held and not with_interval:
                     p.append(f"{where}: {f} is drawn without its interval, which the passage gives: draw it as a category with `low: {f}_low` and "
                              f"`high: {f}_high`")
+                elif held and spec.get("plus_minus_times", 1) != 1 and not multiple_said(spec["plus_minus_times"], label):
+                    p.append(f"{where}: {f} is drawn at {spec['plus_minus_times']} times the plus or minus its passage gives: its label says so "
+                             "(for example, \"plus or minus two standard errors\")")
                 elif not held:
                     notes.append(f"the passage of {spec['work']} gives no interval for {f}: the figure shows none for it")
             else:
@@ -717,6 +745,19 @@ def signed_backed(tok: str, have: list) -> bool:
     return number_backed(tok, [h for h in have if str(h).startswith("-") == neg])
 
 
+def shown_whole(tok: str, have: list) -> bool:
+    """A number shown with a trailing zero that is one of the data's values itself: 0.30 for a recorded 0.3 (factory version 0.57.1: a
+    label writes its numbers at the same digits, and the zero is no digit the data would have to hold). The value is the same number,
+    sign and all; 0.40 is not a recorded 0.36."""
+    if "." not in tok or not tok.endswith("0"):
+        return False
+    for h in have:
+        with contextlib.suppress(TypeError, ValueError):
+            if float(str(h).replace("\u2212", "-")) == float(tok):
+                return True
+    return False
+
+
 def figure_text_problems(texts: list, values: list) -> list:
     """The numbers a figure's texts (or its message) give that its data does not hold: each number is one of the data's values at its
     digits or fewer, or one of them as a percentage; a year, a day before a month's name, 0 and the 95 of a 95 percent interval stand."""
@@ -730,7 +771,7 @@ def figure_text_problems(texts: list, values: list) -> list:
             whole = re.fullmatch(r"\d+", tok)
             if tok in ("0", "95") or (whole and 1850 <= int(tok) <= 2100) or (whole and int(tok) <= 31 and MONTH_AFTER.match(t, m.end())):
                 continue
-            if signed_backed(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and signed_backed(tok, pct)):
+            if signed_backed(tok, have) or shown_whole(tok, have) or (re.match(r"\s*(?:%|percent)", t[m.end():]) and signed_backed(tok, pct)):
                 continue
             out.append(tok)
     return list(dict.fromkeys(out))
@@ -772,8 +813,26 @@ def apart(values, d=2):
     out = [figure_num(v, d) for v in values]
     clash = [i for i, v in enumerate(values) if any(j != i and out[j] == out[i] and values[j] != v for j in range(len(values)))]
     return [figure_num(v, d + 1) if i in clash else out[i] for i, v in enumerate(values)]
+
+
+def minus(t):
+    """A number as a label prints it: a negative one with the minus sign, as the paper's text sets it, not a hyphen (factory version 0.57.1)."""
+    t = str(t)
+    return "\\u2212" + t[1:] if t.startswith("-") else t
+
+
+def together(values, d=2, first=None):
+    """The numbers one label writes side by side (a value, then the two ends of its interval), each at the same decimals: the most any
+    of them needs at the figure's digits, so that 0.27, from 0.24 to 0.30 keeps its zero (factory version 0.57.1). `first` is the first as
+    already written, where another value of the mark made it take one more digit. A negative number carries the minus sign."""
+    out = [figure_num(v, d) for v in values]
+    most = max([len(t.partition(".")[2]) for t, v in zip(out, values) if isinstance(v, float)] or [0])
+    out = [half_up(v, most) if isinstance(v, float) and most else t for t, v in zip(out, values)]
+    if first is not None and len(str(first)) > len(out[0]):
+        out[0] = str(first)
+    return [minus(t) for t in out]
 '''
-exec(FIGURE_NUMBERS_SOURCE)  # defines figure_num and apart here too
+exec(FIGURE_NUMBERS_SOURCE)  # defines figure_num, apart, minus and together here too
 FREE_CODE = "drawn by free code, values not checked"
 BY_THE_TOOL = "drawn by the tool from the figure plan's data"
 MARKS = ("points", "line", "interval", "reference", "categories")
@@ -819,7 +878,7 @@ num = figure_num
 
 def text(t):
     """A text of the plan with each {field} written as the figure writes a number, and {field:.3f} at the decimals asked, by the same rule."""
-    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: half_up(get(m.group(1)), int(m.group(2)[1])) if m.group(2) else num(get(m.group(1))),
+    return re.sub(r"\\{([^{}:]+)(?::([^{}]*))?\\}", lambda m: minus(half_up(get(m.group(1)), int(m.group(2)[1]))) if m.group(2) else minus(num(get(m.group(1)))),
                   str(t or ""))
 
 
@@ -839,7 +898,8 @@ for ax, p in zip(axes[0], panels):
         elif k == "interval":
             e, lo, hi = get(m["estimate"]), get(m["low"]), get(m["high"])
             ax.errorbar([e], [0], xerr=[[e - lo], [hi - e]], fmt="o", color=c, ms=6, capsize=4, lw=1.6, label=lab)
-            ax.text(e, -0.25, num(e) + ", from " + num(lo) + " to " + num(hi), ha="center", fontsize=7, color=c)
+            said = together([e, lo, hi])  # at the same digits, a negative number with the minus sign (factory version 0.57.1)
+            ax.text(e, -0.25, said[0] + ", from " + said[1] + " to " + said[2], ha="center", fontsize=7, color=c)
             ax.set_yticks([])
             ax.set_ylim(-0.5, 0.5)
         elif k == "reference":
@@ -852,10 +912,17 @@ for ax, p in zip(axes[0], panels):
                 if "low" in it and "high" in it:  # a value with its interval, as an error bar with its numbers beside it
                     lo, hi = get(it["low"]), get(it["high"])
                     ax.errorbar([x], [y], xerr=[[x - lo], [hi - x]], fmt="o", color=COLORS.get(it.get("color"), c), ms=6, capsize=4, lw=1.6)
-                    ax.annotate(shown[i] + ", from " + num(lo) + " to " + num(hi), (x, y), textcoords="offset points", xytext=(5, 6), fontsize=7)
+                    said = together([x, lo, hi], first=shown[i])
+                    ax.annotate(said[0] + ", from " + said[1] + " to " + said[2], (x, y), textcoords="offset points", xytext=(5, 6), fontsize=7)
                     continue
                 ax.plot([x], [y], "o", color=COLORS.get(it.get("color"), c), ms=6)
-                ax.annotate(shown[i], (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
+                if it.get("bound") in ("lower", "upper"):  # a bound, not a value: an arrow toward where the value may lie (factory version 0.57.1)
+                    way = 1 if it["bound"] == "lower" else -1
+                    ax.annotate("", xy=(x, y), xytext=(34 * way, 0), textcoords="offset points",
+                                arrowprops={"arrowstyle": "<-", "color": COLORS.get(it.get("color"), c), "lw": 1.6})
+                    ax.annotate(("at least " if way == 1 else "at most ") + minus(shown[i]), (x, y), textcoords="offset points", xytext=(5, 6), fontsize=7)
+                    continue
+                ax.annotate(minus(shown[i]), (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
             ax.set_yticks(range(len(items)))
             ax.set_yticklabels([text(it["label"]) for it in items][::-1], fontsize=7.5)
             ax.set_ylim(-0.6, len(items) - 0.4)
@@ -946,6 +1013,10 @@ def spec_problems(spec, values: dict) -> list:
                 field(it.get("x"), where)
                 if ("low" in it) != ("high" in it):
                     p.append(f"{where}: an item's interval gives both `low` and `high`")
+                if it.get("bound") not in (None, "lower", "upper"):  # factory version 0.57.1: a value that is a bound is drawn as one
+                    p.append(f"{where}: an item's `bound` is `lower` or `upper` (a value the source gives as at least, or at most, that)")
+                elif it.get("bound") and ("low" in it or "high" in it):
+                    p.append(f"{where}: an item is a bound or an interval, not both")
                 for k in ("low", "high"):
                     if k in it:
                         field(it[k], where)
@@ -1686,7 +1757,7 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
         s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
     if read:  # after the review, M2: a passage from an excerpt is not a work that was read
-        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}, as declared when each work was added"  # nothing checks it (0.57.1)
     s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
