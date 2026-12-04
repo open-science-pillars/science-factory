@@ -2574,7 +2574,10 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         raise Refused(f"draft.tex shows {', '.join(only_tex)}, which draft.md does not, and which a paper never prints (a field's name, a tool's "
                       "message or an error). No draft was written")
     s1_words = s1_record_words(facts)
-    s1_labels = s1_unexplained(facts, merged.split("## Supporting Information")[0])  # a label S1 uses and the paper's text never does
+    rest = merged  # a label S1 uses and the draft uses nowhere else: once the text, or your own version of the S1 sentence, holds it, no flag
+    for line in supplement_lines(facts)[0]:
+        rest = rest.replace(line, " ")
+    s1_labels = s1_unexplained(facts, rest)
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
     (out / "draft.tex").write_text(tex_text)

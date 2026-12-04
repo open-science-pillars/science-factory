@@ -8662,8 +8662,10 @@ def _selftest_0571_supplement(tmp: Path, check) -> None:
           bool(last) and f"- The plan is paraphrased here; its checksum is in Section S{last.group(1)}." in md)
     labels = dict(facts, method={"limitations": ["One product, GISTEMP; GCAG is another product (HadCRUT5) in the release.", "The ARMA(1,1) factor is fixed."]})
     found = s1_unexplained(labels, "We analysed GISTEMP beside HadCRUT5 with an ARMA(1,1) model.")
-    check(f"0.57.1 T-f: a label in capitals that the plan's sentences use and the paper's text never does is flagged for the scientist ({found})",
-          found == ["GCAG"] and "GCAG" in s1_labels_flag(found) and "or leave it" in s1_labels_flag(found) and not s1_labels_flag([]))
+    check(f"0.57.1 T-f: a label in capitals that the plan's sentences use and the paper's text never does is flagged for the scientist; once the "
+          f"draft holds it elsewhere, as in a sentence of S1 they made their own, the flag ends ({found})",
+          found == ["GCAG"] and "GCAG" in s1_labels_flag(found) and "or leave it" in s1_labels_flag(found) and not s1_labels_flag([])
+          and not s1_unexplained(labels, "We analysed GISTEMP beside HadCRUT5 with an ARMA(1,1) model. GCAG is the package's name for HadCRUT5."))
     on = {"in_words": "4 December 2026"}
     drawn = [{"figure": 1, "variation": "the series behind the result", "date": on, "simulation": False},
              {"figure": 2, "variation": "each trend with its interval", "date": on, "simulation": False},
