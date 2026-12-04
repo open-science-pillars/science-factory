@@ -1094,6 +1094,44 @@ def near_repeats(texts: list, times: int = REPEATED_TIMES) -> list:
     return out
 
 
+COPIED_WORDS = 6  # a run of this many words of a library passage, outside quotation marks, is the work's sentence, not the paper's
+COPIED_CONTENT = 3  # of which at least this many are neither numbers, units nor small words (30 percent of the record for the ... is no copy)
+
+
+def copy_tokens(text) -> list:
+    """Words for comparing a sentence with a passage: lower case, a decimal whole, a hyphenated word as its parts."""
+    return re.findall(r"[^\W_]+(?:[.'\u2019][^\W_]+)*", str(text or "").lower())
+
+
+def copied_from(sentence: str, entries: list) -> tuple | None:
+    """(the words, the work's id, the passage's place) when a sentence repeats COPIED_WORDS or more words in a row of a passage of the
+    study's library outside quotation marks (after the referee's report on the walkthrough's paper: citing sentences that follow an
+    abstract word for word); None otherwise. A run mostly of numbers, units and small words (the standard form of a result) is not counted."""
+    parts = [copy_tokens(x) for x in re.split(r'"[^"]*"|\u201c[^\u201d]*\u201d', without_marks(str(sentence or "")))]
+    for e in entries or []:
+        for x in e.get("passages") or []:
+            words = copy_tokens(x.get("text"))
+            for part in parts:
+                if len(part) < COPIED_WORDS or len(words) < COPIED_WORDS:
+                    continue
+                for b in difflib.SequenceMatcher(None, part, words, autojunk=False).get_matching_blocks():
+                    run = part[b.a:b.a + b.size]
+                    if b.size >= COPIED_WORDS and sum(1 for t in run if t not in LIGHT_WORDS and not re.fullmatch(r"[\d.]+", t)) >= COPIED_CONTENT:
+                        return " ".join(run), e["id"], x.get("at")
+    return None
+
+
+def copied_problems(where: str, text: str, entries: list) -> list:
+    """Each sentence of a text that repeats a run of a library passage outside quotation marks, in words."""
+    out = []
+    for sent in SENTENCE_END.split(norm(text)):
+        hit = copied_from(sent, entries)
+        if hit:
+            out.append(f"{where}: \"{sent[:60]}\" repeats {len(hit[0].split())} words in a row of a passage of {hit[1]} ({hit[2]}), \"{hit[0]}\", "
+                       "outside quotation marks: say what the work found in your own words, with its number and what the number is for, or quote it")
+    return out
+
+
 def summary_repeats(words: dict) -> list:
     """Flags: a sentence of the abstract, the plain-language summary, a key point or the conclusions whose words are mostly a
     Results sentence's. A summary says the result again in fewer words; it does not copy the Results."""
@@ -1697,7 +1735,7 @@ def manuscript_check_citations(study: Study, a) -> None:
             why = direction_problem(body, i, concl.get(i) or [], numbers)
             if why:
                 p.append(f"\"{s[:60]}\" reverses what the work concludes: {why}")
-        flags += framing_flags(body, ids, concl)
+        flags += framing_flags(body, ids, concl) + copied_problems(sec, s, entries)  # a copied run is refused in the writer's words at the draft
         done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")

@@ -680,6 +680,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
         for u in works_cited_in(x, entries if entries is not None else [])[1]:
             if not u.startswith("@"):
                 p.append(f"{slot}: {u} names no entry of the study's library (cite only what it holds, by its key; a work enters through `sf.py library add`)")
+        p += copied_problems(slot, x, entries or [])  # after the referee's report: a passage's own sentence is quoted, or said in other words
     for c in facts.get("citations") or []:  # factory version 0.53.0: a work the analysis relied on appears in the paper
         if c.get("role") in RELIED_ON and c["key"] not in cited:
             p.append(f"@{c['key']} ({c['in_a_sentence']}) is a work the analysis relied on (role {c['role']}): cite it, in {c['goes_in']}, "
@@ -1763,6 +1764,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]
     your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys) if q not in leak_problems(pure, cite_keys)]
+    your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
+                   for q in copied_problems(u["section"] or "the head", u["text"], study_library(study))]
     n = len(m.versions()) + 1
     saved = m.keep(merged, n, "writer")
     pure_saved = m.keep(pure, n, "writer-pure")
@@ -2073,6 +2076,8 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     p = list(dict.fromkeys(p))
     if p:
         raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p))
+    # flags, never refusals, in the draft as it stands: the writer's own words were held to these when it wrote them
+    flags = lit_flags + [q for u in md_units(md) if counted(u, tool) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     relied = sum(1 for e in entries if (e.get("role") or {}).get("is") in RELIED_ON)
     return (f"the paper draft in {out} (draft.md, draft.tex with what it inputs, and {len(bibs)} bibliography file(s)) holds to the study's "
             f"library: every citation names an entry, the {relied} work(s) the analysis relied on appear in its paragraphs, every work that "
@@ -2080,7 +2085,7 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
             + (f". The retraction status of {len(unchecked)} could not be checked now: " + " ".join(retraction_lines({"retraction_not_checked_now": unchecked})[:1])
                + " " + ", ".join(str(x).partition(": ")[0] for x in unchecked) if unchecked else
                ", each asked of Crossref now" if cited else "") + ". The finding is unchanged."
-            + "".join(f"\nflag: {f}" for f in lit_flags))
+            + "".join(f"\nflag: {f}" for f in flags))
 
 
 def cmd_paper_draft(study: Study, a) -> None:

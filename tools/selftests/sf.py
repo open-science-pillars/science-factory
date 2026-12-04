@@ -7256,7 +7256,7 @@ def _check_the_citations(tmp: Path, study: Study, out: Path) -> str:
     _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
     rows = yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"]
     for r in rows:
-        r["relies_on"] = {i: {"foster2011": "section 3", "klemes1986": "p. 13"}.get(i, "abstract") for i in r["works"]}
+        r["relies_on"] = {i: {"foster2011": "section 3", "klemes1986": ["p. 13", "abstract"]}.get(i, "abstract") for i in r["works"]}
         r.update(supports="yes", why="the passage says just this")
     (tmp / "checks.yaml").write_text(yaml.safe_dump({"sentences": rows}))
     buf = io.StringIO()
@@ -7407,3 +7407,57 @@ def _selftest_057_review_m2(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m2,)
+
+
+def _selftest_057_review_copied(tmp: Path, check) -> None:
+    """After the referee's report (finding 3): a sentence that repeats six or more words in a row of a passage of the study's library,
+    outside quotation marks, is refused in the writer's words and is a flag in the scientist's own text."""
+    study, out = _writer_study(tmp, git_repo=True)
+    base = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+    copied = dict(base, methods=base["methods"] + " A model is judged on a period it was not fitted to [@klemes1986].")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "copied", copied)))
+    check("0.57 review copied: the writer's sentence that repeats a run of six or more words of a library passage, outside quotation marks, is "
+          "refused, naming the work and the words, and nothing is written" + (f" (said: {said[:300]})" if "in a row" not in said else ""),
+          "repeats" in said and "words in a row of a passage of klemes1986" in said and "a model is judged on a period it was not fitted to" in said
+          and "in your own words" in said and "Nothing was written" in said and not (out / "draft.md").is_file())
+    quoted = dict(base, methods=base["methods"] + " In the words of @klemes1986, \"a model is judged on a period it was not fitted to\".")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "quoted", quoted)))
+    check("0.57 review copied: the same words inside quotation marks are a quotation, and pass; so does a run of numbers, units and small words"
+          + (f" (said: {said[:300]})" if said else ""),
+          not said and copied_from("The share was 30 percent of the record for the check in 2031.", Library.of_study(study.d).entries()) is None
+          and copied_from("The test holds out 30 percent of the record for the later check.", Library.of_study(study.d).entries()) is not None)
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    intro = "Hydrologists have long held that a model is judged on a period it was not fitted to (Klemes, 1986), and we follow them."
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", intro + "\n", md, flags=re.S))
+    _git_commit(tmp, "Ada Scientist")
+    buf = io.StringIO()
+    said = ""
+    try:
+        with contextlib.redirect_stdout(buf):
+            cmd_paper_draft(study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", quoted)))
+    except Refused as r:
+        said = str(r)
+    flags = (last_written(out) or {}).get("flags") or []
+    told = _check_the_citations(tmp, study, out)
+    buf2 = io.StringIO()
+    said2 = ""
+    try:
+        with contextlib.redirect_stdout(buf2):
+            cmd_paper_draft(study, A(by="agent:writer", check=True))
+    except Refused as r:
+        said2 = str(r)
+    check("0.57 review copied: in the scientist's own text the same run is a flag, at the writer's next draft, at the citation check and at the "
+          "draft's check, never a refusal; their paragraph stands" + (f" (said: {said[:200]} | {told[:300]} | {said2[:300]})" if said or said2 else ""),
+          not said and not said2 and intro in (out / "draft.md").read_text()
+          and any(f.startswith("your text: ") and "words in a row of a passage of klemes1986" in f for f in flags)
+          and "flag: Introduction: " in told and "words in a row of a passage of klemes1986" in told
+          and "flag: Introduction: " in buf2.getvalue() and "words in a row of a passage of klemes1986" in buf2.getvalue())
+    skills = FACTORY / "agents" / "writer" / "skills"
+    check("0.57 review copied: the drafting and the citation-checking skills say to give what a work found in your own words, with its number "
+          "and what the number is for",
+          all("in your own words" in (skills / n / "SKILL.md").read_text() and "what the number is for" in (skills / n / "SKILL.md").read_text()
+              for n in ("draft-from-facts", "check-the-citations")))
+
+
+ROUND_057 += (_selftest_057_review_copied,)

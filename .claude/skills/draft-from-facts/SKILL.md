@@ -24,6 +24,7 @@ The draft is for the scientist to edit into their paper, never a finding. Facts 
 
 A referee reads a draft that tells the record's story, not the science's, as machine-written. What gives it away, and what to do instead:
 - **The same list said again.** Say a result's reading once, in Results or the Discussion, and refer to it after. The tool refuses a phrase of six words or more used three times.
+- **A work's own sentence.** Say what a work found in your own words, with its number and what the number is for (which series, adjusted or as measured, which years); quote only what must be quoted, in quotation marks. A sentence that follows an abstract clause by clause shows that the abstract was all that was read. The tool refuses a sentence of yours that repeats six words in a row of a library passage outside quotation marks; in the scientist's text it is a flag.
 - **Colon chains and labels.** No sentence opens with a label and a colon, and no sentence strings clauses on colons. Write a sentence with a subject and a verb.
 - **The procedure narrated.** "The method would have declined to estimate with fewer than 24 months" is a log; "The plan required at least 24 consecutive months" is a paper. People did things, in the past tense; plans do not report.
 - **Hedges and stock phrases.** Say what the interval includes. Leave out "it is worth noting", "importantly", "robust", "sheds light".
