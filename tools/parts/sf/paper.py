@@ -505,7 +505,7 @@ def fact_numbers(facts) -> list:
     out = []
 
     def walk(v, key=""):
-        if key in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "file", "dest", "figure", "from", "id", "key", "link", "log_head"):
+        if key in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "file", "dest", "figure", "from", "id", "key", "link", "log_head", "shape"):
             return
         if isinstance(v, dict):
             for k, x in v.items():
@@ -1300,6 +1300,29 @@ def render_md(blocks: list, facts: dict) -> str:
     return "\n".join(out)
 
 
+def png_shape(f: Path) -> float | None:
+    """A PNG's height over its width, from its header; None for another kind of file or one that cannot be read."""
+    with contextlib.suppress(OSError, ValueError):
+        head = f.read_bytes()[:24]
+        if head[:8] == b"\x89PNG\r\n\x1a\n" and int.from_bytes(head[16:20], "big"):
+            return int.from_bytes(head[20:24], "big") / int.from_bytes(head[16:20], "big")
+    return None
+
+
+def room_needed(blocks: list) -> dict:
+    """Where the LaTeX asks for room, by the place of a block in the list (factory version 0.57.0): before a paragraph that its figure follows,
+    or before the heading right above that paragraph, the room the paragraph, the figure and its caption take, so that the three stay on one
+    page: a figure never opens a page whose paragraph closed the page before. A line of text is taken as 13 words."""
+    out = {}
+    for i, (kind, x) in enumerate(blocks):
+        if kind != "figure" or i == 0 or blocks[i - 1][0] != "p":
+            continue
+        lines = 4 + (len(str(blocks[i - 1][1]).split()) + len(str(x.get("caption") or "").split())) // 13
+        at = i - 2 if i >= 2 and blocks[i - 2][0] in ("h1", "h2") else i - 1
+        out[at] = f"\\sfneed{{\\dimexpr {0.9 * float(x.get('shape') or 0.6):.3f}\\linewidth + {lines + (3 if at == i - 2 else 0)}\\baselineskip\\relax}}"
+    return out
+
+
 def render_tex(blocks: list, facts: dict) -> str:
     venue, cites = facts["venue"], {c["key"]: c for c in facts.get("citations") or []}
     cls = venue["class"] if venue["class_installed"] else "article"
@@ -1314,6 +1337,10 @@ def render_tex(blocks: list, facts: dict) -> str:
     # a table wider than the line is scaled down to it; a narrower one keeps its size (it was scaled up to the line before 0.57.0)
     t += ["\\newsavebox{\\sftable}", "\\newcommand{\\fittable}[1]{\\sbox{\\sftable}{#1}\\ifdim\\wd\\sftable>\\linewidth"
           "\\resizebox{\\linewidth}{!}{\\usebox{\\sftable}}\\else\\usebox{\\sftable}\\fi}"]
+    # room for a paragraph and the figure it opens with on one page: when less is left on the page, the page ends here (as the needspace
+    # package does it, written out so that no package beyond float is needed)
+    t += ["\\newcommand{\\sfneed}[1]{\\par\\penalty-100\\begingroup\\dimen0=#1\\dimen2=\\pagegoal\\advance\\dimen2 by -\\pagetotal"
+          "\\ifdim\\dimen0>\\dimen2\\ifdim\\dimen2>0pt\\vfil\\fi\\break\\fi\\endgroup}"]
     title = next((x for k, x in blocks if k == "title"), facts["study"])
     stamp = next((x for k, x in blocks if k == "stamp"), facts["stamp"])
     if cls == "agujournal2019":
@@ -1324,10 +1351,12 @@ def render_tex(blocks: list, facts: dict) -> str:
     authors = next((x for k, x in blocks if k == "authors" and x), None)  # your authors line, when you wrote one (0.54.0)
     t += [f"\\noindent\\fbox{{\\parbox{{0.97\\linewidth}}{{\\small {tex(stamp)}}}}}", "",
           f"\\noindent {tex(authors)}" if authors else f"\\noindent\\emph{{{FOR_YOU}: the authors and their affiliations.}}", ""]
-    abstract_next = False
-    for kind, x in blocks:
+    abstract_next, room = False, room_needed(blocks)
+    for at, (kind, x) in enumerate(blocks):
         if kind in ("stamp", "title", "authors"):
             continue
+        if at in room:
+            t.append(room[at])
         if kind == "h" and x == "Abstract":
             abstract_next = True
             continue
@@ -1662,6 +1691,10 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
             continue  # drawn into the draft's folder already, from its output records alone
         base = beside_the_studies(study, "notebooks").parent.parent if f.get("from") else study.d
         shutil.copyfile(base / f["file"], out / f["dest"])
+    for f in facts["figures"]:  # the shape of each figure as drawn, for the room the LaTeX keeps for it beside its paragraph
+        shape = png_shape(out / f["dest"])
+        if shape:
+            f["shape"] = round(shape, 3)
     blocks = draft_blocks(facts, words, writer, None, statement)
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
@@ -1996,7 +2029,8 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     return (f"the paper draft in {out} (draft.md, draft.tex with what it inputs, and {len(bibs)} bibliography file(s)) holds to the study's "
             f"library: every citation names an entry, the {relied} work(s) the analysis relied on appear in its paragraphs, every work that "
             "contradicts it is discussed in the Discussion, and nothing cited is retracted as last checked"
-            + (f". The retraction status of {len(unchecked)} could not be checked now: " + "; ".join(unchecked) if unchecked else
+            + (f". The retraction status of {len(unchecked)} could not be checked now: " + " ".join(retraction_lines({"retraction_not_checked_now": unchecked})[:1])
+               + " " + ", ".join(str(x).partition(": ")[0] for x in unchecked) if unchecked else
                ", each asked of Crossref now" if cited else "") + ". The finding is unchanged."
             + "".join(f"\nflag: {f}" for f in lit_flags))
 

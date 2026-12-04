@@ -1196,7 +1196,7 @@ def fact_ids_of(text: str, facts: dict) -> list:
         elif isinstance(v, list):
             for i, x in enumerate(v):
                 walk(x, f"{at}.{i}")
-        elif at.rsplit(".", 1)[-1] in ("decimals", "n", "seq") or re.search(r"\.\d+\.\d+$|\.\d+$", at) and ".record." in at:
+        elif at.rsplit(".", 1)[-1] in ("decimals", "n", "seq", "shape") or re.search(r"\.\d+\.\d+$|\.\d+$", at) and ".record." in at:
             return  # a setting of the page, or one value of a series
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
             index.append((at, str(v)))
@@ -1700,6 +1700,8 @@ def manuscript_check_citations(study: Study, a) -> None:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
     m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
     renewed = renew_ai_statement(study, out, m, a.by, model)
+    if renewed and (out / "draft.pdf").is_file():  # a PDF that was compiled says what its .tex says
+        compile_draft(out)
     print(f"{len(done)} sentence(s) that credit a work checked against the passages each relies on and what each work concludes, by the writer, "
           "and recorded in the manuscript log." + (" The Use of AI statement now says how many were checked." if renewed else "")
           + "".join(f"\nflag: {f}" for f in flags))

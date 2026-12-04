@@ -6953,9 +6953,12 @@ def _selftest_057_figures(tmp: Path, check) -> None:
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "good", good)))
         tx = (out / "draft.tex").read_text() if (out / "draft.tex").is_file() else ""
         results = tx.split("\\section{Results}")[1].split("\\section{Discussion}")[0] if "\\section{Results}" in tx else ""
-        check("0.57 figures: every figure is set [H] with the float package, inside Results, each right after the paragraph that opens with it"
+        check("0.57 figures: every figure is set [H] with the float package, inside Results, each right after the paragraph that opens with it, "
+              "with room asked for the paragraph and its figure on one page, above a heading where one comes first"
               + (f" (said: {said[:300]})" if said else ""),
               not said and "\\usepackage{float}" in tx and tx.count("\\begin{figure}[H]") == 3 == tx.count("\\begin{figure}") == results.count("\\begin{figure}")
+              and tx.count("\\sfneed{\\dimexpr") == 3 and re.search(r"\\sfneed\{[^\n]*\}\n\\section\{Results\}\nFigure 1 shows", tx)
+              and re.search(r"\\sfneed\{[^\n]*\}\nFigure 2 sets", tx)
               and results.index("Figure 1 shows") < results.index("the-result.png") < results.index("Figure 2 sets") < results.index("where-it-sits.png")
               < results.index("Figure 3 gives") < results.index("coverage.png"))
         md = (out / "draft.md").read_text()
