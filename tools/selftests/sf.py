@@ -9244,3 +9244,18 @@ def _selftest_058_review_m1(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_review_m1,)
+
+
+def _selftest_058_review_m2(tmp: Path, check) -> None:
+    """The review of 0.58.0, M2: the held-out guard stands in the skill that sends a role to the web first, and covers searching too."""
+    known = " ".join((FACTORY / "skills" / "read-what-is-known" / "SKILL.md").read_text().split())
+    review = " ".join((FACTORY / "agents" / "review" / "skills" / "review-work" / "SKILL.md").read_text().split())
+    role = " ".join((FACTORY / "agents" / "review" / "agent.md").read_text().split())
+    check("0.58 review M2: read-what-is-known says, before the unblinding, to search for and open nothing that reports the held-out period "
+          "itself; review-work and the review role's file say never search for or fetch such a page",
+          "Before the unblinding, search for and open nothing that reports the held-out period itself" in known
+          and "never search for or fetch a page that shows values of the held-out data" in review
+          and "never search for or fetch a page that shows values of the held-out data" in role)
+
+
+ROUND_058 += (_selftest_058_review_m2,)

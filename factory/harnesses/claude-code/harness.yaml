@@ -15,4 +15,4 @@ by_instruction_only:
   - "which model answers: the factory declares it and the platform reports it"
   - "that an agent runs only the commands its file lists, writes only where its file says, and types no person's name: its file says so, and nothing checks it call by call"
   - "a read through the shell (Bash) of a place an agent must never see: the deny rules cover the file tools; in local mode Claude Code's sandbox covers the shell's writes to the ledger only"
-  - "that a role given the web fetches no page showing values of held-out data before its unblinding: its file says so"
+  - "that a role given the web searches for and fetches no page showing values of held-out data before its unblinding: its file says so"

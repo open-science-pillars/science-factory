@@ -218,8 +218,8 @@ def render_agent(name: str, fm: dict, body: str, default: dict | None = None, de
         "**You may call:** " + (", ".join(commands) or "no commands") + ".", "",
         "**Skills:** " + (", ".join(f"`{s}`" for s in skills) or "none") + ".", "",
         "**MCP servers:** " + (", ".join(f"`{n}`" for n in fm.get("mcp_servers") or []) or "none") + ". You are given no tool of any other server.", "",
-        *(["**The web:** WebSearch and WebFetch, because the role file declares `web: true`: to find and read published work. Never fetch a "
-           "page that shows values of held-out data before its unblinding. A fetch may hand you a small model's reading of the page, not the "
+        *(["**The web:** WebSearch and WebFetch, because the role file declares `web: true`: to find and read published work. Never search for or "
+           "fetch a page that shows values of held-out data before its unblinding. A fetch may hand you a small model's reading of the page, not the "
            "page: say so where it matters.", ""] if fm.get("web") is True else []),
         "**Roles you may start:** " + (", ".join(c[5:] for c in calls if c.startswith("role:")) or "none") + ".", "",
         "**You must never see:**", "", bullets(fm.get("must_never_see")), "",
@@ -347,7 +347,8 @@ def selftest() -> int:
                         "and that no page showing values of held-out data is fetched before its unblinding",
                         web["writer"] == web["review"] == ["WebSearch", "WebFetch"]
                         and all("**The web:** WebSearch and WebFetch" in (tmp / f".claude/agents/{n}.md").read_text()
-                                and "values of held-out data before its unblinding" in (tmp / f".claude/agents/{n}.md").read_text() for n in ("writer", "review"))))
+                                and "Never search for or fetch a page that shows values of held-out data before its unblinding" in (tmp / f".claude/agents/{n}.md").read_text()
+                                for n in ("writer", "review"))))
         results.append(("0.58 the analyst, coordinating and curating roles, which hold data out, explore or curate, get no web tool and no line about the web",
                         all(web[n] == [] and "**The web:**" not in (tmp / f".claude/agents/{n}.md").read_text() for n in ("analyst", "coordinating", "curating"))))
         plain = load(tmp / "factory/agents/analyst/agent.md")
