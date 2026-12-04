@@ -743,12 +743,17 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
 # ---- factory version 0.57.0: a paper, not a record put into paragraphs -------------------------------------------------------------
 CAPTION_WORDS = 60  # a caption says what the figure shows, its marks and its source, in a few sentences; the argument is in the text
 CAPTION_LEANS = re.compile(r"(?i)\b(?:see (?:the )?(?:text|main text|section)|(?:described|shown|given|discussed) (?:above|below|in the text)|as above|as below)\b")
-FIELD_ID = re.compile(r"(?<![\w/.\\-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?:\.[\w-]+)*|(?:results|question|method|data|simulation|figures|citations|open_research|"
-                      r"contributions|next_test|venue|genre|noise|estimates|rules|excess)\.[a-z_][\w-]*(?:\.[\w-]+)*)(?![\w/-])")
-TOOL_TEXT = re.compile(r"(?i)tunnel connection failed|\b40[0-9] (?:forbidden|not found|proxy)|agent proxy|proxy authentication|traceback \(most recent|"
-                       r"\[errno|urlopen error|connection (?:refused|reset|timed out)|name or service not known|could not be asked now|"
+# after the review of 0.57.0 (M3): a field is known by its name, the names the fact sheet and the output records hold (`leak_names`), never
+# by its shape: a model's symbol (y_t), a variable (air_temperature), a package (scikit_learn) or a host name (data.giss.nasa.gov) is prose
+NAME_TOKEN = re.compile(r"(?<![\w/.\\@-])[A-Za-z_]\w*(?:\.[A-Za-z_][\w-]*)*(?![\w/-])")
+NOT_PROSE = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\\w])\$[^$\n]+\$(?!\w)|\\\(.*?\\\)|\\\[.*?\\\]", re.S)  # a code span, math: not read
+# a tool's message or an error's text, in the forms known (L6: an HTTP error as Python prints it, an exception's name, a failed certificate,
+# the tool's own refusal); "approved by you" ends at the word, so "approved by your institution" is prose, and a sensor's connection may time out
+TOOL_TEXT = re.compile(r"(?i)tunnel connection failed|\b40[0-9] (?:forbidden|not found|proxy)|\bHTTP Error \d{3}|agent proxy|proxy authentication|"
+                       r"traceback \(most recent|\[errno|urlopen error|connection (?:refused|reset by peer)|name or service not known|"
+                       r"certificate verify failed|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|nothing was (?:written|recorded|added)\b|could not be asked now|"
                        r"\bsf\.py\b|\bexplore\.py\b|\bcite (?:it )?as \[@|\(role (?:method|data|comparison|context|contradicts|background)[:;)]|"
-                       r"to be written by the writer from|\bfacts\.yaml\b|\bwords-template\b|approved by you|on this machine \(local\)")
+                       r"to be written by the writer from|\bfacts\.yaml\b|\bwords-template\b|approved by you\b|on this machine \(local\)")
 RAW_KEY = re.compile(r"(?<![\w@])@([a-z][\w:-]*\d{4}[a-z]?)\b")
 LINKS = re.compile(r"<https?://[^>]*>|https?://\S+|\\url\{[^}]*\}")
 
@@ -782,18 +787,72 @@ def figure_order_problems(blocks: list) -> list:
     return p
 
 
-def leak_problems(md: str, keys=()) -> list:
-    """What a paper never prints (factory version 0.57.0): a field of the fact sheet or of an output record by its name, a tool's message, an
-    error's text, a citation key left raw that the study's library does not hold (`keys`: a key it holds, in your text, is how a draft cites
-    and is set as the citation), the factory's words for the scientist. Read in every unit of draft.md, links taken out; the tables of
-    the Supporting Information, where the record's own names and checksums are kept, apart."""
+def leak_names(facts: dict, records: list = ()) -> dict:
+    """The names a draft never prints: every key of the fact sheet and of the study's output records that holds an underscore (`keys`), and
+    every run of two or more keys along a path of theirs (`paths`: results.estimate, gain.ci_low). A key that is no name (a case's label
+    such as "0.05 warm end") is not one."""
+    keys, runs = set(), set()
+
+    def walk(v, at):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                segs = [seg for seg in str(k).split(".") if seg]  # the flat keys of an output record's numbers are dotted paths themselves
+                if segs and all(re.fullmatch(r"[A-Za-z_][\w-]*", seg) for seg in segs):
+                    now = at + tuple(segs)
+                    keys.update(seg for seg in segs if "_" in seg)
+                    for n in range(2, min(len(now), 6) + 1):
+                        runs.add(now[-n:])
+                        runs.update(now[i:i + n] for i in range(max(0, len(now) - len(segs) - n + 1), len(now) - n + 1))
+                    walk(x, now)
+                else:
+                    walk(x, at)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, at)
+    for doc in [facts, *records]:
+        walk(doc or {}, ())
+    return {"keys": keys, "paths": runs}
+
+
+def study_records(study: Study) -> list:
+    """The study's output records as the log holds them, read for their names (a record that cannot be read is left out)."""
+    out = []
+    with contextlib.suppress(Refused, OSError, ValueError, TypeError, KeyError):
+        for rel in study_output_records(study, study.plan(), study.events()):
+            with contextlib.suppress(OSError, ValueError):
+                out.append(json.loads((study.d / rel).read_text()))
+    return out
+
+
+def field_names_in(text: str, names: dict | None) -> list:
+    """The names of fields a text shows: a word with an underscore that is a key the fact sheet or an output record holds, or a dotted path
+    that runs along one of theirs."""
+    if not names:
+        return []
+    out = []
+    for m in NAME_TOKEN.finditer(text):
+        tok = m.group(0).rstrip(".")
+        if "." in tok:
+            if tuple(tok.split(".")) in names["paths"]:
+                out.append(tok)
+        elif "_" in tok and tok in names["keys"]:
+            out.append(tok)
+    return out
+
+
+def leak_problems(md: str, keys=(), names: dict | None = None) -> list:
+    """What a paper never prints (factory version 0.57.0): a field of the fact sheet or of an output record by its name (`names`, from
+    `leak_names`), a tool's message, an error's text, a citation key left raw that the study's library does not hold (`keys`: a key it
+    holds, in your text, is how a draft cites and is set as the citation), the factory's words for the scientist. Read in every unit of
+    draft.md, links, code spans and math taken out; the authors line, the References (a work's title is the work's) and the tables of the
+    Supporting Information, where the record's own names and checksums are kept, apart."""
     p, keys = [], set(keys or ())
     for u in md_units(md):
         t = u["text"]
-        if u["section"] == "Supporting Information" and t.lstrip().startswith("|"):
+        if u["kind"] == "authors" or u["section"] == "References" or (u["section"] == "Supporting Information" and t.lstrip().startswith("|")):
             continue
-        plain = LINKS.sub(" ", t)
-        hits = ([m.group(0) for m in FIELD_ID.finditer(plain)] + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
+        plain = NOT_PROSE.sub(" ", LINKS.sub(" ", t))
+        hits = (field_names_in(plain, names) + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
                 + [m.group(0) for m in RAW_KEY.finditer(plain) if m.group(1) not in keys])
         if hits:
             p.append(f"{u['section'] or 'the head'}: \"{norm(t)[:60]}\" shows {', '.join(dict.fromkeys(hits))}, which a paper never prints "
@@ -1749,7 +1808,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), state["used"], confirmed_conclusions(m),
                                                  answered_flags(m), state["asked"])
     cite_keys = {c["key"] for c in facts.get("citations") or []}
-    leaks = leak_problems(pure)
+    names = leak_names(facts, study_records(study))
+    leaks = leak_problems(pure, (), names)
     order = figure_order_problems(draft_blocks(facts, words, writer, None, statement)) if words else []
     if leaks or order or (words and lit_refused):
         raise Refused("the draft is not yet a paper: " + "; ".join(leaks + order + (lit_refused if words else [])) + ". Nothing was written")
@@ -1794,7 +1854,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     keys, tokens = {c["key"] for c in facts.get("citations") or []}, fact_numbers(facts)
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]
-    your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys) if q not in leak_problems(pure, cite_keys)]
+    your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys, names) if q not in leak_problems(pure, cite_keys, names)]
     your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                    for q in copied_problems(u["section"] or "the head", u["text"], study_library(study))]
     n = len(m.versions()) + 1
@@ -2100,16 +2160,25 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         live = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
         p += [f"draft.md, {sec}: \"{s[:70]}\" credits a work and is not checked against its passage (`sf.py manuscript check-citations`)"
               for sec, s, _ in citing_sentences(md, tool, live) if sha_text(s) not in ok]
-    # factory version 0.57.0: the draft as it stands is a paper
-    p += leak_problems(md, {c["key"] for c in facts.get("citations") or []}) + figure_order_problems(md_to_blocks(md, facts))
+    # factory version 0.57.0: the draft as it stands is a paper. After the review (M3): a leak in the writer's own words is refused; in
+    # your text, which the tool never rewrites, it is a flag for you
+    names, cite_keys = leak_names(facts, study_records(study)), {c["key"] for c in facts.get("citations") or []}
+    writers = {norm(u["text"]) for e in m.versions() if e["kind"] in ("written", "skeleton") for u in md_units(writer_text(m, e) or "")}
+    leak_flags = []
+    for u in md_units(md):
+        found_here = leak_problems(units_md([dict(u, kind="block" if u["kind"] == "item" else u["kind"])]), cite_keys, names) if u["kind"] != "authors" else []
+        found_here = [q.replace("the head: ", f"{u['section'] or 'the head'}: ", 1) for q in found_here] if u["section"] else found_here
+        (p if norm(u["text"]) in writers else leak_flags).extend(found_here)
+    p += figure_order_problems(md_to_blocks(md, facts))
     state = products_state(m, study)
     lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), state["used"], confirmed_conclusions(m), answered_flags(m), state["asked"])
     p += lit_refused
     p = list(dict.fromkeys(p))
-    if p:
-        raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p))
     # flags, never refusals, in the draft as it stands: the writer's own words were held to these when it wrote them
-    flags = lit_flags + [q for u in md_units(md) if counted(u, tool) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
+    flags = lit_flags + [f"your text: {q}" for q in dict.fromkeys(leak_flags)]
+    flags += [q for u in md_units(md) if counted(u, tool) for q in copied_problems(u["section"] or "the head", u["text"], entries)]
+    if p:
+        raise Refused(f"the paper draft in {out} does not hold to the study's library: " + "; ".join(p) + "".join(f"\nflag: {f}" for f in flags))
     relied = sum(1 for e in entries if (e.get("role") or {}).get("is") in RELIED_ON)
     return (f"the paper draft in {out} (draft.md, draft.tex with what it inputs, and {len(bibs)} bibliography file(s)) holds to the study's "
             f"library: every citation names an entry, the {relied} work(s) the analysis relied on appear in its paragraphs, every work that "

@@ -6993,7 +6993,8 @@ def _selftest_057_body(tmp: Path, check) -> None:
           and "The estimate: 0.26 times" not in md and "## For the Introduction" in notes and "## For the Discussion" in notes)
     check("0.57 body: the draft names no field of the fact sheet, and holds no error text of the retraction check; the notes and the "
           "referee's task say which works could not be asked",
-          not leak_problems(md) and "results.estimate" not in md and "could not be asked" not in md and "no network in the self-test" not in md
+          not leak_problems(md, (), leak_names(yaml.safe_load((out / FACTS_FILE).read_text()), study_records(study))) and "results.estimate" not in md
+          and "could not be asked" not in md and "no network in the self-test" not in md
           and "## Retraction not checked" in notes and "- klemes1986: never checked" in notes
           and "The retraction of these works could not be asked" in task and "- foster2011: never checked" in task)
     o = body.split("## Open Research")[1].split("## Use of AI")[0]
@@ -7008,18 +7009,22 @@ def _selftest_057_body(tmp: Path, check) -> None:
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, name, dict(PAPER_WORDS_GOOD, **{slot: text}))))
         check(f"0.57 body: the writer's words that print {'a field of the record' if name == 'field' else 'an error text'} are refused, and nothing is written",
               shows in said and "Nothing was written" in said and "which a paper never prints" in said)
+    names = leak_names(dict(yaml.safe_load((out / FACTS_FILE).read_text()), retraction_not_checked_now=[]))
     check("0.57 body: the leak check finds a field's name, a tool's message, the factory's words for the scientist and a citation key the "
           "library does not hold; a key it holds, a link and plain prose pass",
-          all(leak_problems(f"## 5 Discussion\n\n{t}\n") for t in (
+          all(leak_problems(f"## 5 Discussion\n\n{t}\n", (), names) for t in (
               "The estimate (results.estimate) is small.", "Run sf.py library check before you submit.", "The sign-off: approved by you, on this machine (local).",
               "Others disagree [@nobody2020].", "It was retraction_not_checked_now when written."))
-          and not leak_problems("## 5 Discussion\n\nOthers agree [@klemes1986], as the record at <https://example.org/a_b/c_d.e> shows, in 2 of 3 cases.\n", {"klemes1986"}))
+          and not leak_problems("## 5 Discussion\n\nOthers agree [@klemes1986], as the record at <https://example.org/a_b/c_d.e> shows, in 2 of 3 cases.\n", {"klemes1986"}, names))
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "ok", PAPER_WORDS_GOOD)))
     md = (out / "draft.md").read_text()
     (out / "draft.md").write_text(md.replace("## 6 Conclusions", "The estimate (results.estimate) is small.\n\n## 6 Conclusions"))
-    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True))
-    check("0.57 body: the draft's check refuses a field's name typed into the draft as it stands" + (f" (said: {said[:200]})" if said else ""),
-          not said and "shows results.estimate, which a paper never prints" in said2)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True))
+    check("0.57 body: the draft's check finds a field's name typed into the draft as it stands (a flag in your text since the review, M3; a "
+          "refusal in the writer's words)" + (f" (said: {said[:200]} | {said2[:200]})" if said or said2 else ""),
+          not said and "shows results.estimate, which a paper never prints" in said2 + buf.getvalue())
     tx = (out / "draft.tex").read_text()
     check("0.57 body: a table of the Supporting Information keeps its size unless it is wider than the line (it was scaled up to the line)",
           "\\newcommand{\\fittable}" in tx and "\\resizebox{\\linewidth}{!}{\\begin{tabular}" not in tx and tx.count("\\fittable{\\begin{tabular}") >= 2)
@@ -7559,3 +7564,48 @@ def _selftest_057_review_m6_m7(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m6_m7,)
+
+
+def _selftest_057_review_m3(tmp: Path, check) -> None:
+    """After the review, M3 and L6: the leak check reads for the names the fact sheet and the output records hold, not for any name with
+    an underscore; code spans, math, the authors line and the References are left out; in the scientist's own text a leak is a flag, a
+    refusal only in the writer's words; a tool's message is known in more of its usual forms, and ordinary prose near them passes."""
+    study, out = _writer_study(tmp)
+    library_add(A(what_to_add="https://data.example.org/toy-values", study=str(study.d), by="agent:writer", role="background", kind="other",
+                  found_at="https://data.example.org/toy-values", read="the dataset's page", title="A gridded record of toy values (toy_record_v2)",
+                  authors="Toy Values Group", year=2025, passage_at=["the dataset's page"], passage=["A gridded record of toy values for testing."]))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    check("0.57 review M3: a work whose title holds a name with an underscore does not refuse the draft: the References are not read for leaks"
+          + (f" (said: {said[:200]})" if said else ""), not said and "toy_record_v2" in (out / "draft.md").read_text())
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    names = leak_names(facts, study_records(study))
+    prose = ("The model is y_t = a + b t + e_t, with $y_t$ the anomaly and $x_i$ the month.", "We used the variable air_temperature and the scenario ssp2_45.",
+             "The p_value and r_squared of the fit are in the table, computed with scikit_learn.", "The helper `gain.ci_low` is a code word here.",
+             "The record is at data.giss.nasa.gov and in results.csv, under grant AB_12_345.", "The plan was approved by your institution's board.",
+             "The sensor's connection timed out twice in 2031, e.g. in March.", "The standard error of the trend is small, i.e. below the U.S. value.")
+    got = [leak_problems(f"# A title\n\nAda Scientist (ada_s@example.org), Some Institute\n\n## 5 Discussion\n\n{t}\n", (), names) for t in prose]
+    check("0.57 review M3: ordinary science prose passes: a model's symbols, math, a variable's name, a package, a code span, a host name, a file "
+          "of the scientist's, a grant number, an e-mail in the authors line, your institution, a sensor that timed out" + (f" ({[g for g in got if g][:2]})" if any(got) else ""),
+          not any(got))
+    leaks = ("The estimate (results.estimate) is small.", "The interval runs from gain.ci_low to its upper end.", "Coverage was coverage_when_true in the runs.",
+             "The lookup ended with HTTP Error 403: Forbidden.", "It raised a JSONDecodeError on the answer.", "Nothing was written to the record that day.",
+             "The request failed: certificate verify failed.", "The sign-off was approved by you.")
+    got = [leak_problems(f"## 5 Discussion\n\n{t}\n", (), names) for t in leaks]
+    check("0.57 review M3, L6: a name the fact sheet or an output record holds, by its key or its dotted path, and a tool's message in its usual forms "
+          "(an HTTP error, an exception's name, a certificate failure, the tool's own refusal) are still found"
+          + (f" (missed: {[t for t, g in zip(leaks, got) if not g]})" if not all(got) else ""), all(got))
+    cmd_paper_draft(study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "ok", dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"]))))
+    _check_the_citations(tmp, study, out)
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(md.replace("## 6 Conclusions", "Our estimate (results.estimate) is small.\n\n## 6 Conclusions"))
+    buf, said = io.StringIO(), ""
+    try:
+        with contextlib.redirect_stdout(buf):
+            cmd_paper_draft(study, A(by="agent:writer", check=True))
+    except Refused as r:
+        said = str(r)
+    check("0.57 review M3: a field's name in the scientist's own text is a flag at the draft's check, never a refusal" + (f" (said: {said[:300]})" if said else ""),
+          not said and "flag: your text: " in buf.getvalue() and "shows results.estimate, which a paper never prints" in buf.getvalue())
+
+
+ROUND_057 += (_selftest_057_review_m3,)
