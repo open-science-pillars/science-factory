@@ -197,6 +197,34 @@ def result_tables(out: dict, d: int) -> dict:
     return tables
 
 
+OP_IN_A_PAPER = {">=": "at least", ">": "above", "<=": "at most", "<": "below", "==": "equal to"}
+
+
+def rule_in_a_paper(plan: dict) -> str | None:
+    """The plan's primary decision rule as a paper says it (after the review of 0.57.0, M4): each condition on the estimate or on a bound
+    of its interval, in words (the lower bound of its interval is at least 0.9); None when a condition names any other field of the output
+    record, which only the archived plan can say."""
+    rules = [r for r in plan.get("rules") or [] if isinstance(r, dict)]
+    r = next((x for x in rules if x.get("role") == "primary"), rules[0] if rules else None)
+    h = plan.get("headline") if isinstance(plan.get("headline"), dict) else {}
+    iv = h.get("interval") if isinstance(h.get("interval"), dict) else {}
+    names = {str(h.get("estimate")): "the estimate", str(iv.get("low")): "the lower bound of its interval", str(iv.get("high")): "the upper bound of its interval"}
+
+    def cond(c):
+        if str(c.get("field")) not in names or c.get("op") not in OP_IN_A_PAPER:
+            raise KeyError(c.get("field"))
+        return f"{names[str(c['field'])]} is {OP_IN_A_PAPER[c['op']]} {c['value']}"
+    try:
+        sup = " and ".join(cond(c) for c in r["supported_if"])
+        out = ", or when ".join(" and ".join(cond(c) for c in g) for g in r["refuted_if"])
+    except (KeyError, TypeError, AttributeError):
+        return None
+    level = f"{int(round(float(iv['level']) * 100))} percent " if is_num(iv.get("level")) else ""
+    units = f", in {h['units']}" if h.get("units") else ""
+    return (f"with the estimate and its {level}interval{units}, the claim counts as supported when {sup}; it is ruled out when {out}; any other "
+            "result is inconclusive")
+
+
 def bound_words(op, value) -> str:
     return f"{'at least' if op in ('>=', '>') else 'at most' if op in ('<=', '<') else 'exactly'} {float(value):.2f}"
 
@@ -450,6 +478,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         primary = next((r for r in items_of(plan) if r.get("role") == "primary"), {})
         result["verdict"] = common.outcome_words(outcomes.get(primary.get("id"), "no result"))
         result["decision_rule"] = rule_in_words(plan)
+        result["decision_rule_in_a_paper"] = rule_in_a_paper(plan)  # None when a condition names more than the estimate and its interval
     result["output"] = numbers_at(out_rec, d)
     cites = paper_citations(study, plan)
     people, agents = who_did_what(study, factory)
@@ -840,24 +869,39 @@ def field_names_in(text: str, names: dict | None) -> list:
     return out
 
 
+def tex_only_leaks(tex_text: str, md: str, keys=(), names: dict | None = None) -> list:
+    """What the LaTeX of a draft shows that a paper never prints and draft.md does not show (after the review of 0.57.0, M4: a message the
+    tool set in a figure's place was in the PDF and in no file the check read). The tables are left out, as in draft.md."""
+    body = re.sub(r"\\begin\{tabular\}.*?\\end\{tabular\}", " ", str(tex_text or ""), flags=re.S)
+    in_md = {h for _, _, hits in leak_hits(md, keys, names, every=True) for h in hits}
+    return list(dict.fromkeys(h for _, _, hits in leak_hits(tex_as_blocks(body), keys, names, every=True) for h in hits if h not in in_md))
+
+
+def leak_hits(md: str, keys=(), names: dict | None = None, every: bool = False) -> list:
+    """[(section, the unit's text, what it shows that a paper never prints)] for a draft's Markdown; `every` reads the authors line and
+    the References too (for comparing a LaTeX file with its Markdown)."""
+    out, keys = [], set(keys or ())
+    for u in md_units(md):
+        t = u["text"]
+        if (not every and (u["kind"] == "authors" or u["section"] == "References")) or (u["section"] == "Supporting Information" and t.lstrip().startswith("|")):
+            continue
+        plain = NOT_PROSE.sub(" ", LINKS.sub(" ", t))
+        hits = (field_names_in(plain, names) + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
+                + [m.group(0) for m in RAW_KEY.finditer(plain) if m.group(1) not in keys])
+        if hits:
+            out.append((u["section"], t, list(dict.fromkeys(hits))))
+    return out
+
+
 def leak_problems(md: str, keys=(), names: dict | None = None) -> list:
     """What a paper never prints (factory version 0.57.0): a field of the fact sheet or of an output record by its name (`names`, from
     `leak_names`), a tool's message, an error's text, a citation key left raw that the study's library does not hold (`keys`: a key it
     holds, in your text, is how a draft cites and is set as the citation), the factory's words for the scientist. Read in every unit of
     draft.md, links, code spans and math taken out; the authors line, the References (a work's title is the work's) and the tables of the
     Supporting Information, where the record's own names and checksums are kept, apart."""
-    p, keys = [], set(keys or ())
-    for u in md_units(md):
-        t = u["text"]
-        if u["kind"] == "authors" or u["section"] == "References" or (u["section"] == "Supporting Information" and t.lstrip().startswith("|")):
-            continue
-        plain = NOT_PROSE.sub(" ", LINKS.sub(" ", t))
-        hits = (field_names_in(plain, names) + [m.group(0) for m in TOOL_TEXT.finditer(plain)]
-                + [m.group(0) for m in RAW_KEY.finditer(plain) if m.group(1) not in keys])
-        if hits:
-            p.append(f"{u['section'] or 'the head'}: \"{norm(t)[:60]}\" shows {', '.join(dict.fromkeys(hits))}, which a paper never prints "
-                     "(a field's name, a tool's message, an error or a raw citation key); say it in words, or leave it to the notes for the authors")
-    return p
+    return [f"{section or 'the head'}: \"{norm(t)[:60]}\" shows {', '.join(hits)}, which a paper never prints "
+            "(a field's name, a tool's message, an error or a raw citation key); say it in words, or leave it to the notes for the authors"
+            for section, t, hits in leak_hits(md, keys, names)]
 
 
 def entry_kind(e: dict) -> str:
@@ -1201,7 +1245,7 @@ def checksum_rows(facts: dict) -> list:
     for c in o["data"].get("fetched_by_commit") or []:
         rows.append(["fetched by the commit", str(c)])
     for k, v in (o.get("output_records") or {}).items():
-        rows.append([f"archived output, {k}", str(v)])
+        rows.append([f"archived output, {TEST_IN_A_PAPER.get(str(k)) or common.in_paper_words(str(k).replace('_', ' '))}", str(v)])
     if o.get("seed") is not None:
         rows.append(["the seed of the simulations", str(o["seed"])])
     if o.get("log_head"):
@@ -1233,23 +1277,54 @@ def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = 
     return ai, people
 
 
+# A field of an output record as a reader says it, for a table of the Supporting Information (after the review of 0.57.0, M4, and the
+# referee's finding 10d): the names the factory's own vocabulary gives a simulation study, and the common ones of a time-series fit. A
+# name the list lacks is given with its underscores as spaces, in a paper's words.
+FIELD_WORDS = {"phi": "autoregressive coefficient (phi)", "theta": "moving-average coefficient (theta)", "sd": "standard deviation",
+               "sd_innovation": "standard deviation of the innovations", "se": "standard error", "n": "number of values",
+               "ci_low": "lower bound of the interval", "ci_high": "upper bound of the interval", "coverage": "coverage of the interval",
+               "half_width": "half-width of the interval", "mean_estimate": "mean of the estimates", "runs_per_case": "simulated runs per case",
+               "supported": "share of runs judged supported", "refuted": "share of runs ruled out", "inconclusive": "share of runs inconclusive",
+               **common.RATE_WORDS}
+
+
+def field_words(key) -> str:
+    k = str(key)
+    if k in FIELD_WORDS:
+        return FIELD_WORDS[k]
+    m = re.fullmatch(r"(\w+?)_put_in", k)
+    return f"true {m.group(1).replace('_', ' ')} put in" if m else common.in_paper_words(k.replace("_", " "))
+
+
 def plain_name(path: str) -> str:
-    """A field of an output record named in words for a table (factory version 0.57.0): its last two keys, underscores as spaces
-    (noise.phi as noise phi, estimates.e.coverage_when_true as e coverage when true, runs_per_case as runs per case)."""
+    """A field of an output record named in words for a table (factory version 0.57.0): its last key in a reader's words, after the key
+    that holds it (noise.phi as noise: autoregressive coefficient (phi), runs_per_case as simulated runs per case)."""
     keys = [k for k in str(path).split(".") if k and not k.isdigit()]
-    return " ".join(keys[-2:]).replace("_", " ")
+    return (f"{field_words(keys[-2])}: " if len(keys) > 1 else "") + field_words(keys[-1]) if keys else ""
+
+
+TEST_IN_A_PAPER = {"held-out": "the analysis of the later data", "working-data": "the analysis of the earlier data", "simulation-study": "the simulation study"}
 
 
 def supplement_lines(facts: dict) -> tuple:
-    """(S1, the preregistered plan in words; S2, the simulation study in full as blocks, its cases in a table), from the record."""
+    """(S1, the preregistered plan in words; S2, the simulation study in full as blocks, its cases in a table), from the record. S1 is the
+    plan's own sentences in a paper's words (`common.in_paper_words`): the archived plan holds them as written. A decision rule is given
+    in a paper's words, or left to the archived plan when it names more than the estimate and its interval."""
     q, s1 = facts["question"], []
     s1.append(f"The question, as preregistered: {q['as_preregistered']}")
     if q.get("quantity"):
         s1.append(f"The quantity estimated: {q['quantity']}")
     s1 += [f"The estimate: {x}" for x in q.get("estimates") or []]
     if facts["results"].get("decision_rule"):
-        s1.append(f"The decision rule: {facts['results']['decision_rule']}")
+        rule = facts["results"].get("decision_rule_in_a_paper")
+        s1.append(f"The decision rule, fixed with the plan: {rule}." if rule else
+                  "The decision rule is part of the preregistered plan, which is archived with the code; the table at the end of this Supporting "
+                  "Information gives the plan's checksum.")
     s1 += [f"A limitation stated in advance: {x}" for x in facts["method"].get("limitations") or []]
+    worded = [common.in_paper_words(x) for x in s1]
+    if worded != s1:
+        worded.append("The plan's sentences are given here in a paper's terms; the archived plan holds them as written.")
+    s1 = worded
     sim, s2 = facts.get("simulation") or {}, []
     for c in sim.get("criteria") or []:
         s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}.")
@@ -1262,7 +1337,7 @@ def supplement_lines(facts: dict) -> tuple:
     rest = [[k, str(v)] for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
             and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
     short = [plain_name(k) for k, _ in rest]  # named in words, by its last two keys; by every key where two would share a name
-    rest = [[n if short.count(n) == 1 else " ".join(str(k).split(".")).replace("_", " "), v] for n, (k, v) in zip(short, rest)]
+    rest = [[n if short.count(n) == 1 else ": ".join(field_words(x) for x in str(k).split(".") if x and not x.isdigit()), v] for n, (k, v) in zip(short, rest)]
     b = sim.get("became_an_estimate")
     if b:
         s2.append(f"The first plan, with {b['first_plan']}, missed its criteria on {b['date']['in_words']}: "
@@ -1272,8 +1347,8 @@ def supplement_lines(facts: dict) -> tuple:
         blocks.append(("table", [["quantity", "value"]] + rest))
     for name, rows in tables.items():
         cols = list(dict.fromkeys(c for r in rows.values() for c in r))
-        blocks.append(("table", [[name.replace("_", " ")] + [c.replace("_", " ") for c in cols]]
-                       + [[r] + [str(rows[r].get(c, "")) for c in cols] for r in rows]))
+        blocks.append(("table", [["case" if name == "cases" else field_words(name)] + [field_words(c) for c in cols]]
+                       + [[common.in_paper_words(str(r).replace("_", " "))] + [str(rows[r].get(c, "")) for c in cols] for r in rows]))
     return s1, blocks
 
 
@@ -1430,6 +1505,28 @@ def render_md(blocks: list, facts: dict) -> str:
     return "\n".join(out)
 
 
+SVG_CONVERT = None  # the self-test's stand-in for the converter: a function (the SVG, the PDF to write) -> whether it wrote it
+SVG_TOOLS = (("rsvg-convert", lambda s, d: ["rsvg-convert", "-f", "pdf", "-o", str(d), str(s)]),
+             ("inkscape", lambda s, d: ["inkscape", str(s), "--export-type=pdf", f"--export-filename={d}"]),
+             ("cairosvg", lambda s, d: ["cairosvg", str(s), "-o", str(d)]),
+             ("magick", lambda s, d: ["magick", str(s), str(d)]), ("convert", lambda s, d: ["convert", str(s), str(d)]))
+
+
+def svg_to_pdf(src: Path, dest: Path) -> bool:
+    """An SVG figure converted to PDF for the LaTeX, with a tool at hand (rsvg-convert, inkscape, cairosvg, ImageMagick); whether one did."""
+    if SVG_CONVERT is not None:
+        return bool(SVG_CONVERT(src, dest))
+    for name, argv in SVG_TOOLS:
+        if not shutil.which(name):
+            continue
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            done = subprocess.run(argv(src, dest), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            if done.returncode == 0 and dest.is_file() and dest.stat().st_size:
+                return True
+        dest.unlink(missing_ok=True)
+    return False
+
+
 def png_shape(f: Path) -> float | None:
     """A PNG's height over its width, from its header; None for another kind of file or one that cannot be read."""
     with contextlib.suppress(OSError, ValueError):
@@ -1516,8 +1613,7 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "list":
             t += ["\\begin{itemize}"] + [f"\\item {cite_tex(i, cites)}" for i in x] + ["\\end{itemize}", ""]
         elif kind == "figure":
-            inc = (f"\\includegraphics[width=0.9\\linewidth]{{{x['dest']}}}" if not x["dest"].endswith(".svg")
-                   else f"\\fbox{{The figure {tex(x['dest'])} is an SVG: convert it to PDF to include it.}}")
+            inc = f"\\includegraphics[width=0.9\\linewidth]{{{x.get('tex_dest') or x['dest']}}}"  # an SVG as the PDF it was converted to
             t += [f"\\begin{{figure}}[{FIGURE_PLACEMENT}]", "\\centering", inc, f"\\caption{{{cite_tex(x['caption'], cites)}}}", "\\end{figure}", ""]
         elif kind == "references":
             if cites:
@@ -1835,14 +1931,27 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         shape = png_shape(out / f["dest"])
         if shape:
             f["shape"] = round(shape, 3)
+        if str(f["dest"]).lower().endswith(".svg"):  # after the review, M4: LaTeX cannot include an SVG, and prints no message in its place
+            pdf = (out / f["dest"]).with_suffix(".pdf")
+            if not svg_to_pdf(out / f["dest"], pdf):
+                raise Refused(f"the figure {f['dest']} is an SVG, which LaTeX cannot include, and no tool here could convert it to PDF "
+                              f"({', '.join(n for n, _ in SVG_TOOLS)}): install one, or have the figure written as PNG or PDF (with a figure plan "
+                              "the tool draws each figure as PNG: `sf.py manuscript figures`). No draft was written")
+            f["tex_dest"] = Path(f["dest"]).with_suffix(".pdf").as_posix()
     blocks = draft_blocks(facts, words, writer, None, statement)
+    tex_text = render_tex(md_to_blocks(merged, facts) if yours_exist else blocks, facts)
+    problems = tex_problems(tex_text)
+    if problems:
+        raise Refused("the LaTeX draft is not well formed: " + "; ".join(problems) + ". No draft was written")
+    only_tex = tex_only_leaks(tex_text, merged, cite_keys, names)  # what the LaTeX would print that draft.md does not show
+    if only_tex:
+        raise Refused(f"draft.tex shows {', '.join(only_tex)}, which draft.md does not, and which a paper never prints (a field's name, a tool's "
+                      "message or an error). No draft was written")
+    s1_words = [w for kind, x in blocks if kind == "evidence" for t in x for w, _ in common.factory_words_in(t)]
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
-    (out / "draft.tex").write_text(render_tex(md_to_blocks(merged, facts) if yours_exist else blocks, facts))
+    (out / "draft.tex").write_text(tex_text)
     (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c) for c in facts["citations"]]) + "\n")
-    problems = tex_problems((out / "draft.tex").read_text())
-    if problems:
-        raise Refused("the LaTeX draft is not well formed: " + "; ".join(problems))
     if words:
         shutil.copyfile(Path(words_file).resolve(), out / WORDS_COPY)
         (out / TEMPLATE_FILE).unlink(missing_ok=True)
@@ -1866,7 +1975,9 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
         "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
-        "not_applied": skipped, "flags": (summary_repeats(words) if words else []) + your_flags + lit_flags,
+        "not_applied": skipped, "flags": (summary_repeats(words) if words else []) + your_flags + lit_flags + (
+            [f"the Supporting Information still uses the record's words ({', '.join(dict.fromkeys(s1_words))}), from the plan's own sentences: "
+             "say them in a paper's words there"] if s1_words else []),
         "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "told_by": told[0], "said": told[1], "standing": TOLD}
                           if released else None),
         "origins": [{k: x.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")} for x in (prov or {}).get("paragraphs") or []]})
@@ -2170,6 +2281,10 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         found_here = [q.replace("the head: ", f"{u['section'] or 'the head'}: ", 1) for q in found_here] if u["section"] else found_here
         (p if norm(u["text"]) in writers else leak_flags).extend(found_here)
     p += figure_order_problems(md_to_blocks(md, facts))
+    only_tex = tex_only_leaks(tx, md, cite_keys, names)
+    if only_tex:
+        p.append(f"draft.tex shows {', '.join(only_tex)}, which draft.md does not, and which a paper never prints (the tool writes the .tex from "
+                 "draft.md: write the draft again)")
     state = products_state(m, study)
     lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), state["used"], confirmed_conclusions(m), answered_flags(m), state["asked"])
     p += lit_refused

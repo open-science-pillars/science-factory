@@ -2166,8 +2166,9 @@ def selftest() -> int:
     Study.default_route = PRACTICE  # the self-test types its registrations and sign-offs: practice, in throwaway folders; the pull request route is tested by name
     global PLATFORM_CALL, STAND_INS_COUNT
     PLATFORM_CALL = _dead_platform  # no self-test asks a platform; the checks of the verification put recorded answers here
-    global DOI_FETCH
+    global DOI_FETCH, SVG_CONVERT
     DOI_FETCH = _no_network  # and none asks Crossref (factory version 0.53.0): a DOI cannot be read, as on a machine with no network
+    SVG_CONVERT = _svg_stand_in  # and none depends on a converter being installed (0.57.0, after its review): an SVG is "converted" by a stand-in
     STAND_INS_COUNT = True  # inside this self-test, and nowhere else, a stand-in's `verified` counts (each answer is still marked)
 
     def check(name: str, ok: bool) -> None:
@@ -4537,7 +4538,8 @@ FOUR_DECIMALS_TOY = ESTIMATE_TOY.replace('{"value": 1.02}', '{"value": 0.2552}')
 def _four_decimals_study(tmp: Path, name: str, plan: dict | None = None) -> Study:
     """An estimate whose output record gives four decimals, as the warming study's did: 0.2552 (-0.1329 to 0.6433)."""
     plan = plan or _estimate_plan()
-    plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
+    if plan["estimates"][0]["statement"] == _estimate_plan()["estimates"][0]["statement"]:
+        plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
     study = _estimate_study(tmp, name, plan=plan)
     (study.d / "toy.py").write_text(FOUR_DECIMALS_TOY.replace("COVERAGE", "0.94"))
     return study
@@ -4816,14 +4818,16 @@ PAPER_WORDS_GOOD = {
 }
 
 
-def _paper_study(tmp: Path, name: str = "STUDY-PD", figure: bool = True) -> Study:
+def _paper_study(tmp: Path, name: str = "STUDY-PD", figure: bool = True, change=None) -> Study:
     """An estimate whose output record gives four decimals (0.2552, -0.1329 to 0.6433), with two published works, a simulation figure,
-    unblinded, its finding attached and its result page written."""
+    unblinded, its finding attached and its result page written; `change` alters the plan before the study starts."""
     plan = _estimate_plan()
     plan["estimates"][0]["statement"] = "The gain of the toy method over the reference, with its 95 percent interval."
     plan["published"] = [{"library": "foster2011", "says": PAPER_LIBRARY[0]["says"]}, {"library": "klemes1986", "says": PAPER_LIBRARY[1]["says"]}]
     if figure:
         plan["tests"]["simulation-study"]["figures"] = [{"file": "figures/sim.svg", "shows": "how often the interval covers the gain put in"}]
+    if change:
+        change(plan)
     study = _four_decimals_study(tmp / "studies", name, plan=plan)
     _in_library(study, PAPER_LIBRARY)
     if figure:
@@ -5468,6 +5472,20 @@ CROSSREF_ANSWER = {"status": "ok", "message-type": "work", "message": {
 
 def _no_network(path: str) -> dict:
     raise OSError("no network in the self-test")
+
+
+def _svg_stand_in(src: Path, dest: Path) -> bool:
+    """A stand-in for the tool that converts an SVG figure to PDF for the LaTeX: it writes a file in the PDF's place, so that no self-test
+    depends on rsvg-convert, inkscape or the like being installed."""
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>", b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 180]>>"]
+    body, at = b"%PDF-1.4\n", []
+    for n, o in enumerate(objs, 1):  # one empty page, its cross-reference table exact, so that LaTeX includes it where TeX is installed
+        at.append(len(body))
+        body += f"{n} 0 obj".encode() + o + b"endobj\n"
+    xref = len(body)
+    body += b"xref\n0 4\n0000000000 65535 f \n" + b"".join(f"{a:010d} 00000 n \n".encode() for a in at)
+    Path(dest).write_bytes(body + b"trailer<</Size 4/Root 1 0 R>>\nstartxref\n" + str(xref).encode() + b"\n%%EOF\n")
+    return True
 
 
 def _crossref_stand_in(retracted=()):
@@ -7609,3 +7627,81 @@ def _selftest_057_review_m3(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m3,)
+
+
+SIM_FACTS = {"runs_per_case": 1000, "criteria": [], "output": {"runs_per_case": 1000, "noise.phi": "0.89", "noise.sd_innovation": "0.11"},
+             "tables": {"cases": {"no_speedup": {"excess_put_in": "0.00", "coverage": "0.92", "supported": "0.02", "refuted": "0.07"},
+                                  "the edge, 0.05": {"excess_put_in": "0.05", "coverage": "0.93", "supported": "0.04", "refuted": "0.03"}}}}
+
+
+def _selftest_057_review_m4(tmp: Path, check) -> None:
+    """After the review, M4, and the referee's finding 10(d): the parts of the PDF the leak check did not read. A decision rule is given in
+    a paper's words in S1, or left to the archived plan; S1 is the plan in a paper's words; a table's rows and columns are named in words; an
+    SVG figure is converted for the LaTeX or the draft is refused naming it, never a message printed in its place; the LaTeX is read too."""
+    global SVG_CONVERT
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-RULE")
+    _to_registration(study, by="human:throwaway-placeholder")
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    out = tmp / "paper-drafts" / "STUDY-RULE"
+    md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
+    s1 = md.split("S1. The preregistered plan")[1].split("### S2")[0] if "S1. The preregistered plan" in md else ""
+    check("0.57 review M4: the paper of a study with a decision rule is written, and S1 gives the rule in a paper's words (the bounds of the "
+          "interval, at least and at most), never by the names of its fields" + (f" (said: {said[:300]})" if said else ""),
+          not said and "the claim counts as supported when the lower bound of its interval is at least 0.9 and the upper bound of its interval is at most 1.1" in s1
+          and "it is ruled out when the upper bound of its interval is below 0.9, or when the lower bound of its interval is above 1.1" in s1
+          and "gain.ci_low" not in md and "the rule r" not in md and not leak_problems(md, (), leak_names(yaml.safe_load((out / FACTS_FILE).read_text()), study_records(study))))
+    other = copy_of(PLAN)
+    other["rules"][0]["supported_if"][0]["field"] = "gain.skill_score"
+    facts = dict(yaml.safe_load((out / FACTS_FILE).read_text()))
+    facts["results"] = dict(facts["results"], decision_rule_in_a_paper=rule_in_a_paper(other))
+    check("0.57 review M4: a rule on a field that is neither the estimate nor a bound of its interval is left out of S1, which points to the archived plan",
+          rule_in_a_paper(other) is None and rule_in_a_paper(PLAN) and any("The decision rule is part of the preregistered plan" in x for x in supplement_lines(facts)[0])
+          and not any("skill_score" in x for x in supplement_lines(facts)[0]))
+    plan_words = ("The gain over the working release, on the held-out year, beside the 0.05 the scientist named; no verdict. The unblinding analyses "
+                  "no month on or before the cut-off, and nothing is used up twice.")
+    said_in_a_paper = common.in_paper_words(plan_words)
+    check("0.57 review M4: the plan's own words are put into a paper's: later for held-out, the earlier release for the working release, the first "
+          "analysis for the unblinding, the authors for the scientist, no decision rule for no verdict" + f" ({said_in_a_paper})" * (not said_in_a_paper or bool(common.factory_words_in(said_in_a_paper))),
+          "the earlier release" in said_in_a_paper and "the later year" in said_in_a_paper and "the authors named" in said_in_a_paper
+          and "no decision rule" in said_in_a_paper and "The first analysis of the later data analyses" in said_in_a_paper
+          and "already analysed" in said_in_a_paper and not common.factory_words_in(said_in_a_paper))
+
+    def worded(plan):
+        plan["estimates"][0]["statement"] = "The gain of the toy method over the reference on the held-out year, beside the 0.05 the scientist named; no verdict."
+        plan["limitations"] = ["The unblinding analyses no value of the working release."]
+    est = _paper_study(tmp, "STUDY-WORDS", change=worded)
+    said = _refusal(cmd_paper_draft, est, A(by="agent:writer", no_compile=True))
+    eo = tmp / "paper-drafts" / "STUDY-WORDS"
+    md = (eo / "draft.md").read_text() if (eo / "draft.md").is_file() else ""
+    s1 = md.split("S1. The preregistered plan")[1].split("### S2")[0] if "S1. The preregistered plan" in md else ""
+    tx = (eo / "draft.tex").read_text() if (eo / "draft.tex").is_file() else ""
+    check("0.57 review M4: S1 of a draft is the plan in a paper's words, and says the archived plan has it as written" + (f" (said: {said[:300]})" if said else ""),
+          not said and "on the later year, beside the 0.05 the authors named; no decision rule" in s1 and "The first analysis of the later data analyses no value of the earlier release" in s1
+          and not common.factory_words_in(s1) and "the archived plan holds them as written" in s1)
+    check("0.57 review M4: an SVG figure is converted for the LaTeX, which includes the converted file and prints no message in its place",
+          "{figures/sim.pdf}" in tx and (eo / "figures" / "sim.pdf").is_file() and "is an SVG" not in tx and "![Figure 1](figures/sim.svg)" in md)
+    SVG_CONVERT = lambda src, dest: False  # noqa: E731 (no tool at hand)
+    try:
+        bare = _paper_study(tmp, "STUDY-NOSVG")
+        said = _refusal(cmd_paper_draft, bare, A(by="agent:writer", no_compile=True))
+    finally:
+        SVG_CONVERT = _svg_stand_in
+    check("0.57 review M4: with no tool at hand to convert it, the draft is refused, naming the figure and what would convert it, and no draft is written",
+          "figures/sim.svg is an SVG" in said and "rsvg-convert" in said and not (tmp / "paper-drafts" / "STUDY-NOSVG" / "draft.tex").is_file())
+    s1x, blocks = supplement_lines(dict(facts, simulation=SIM_FACTS))
+    tables = [x for kind, x in blocks if kind == "table"]
+    cells = [c for t in tables for row in t for c in row]
+    check("0.57 review M4: the tables of the Supporting Information name their rows and columns in words: no underscore, a case by its words, the "
+          "rule's outcomes as shares of the runs, the noise model's terms as a reader knows them" + (f" ({tables})" if any("_" in c for c in cells) else ""),
+          not any("_" in c for c in cells) and "no speedup" in cells and "the boundary case, 0.05" in cells
+          and "share of runs judged supported" in cells and "share of runs ruled out" in cells and "coverage of the interval" in cells
+          and any(c.startswith("noise: autoregressive coefficient") for c in cells) and "simulated runs per case" in cells)
+    (eo / "draft.tex").write_text(tx.replace("\\end{document}", "The lookup ended with HTTP Error 403: Forbidden.\n\n\\end{document}"))
+    said = _refusal(cmd_paper_draft, est, A(by="agent:writer", check=True))
+    check("0.57 review M4: the draft's check reads the text of the LaTeX too: a tool's message that only draft.tex shows is refused"
+          + (f" (said: {said[:300]})" if "draft.tex" not in said else ""), "draft.tex shows HTTP Error 403" in said)
+
+
+ROUND_057 += (_selftest_057_review_m4,)

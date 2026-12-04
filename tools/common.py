@@ -718,6 +718,40 @@ PAPER_WORDS = (
     (r"seed(?:ed|s)?", "nothing in the text; the seed goes in Open Research"),
 )
 PAPER_WORD_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), instead) for pat, instead in PAPER_WORDS)
+# The same words, each with the one thing a paper says in its place (factory version 0.57.0, after its review): the plan's own sentences
+# are printed in the Supporting Information of a paper draft, and are put into a paper's words there (`in_paper_words`). In order: a longer
+# phrase before the word it holds. A word with nothing to say in its place (the factory, a seed, the sandbox) is left, and flagged.
+IN_A_PAPER = (
+    (r"pre-?registered in advance|registered in advance", "preregistered"),
+    (r"(?<!pre)(?<!pre-)registration", "preregistration"), (r"(?<!pre)(?<!pre-)registered", "preregistered"),
+    (r"(?<!pre)(?<!pre-)registering", "preregistering"), (r"(?<!pre)(?<!pre-)registers", "preregisters"), (r"(?<!pre)(?<!pre-)register", "preregister"),
+    (r"held[- ]out data|hold-?out data", "later data"), (r"the hold-?outs?", "the later data"), (r"hold-?outs?", "later data"), (r"held[- ]out", "later"),
+    (r"working release", "earlier release"), (r"working data", "earlier data"),
+    (r"unblindings", "first analyses of the later data"), (r"unblinding", "first analysis of the later data"),
+    (r"unblinded", "analysed for the first time"), (r"unblinds", "analyses for the first time"), (r"unblind", "analyse for the first time"),
+    (r"no verdict", "no decision rule"), (r"verdicts", "conclusions"), (r"verdict", "conclusion"),
+    (r"(?:the )?difference that matters", "the smallest effect size of interest"),
+    (r"(?:the )?smallest (?:change|difference) (?:of interest|that matters)", "the smallest effect size of interest"),
+    (r"the responsible scientists?", "the authors"), (r"responsible scientists?", "authors"), (r"the scientists?", "the authors"),
+    (r"output records", "archived outputs"), (r"output record", "archived output"),
+    (r"(?:the )?factory's usual values?|(?:the )?usual values?", "conventional thresholds"),
+    (r"preliminary results", "exploratory results"), (r"preliminary result", "exploratory result"),
+    (r"signed[- ]off", "approved"), (r"sign-offs?|signing off|sign off", "approval"),
+    (r"dry runs", "trial runs"), (r"dry run", "trial run"),
+    (r"judge?ment calls", "analysis choices"), (r"judge?ment call", "analysis choice"),
+    (r"used up", "already analysed"), (r"headlines", "estimates"), (r"headline", "estimate"), (r"refuted", "ruled out"),
+    (r"the edge", "the boundary case"),
+)
+IN_A_PAPER_RE = tuple((re.compile(r"(?<![\w-])(?:" + pat + r")(?![\w-])", re.I), says) for pat, says in IN_A_PAPER)
+
+
+def in_paper_words(text: str) -> str:
+    """A sentence of the plan in a paper's words: each word of the factory's vocabulary that a paper says another way, put that way (the
+    second column of docs/WORDS.md), a capital kept where a sentence began with it."""
+    out = str(text or "")
+    for rx, says in IN_A_PAPER_RE:
+        out = rx.sub(lambda m, says=says: says[0].upper() + says[1:] if m.group(0)[:1].isupper() else says, out)
+    return out
 
 
 def factory_words_in(text: str) -> list:
