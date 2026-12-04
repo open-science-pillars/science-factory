@@ -938,8 +938,14 @@ def as_list(v) -> list:
     return [str(x) for x in v] if isinstance(v, list) else ([] if v in (None, "") else [str(v)])
 
 
-def body_words(words: dict) -> int:
-    return sum(common.counted_words(without_marks(words.get(k) or "")) for k in BODY_SLOTS)
+SUPPLEMENT_SLOTS = ("simulation", "from_test_to_estimate", "sensitivity")  # with a genre, these go to the Supporting Information
+
+
+def body_words(words: dict, genre=None) -> int:
+    """The words of the writer's slots in the main text. With a genre the simulation study, how a test became an estimate and the
+    sensitivity analyses are in the Supporting Information, which a journal does not count (factory version 0.58.0, T17: an answer to a
+    referee in S2 to S4 cost words in the letter)."""
+    return sum(common.counted_words(without_marks(words.get(k) or "")) for k in BODY_SLOTS if not (genre and k in SUPPLEMENT_SLOTS))
 
 
 def keys_cited(words: dict) -> set:
@@ -1030,9 +1036,10 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
     if words.get("plain_summary") and common.counted_words(words["plain_summary"]) > venue["plain_summary_words"]:
         p.append(f"the plain-language summary takes {common.counted_words(words['plain_summary'])} words, and {venue['name']} allows "
                  f"{venue['plain_summary_words']}")
-    n = body_words(words) + sum(common.counted_words(str(caps.get(f) or ids[f]["caption"])) for f in chosen if f in ids)
+    n = body_words(words, facts.get("genre")) + sum(common.counted_words(str(caps.get(f) or ids[f]["caption"])) for f in chosen if f in ids)
     if venue["words"] is not None and n > venue["words"]:
-        p.append(f"the sections written take {n} words, and {venue['name']} allows {venue['words']} in all, the Introduction and Discussion included")
+        p.append(f"the sections written take {n} words, and {venue['name']} allows {venue['words']} in all, the Introduction and Discussion included"
+                 + (" (the Supporting Information is not counted)" if facts.get("genre") else ""))
     if venue["units"] is not None:
         units = (n + common.counted_words(without_marks(words.get("abstract") or ""))) / 500 + len(chosen)
         if units > venue["units"]:
@@ -1723,7 +1730,8 @@ def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = 
                    + in_a_list([f"{model} for the {in_a_list(roles)} agent{'s' if len(roles) > 1 else ''}" for model, roles in by_model.items()]) + ".")
     by = facts.get("drafted_by") or {}
     if writer:
-        did.append(f"The {writer} agent" + (f" ({by['model']})" if by.get("model") else "") + " drafted the text the authors did not write.")
+        did.append(f"The {writer} agent" + (f" ({', then '.join(by['models'])}, as it declared from one round to the next)" if len(by.get("models") or []) > 1
+                                            else f" ({by['model']})" if by.get("model") else "") + " drafted the text the authors did not write.")
     figs = (facts.get("figures") or []) if facts.get("figure_plan") else []
     if any(f.get("drawn_by") != FREE_CODE for f in figs):
         did.append("The figures were drawn by software from the archived results, to a plan the authors approved.")
@@ -2536,7 +2544,11 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
             f["dest"] = (Path("figures") / Path(f["file"]).name).as_posix()
     writer = by[6:] if words and str(by or "").startswith("agent:") else None
     if writer:
-        facts["drafted_by"] = {"agent": writer, "model": study.model or Study.default_model}  # for the Use of AI statement: the model the writer declared
+        model_now = study.model or Study.default_model
+        # factory version 0.58.0 (T19): every model the writer declared across the manuscript log, in order, the one drafting now last
+        models = list(dict.fromkeys([e.get("model") for e in m.events() if e["kind"] in ("written", "skeleton") and e.get("by") == by and e.get("model")]
+                                    + [model_now]))
+        facts["drafted_by"] = {"agent": writer, "model": model_now, **({"models": models} if len(models) > 1 else {})}  # for the Use of AI statement
     meta = {"by": by, "model": study.model, "at": now()}
     last = m.versions()[-1] if m.versions() else None
     last_writer = m.last("written", "skeleton")
@@ -2654,7 +2666,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "study": study.d.name, "log_head": f"{ev[-1]['seq']}:{ev[-1]['hash']}", "draft_sha": sha_file(out / "draft.md"), "saved": saved,
         "pure": pure_saved, "pure_sha": sha_file(out / pure_saved), "tex_sha": sha_file(out / "draft.tex"),
         "facts_sha": sha_file(out / FACTS_FILE), "words_sha": sha_file(out / WORDS_COPY) if words else None,
-        "words": body_words(words) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
+        "words": body_words(words, genre) if words else 0, "venue": facts["venue"]["key"], "genre": (genre or {}).get("key"),
         "figure_plan": bool(planned), "yours_kept": sum(1 for u in md_units(merged) if norm(u["text"]) in mine),
         "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts)
                                           + both_numbers_flags(words, facts) + preregistered_flags(words, facts, answered_flags(m))

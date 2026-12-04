@@ -9068,3 +9068,34 @@ def _selftest_058_t20_deleted_elsewhere(tmp: Path, check) -> None:
 
 ROUND_058 += (_selftest_058_t20_deleted_elsewhere,)
 
+
+
+def _selftest_058_t17_t18_t19(tmp: Path, check) -> None:
+    """Three more from the trial run of the revision: T18, a number is matched with its sign (-0.07, an interval's low end, was flagged as
+    reading like 0.07 and 0.065); T17, with a genre the Supporting Information's slots are not counted against the letter's words; T19,
+    the Use of AI statement names each model the writer declared across the rounds."""
+    facts = {"figures": [{"id": "when", "values": [{"record.years": [9, 50, 60, 70], "record.detectable": [0.475, 0.07, 0.065, -0.0738]}]}]}
+    low = same_reading_flags({"results": "The lower end of the interval was -0.07 when the window ended in 2022 (Figure 1)."}, facts)
+    still = same_reading_flags({"results": "The speed-up detected was still 0.07 with 60 years (Figure 1)."}, facts)
+    check(f"0.58 T18: a number is matched with its sign, so -0.07 is no reading of 0.07 or 0.065, while 0.07 still is ({low} | {still})",
+          low == [] and len(still) == 1 and "0.065" in still[0] and "-0.0738" not in still[0])
+    words = {"data": "One two three four.", "methods": "Five six seven.", "results": "Eight nine (Figure 1).", "conclusions": "Ten.",
+             "simulation": " ".join(["word"] * 400), "from_test_to_estimate": " ".join(["word"] * 50), "sensitivity": " ".join(["word"] * 300)}
+    check(f"0.58 T17: with a genre the simulation study, how a test became an estimate and the sensitivity analyses are in the Supporting "
+          f"Information and not counted against the letter's words; without one they are in the main text and counted "
+          f"({body_words(words, {'key': 'trend-detection-letter'})}, {body_words(words)})",
+          body_words(words, {"key": "trend-detection-letter"}) == 12 and body_words(words) == 762)
+    study, out = _writer_study(tmp, place=False)
+    study.model = "model-one-1"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w1", PAPER_WORDS_GOOD)))
+    study.model = "model-two-2"
+    said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w2", PAPER_WORDS_GOOD)))
+    by = (yaml.safe_load((out / FACTS_FILE).read_text()) or {}).get("drafted_by") or {}
+    md = (out / "draft.md").read_text()
+    check("0.58 T19: after the writer's model changed between rounds, the fact sheet holds each model it declared, in order, and the Use of AI "
+          "statement names both" + (f" (said: {said[:200]}; {by})" if said or by.get("models") != ["model-one-1", "model-two-2"] else ""),
+          not said and by.get("models") == ["model-one-1", "model-two-2"] and by.get("model") == "model-two-2"
+          and "The writer agent (model-one-1, then model-two-2, as it declared from one round to the next) drafted the text" in " ".join(md.split()))
+
+
+ROUND_058 += (_selftest_058_t17_t18_t19,)
