@@ -7250,3 +7250,51 @@ def _selftest_057_review_h1(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_h1,)
+
+
+def _check_the_citations(tmp: Path, study: Study, out: Path) -> str:
+    """Every sentence of the draft that credits a work answered yes, with the passage it relies on, and the check run; what it printed, or
+    its refusal."""
+    _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
+    rows = yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"]
+    for r in rows:
+        r["relies_on"] = {i: {"foster2011": "section 3", "klemes1986": "p. 13"}.get(i, "abstract") for i in r["works"]}
+        r.update(supports="yes", why="the passage says just this")
+    (tmp / "checks.yaml").write_text(yaml.safe_dump({"sentences": rows}))
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            manuscript_check_citations(study, A(by="agent:writer", file=str(tmp / "checks.yaml")))
+    except Refused as r:
+        return f"REFUSED: {r}"
+    return buf.getvalue()
+
+
+def _selftest_057_review_h2(tmp: Path, check) -> None:
+    """After the review, H2: the citation check writes the Use of AI statement again only when the paragraph in the draft is the tool's own
+    text. A paragraph the scientist edited stands word for word, and the tool prints a flag with the new count for them to take or not."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])  # no number of the study's own in a sentence that credits a work
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", words)))
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    tools = next(u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block")
+    yours = tools + " We read every page of the draft ourselves before it left our hands."
+    (out / "draft.md").write_text(md.replace(tools, yours, 1))
+    _git_commit(tmp, "Ada Scientist")
+    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", words)))
+    stands = yours in (out / "draft.md").read_text()
+    before = sha_file(out / "draft.md")
+    told = _check_the_citations(tmp, study, out)
+    after = (out / "draft.md").read_text()
+    n = len(yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"])
+    check("0.57 review H2: a Use of AI paragraph the scientist edited and committed stands word for word through the writer's next draft and "
+          "through the citation check, which writes no new version and prints a flag with the new count for them to take or not"
+          + (f" (said: {said[:120]} | {said2[:120]} | {told[:300]})" if said or said2 or yours not in after or "flag:" not in told else ""),
+          not said and not said2 and stands and yours in after and sha_file(out / "draft.md") == before
+          and not Manuscript(out).last("written")["data"].get("renewed")
+          and "flag: the Use of AI paragraph is yours" in told and f"{n} of the {n} sentences" in told and "now says how many" not in told
+          and not _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True)))
+
+
+ROUND_057 += (_selftest_057_review_h2,)

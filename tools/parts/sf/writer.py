@@ -1699,32 +1699,44 @@ def manuscript_check_citations(study: Study, a) -> None:
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
     m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
-    renewed = renew_ai_statement(study, out, m, a.by, model)
+    renewed, yours_flag = renew_ai_statement(study, out, m, a.by, model)
     if renewed and (out / "draft.pdf").is_file():  # a PDF that was compiled says what its .tex says
         compile_draft(out)
     print(f"{len(done)} sentence(s) that credit a work checked against the passages each relies on and what each work concludes, by the writer, "
           "and recorded in the manuscript log." + (" The Use of AI statement now says how many were checked." if renewed else "")
-          + "".join(f"\nflag: {f}" for f in flags))
+          + "".join(f"\nflag: {f}" for f in flags + ([yours_flag] if yours_flag else [])))
 
 
-def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -> bool:
-    """Factory version 0.57.0: after the citation check, the Use of AI statement of the draft the writer last wrote is written again with
-    the check counted (it was written with the draft, before the check, and said none was checked). Only the tool's own section changes, in
-    the draft and its pure copy alike; the new version is recorded as the writer's, with the reason. Nothing is done when the draft is not
-    the writer's last version (an edit of yours since: the next draft counts the check)."""
+def use_of_ai_block(md: str) -> str | None:
+    """The paragraph under Use of AI in a draft's Markdown (the first, where there are several); None when there is none."""
+    return next((u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block"), None)
+
+
+def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -> tuple:
+    """(renewed?, a flag or None). Factory version 0.57.0: after the citation check, the Use of AI statement of the draft the writer last
+    wrote is written again with the check counted (it was written with the draft, before the check, and said none was checked). Only the
+    tool's own section changes, in the draft and its pure copy alike, and only while the paragraph there is the tool's own text, that is,
+    the paragraph of the writer's own rendering (after the review, H2): a paragraph you wrote or changed stands word for word, and the tool
+    says, as a flag, what its own statement would now count, for you to take or not. The new version is recorded as the writer's, with the
+    reason. Nothing is done when the draft is not the writer's last version (an edit of yours since: the next draft counts the check)."""
     last = m.last("written")
     draft = out / "draft.md"
     if not last or m.versions()[-1]["seq"] != last["seq"] or sha_file(draft) != last["data"].get("draft_sha"):
-        return False
+        return False, None
     facts = yaml.safe_load((out / FACTS_FILE).read_text()) or {}
     md = draft.read_text(errors="replace")
     prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = str(last["by"])[6:] if str(last["by"]).startswith("agent:") else None
-    old_line = next((u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block"), None)
+    old_line = use_of_ai_block(md)
     new_line = " ".join(statement_lines(facts, writer, ai_use_from(prov, writer, last.get("model"), facts.get("figures") if facts.get("figure_plan") else None))[0])
     if not old_line or norm(old_line) == norm(new_line):
-        return False
+        return False, None
     pure = writer_text(m, last) or md
+    tools_own = use_of_ai_block(pure)
+    if tools_own is None or norm(old_line) != norm(tools_own):  # the paragraph is yours: it stands, and the count is yours to take
+        return False, (f"the Use of AI paragraph is yours, so it stands as you wrote it; the citation check now counts {prov['checked']} of the "
+                       f"{len(prov['sentences'])} sentences that credit published work as checked by the writer agent against their passages, and "
+                       "no person has checked them: say so there if you want the paragraph to carry the count")
     md, pure = md.replace(old_line, new_line, 1), pure.replace(old_line, new_line, 1)
     draft.write_text(md)
     (out / "draft.tex").write_text(render_tex(md_to_blocks(md, facts), facts))
@@ -1732,7 +1744,7 @@ def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -
     saved, pure_saved = m.keep(md, n, "writer"), m.keep(pure, n, "writer-pure")
     m.append(by, model, "written", {**last["data"], "draft_sha": sha_file(draft), "saved": saved, "pure": pure_saved, "pure_sha": sha_file(out / pure_saved),
                                     "tex_sha": sha_file(out / "draft.tex"), "renewed": "the Use of AI statement, after the citation check"})
-    return True
+    return True, None
 
 
 # ---- revise with you ----------------------------------------------------------------------------------------------------------------
