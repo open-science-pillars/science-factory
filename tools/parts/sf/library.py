@@ -1196,6 +1196,10 @@ def build_library_parser(p, by_help: str) -> None:
     q.add_argument("--confirm", action="store_true", help="the works proposed added, on the scientist's word, with --told-by and --in-words")
     q.add_argument("--leave-out", dest="leave_out", action="append", default=None, help="with --confirm: a proposed work the scientist did not want (its name); repeatable")
     q.add_argument("--answer", default=None, help="a flag the scientist answers, by its name (" + ", ".join(FLAG_NAMES) + "), with --told-by and --in-words")
+    q.add_argument("--products", action="append", default=None, help="a data product the study used, as the scientist says (repeatable; the whole list, "
+                   "in place of any earlier one), with --told-by and --in-words")
+    q.add_argument("--no-products", dest="no_products", action="store_true", help="the scientist says the study used no data product with a citation of "
+                   "its own (its own measurements, synthetic values), with --told-by and --in-words")
     q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it")
     q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
     q.add_argument("--factory", default=str(FACTORY), help="the factory (default: factory/, this factory's own)")

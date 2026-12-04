@@ -6018,6 +6018,7 @@ def _selftest_054_draft_plan_and_genre(tmp: Path, check) -> None:
     study, out = _writer_study(tmp)
     SETTINGS_CLI[:] = ["outputs.paper_draft.genre=trend-detection-letter"]
     try:
+        _products_said(study)  # 0.57.0, after the review: with a genre the draft waits for the scientist's word on the products used
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "noplan", PLAN_WORDS_GOOD)))
         check("0.54 genre: a trend-detection letter plans its figures first", "plans its figures first" in said)
         said = _plan_figures(tmp, study, out)
@@ -6942,6 +6943,7 @@ def _selftest_057_figures(tmp: Path, check) -> None:
     study, out = _writer_study(tmp)
     SETTINGS_CLI[:] = ["outputs.paper_draft.genre=trend-detection-letter"]
     try:
+        _products_said(study)  # after the review: with a genre the draft waits for the scientist's word on the products used
         _plan_figures(tmp, study, out)
         good = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The plan was preregistered before the withheld year was read.")
         long_caption = "The gain of the toy method on the withheld year with its interval. " + "It is drawn from the archived output of the analysis. " * 7
@@ -7065,8 +7067,9 @@ def _selftest_057_literature(tmp: Path, check) -> None:
               and ((ruiz.get("origin") or {}).get("confirmed") or {}).get("told_by") == "Ada Scientist" and (ruiz.get("role") or {}).get("is") == "context"
               and ruiz["passages"][0]["at"] == "abstract" and "doi_not_read" in ruiz["metadata"] and not any("toy" in k for k in entries))
         m = Manuscript(out)
-        check("0.57 find: the products the study used are on the manuscript's record with the confirmation",
-              m.last("literature.found.confirmed")["data"]["products_used"] == ["Toy record"] and products_used(m, study) == ["Toy record"])
+        check("0.57 find: the products the study named are on the manuscript's record with the confirmation; one whose data citation was left out "
+              "is asked about (after the review, M6)",
+              m.last("literature.found.confirmed")["data"]["products_asked"] == ["Toy record"] and products_state(m, study)["asked"] == ["Toy record"])
         roles = copy_of(ROLES_GOOD)
         roles["works"]["ruiz2025"] = {"role": "context", "why": "It is the main prior result against a gain.", "concludes": {
             "says": "On data withheld in advance the toy method shows no gain.", "passage": "abstract", "direction": "no-change"}}
@@ -7077,7 +7080,7 @@ def _selftest_057_literature(tmp: Path, check) -> None:
         good = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The plan was preregistered before the withheld year was read.")
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "nodata", good)))
         check("0.57 literature: a draft of a study whose product has no data citation in its library is refused, and nothing is written",
-              "Toy record is data the study used, and the study's library holds no data citation for it" in said and "Nothing was written" in said)
+              "Toy record was named as data the study used, and its data citation was left out" in said and "Nothing was written" in said)
         library_add(A(what_to_add="https://data.example.org/toy-record", study=str(study.d), by="agent:writer", role="data", kind="data", product="Toy record",
                       found_at="https://data.example.org/toy-record", title="The Toy record of synthetic values, version 2", authors="Toy Record Team", year=2026,
                       where="Some Data Centre", passage_at=["the dataset's page"], passage=["The Toy record holds synthetic monthly values for testing methods."]))
@@ -7103,7 +7106,7 @@ def _selftest_057_literature(tmp: Path, check) -> None:
               and "\\url{https://data.example.org/toy-record}" in (out / "draft.tex").read_text())
         check("0.57 literature: a kind of work the genre expects and the library lacks is a flag, never a refusal, and the notes for the authors list it",
               any("usually cites" in f and "(review: at least 1, the library holds 0)" in f for f in flags)
-              and any("usually cites 15 to 30 works" in f for f in flags) and "(review: at least 1" in (out / NOTES_FILE).read_text())
+              and not any("(count)" in f for f in flags) and "(review: at least 1" in (out / NOTES_FILE).read_text())
         check("0.57 literature: a flag is answered by the scientist, never by the agent alone",
               "as their word told to the agent" in _refusal(library_find, A(study=str(study.d), by="agent:writer", answer="review")))
         library_find(A(study=str(study.d), by="agent:writer", answer="review", told_by="Ada Scientist", in_words="No review exists for a toy method; the paper says so."))
@@ -7461,3 +7464,98 @@ def _selftest_057_review_copied(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_copied,)
+
+
+def _products_said(study: Study, products: list | None = None, said: str = "The study used only its own synthetic values."):
+    """The scientist's word on which data products the study used, as the writer records it (`library find --products`, or `--no-products`)."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            library_find(A(study=str(study.d), by="agent:writer", products=products, no_products=not products, told_by="Ada Scientist", in_words=said))
+        return buf.getvalue()
+    except Refused as r:
+        return f"REFUSED: {r}"
+
+
+class _PlanNames:  # a study as `products_used` reads it: only its plan's words on the data
+    def __init__(self, working: str):
+        self.working = working
+
+    def plan(self) -> dict:
+        return {"data": {"working": self.working}}
+
+
+def _selftest_057_review_m6_m7(tmp: Path, check) -> None:
+    """After the review, M6 and M7: the products used can be corrected in the scientist's words; a product whose data citation the
+    scientist leaves out is asked about, not kept; the confirmed products add up with the plan's names until the scientist says which were
+    used; with a genre that expects literature the draft in full waits for a confirmation or the scientist's word; the count of works is
+    flagged only above the genre's range, never below it."""
+    study, out = _writer_study(tmp)
+    SETTINGS_CLI[:] = ["outputs.paper_draft.genre=trend-detection-letter"]
+    try:
+        _plan_figures(tmp, study, out)
+        good = dict(PLAN_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The plan was preregistered before the withheld year was read.")
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "early", good)))
+        check("0.57 review M6: with a genre that expects literature, the draft in full waits until the literature found is confirmed or the "
+              "scientist has said which data products the study used", "find the literature first" in said and "--products" in said and "Nothing was written" in said)
+        given = copy_of(FOUND_GOOD)
+        given["products_used"] = ["Toy record", "ERA5"]
+        given["works"].append({"name": "era5", "kind": "data", "role": "data", "product": "ERA5", "title": "The ERA5 global reanalysis", "authors": "Hersbach, Hans; others",
+                               "year": 2020, "where": "Quarterly Journal 146, 1999-2049", "doi": "10.5555/era5-2020", "url": "https://journal.example.org/era5",
+                               "read": "abstract", "why": "It was listed among the products by mistake.",
+                               "passage": {"at": "abstract", "text": "ERA5 is the fifth generation reanalysis of the global climate."}})
+        _found(tmp, study, given)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="We did not use ERA5, leave it out.", leave_out=["era5"]))
+        m = Manuscript(out)
+        e = m.last("literature.found.confirmed")["data"]
+        check("0.57 review M6: a product whose data citation the scientist leaves out is asked about, not kept among the products used",
+              e.get("products_used") == ["Toy record"] and e.get("products_asked") == ["ERA5"] and "did the study use ERA5" in buf.getvalue()
+              and "library find --products" in buf.getvalue())
+        roles = copy_of(ROLES_GOOD)
+        roles["works"]["ruiz2025"] = {"role": "context", "why": "It is the main prior result against a gain.", "concludes": {
+            "says": "On data withheld in advance the toy method shows no gain.", "passage": "abstract", "direction": "no-change"}}
+        roles["works"]["toyrecordteam2026"] = {"role": "data", "why": "It is the provider's citation for the data analysed."}
+        (tmp / "roles-m6.yaml").write_text(yaml.safe_dump(roles))
+        manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-m6.yaml")))
+        manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, as placed."))
+        _plan_figures(tmp, study, out)
+        cited = dict(good, data="The data were synthetic values of the Toy record, made for testing methods [@toyrecordteam2026], withheld from the analysis "
+                                "until the plan, its code and the data were preregistered together.")
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "asked", cited)))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            library_find(A(study=str(study.d), by="agent:writer", answer="data", told_by="Ada Scientist", in_words="We did not use ERA5 at all."))
+        check("0.57 review M6: while the question stands the draft is refused with the way out, and an answered flag does not pretend to lift it"
+              + (f" (said: {said[:300]})" if "ERA5" not in said else ""),
+              "ERA5 was named as data the study used, and its data citation was left out" in said and "library find --products" in said
+              and "does not lift" in buf.getvalue() and "ERA5" in buf.getvalue())
+        told = _products_said(study, ["Toy record"], "We used the Toy record only; ERA5 was never part of the study.")
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "said", cited)))
+        check("0.57 review M6: the products used are corrected in the scientist's words, with no new work to propose, and the draft is then written; "
+              "the agent alone cannot say which products were used" + (f" (said: {told[:200]} | {said[:300]})" if said or told.startswith("REFUSED") else ""),
+              not said and "as Ada Scientist told the agent" in told and products_used(Manuscript(out), study) == ["Toy record"]
+              and "the scientist's word" in _refusal(library_find, A(study=str(study.d), by="agent:writer", products=["Toy record"])))
+    finally:
+        SETTINGS_CLI[:] = []
+    m2 = Manuscript(tmp / "other-draft")
+    plan = _PlanNames("GISTEMP monthly anomalies as released in 2017, after a grace period of a month")
+    first = products_used(m2, plan)
+    m2.append("agent:writer", "selftest-model", "literature.found.confirmed", {"added": [], "products_used": ["Toy record", "HadCRUT5"], "standing": TOLD})
+    m2.append("agent:writer", "selftest-model", "literature.found.confirmed", {"added": [], "products_used": ["Toy record"], "standing": TOLD})
+    both = products_used(m2, plan)
+    m2.append("agent:writer", "selftest-model", "literature.products", {"products_used": ["Toy record"], "told_by": "Ada Scientist", "standing": TOLD})
+    check("0.57 review M6: the plan's names are read as whole words (a grace period names no product) and add up with every confirmed list, a "
+          "second round that names fewer products dropping none, until the scientist says which products were used",
+          first == ["GISTEMP"] and both == ["Toy record", "HadCRUT5", "GISTEMP"] and products_used(m2, plan) == ["Toy record"])
+    genre = dict(common.GENRES["trend-detection-letter"], key="trend-detection-letter")
+    work = lambda i: {"id": f"w{i}", "role": {"is": "context"}}  # noqa: E731
+    few, many = literature_problems([work(i) for i in range(4)], genre, [])[1], literature_problems([work(i) for i in range(31)], genre, [])[1]
+    skill = (FACTORY / "agents" / "writer" / "skills" / "find-the-literature" / "SKILL.md").read_text()
+    check("0.57 review M7: a library with fewer works than the genre's usual range is not flagged for its count (nobody is pushed to pad); one "
+          "above it is; the skill says never to add a work to reach a number, and an excerpt only if the paper needs it",
+          not any("(count)" in f for f in few) and any("(count)" in f and "at most 30" in f for f in many)
+          and "Never add a work to reach a number" in skill and "only if the paper needs it" in skill)
+
+
+ROUND_057 += (_selftest_057_review_m6_m7,)

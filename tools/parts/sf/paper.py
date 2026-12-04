@@ -824,18 +824,28 @@ def product_cited(product: str, entries: list) -> list:
 FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count")  # what a flag is answered by (`library find --answer`)
 
 
-def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None, answered: dict | None = None) -> tuple:
+def literature_problems(entries: list, genre: dict | None, products: list, concl: dict | None = None, answered: dict | None = None,
+                        asked: list = ()) -> tuple:
     """(refused, flags) for the works a paper of its genre cites (factory version 0.57.0). Refused: a product the study used with no data
-    citation in the study's library. Flagged, for the scientist to answer: a kind of work the genre expects that the library lacks, prior
-    results that all point one way, and a count of works outside the genre's range. A flag the scientist answered, as their word told to
-    the agent (`answered`, by the flag's name), is no longer raised: the notes for the authors keep the answer."""
+    citation in the study's library; and one named as used whose data citation the scientist left out (`asked`), until its citation is
+    held or the scientist says which products were used. Flagged, for the scientist to answer: a kind of work the genre expects that the
+    library lacks, prior results that all point one way, and more works than the genre usually cites (never fewer: nobody adds a work to
+    reach a number). A flag the scientist answered, as their word told to the agent (`answered`, by the flag's name), is no longer raised:
+    the notes for the authors keep the answer."""
     live = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
     refused, flags, answered = [], [], answered or {}
     data = [e for e in live if (e.get("role") or {}).get("is") == "data"]
-    for prod in products:
-        if not product_cited(prod, live):
+    way_out = ("if the study did not use it, record the scientist's word on which products it used (`sf.py library find --products <each product "
+               "used> --told-by <their name> --in-words \"<what they said>\"`)")
+    for prod in list(products) + [x for x in asked if x not in products]:
+        if product_cited(prod, live):
+            continue
+        if prod in asked:
+            refused.append(f"{prod} was named as data the study used, and its data citation was left out of the works confirmed: if the study used "
+                           f"it, find its data citation (the skill find-the-literature); {way_out}")
+        else:
             refused.append(f"{prod} is data the study used, and the study's library holds no data citation for it (a work with role data that "
-                           "names the product, with its DOI or link): find it (the skill find-the-literature) and add it with `sf.py library add`")
+                           f"names the product, with its DOI or link): find it (the skill find-the-literature) and add it with `sf.py library add`; {way_out}")
     lit = (genre or {}).get("literature")
     if not data and not (lit and "data" in lit["kinds"]) and "data" not in answered:
         flags.append("the study's library holds no data citation (a work with role data): every product a paper analyses is cited, with "
@@ -853,9 +863,9 @@ def literature_problems(entries: list, genre: dict | None, products: list, concl
         if dirs and not ({"increase", "decrease"} & dirs and "no-change" in dirs):
             flags.append("the prior results cited all point one way, as their confirmed conclusions read: a referee expects the main results "
                          "both for and against a change (both-sides)")
-    low, high = lit["works"]
-    if not low <= len(live) <= high and "count" not in answered:
-        flags.append(f"{genre['name']} usually cites {low} to {high} works (count), and the study's library holds {len(live)}")
+    high = lit["works"][1]  # after the review, M7: the usual range is shown by `library find --list`; only more works than it are a flag
+    if len(live) > high and "count" not in answered:
+        flags.append(f"{genre['name']} usually cites at most {high} works (count), and the study's library holds {len(live)}: say which the paper needs")
     return refused, flags
 
 
@@ -868,15 +878,30 @@ def answered_flags(m) -> dict:
     return out
 
 
+def products_state(m, study=None) -> dict:
+    """The data products the study used, from the manuscript log and the plan (after the review of 0.57.0, M6). `used`: every product a
+    confirmation of the literature found kept (`library find --confirm`), all rounds added up, with those of a short list of well-known
+    products that the plan's data names; from the scientist's own word on which products were used (`library find --products`), that
+    list and what later rounds add, the plan's names no longer counted. `asked`: products named as used whose data citation the scientist
+    left out at a confirmation: asked about, not kept. `said`: whether a confirmation or the scientist's word is on record."""
+    used, asked, spoken, any_round = [], [], False, False
+    for e in (m.events() if m is not None else []):
+        if e["kind"] == "literature.products":
+            used, asked, spoken, any_round = list(e["data"].get("products_used") or []), [], True, True
+        elif e["kind"] == "literature.found.confirmed":
+            any_round = True
+            used += [x for x in e["data"].get("products_used") or [] if x not in used]
+            asked += [x for x in e["data"].get("products_asked") or [] if x not in asked]
+    if not spoken:
+        with contextlib.suppress(Refused, OSError, ValueError, TypeError, AttributeError):
+            have = {x.lower() for x in used + asked}
+            used += [n for n in (products_named(study, study.plan()) if study is not None else []) if n.lower() not in have]
+    return {"used": used, "asked": [x for x in asked if x not in used], "said": any_round}
+
+
 def products_used(m, study=None) -> list:
-    """The data products the study used: as the scientist confirmed them with the literature found (`library find --confirm`), else those of
-    a short list of well-known products that the plan's data names (a product the list lacks is caught only through the find step)."""
-    e = m.last("literature.found.confirmed") if m is not None else None
-    if e:
-        return list(e["data"].get("products_used") or [])
-    with contextlib.suppress(Refused, OSError, ValueError, TypeError, AttributeError):
-        return products_named(study, study.plan()) if study is not None else []
-    return []
+    """The data products the study used, each of which has its data citation (see `products_state`)."""
+    return products_state(m, study)["used"]
 
 
 def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, n: int) -> list:
@@ -1665,6 +1690,12 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     genre = paper_genre(factory)
     if genre:
         facts["genre"] = json.loads(json.dumps(genre))  # tuples as lists, at every depth, for the fact sheet's YAML
+    state = products_state(m, study)
+    if words_file and (genre or {}).get("literature") and not state["said"]:  # after the review, M6: the find step is not skipped in silence
+        raise Refused(f"{genre['name']} cites more than the works an analysis relied on: find the literature first (the skill find-the-literature; "
+                      "`sf.py library find --list`, then --file and --confirm), or, when the study's library is complete as it stands, record the "
+                      "scientist's word on which data products the study used (`sf.py library find --products <each product> --told-by <their name> "
+                      "--in-words \"<what they said>\"`, or --no-products). Nothing was written")
     planned = plan_figures_for_draft(out) if (out / MANUSCRIPT_LOG).is_file() else None
     if planned is not None:
         facts["figures"], facts["figure_plan"] = planned, True
@@ -1715,8 +1746,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         pure, merged, skipped = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged
-    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), products_used(m, study), confirmed_conclusions(m),
-                                                 answered_flags(m))
+    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), state["used"], confirmed_conclusions(m),
+                                                 answered_flags(m), state["asked"])
     cite_keys = {c["key"] for c in facts.get("citations") or []}
     leaks = leak_problems(pure)
     order = figure_order_problems(draft_blocks(facts, words, writer, None, statement)) if words else []
@@ -2071,7 +2102,8 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
               for sec, s, _ in citing_sentences(md, tool, live) if sha_text(s) not in ok]
     # factory version 0.57.0: the draft as it stands is a paper
     p += leak_problems(md, {c["key"] for c in facts.get("citations") or []}) + figure_order_problems(md_to_blocks(md, facts))
-    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), products_used(m, study), confirmed_conclusions(m), answered_flags(m))
+    state = products_state(m, study)
+    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), state["used"], confirmed_conclusions(m), answered_flags(m), state["asked"])
     p += lit_refused
     p = list(dict.fromkeys(p))
     if p:

@@ -1922,7 +1922,9 @@ def products_named(study: Study, plan: dict) -> list:
     """The data products the plan's data names, from a short list of well-known names: a hint for the finder, never a decision."""
     d = plan.get("data") or {}
     text = " ".join(str(x) for x in [d.get("working"), (d.get("held_out") or {}).get("values"), plan.get("independence")] if x)
-    return [n for n in KNOWN_PRODUCTS if re.search(r"(?i)(?<![\w-])" + re.escape(n), text)]
+    # a name is read as a whole word (HadCRUT5 and Sentinel-2 are HadCRUT and Sentinel; Landsats is not Landsat), and a name written all
+    # in capitals only in capitals: "a grace period" names no product (after the review of 0.57.0, L4)
+    return [n for n in KNOWN_PRODUCTS if re.search(("" if n.isupper() and n.isalpha() else "(?i)") + r"(?<![\w-])" + re.escape(n) + r"(?![A-Za-z])", text)]
 
 
 def finder_of(study: Study, a) -> tuple:
@@ -1939,7 +1941,8 @@ def found_problems(given, entries: list, genre: dict | None) -> tuple:
     """(the works proposed, products used, problems): each work with its kind, its role, its title, authors and year, the address it was
     read at, a passage quoted from what was read, and why, in a sentence; a data citation for each product used; nothing the library holds."""
     if not isinstance(given, dict) or not isinstance(given.get("works"), list) or not given["works"]:
-        return [], [], ["the file holds `works:`, a list of the works proposed, and `products_used:`, the data products the study used"]
+        return [], [], ["the file holds `works:`, a list of the works proposed, and `products_used:`, the data products the study used (with no "
+                        "work to propose, the products used are stated or corrected in the scientist's words: `sf.py library find --products`)"]
     products = [" ".join(str(x).split()) for x in given.get("products_used") or [] if str(x).strip()]
     p, works, names = [], [], set()
     for n, w in enumerate(given["works"], 1):
@@ -2064,25 +2067,50 @@ def library_find(a) -> int:
                 refused.append(f"{w['name']}: {r}")
             except Exception as ex:  # noqa: BLE001
                 refused.append(f"{w['name']}: it could not be added ({type(ex).__name__}: {' '.join(str(ex).split())[:160]})")
+        now_held = Library.of_study(study.d).entries()
+        # after the review, M6: a product whose data citation was left out (or refused) is asked about, not kept among the products used
+        kept = [x for x in e["data"]["products_used"] if product_cited(x, now_held)]
+        asked = [x for x in e["data"]["products_used"] if x not in kept]
         m.append(a.by, model, "literature.found.confirmed", {"added": added, "left_out": sorted(leave), "refused": refused,
-                                                             "products_used": e["data"]["products_used"], "told_by": told_by, "said": in_words,
+                                                             "products_used": kept, "products_asked": asked, "told_by": told_by, "said": in_words,
                                                              "standing": TOLD})
-        _, flags = literature_problems(Library.of_study(study.d).entries(), genre, e["data"]["products_used"], None, answered_flags(m))
-        print(f"{len(added)} work(s) added to the study's library, as {told_by} told the agent (standing: {TOLD}): {', '.join(added) or 'none'}"
+        _, flags = literature_problems(now_held, genre, kept, None, answered_flags(m))
+        print(f"{len(added)} work(s) added to the study's library, found by the agent and confirmed as {told_by} told the agent (standing: {TOLD}): "
+              f"{', '.join(added) or 'none'}"
               + (f"; left out: {', '.join(sorted(leave))}" if leave else "") + (f"; refused: {'; '.join(refused)}" if refused else "")
-              + ". Next, place the literature (the skill place-the-literature)." + "".join(f"\nflag: {f}" for f in flags))
+              + ". Next, place the literature (the skill place-the-literature)."
+              + "".join(f"\nTo ask the scientist: did the study use {x}? Its data citation was not added. If it did, find its data citation; if not, "
+                        "record their word on which products the study used with `sf.py library find --products <each product used> --told-by "
+                        "<their name> --in-words \"<what they said>\"`. The draft waits for one or the other." for x in asked)
+              + "".join(f"\nflag: {f}" for f in flags))
         return 1 if refused else 0
+    if getattr(a, "products", None) or getattr(a, "no_products", False):  # the products used, corrected or stated in the scientist's words (M6)
+        if getattr(a, "products", None) and getattr(a, "no_products", False):
+            raise Refused("give --products <each product the study used>, or --no-products for a study that used no data product with a citation of its own")
+        if not told_by:
+            raise Refused("which data products the study used is the scientist's word, told to the agent: --products (or --no-products) with "
+                          "--told-by and --in-words")
+        names = list(dict.fromkeys(" ".join(str(x).split()) for x in (getattr(a, "products", None) or []) if str(x).strip()))
+        m.append(a.by, model, "literature.products", {"products_used": names, "told_by": told_by, "said": in_words, "standing": TOLD})
+        missing = [x for x in names if not product_cited(x, entries)]
+        print(f"the data products the study used, as {told_by} told the agent (standing: {TOLD}): {', '.join(names) or 'none with a citation of its own'}. "
+              "The draft holds each to a data citation in the study's library, and no longer counts the products the plan names or an earlier list."
+              + (f" Still without a data citation: {', '.join(missing)} (the skill find-the-literature)." if missing else ""))
+        return 0
     if getattr(a, "answer", None):  # a flag the scientist answers: why the paper does without a kind of work, in their words
         if a.answer not in FLAG_NAMES:
             raise Refused("--answer names the flag answered, one of " + ", ".join(FLAG_NAMES))
         if not told_by:
             raise Refused("a flag is answered by the scientist, as their word told to the agent: --answer with --told-by and --in-words")
         m.append(a.by, model, "literature.flag.answered", {"flag": a.answer, "told_by": told_by, "said": in_words, "standing": TOLD})
+        state = products_state(m, study)
+        still = literature_problems(entries, genre, state["used"], None, answered_flags(m), state["asked"])[0]
         print(f"the flag on {a.answer} is answered, as {told_by} told the agent (standing: {TOLD}); the notes for the authors keep the answer, "
-              "and the checks no longer raise it.")
+              "and the checks no longer raise it."
+              + ("".join(f"\nAn answered flag does not lift a refusal: {x}" for x in still) if still else ""))
         return 0
     if told_by:
-        raise Refused("--told-by and --in-words go with --confirm or --answer: the works are the agent's proposal, the confirmation the scientist's")
+        raise Refused("--told-by and --in-words go with --confirm, --answer or --products: the works are the agent's proposal, the confirmation the scientist's")
     if getattr(a, "file", None):
         try:
             given = yaml.safe_load(Path(a.file).read_text()) or {}
@@ -2127,5 +2155,7 @@ def library_find(a) -> int:
     (out / FIND_LIST).write_text(yaml.safe_dump(sheet, sort_keys=False, allow_unicode=True, width=120))
     flags = literature_problems(entries, genre, [], None, answered_flags(m))[1]
     print(f"what {(genre or {}).get('name') or 'the paper'} cites, beside the study's library: {out / FIND_LIST}"
+          + (f". Such a paper usually cites {lit['works'][0]} to {lit['works'][1]} works, and the library holds {len(entries)}; the range is what is "
+             "usual, never a number to reach: propose a work only if the paper needs it" if lit else "")
           + "".join(f"\nflag: {f}" for f in flags))
     return 0
