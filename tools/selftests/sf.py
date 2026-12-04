@@ -3646,6 +3646,19 @@ def selftest() -> int:
             finally:
                 os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_0571", ()):  # factory version 0.57.1: the paper draft after its second referee
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.57.1 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -8520,3 +8533,75 @@ def _selftest_057_recheck_t9(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_t9,)
+
+
+# ---- factory version 0.57.1: the paper draft after its second referee ----------------------------------------------------------------
+# A second referee, an agent in a fresh context, read the demo paper written with 0.57.0 (minor revision). These are the faults it found
+# in the tool's own text and drawing, items T-a to T-k of the round: each check fails on the tools of 0.57.0.
+def _selftest_0571_figures(tmp: Path, check) -> None:
+    """T-a and T-b (the referee's finding 5). A label of the tool's drawing writes its numbers at the same digits (0.27, from 0.24 to
+    0.30) and a negative one with the minus sign. A work's plus or minus may be drawn at a stated multiple, its label saying so; a panel
+    that draws the study's interval beside a work's plus or minus with no multiple stated is flagged at the plan step; a value may be
+    marked as a lower or an upper bound and is drawn as one."""
+    check("0.57.1 T-a: the numbers one label writes side by side keep the same digits, so an interval's end of 0.3 beside 0.27 and 0.24 is 0.30; "
+          f"a negative number carries the minus sign, not a hyphen ({together([0.27, 0.24, 0.3])}, {together([0.26, -0.13, 0.64])})",
+          together([0.27, 0.24, 0.3]) == ["0.27", "0.24", "0.30"] and together([0.26, -0.13, 0.64]) == ["0.26", "\u22120.13", "0.64"]
+          and together([30, 20, 40]) == ["30", "20", "40"] and together([0.065, 0.01, 0.1], first="0.065") == ["0.065", "0.01", "0.10"]
+          and minus("-0.2") == "\u22120.2" and minus("0.2") == "0.2")
+    check("0.57.1 T-a: the tool's drawing writes an interval's label and a category's by that rule, and a field written into a text with its "
+          "minus sign", RENDERER.count("together([") == 2 and "minus(shown[i])" in RENDERER and "minus(half_up(" in RENDERER and "minus(num(" in RENDERER)
+    entries = [{"id": "foster2011", "authors": ["Foster, Grant", "Rahmstorf, Stefan"], "year": 2011, "passages": [
+        {"at": "Table 1", "sha256": "t1", "text": "NASA 0.27(3) 0.36(3) 2013/APR 2028."}]}]
+    take = lambda **more: source_values(None, {}, [], {"work": "foster2011", "passage": "Table 1", "numbers": {"nasa": 0.27},  # noqa: E731
+                                                        "plus_minus": {"nasa": 0.03}, **more}, entries, {"foster2011": {"t1"}})[2]
+    twice, once = take(plus_minus_times=2), take()
+    said = _refusal(lambda: take(plus_minus_times=5))
+    check("0.57.1 T-b: a work's plus or minus may be drawn at a stated multiple (`plus_minus_times: 2` for two standard errors): the interval's "
+          f"ends are the value plus and minus that multiple, the plus or minus stays as the passage gives it ({twice})",
+          (twice.get("nasa_low"), twice.get("nasa_high"), twice.get("nasa_plus_minus")) == (0.21, 0.33, 0.03)
+          and (once.get("nasa_low"), once.get("nasa_high")) == (0.24, 0.3) and "plus_minus_times" in said and "from 1 to 3" in said)
+    study, out = _writer_study(tmp, place=False)
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 20", text="The gain reported there is 0.31 \u00b1 0.05 on the withheld record."))
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 21", text="The gain forecast for a longer record is at least 0.27."))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    plan = lambda fig2: {"figures": [FIGURE_PLAN_GOOD["figures"][0], fig2, FIGURE_PLAN_GOOD["figures"][2]]}  # noqa: E731
+
+    def told(fig2) -> str:
+        (tmp / "figure-plan.yaml").write_text(yaml.safe_dump(plan(fig2), sort_keys=False))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            said = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(tmp / "figure-plan.yaml")))
+        return f"REFUSED: {said}" if said else buf.getvalue()
+    first = told(COMPARED)
+    check("0.57.1 T-b: a panel that draws the study's interval beside a work's plus or minus, with no multiple stated, is flagged at the plan "
+          f"step: two kinds of interval on one axis, and how to draw them on one footing ({first[-300:]})",
+          not first.startswith("REFUSED") and "two kinds of interval on one axis" in first and "plus_minus_times" in first)
+    doubled = copy_of(COMPARED)
+    doubled["sources"][1]["plus_minus_times"] = 2
+    unsaid = told(doubled)
+    doubled["draw"]["panels"][0]["marks"][0]["items"][1]["label"] = "Klemes, the withheld record of that study, plus or minus two standard errors"
+    as_said = told(doubled)
+    check("0.57.1 T-b: an interval drawn at a multiple of the work's plus or minus is refused until its label says the multiple; then the plan "
+          f"is recorded and the flag is gone ({unsaid[:160]})",
+          unsaid.startswith("REFUSED") and "its label says so" in unsaid and "two standard errors" in unsaid
+          and not as_said.startswith("REFUSED") and "two kinds of interval" not in as_said)
+    bound = copy_of(doubled)
+    bound["sources"].append({"work": "klemes1986", "passage": "p. 21", "numbers": {"forecast": 0.27},
+                             "measures": "the gain forecast for a longer record of that study, a lower bound"})
+    bound["draw"]["panels"][0]["marks"][0]["items"].append({"x": "forecast", "bound": "lower", "label": "Klemes, a forecast of at least this", "color": "grey"})
+    wrong = copy_of(bound)
+    wrong["draw"]["panels"][0]["marks"][0]["items"][2]["bound"] = "sideways"
+    both = copy_of(bound)
+    both["draw"]["panels"][0]["marks"][0]["items"][2].update(low="theirs_low", high="theirs_high")
+    listed, bad, two = told(bound), told(wrong), told(both)
+    drawn = _plan_figures(tmp, study, out, plan(bound))
+    check("0.57.1 T-b: a value that is a bound is marked so on its item (`bound: lower` or `upper`), the list for the scientist says how it is "
+          f"drawn, and the tool draws the plan; another word, or a bound with an interval, is refused ({listed[-200:]} | {drawn[:200]})",
+          not listed.startswith("REFUSED") and "is drawn as a lower bound" in listed and "`bound` is `lower` or `upper`" in bad
+          and "a bound or an interval, not both" in two and not drawn
+          and "at least " in RENDERER and "at most " in RENDERER and "arrowprops" in RENDERER)
+
+
+ROUND_0571 = (_selftest_0571_figures,)
