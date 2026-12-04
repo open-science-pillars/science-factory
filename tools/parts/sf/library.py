@@ -159,17 +159,60 @@ def library_sha(study) -> str | None:
 
 
 # ---- reading a DOI --------------------------------------------------------------------------------------------------------------
+class NoSuchRecord(OSError):
+    """Crossref answered, and holds no record of what was asked (HTTP 404): not the same as a network that could not be reached."""
+
+
+NOT_AT_CROSSREF = "Crossref holds no record of this DOI"
+DOI_ORG = "https://doi.org/api/handles/"  # the DOI system's own answer on whether a DOI is registered, whoever registered it
+USER_AGENT = "science-factory-library/1 (sf.py library)"
+
+
 def crossref_get(path: str) -> dict:
-    """Crossref's answer to one path (works/<doi>, or a query), over https; raises OSError when it cannot be read: no network, the host
-    refused, or no such DOI."""
-    if DOI_FETCH is not None:
-        return DOI_FETCH(path)
-    req = urllib.request.Request(CROSSREF + path, headers={"Accept": "application/json", "User-Agent": "science-factory-library/1 (sf.py library)"})
+    """Crossref's answer to one path (works/<doi>, or a query), over https; raises NoSuchRecord when Crossref answers that it holds no such
+    record (404), and any other OSError when it cannot be read: no network, or the host refused (after the review of 0.57.0, M1)."""
     try:
+        if DOI_FETCH is not None:
+            return DOI_FETCH(path)
+        req = urllib.request.Request(CROSSREF + path, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise NoSuchRecord(NOT_AT_CROSSREF)
+        raise OSError(" ".join(str(e).split())[:160])
     except (urllib.error.URLError, ValueError, TimeoutError) as e:
         raise OSError(" ".join(str(getattr(e, "reason", None) or e).split())[:160])
+
+
+def doi_registered(doi: str):
+    """Whether doi.org knows a DOI: True; False when it answers that no such DOI is registered; else, in words, why it could not be asked.
+    Asked only when Crossref holds no record of the DOI: a dataset's DOI is usually registered with DataCite."""
+    try:
+        if DOI_FETCH is not None:
+            ans = DOI_FETCH("doi.org:" + doi)
+        else:
+            req = urllib.request.Request(DOI_ORG + urllib.parse.quote(doi, safe="/:;()"), headers={"Accept": "application/json", "User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                ans = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return False if e.code == 404 else " ".join(str(e).split())[:160]
+    except (OSError, ValueError) as e:  # URLError and a timeout are OSErrors
+        return " ".join(str(getattr(e, "reason", None) or e).split())[:160] or "no answer"
+    code = ans.get("responseCode") if isinstance(ans, dict) else None
+    return True if code == 1 else False if code == 100 else "its answer could not be read"
+
+
+def same_family(a, b) -> bool:
+    """Two family names (or team names) that are one: accents, capitals, spaces and hyphens apart (Müller and Muller)."""
+    fold = lambda x: re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFKD", str(x or "")) if not unicodedata.combining(c)).lower())  # noqa: E731
+    return bool(fold(a)) and fold(a) == fold(b)
+
+
+def first_family(authors) -> str:
+    """The family name of a work's first author as given (Family, Given), or a team's name whole."""
+    first = str((list(authors or []) or [""])[0])
+    return (first.split(",")[0] if "," in first else first).strip()
 
 
 def notices_of(doi: str, record: dict) -> list:
@@ -224,6 +267,8 @@ def read_doi(doi: str) -> tuple:
     """(what Crossref says, None) or (None, why it could not be read)."""
     try:
         return from_crossref(crossref_get(f"works/{urllib.parse.quote(doi, safe='/:;()')}"), doi), None
+    except NoSuchRecord:
+        return None, NOT_AT_CROSSREF
     except OSError as e:
         return None, str(e) or "no answer"
 
@@ -497,13 +542,27 @@ def library_add(a, seeding: bool = False) -> int:
     meta, why_not = None, None
     if doi and not getattr(a, "no_lookup", False):
         meta, why_not = read_doi(doi)
+        if why_not == NOT_AT_CROSSREF:  # "no such DOI" is told from "could not be reached": doi.org says whether anybody registered it
+            known = doi_registered(doi)
+            if known is False:
+                raise Refused(f"the DOI {doi} does not exist: Crossref holds no record of it, and doi.org says no such DOI is registered. "
+                              "Check the DOI against the work's own page. Nothing was added")
+            why_not = ("the DOI is registered, not with Crossref (a dataset's DOI is usually registered elsewhere), so its record was not read"
+                       if known is True else f"{NOT_AT_CROSSREF}, and doi.org could not be asked whether it is registered ({known})")
     elif doi:
         why_not = "not asked (--no-lookup)"
     given = {"title": " ".join(str(getattr(a, "title", None) or "").split()) or None, "authors": authors_of(getattr(a, "authors", None)),
              "year": getattr(a, "year", None), "where": " ".join(str(getattr(a, "where", None) or "").split()) or None}
     if meta:
         source = {"from": "the DOI, read from Crossref", "at": now()[:10]}
-        differ = [k for k in ("title", "year") if given[k] and str(given[k]).lower() != str(meta[k]).lower()]
+        other = ([] if not given["authors"] or not meta["authors"] or same_family(first_family(given["authors"]), first_family(meta["authors"]))
+                 else ["first author"]) + (["year"] if given["year"] and meta["year"] and str(given["year"]) != str(meta["year"]) else [])
+        if other:  # after the review of 0.57.0, M1: the cheapest guard against a DOI that is another paper's
+            raise Refused(f"the DOI {doi} is {first_family(meta['authors']) or 'a work with no author named'} ({meta['year'] or 'no year'}), {meta['title']}; "
+                          f"what was given is {first_family(given['authors']) or 'no author'} ({given['year'] or 'no year'})"
+                          + (f", {given['title']}" if given["title"] else "") + f": the {' and the '.join(other)} differ. Check the DOI against the "
+                          "work's own page; if the DOI is right, give the first author and the year as its record has them. Nothing was added")
+        differ = [k for k in ("title",) if given[k] and " ".join(str(given[k]).lower().split()) != " ".join(str(meta[k]).lower().split())]
         if differ:
             print(f"note: the DOI's record differs from what was given ({', '.join(differ)}); the DOI's is kept", file=sys.stderr)
         fields = {k: meta[k] or given[k] for k in ("title", "authors", "year", "where")}

@@ -7298,3 +7298,45 @@ def _selftest_057_review_h2(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_h2,)
+
+
+VIRTANEN_AT_CROSSREF = {"title": ["Soil respiration in a boreal forest"], "author": [{"family": "Virtanen", "given": "Aino"}],
+                        "issued": {"date-parts": [[2011]]}, "container-title": ["Journal of Soils"], "volume": "8", "page": "20-31"}
+RUIZ_GIVEN = {"title": "A toy method gains nothing on new data", "authors": "Ruiz, Ana; Okafor, Ben", "year": 2025}
+
+
+def _selftest_057_review_m1(tmp: Path, check) -> None:
+    """After the review, M1: a DOI whose record names another first author or year is refused, naming both; a DOI that Crossref answers
+    it does not hold is told from one that could not be reached: doi.org is asked, a DOI nobody registered is refused, and one registered
+    elsewhere (a dataset's, at DataCite) is added as given, saying so."""
+    global DOI_FETCH
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-M1")
+    lib = Library.of_study(study.d)
+    DOI_FETCH = _crossref_of({"10.5555/ruiz-2025": VIRTANEN_AT_CROSSREF, "10.5555/muller-2020": {
+        "title": ["Toy trends"], "author": [{"family": "Müller", "given": "Eva"}], "issued": {"date-parts": [[2020]]}}}, registered=("10.5555/toy-record-v2",))
+    try:
+        said = _refusal(library_add, _lib(study, "10.5555/ruiz-2025", role="context", **RUIZ_GIVEN))
+        check("0.57 review M1: a DOI whose record is another paper's (another first author and year) is refused, naming what the DOI is and what "
+              "was given, and nothing is added" + (f" (said: {said[:200]})" if "Virtanen" not in said else ""),
+              "Virtanen (2011), Soil respiration in a boreal forest" in said and "Ruiz (2025)" in said and "Check the DOI" in said and not lib.entries())
+        said = _refusal(library_add, _lib(study, "10.9999/does.not.exist.2023", role="context", **RUIZ_GIVEN))
+        check("0.57 review M1: a DOI that neither Crossref nor doi.org knows is refused as one that does not exist, never taken as given"
+              + (f" (said: {said[:200]})" if "does not exist" not in said else ""), "does not exist" in said and "doi.org" in said and not lib.entries())
+        said = _refusal(library_add, _lib(study, "10.5555/toy-record-v2", role="data", kind="data", product="Toy record", found_at="https://data.example.org/toy-record",
+                                         title="The Toy record of synthetic values, version 2", authors="Toy Record Team", year=2026))
+        e = lib.find("toyrecordteam2026") or {}
+        check("0.57 review M1: a DOI that is registered, not with Crossref (a dataset's), is added as given, and the entry says so"
+              + (f" (said: {said[:200]})" if said else ""),
+              not said and "registered, not with Crossref" in str((e.get("metadata") or {}).get("doi_not_read")) and e.get("retraction", {}).get("status") == "not checked")
+        said = _refusal(library_add, _lib(study, "10.5555/muller-2020", role="context", title="Toy trends", authors="Muller, Eva", year=2020))
+        check("0.57 review M1: a first author written without the accent, or in other capitals, is the same author" + (f" (said: {said[:200]})" if said else ""),
+              not said and (lib.find("muller2020") or {}).get("authors") == ["Müller, Eva"])
+    finally:
+        DOI_FETCH = _no_network
+    said = _refusal(library_add, _lib(study, "10.5555/unreached-2024", role="context", title="A work nobody could look up", authors="Lind, Mia", year=2024))
+    check("0.57 review M1: a DOI that could not be reached is still added as given, and the entry says it could not be read" + (f" (said: {said[:200]})" if said else ""),
+          not said and "no network in the self-test" in str(((lib.find("lind2024") or {}).get("metadata") or {}).get("doi_not_read")))
+
+
+ROUND_057 += (_selftest_057_review_m1,)
