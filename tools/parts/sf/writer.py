@@ -1669,6 +1669,9 @@ def released_units(yours: list, rewrite: list) -> tuple:
             p.append(f"--rewrite-yours \"{r}\" names a unit of yours by fewer than {RELEASE_WORDS} words: give at least {RELEASE_WORDS} of its first words")
             continue
         hit = [u for u in yours if re.sub(r"^(?:- |# )", "", norm(u["text"])).startswith(re.sub(r"^(?:- |# )", "", r))]
+        # after the recheck of 0.57.0 (N1): a paragraph you made of a writer's one begins as the writer's did, which counts among the units
+        # you deleted; the words name the paragraph that stands in your version, not also the one it replaced
+        hit = [u for u in hit if not u.get("deleted")] if len(hit) > 1 and sum(1 for u in hit if not u.get("deleted")) == 1 else hit
         if len(hit) != 1:
             p.append(f"--rewrite-yours \"{r[:60]}\" matches {len(hit)} units of yours, and must match exactly one")
             continue
@@ -1893,6 +1896,14 @@ def manuscript_check_citations(study: Study, a) -> None:
           + "".join(f"\nflag: {f}" for f in flags + ([yours_flag] if yours_flag else [])))
 
 
+def yours_statement_flag(prov: dict) -> str:
+    """The flag for a Use of AI paragraph that is yours: it stands, and the tool says what its own statement would now count, at the
+    citation check and at each draft (after the recheck of 0.57.0, N1)."""
+    return (f"the Use of AI paragraph is yours, so it stands as you wrote it; the tool's own statement would now count {prov['checked']} of the "
+            f"{len(prov['sentences'])} sentences that credit published work as checked by the writer agent against their passages, with no person "
+            "having checked them: say so there if you want the paragraph to carry the count")
+
+
 def use_of_ai_block(md: str) -> str | None:
     """The paragraph under Use of AI in a draft's Markdown (the first, where there are several); None when there is none."""
     return next((u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block"), None)
@@ -1921,9 +1932,7 @@ def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -
     pure = writer_text(m, last) or md
     tools_own = use_of_ai_block(pure)
     if tools_own is None or norm(old_line) != norm(tools_own):  # the paragraph is yours: it stands, and the count is yours to take
-        return False, (f"the Use of AI paragraph is yours, so it stands as you wrote it; the citation check now counts {prov['checked']} of the "
-                       f"{len(prov['sentences'])} sentences that credit published work as checked by the writer agent against their passages, and "
-                       "no person has checked them: say so there if you want the paragraph to carry the count")
+        return False, yours_statement_flag(prov)
     md, pure = md.replace(old_line, new_line, 1), pure.replace(old_line, new_line, 1)
     draft.write_text(md)
     (out / "draft.tex").write_text(render_tex(md_to_blocks(md, facts), facts))

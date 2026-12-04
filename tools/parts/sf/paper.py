@@ -2179,7 +2179,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     released = []
     if yours_exist:
         released, p = released_units([u for u in md_units(latest_md) if norm(u["text"]) in mine]
-                                     + [{"section": "", "kind": "block", "text": k} for k in deleted], list(rewrite or ()))
+                                     + [{"section": "", "kind": "block", "text": k, "deleted": True} for k in deleted], list(rewrite or ()))
         if p:
             raise Refused("; ".join(p) + ". Nothing was written")
         if released and not told[0]:
@@ -2211,8 +2211,13 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         raise Refused("the draft is not yet a paper: " + "; ".join(leaks + order + (lit_refused if words else [])) + ". Nothing was written")
     moved = kept_in_place(latest_md, merged, mine, released) if yours_exist else []
     freed = {norm(r["text"]) for r in released}
+    notice = norm((words or {}).get("notice") or "")
     for u in md_units(pure) if yours_exist else []:  # a copy of yours, exact or near, is yours (the recheck's R2)
         k = norm(u["text"])
+        # after the recheck of 0.57.0 (N1): the tool's own sections are not the writer's words. Its Use of AI statement, written again when a
+        # count moves, is near the paragraph you made of it; your paragraph stays where it is (`merge_into`), and a flag gives you the count
+        if u["section"] in TOOL_SECTIONS and k != notice:
+            continue
         hit = k if k in mine else (near(k, mine - freed) if k not in earlier and u["kind"] != "heading" else None)
         if hit and hit not in freed:
             moved.append(f"the writer's words repeat a unit of yours, \"{k[:60]}\" ({u['section'] or 'the head'}), "
@@ -2265,6 +2270,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     your_flags = [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]
     your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys, names) if q not in leak_problems(pure, cite_keys, names)]
+    if prov and yours_exist and norm(use_of_ai_block(merged)) in mine and norm(use_of_ai_block(merged)) != norm(use_of_ai_block(pure)):
+        your_flags.append(yours_statement_flag(prov))  # the flag the citation check prints, at the draft too
     your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine
                    for q in copied_problems(u["section"] or "the head", u["text"], study_library(study))]
     n = len(m.versions()) + 1

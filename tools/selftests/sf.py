@@ -7322,6 +7322,18 @@ def _selftest_057_review_h2(tmp: Path, check) -> None:
           and not Manuscript(out).last("written")["data"].get("renewed")
           and "flag: the Use of AI paragraph is yours" in told and f"{n} of the {n} sentences" in told and "now says how many" not in told
           and not _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True)))
+    # after the recheck, N1: the step the check above stopped short of. The count in the tool's own statement has moved; the writer drafts again
+    said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", words)))
+    flags = (last_written(out) or {}).get("flags") or []
+    check("0.57 recheck N1: after the citation check has moved a count in the tool's own statement, the writer's next draft is written, the "
+          "scientist's Use of AI paragraph stands word for word, and the draft carries the flag with the count" + (f" (said: {said3[:300]})" if said3 else ""),
+          not said3 and yours in (out / "draft.md").read_text() and any("the Use of AI paragraph is yours" in f and f"{n} of the {n} sentences" in f for f in flags))
+    said4 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", words), rewrite_yours=[" ".join(yours.split()[:10])],
+                                               told_by="Ada Scientist", in_words="Yes, write the statement again from the record."))
+    md4 = (out / "draft.md").read_text()
+    check("0.57 recheck N1: --rewrite-yours names the scientist's paragraph by its first words as one unit, not also the tool's paragraph it "
+          "replaced; on their word the tool's statement takes its place" + (f" (said: {said4[:300]})" if said4 else ""),
+          not said4 and yours not in md4 and "the writer agent checked" in md4.split("## Use of AI")[1].split("## Author Contributions")[0])
 
 
 ROUND_057 += (_selftest_057_review_h2,)
