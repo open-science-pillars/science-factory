@@ -1302,6 +1302,8 @@ HALF_UP_SOURCE = '''import decimal
 def half_up(x, d):
     """x at d decimals, rounded half up on its decimal string as recorded (0.475 is 0.48, 0.065 is 0.07, -0.125 is -0.13), with no
     minus sign on a zero."""
+    if float(x) in (float("inf"), float("-inf")):  # an unbounded value is given as the word, as a value that is no number is
+        return "inf" if float(x) > 0 else "-inf"
     q = decimal.Decimal(repr(float(x))).quantize(decimal.Decimal(1).scaleb(-int(d)), rounding=decimal.ROUND_HALF_UP)
     t = format(q, "f")
     return t[1:] if t.startswith("-") and float(t) == 0 else t

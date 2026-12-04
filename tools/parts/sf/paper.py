@@ -41,7 +41,7 @@ def tex(s) -> str:
 
 # ---- citations: from the study's library, never from memory (factory version 0.53.0) ------------------------------------------
 WHERE_FORM = re.compile(r"^(?P<journal>.*?[A-Za-z.)])[,:]?\s+(?P<volume>\d{1,4})(?:\s*\((?P<number>[\w\u2013-]+)\))?"
-                        r"(?:[,:]?\s*(?P<pages>[A-Za-z]{0,2}\d[\w.]*(?:\s*[-\u2013]+\s*[A-Za-z]{0,2}\d[\w.]*)?))?\.?$")
+                        r"(?:[,:]?\s*(?P<pages>[A-Za-z]{0,6}\d[\w.]*(?:\s*[-\u2013]+\s*[A-Za-z]{0,6}\d[\w.]*)?))?\.?$")  # an article number may begin with letters: kgad008
 
 
 def where_parts(c: dict) -> dict:
@@ -472,8 +472,10 @@ def with_degrees(v):
 def unit_problems(where: str, text: str, facts: dict) -> list:
     """The writer's words that give a Celsius unit without its degree sign, where the fact sheet's unit has it."""
     units = str(((facts.get("results") or {}).get("estimate") or {}).get("units") or "")
-    m = DEGREE_C.search(str(text or "")) if units.startswith("\u00b0C") else None
-    return [f"{where}: \"{norm(text)[max(0, m.start() - 12):m.end() + 12]}\" gives the unit as C: write the unit as a paper prints it, {units}"] if m else []
+    t = norm(text)
+    hits = list(DEGREE_C.finditer(t)) if units.startswith("\u00b0C") else []  # every one of a slot in one message (after the recheck, L4)
+    return [f"{where}: " + ", ".join(f"\"{t[max(0, m.start() - 12):m.end() + 12]}\"" for m in hits) + f" give{'s' if len(hits) == 1 else ''} the unit as C: "
+            "write it as a paper prints it, with its degree sign, \u00b0C"] if hits else []
 
 
 # ---- the word preregistered, against how the approval of the plan stands (after the referee's report, finding 7) -----------------------
@@ -795,11 +797,13 @@ MARK_TEXT = re.compile(r"(?<![\w\[@;])@([\w:-]+)")
 # The ways a paper names its figures, in one pattern (after the review of 0.57.0, M8): Figure, Figures, Fig, Fig., Figs., any case, a space
 # or none; a letter or a letter in brackets after the number (2a, 2(a)); a list with a comma, and, & or a serial comma; a range with to, a
 # hyphen or a dash. `figure_numbers` reads which figures a text names; FIGURE_REF takes a reference out before the numbers are counted.
-FIGURE_NUMBER = r"S?\d{1,2}(?!\d)(?!\.\d)[a-z]?(?:\([a-z]\))?"
+FIGURE_NUMBER = r"S?\d{1,2}(?!\d)(?!\.\d)(?:[a-z](?:,\s?[a-z]\b)*)?(?:\([a-z]\))?"  # 1, 1a, 1a,b, 1(a)
 FIGURE_NAMED = re.compile(r"(?i:(?<![\w.])(?:Figures?|Figs?\.?)\s*(" + FIGURE_NUMBER + r")((?:\s*(?:,\s*and|,\s*&|,|and|&|to|-|\u2013|\u2014)\s*" + FIGURE_NUMBER + r")*))")
 FIGURE_REF = re.compile(r"\b(?:Tables?|Sections?|Supplement)\s+S?\d+(?:\s*(?:,|and|to)\s*S?\d+)*|" + FIGURE_NAMED.pattern)
-ANOTHER_WORKS = re.compile(r"\s*(?:\((?:[A-Z][^()]*,\s*)?(?:1[5-9]|20)\d\d[a-z]?\)|\[@|(?:of|in|from)\s+(?:@|[A-Z][\w'\u00c0-\u024f-]+(?:\s+et al\.?|\s+(?:and|&)\s+[A-Z][\w'\u00c0-\u024f-]+)?"
-                           r",?\s*\(?(?:1[5-9]|20)\d\d))")
+# another work's figure: Figure 2 (Ruiz, 2020), Figure 2 [@key], Figure 2 of Foster and Rahmstorf (2011), Figure 2 in Ruiz, 2020. A month is
+# no author, and an author's year stands in parentheses or after a comma (after the recheck of 0.57.0, L5: Figure 2 in January 2017).
+ANOTHER_WORKS = re.compile(r"\s*(?:\((?:[A-Z][^()]*,\s*)?(?:1[5-9]|20)\d\d[a-z]?\)|\[@|(?:of|in|from)\s+(?:@|(?!(?:" + "|".join(MONTHS) + r")\b)"
+                           r"[A-Z][\w'\u00c0-\u024f-]+(?:\s+et al\.?|\s+(?:and|&)\s+[A-Z][\w'\u00c0-\u024f-]+)?(?:,\s*|\s*\()(?:1[5-9]|20)\d\d))")
 
 
 def figure_numbers(text: str, count: int | None = None) -> set:
@@ -1009,10 +1013,10 @@ CAPTION_LEANS = re.compile(r"(?i)\b(?:see (?:the )?(?:text|main text|section)|(?
 NAME_TOKEN = re.compile(r"(?<![\w/.\\@-])[A-Za-z_]\w*(?:\.[A-Za-z_][\w-]*)*(?![\w/-])")
 NOT_PROSE = re.compile(r"`[^`\n]*`|\$\$.*?\$\$|(?<![\\\w])\$[^$\n]+\$(?!\w)|\\\(.*?\\\)|\\\[.*?\\\]", re.S)  # a code span, math: not read
 # a tool's message or an error's text, in the forms known (L6: an HTTP error as Python prints it, an exception's name, a failed certificate,
-# the tool's own refusal); "approved by you" ends at the word, so "approved by your institution" is prose, and a sensor's connection may time out
+# the tool's own refusal, in its own form at the end of a text, so that "Nothing was recorded at the buoy" is prose); "approved by you" ends at the word, so "approved by your institution" is prose, and a sensor's connection may time out
 TOOL_TEXT = re.compile(r"(?i)tunnel connection failed|\b40[0-9] (?:forbidden|not found|proxy)|\bHTTP Error \d{3}|agent proxy|proxy authentication|"
                        r"traceback \(most recent|\[errno|urlopen error|connection (?:refused|reset by peer)|name or service not known|"
-                       r"certificate verify failed|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|nothing was (?:written|recorded|added)\b|could not be asked now|"
+                       r"certificate verify failed|(?-i:\b[A-Z]\w*(?:Error|Exception)\b)|nothing was (?:written|recorded|added)\.?\s*$|could not be asked now|"
                        r"\bsf\.py\b|\bexplore\.py\b|\bcite (?:it )?as \[@|\(role (?:method|data|comparison|context|contradicts|background)[:;)]|"
                        r"to be written by the writer from|\bfacts\.yaml\b|\bwords-template\b|approved by you\b|on this machine \(local\)")
 RAW_KEY = re.compile(r"(?<![\w@])@([a-z][\w:-]*\d{4}[a-z]?)\b")
@@ -1598,7 +1602,8 @@ def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = 
     figs = (facts.get("figures") or []) if facts.get("figure_plan") else []
     if any(f.get("drawn_by") != FREE_CODE for f in figs):
         did.append("the figures were drawn by software from the archived results, to a plan the authors approved")
-    ai = ["AI agents did much of this work: " + "; ".join(did) + "."] if did else []
+    said = "; ".join(did)  # no label and colon: in a paragraph the scientist has made theirs it was flagged as one (after the recheck, T11)
+    ai = ["AI agents did much of this work. " + said[:1].upper() + said[1:] + "."] if did else []
     if from_the_log:
         ai.append(from_the_log)
     elif writer:

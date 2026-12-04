@@ -590,7 +590,7 @@ def library_add(a, seeding: bool = False) -> int:
         if other:  # after the review of 0.57.0, M1: the cheapest guard against a DOI that is another paper's
             raise Refused(f"the DOI {doi} is {first_family(meta['authors']) or 'a work with no author named'} ({meta['year'] or 'no year'}), {meta['title']}; "
                           f"what was given is {first_family(given['authors']) or 'no author'} ({given['year'] or 'no year'})"
-                          + (f", {given['title']}" if given["title"] else "") + f": the {' and the '.join(other)} differ. Check the DOI against the "
+                          + (f", {given['title']}" if given["title"] else "") + f": the {' and the '.join(other)} {'differ' if len(other) > 1 else 'differs'}. Check the DOI against the "
                           "work's own page; if the DOI is right, give the first author and the year as its record has them. Nothing was added")
         differ = [k for k in ("title",) if given[k] and " ".join(str(given[k]).lower().split()) != " ".join(str(meta[k]).lower().split())]
         if differ:

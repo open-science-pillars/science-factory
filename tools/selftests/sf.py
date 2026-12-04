@@ -7233,10 +7233,11 @@ FOUND_BREAKS = {"name": "breaks", "kind": "method", "role": "method", "title": "
                 "passage": {"at": "abstract", "text": "A correction for toy records widens the interval when the values are correlated."}}
 
 
-def _confirm_found(study: Study, works: int = 3, **more):
-    """`library find --confirm` as the writer runs it, on the scientist's word; what it returned, or the exception it ended with."""
+def _confirm_found(study: Study, works: int = 3, into=None, **more):
+    """`library find --confirm` as the writer runs it, on the scientist's word; what it returned, or the exception it ended with; what it
+    printed goes `into` a buffer when one is given."""
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(into if into is not None else io.StringIO()):
             return library_find(A(study=str(study.d), by="agent:writer", confirm=True, works=works, told_by="Ada Scientist", in_words="Yes, add those works.", **more))
     except BaseException as e:  # noqa: BLE001 (a crash is what the check is for)
         return f"{type(e).__name__}: {e}"
@@ -7261,10 +7262,13 @@ def _selftest_057_review_h1(tmp: Path, check) -> None:
             raise RuntimeError("the stand-in breaks on this work")
         return _crossref_of({"10.5555/ruiz-2025": RUIZ_AT_CROSSREF})(path)
     DOI_FETCH = fetch
+    told = io.StringIO()
     try:
-        code = _confirm_found(study)
+        code = _confirm_found(study, into=told)
     finally:
         DOI_FETCH = _no_network
+    check("0.57 recheck L2: the confirmation's own line says what to do with a refused work: propose it again with what its record has, and ask "
+          "the scientist once more", "A refused work is not in the library: propose it again with what its record has" in told.getvalue())
     e = Manuscript(out).last("literature.found.confirmed")
     held = {x["id"]: x for x in Library.of_study(study.d).entries()}
     check("0.57 review H1: the confirmation finishes when Crossref answers with the title in other capitals and when one work's lookup breaks: "
@@ -7971,7 +7975,7 @@ def _selftest_057_referee_units_and_standing(tmp: Path, check) -> None:
     except Refused as r:
         said2 = str(r)
     check("0.57 referee, units: the writer's words that give the unit without its degree sign are refused, with the unit to write; with it they "
-          "are written" + (f" (said: {said2[:200]})" if said2 else ""), "°C per decade" in said and "the unit" in said and not said2)
+          "are written" + (f" (said: {said2[:200]})" if said2 else ""), "with its degree sign, °C" in said and "the unit" in said and not said2)
     md = (out / "draft.md").read_text()
     o = md.split("## Open Research")[1].split("## Use of AI")[0]
     pre = (facts.get("method") or {}).get("preregistration") or {}
@@ -8437,3 +8441,57 @@ def _selftest_057_recheck_t4(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_t4,)
+
+
+def _selftest_057_recheck_lows(tmp: Path, check) -> None:
+    """After the recheck, the lows L2 to L8 and two small faults of the demo paper's trial run (T10, T11), each a line or two."""
+    global DOI_FETCH
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-LOWS")
+    DOI_FETCH = _crossref_of({"10.5555/online-first": {"title": ["Toy trends"], "author": [{"family": "Lind", "given": "Mia"}], "issued": {"date-parts": [[2025]]}}})
+    try:
+        said = _refusal(library_add, _lib(study, "10.5555/online-first", role="context", title="Toy trends", authors="Lind, Mia", year=2024))
+        both = _refusal(library_add, _lib(study, "10.5555/online-first", role="context", title="Toy trends", authors="Okafor, Ben", year=2024))
+    finally:
+        DOI_FETCH = _no_network
+    check(f"0.57 recheck L2: the refusal for a DOI whose year differs by one reads \"the year differs\", and for two things \"differ\" ({said[-200:]})",
+          ": the year differs. Check the DOI" in said and ": the first author and the year differ. Check the DOI" in both)
+    tool_said = lambda t: bool(TOOL_TEXT.search(t))  # noqa: E731
+    check("0.57 recheck L3: \"Nothing was recorded at the buoy between March and May\" is a sentence of a paper; the tool's own form, at the end "
+          "of a text, is still a tool's message",
+          not tool_said("Nothing was recorded at the buoy between March and May.") and not tool_said("Nothing was added to the record after 2016.")
+          and tool_said("the draft holds versions of yours. Nothing was written") and tool_said("The works were refused. Nothing was added."))
+    facts = {"results": {"estimate": {"units": "°C per decade"}}}
+    units = unit_problems("simulation", "The cases add 0.11 C per decade, then 0.15 C per decade, to a record that warmed by 1.2 C.", facts)
+    check(f"0.57 recheck L4: the unit refusal names every bare C of a slot in one message, and the sign to write, not the result's unit ({units})",
+          len(units) == 1 and all(x in units[0] for x in ("0.11 C per", "0.15 C per", "1.2 C")) and units[0].endswith("with its degree sign, °C")
+          and not unit_problems("simulation", "The cases add 0.11 °C per decade.", facts))
+    named = {t: sorted(figure_numbers(t, 4)) for t in ("The record month (Figure 2) in January 2017 stands out.", "Figure 2 in January 2017 shows it.",
+                                                        "Figure 2 from NASA (2026) data shows it.", "Figs 1a,b and 3 show both.",
+                                                        "Figure 2 of Foster and Rahmstorf (2011) differs.", "Figure 2 in Ruiz, 2020 differs.")}
+    check(f"0.57 recheck L5: a figure of this paper named before a month is this paper's, and panels a and b of Figure 1 are Figure 1; a figure of "
+          f"another work, its year in parentheses or after a comma, is still not ({list(named.values())})",
+          list(named.values()) == [[2], [2], [], [1, 3], [], []])
+    check("0.57 recheck L6: an infinite value is given as a word, as a value that is no number is, and ends nothing",
+          rounded(float("inf"), 2) == "inf" and rounded(float("-inf"), 2) == "-inf" and rounded(float("nan"), 2) == "NaN" and rounded(0.475, 2) == "0.48")
+    skill = (FACTORY / "agents" / "writer" / "skills" / "draft-from-facts" / "SKILL.md").read_text()
+    check("0.57 recheck L7: the drafting skill's model sentence gives its unit with the degree sign, as the tool asks of the writer",
+          "0.44 °C per decade" in skill and not DEGREE_C.search(skill.split("The later months warm at")[1][:120]))
+    check("0.57 recheck L8: a caption that says its value is shown without error bars, that uncertainties are not shown or that error bars are "
+          "omitted says no interval is shown; one that says nothing of it does not",
+          all(NO_INTERVAL_SAID.search(t) for t in ("Coverage is shown without error bars.", "Uncertainties are not shown for the coverage.",
+                                                   "Error bars are omitted for the coverage.", "No interval is shown.", "It is drawn without its interval."))
+          and not NO_INTERVAL_SAID.search("Coverage beside the gain an earlier study reported, with its uncertainty."))
+    check("0.57 recheck T10: an article number that begins with more than two letters is read as the pages, not left in the journal's name",
+          where_parts({"where": "Oxford Open Climate Change 3(1), kgad008"}) == {"journal": "Oxford Open Climate Change", "volume": "3", "number": "1", "pages": "kgad008"}
+          and where_parts({"where": "Environ. Res. Lett. 6, 044022"}) == {"journal": "Environ. Res. Lett.", "volume": "6", "pages": "044022"}
+          and where_parts({"where": "Some Data Centre"}) == {"journal": "Some Data Centre"})
+    c = {"ai_agents": {"the analyst agent (selftest-model, as declared)": ["the analysis"]}, "people": {}}
+    ai = statement_lines({"contributions": c, "figures": []}, "writer")[0]
+    check(f"0.57 recheck T11: no sentence of the tool's Use of AI statement begins with a label and a colon, which is flagged in a paragraph the "
+          f"scientist has made theirs ({ai[0][:90]})",
+          ai[0].startswith("AI agents did much of this work. The analyst agent (selftest-model) worked on the analysis; the writer agent drafted")
+          and not any(LABEL.match(s) for line in ai for s in SENTENCE_END.split(line)))
+
+
+ROUND_057 += (_selftest_057_recheck_lows,)

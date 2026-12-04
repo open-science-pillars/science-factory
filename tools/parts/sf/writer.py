@@ -542,7 +542,8 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, 
 # an interval for the study's value, the plan step says so, with what would record it, and the caption says none is shown.
 INTERVAL_END = re.compile(r"(?:^|[._])(?:ci_)?(?:low|high|lower|upper)$|_plus_minus$")
 UNCERTAINTY_SHOWN = re.compile(r"\u00b1|\+/-|\+-|\(\d{1,2}\)|(?i:standard error|uncertaint|confidence|interval)")
-NO_INTERVAL_SAID = re.compile(r"(?i)\bno (?:interval|uncertainty|error bar)|without (?:an?|its|their) (?:interval|uncertainty|error bar)|intervals? (?:is|are) not shown")
+NO_INTERVAL_SAID = re.compile(r"(?i)\bno (?:interval|uncertaint|error bar)|\bwithout (?:(?:an?|its|their|any) )?(?:interval|uncertaint|error bar)|"
+                              r"(?:intervals?|uncertaint(?:y|ies)|error bars?) (?:is|are) (?:not shown|omitted)")
 
 
 def record_interval(whole, path: str) -> list | None:
@@ -2330,6 +2331,8 @@ def library_find(a) -> int:
               f"{', '.join(added) or 'none'}"
               + (f"; left out: {', '.join(sorted(leave))}" if leave else "") + (f"; refused: {'; '.join(refused)}" if refused else "")
               + ". Next, place the literature (the skill place-the-literature)."
+              + (" A refused work is not in the library: propose it again with what its record has (`sf.py library find --file`, that work "
+                 "alone), and ask the scientist once more." if refused else "")
               + "".join(f"\nTo ask the scientist: did the study use {x}? Its data citation was not added. If it did, find its data citation; if not, "
                         "record their word on which products the study used with `sf.py library find --products <each product used> --told-by "
                         "<their name> --in-words \"<what they said>\"`. The draft waits for one or the other." for x in asked)
