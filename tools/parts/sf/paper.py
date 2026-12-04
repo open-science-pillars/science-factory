@@ -1170,7 +1170,7 @@ def literature_problems(entries: list, genre: dict | None, products: list, concl
     lit = (genre or {}).get("literature")
     if not data and not (lit and "data" in lit["kinds"]) and "data" not in answered:
         flags.append("the study's library holds no data citation (a work with role data): every product a paper analyses is cited, with "
-                     "its version and its DOI or link (the skill find-the-literature)")
+                     "its version and its DOI or link (the skill find-the-literature); the flag's name is data")
     if not lit:
         return refused, flags
     kinds = {}
@@ -1484,12 +1484,12 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
     link = archive_link(facts)
     give = "[for you to give: a DOI or link, such as an archived copy of the study's repository]"
     lines.append("The code of the analysis" + (", with a notebook that reproduces the preregistered result," if o.get("notebook") else "")
-                 + f" is archived at {'<' + link + '>' if link else give}.")
+                 + (f" is available at <{link}>." if link else f" is archived at {give}."))  # a repository is where it is available; an archive has a DOI
     pre = o["preregistration"]
     on = f" on {pre['date']['in_words']}" if pre.get("date") else ""
     if plan_is_public(facts):
-        lines.append(f"The analysis plan was preregistered{on}, with its code and data, and is archived at {'<' + link + '>' if link else give}; the "
-                     "Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
+        lines.append(f"The analysis plan was preregistered{on}, with its code and data, and is " + (f"available at <{link}>" if link else f"archived at {give}")
+                     + "; the Supporting Information lists the checksums that identify the plan, the code, the data and the archived output.")
     else:  # after the referee's report: no public, time-stamped record of the plan exists, and the paper says so
         lines.append(f"The analysis plan, its code and the data were fixed and checksummed{on}, before the later data were read. The plan has not been "
                      "deposited where a reader can check that date: [for you to give: a DOI or link to a deposit of the plan with its date]. The "
