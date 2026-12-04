@@ -4614,8 +4614,10 @@ def _selftest_0491_pages(tmp: Path, check) -> None:
     bib, md = (out / "references.bib").read_text(), (out / "draft.md").read_text()
     tex_text = (out / "draft.tex").read_text()
     head = re.search(r"\\markright\{([^}]*)\}", tex_text)
-    check("0.49.1 pages: the paper draft's BibTeX holds author, year and title in their fields, the summary in annote, never as the title",
-          "author = {Foster, Grant and Rahmstorf, Stefan}" in bib and "journal = {Environmental Research Letters 6 044022}" in bib and "title = {{Global temperature evolution 1979 to 2010}}" in bib and "year = {2011}" in bib
+    check("0.49.1 pages: the paper draft's BibTeX holds author, year and title in their fields, the summary in annote, never as the title "
+          "(since 0.57.0 the journal's name, volume and pages each in a field of its own)",
+          "author = {Foster, Grant and Rahmstorf, Stefan}" in bib and "journal = {Environmental Research Letters}" in bib and "volume = {6}" in bib
+          and "pages = {044022}" in bib and "title = {{Global temperature evolution 1979 to 2010}}" in bib and "year = {2011}" in bib
           and "annote = {the noise is not AR(1); the ARMA(1,1) widening used here}" in bib and "title = {the noise" not in bib)
     check("0.49.1 pages: the paper draft's running header fits the page, and its numbers are rounded as the page's are",
           head is not None and len(head.group(1)) <= 60
