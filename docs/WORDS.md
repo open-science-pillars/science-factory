@@ -39,7 +39,7 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **the edge**: a simulated case with the truth put in exactly at the difference that matters, where a rule is most likely to be wrong either way | **the boundary case**, at the smallest effect size of interest |
 | **dry run**: a run of what the unblinding depends on, on working data, before registration (`sf.py dry-run`, `dry_runs` in a plan) | (not in a paper; Open Research, if anywhere) |
 | **decision rule**: what supports the idea, what rules it out; anything else is inconclusive (`rules`, `supported_if`, `refuted_if`) | **decision rule** |
-| **the difference that matters**: the smallest difference that would change what you do (`difference_that_matters`) | **the smallest effect size of interest** |
+| **the difference that matters**: the smallest difference that would change what you do (`difference_that_matters`) | **the smallest effect size of interest** (never "the smallest change of interest", in the text or a figure's label) |
 | **interval allowing for autocorrelation (AR(1))** | **an interval corrected for autocorrelation (AR(1))** |
 | **ordinary least squares** | **ordinary least squares** |
 | **output record** (provenance): what a run writes, with its code and inputs by checksum and every number it produced (`output_record` in a plan, `output_record_sha` in the log, `output-records/`) | **the archived output** (Open Research, by checksum) |

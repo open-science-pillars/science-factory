@@ -812,6 +812,8 @@ def spec_problems(spec, values: dict) -> list:
     loose = figure_text_problems(spec_texts(spec), [values])
     if loose:
         p.append(f"the drawing's texts give {', '.join(loose)}, which the figure's data does not hold: write a value as a field, {{field:.2f}}")
+    for w, instead in common.factory_words_in(" | ".join(spec_texts(spec))):  # factory version 0.57.0: a figure's words are a paper's too
+        p.append(f"the drawing's texts say \"{w}\", the record's word, not a paper's ({instead})")
     return p
 
 
@@ -850,7 +852,7 @@ def manuscript_figures(study: Study, a) -> None:
                           + ". The analyst runs it first, or the plan takes the figure out")
         m.append(a.by, model, "figures.approved", {"plan_sha": planned["data"]["plan_sha"], "told_by": told_by, "said": in_words, "standing": TOLD})
         print(f"figure plan approved, as {told_by} told the agent (standing: {TOLD}): " + "; ".join(
-            f"Figure {f['n']}, {f['message']}" for f in planned["data"]["figures"]) + " Next, `sf.py manuscript draw`.")
+            f"Figure {f['n']}, {f['message'].rstrip('.')}" for f in planned["data"]["figures"]) + ". Next, `sf.py manuscript draw`.")
         return
     if told_by:
         raise Refused("--told-by and --in-words go with --approve: the plan is the agent's, the approval the scientist's")
@@ -1163,7 +1165,7 @@ def counted(u: dict, tool: set) -> bool:
         return False
     if u["kind"] == "heading":
         return t.startswith("# ")
-    if t.startswith(("![", "|", ">", "*For you to write", "[To be written", "- [To be written")):
+    if t.startswith(("![", "|", ">", "*For you to write", "*[For you to write", "[To be written", "- [To be written", "[For you to give")):
         return False
     return True
 
@@ -1173,14 +1175,20 @@ def sentences_of(text: str) -> list:
     return [s for s in SENTENCE_END.split(t) if s.strip()]
 
 
+DATE_IN_TEXT = re.compile(r"\b(?:\d{1,2} )?(?:" + "|".join(MONTHS) + r")(?: \d{1,2},)? \d{4}\b|\b\d{4}-\d{2}(?:-\d{2})?\b")
+FACT_PLACES = ("results", "sensitivity_not_preregistered", "simulation", "data", "method", "next_test")  # where a number is looked for first
+
+
 def fact_ids_of(text: str, facts: dict) -> list:
-    """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, years and the citations' fields left out;
-    at most twelve."""
+    """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, at most twelve (factory version 0.57.0, after
+    the walkthrough): a date's day and year, a count of one digit (said in words), and a number in a sentence that credits a work (it is the
+    work's, from its passage) are not looked up; a series' single values are not facts a sentence quotes; and a Results paragraph that opens
+    with its figure looks in that figure's values first, then the results, the sensitivity analyses and the simulation study."""
     index = []
 
     def walk(v, at=""):
         if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations",
-                                "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words"):
+                                "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words", "contributions"):
             return
         if isinstance(v, dict):
             for k, x in v.items():
@@ -1188,21 +1196,40 @@ def fact_ids_of(text: str, facts: dict) -> list:
         elif isinstance(v, list):
             for i, x in enumerate(v):
                 walk(x, f"{at}.{i}")
+        elif at.rsplit(".", 1)[-1] in ("decimals", "n", "seq") or re.search(r"\.\d+\.\d+$|\.\d+$", at) and ".record." in at:
+            return  # a setting of the page, or one value of a series
         elif isinstance(v, (int, float)) and not isinstance(v, bool):
             index.append((at, str(v)))
         elif isinstance(v, str) and PAGE_NUMBER.fullmatch(v.strip()):
             index.append((at, v.strip()))
     walk(facts)
+    m = re.match(r"\s*Figure (\d+)\b", without_marks(str(text)))
+    first = f"figures.{int(m.group(1)) - 1}." if m else None
+    rank = lambda at: (0 if first and at.startswith(first) else 1 + next((i for i, k in enumerate(FACT_PLACES) if at.startswith(k + ".")), len(FACT_PLACES)))  # noqa: E731
+    index.sort(key=lambda x: rank(x[0]))
+    forms = [f for c in facts.get("citations") or [] for f in (c.get("in_a_sentence"), str(c.get("in_parentheses") or "")[1:-1]) if f]
+    own = " ".join(x for x in SENTENCE_END.split(norm(text)) if not MARK_PAREN.search(x) and not MARK_TEXT.search(x) and not any(f in x for f in forms))
     found = []
-    for m in PAGE_NUMBER.finditer(without_marks(text)):
-        tok = m.group(0)
-        if re.fullmatch(r"(?:18|19|20)\d\d", tok):
+    for mt in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", DATE_IN_TEXT.sub(" ", without_marks(own)))):
+        tok = mt.group(0)
+        if re.fullmatch(r"(?:18|19|20)\d\d", tok) or re.fullmatch(r"\d", tok):
             continue
         for at, val in index:
             if number_backed(tok, [val]) and at not in found:
                 found.append(at)
                 break
     return found[:12]
+
+
+def utc_minute(at) -> str:
+    """A time as provenance shows it (factory version 0.57.0): in UTC to the minute, whatever offset it was written with (git gives the
+    author's own), so that every row of the When column is read on one clock."""
+    t = str(at or "")
+    with contextlib.suppress(ValueError):
+        d = dt.datetime.fromisoformat(t.replace("Z", "+00:00"))
+        if d.tzinfo is not None:
+            return d.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return t[:16]
 
 
 def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
@@ -1669,8 +1696,38 @@ def manuscript_check_citations(study: Study, a) -> None:
     if p:
         raise Refused("the citations do not all hold to their passages: " + "; ".join(p) + ". Nothing was recorded")
     m.append(a.by, model, "citations.checked", {"draft_sha": sha_file(draft), "sentences": done, "flags": flags})
+    renewed = renew_ai_statement(study, out, m, a.by, model)
     print(f"{len(done)} sentence(s) that credit a work checked against the passages each relies on and what each work concludes, by the writer, "
-          "and recorded in the manuscript log." + "".join(f"\nflag: {f}" for f in flags))
+          "and recorded in the manuscript log." + (" The Use of AI statement now says how many were checked." if renewed else "")
+          + "".join(f"\nflag: {f}" for f in flags))
+
+
+def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -> bool:
+    """Factory version 0.57.0: after the citation check, the Use of AI statement of the draft the writer last wrote is written again with
+    the check counted (it was written with the draft, before the check, and said none was checked). Only the tool's own section changes, in
+    the draft and its pure copy alike; the new version is recorded as the writer's, with the reason. Nothing is done when the draft is not
+    the writer's last version (an edit of yours since: the next draft counts the check)."""
+    last = m.last("written")
+    draft = out / "draft.md"
+    if not last or m.versions()[-1]["seq"] != last["seq"] or sha_file(draft) != last["data"].get("draft_sha"):
+        return False
+    facts = yaml.safe_load((out / FACTS_FILE).read_text()) or {}
+    md = draft.read_text(errors="replace")
+    prov = provenance_of(out, md, facts, entries=study_library(study))
+    writer = str(last["by"])[6:] if str(last["by"]).startswith("agent:") else None
+    old_line = next((u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block"), None)
+    new_line = " ".join(statement_lines(facts, writer, ai_use_from(prov, writer, last.get("model"), facts.get("figures") if facts.get("figure_plan") else None))[0])
+    if not old_line or norm(old_line) == norm(new_line):
+        return False
+    pure = writer_text(m, last) or md
+    md, pure = md.replace(old_line, new_line, 1), pure.replace(old_line, new_line, 1)
+    draft.write_text(md)
+    (out / "draft.tex").write_text(render_tex(md_to_blocks(md, facts), facts))
+    n = len(m.versions()) + 1
+    saved, pure_saved = m.keep(md, n, "writer"), m.keep(pure, n, "writer-pure")
+    m.append(by, model, "written", {**last["data"], "draft_sha": sha_file(draft), "saved": saved, "pure": pure_saved, "pure_sha": sha_file(out / pure_saved),
+                                    "tex_sha": sha_file(out / "draft.tex"), "renewed": "the Use of AI statement, after the citation check"})
+    return True
 
 
 # ---- revise with you ----------------------------------------------------------------------------------------------------------------
@@ -1688,7 +1745,7 @@ def manuscript_revise(study: Study, a) -> None:
     writer = next((e for e in reversed(m.versions()) if e["kind"] == "written"), None)
     statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"))
     rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']} | "
-            + (p.get("author") or p.get("by") or "") + f" | {str(p.get('at') or '')[:16]} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
+            + (p.get("author") or p.get("by") or "") + f" | {utc_minute(p.get('at'))} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
     rows += [f"| {' '.join(c['sentence'].split()[:10])}... | {c['section']} | {FROM_A_WORK} | {', '.join(c['works'])} | | "
              + (", ".join(f"{k} {v}" for k, v in (c["passages"] or {}).items()) or "passage not yet checked") + " |" for c in prov["sentences"]]
     (out / PROVENANCE_FILE).write_text("# Where each paragraph of the draft came from\n\nWorked out by `sf.py manuscript revise` from the differences "
@@ -1780,10 +1837,188 @@ def handoff_decisions(study: Study, ev: list) -> list:
                 asked[d.get("id")] = " ".join(str(d.get("question") or "").split())
             elif e["kind"] == "judgement.answered":
                 out.append({"kind": "a judgement call", "question": asked.get(d.get("call")), "chose": d.get("chose"),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "early.answered":
                 out.append({"kind": "an early answer", "question": " ".join(str(d.get("question") or "").split()),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "decision.recorded":
-                out.append({"kind": "the decision to test it", "chose": d.get("answer"), "in_their_words": " ".join(str(d.get("in_words") or "").split())})
+                out.append({"kind": "the decision to test it", "chose": d.get("answer"), "in_their_words": " ".join(str(d.get("in_words") or "").split()),
+                            "told_by": d.get("told_by")})
     return out
+
+
+# ---- find the literature (factory version 0.57.0) -----------------------------------------------------------------------------------
+# A paper of a genre cites kinds of work a referee expects: a data citation for every product used, the main prior results on the question
+# for and against, the sources of the method, a review, and preregistration and out-of-sample testing. The analyst or the writer searches
+# for them (the skill find-the-literature), proposes each with its kind, role, the address it was read at and a passage quoted from what was
+# read, and the scientist confirms them, as their word told to the agent; each then enters through `sf.py library add`, as given when the
+# network refuses its DOI. The proposals and the confirmation are kept in the manuscript log, beside the draft.
+FIND_LIST, FOUND_FILE, FOUND_PAGE = "literature-to-find.yaml", "literature-found.yaml", "literature-found.md"
+FINDERS = re.compile(r"agent:(?:writer|analyst)(?:[-.][\w-]+)?")
+KNOWN_PRODUCTS = ("GISTEMP", "HadCRUT", "Berkeley Earth", "NOAAGlobalTemp", "ERA5", "JRA-55", "MERRA-2", "GPCP", "CRU TS", "HadSST", "ERSST",
+                  "MODIS", "Landsat", "Sentinel", "CMIP6", "GRACE", "SMAP", "CERES", "GHCN")
+
+
+def products_named(study: Study, plan: dict) -> list:
+    """The data products the plan's data names, from a short list of well-known names: a hint for the finder, never a decision."""
+    d = plan.get("data") or {}
+    text = " ".join(str(x) for x in [d.get("working"), (d.get("held_out") or {}).get("values"), plan.get("independence")] if x)
+    return [n for n in KNOWN_PRODUCTS if re.search(r"(?i)(?<![\w-])" + re.escape(n), text)]
+
+
+def finder_of(study: Study, a) -> tuple:
+    """(the paper's folder, its manuscript log, the model): the analyst or the writer finds the literature; the scientist confirms it."""
+    study.check_actor(a.by)
+    if not FINDERS.fullmatch(str(a.by or "")):
+        raise Refused("`sf.py library find` is the analyst's or the writer's (`--by agent:analyst` or `--by agent:writer`); the scientist's "
+                      "word on what they found is recorded with --confirm, --told-by and --in-words")
+    model = actor_for_library(a, study)
+    return paper_out(study, None), Manuscript(paper_out(study, None)), model
+
+
+def found_problems(given, entries: list, genre: dict | None) -> tuple:
+    """(the works proposed, products used, problems): each work with its kind, its role, its title, authors and year, the address it was
+    read at, a passage quoted from what was read, and why, in a sentence; a data citation for each product used; nothing the library holds."""
+    if not isinstance(given, dict) or not isinstance(given.get("works"), list) or not given["works"]:
+        return [], [], ["the file holds `works:`, a list of the works proposed, and `products_used:`, the data products the study used"]
+    products = [" ".join(str(x).split()) for x in given.get("products_used") or [] if str(x).strip()]
+    p, works, names = [], [], set()
+    for n, w in enumerate(given["works"], 1):
+        if not isinstance(w, dict):
+            p.append(f"work {n} is a mapping")
+            continue
+        name = " ".join(str(w.get("name") or "").split()) or f"work {n}"
+        where = f"{name}"
+        if name in names:
+            p.append(f"{where}: two works have this name")
+        names.add(name)
+        for k in ("title", "authors", "year", "url", "why"):
+            if not str(w.get(k) or "").strip():
+                p.append(f"{where}: give its {k}")
+        if w.get("kind") not in LITERATURE_KINDS:
+            p.append(f"{where}: its kind is one of {', '.join(LITERATURE_KINDS)}")
+        if w.get("role") not in LIBRARY_ROLES:
+            p.append(f"{where}: its role is one of {', '.join(LIBRARY_ROLES)}")
+        if w.get("kind") == "data" and (w.get("role") != "data" or not str(w.get("product") or "").strip()):
+            p.append(f"{where}: a data citation has role data and names its product")
+        if w.get("url") and not re.match(r"https?://\S+$", str(w["url"]).strip()):
+            p.append(f"{where}: url is the address the work was found and read at (https://...)")
+        if w.get("doi") and not norm_doi(w["doi"]):
+            p.append(f"{where}: {w['doi']} is not a DOI")
+        if len(str(w.get("why") or "").split()) < 6:
+            p.append(f"{where}: say why a paper of this kind cites it, in a sentence the scientist can judge (`why`)")
+        ps = w.get("passage") if isinstance(w.get("passage"), dict) else {}
+        text, at = " ".join(str(ps.get("text") or "").split()), " ".join(str(ps.get("at") or "").split())
+        if not text or not at:
+            p.append(f"{where}: quote a passage from what you read (`passage: {{at, text}}`), as the work has it")
+        elif word_count(text) > PASSAGE_WORDS or len(text) > PASSAGE_CHARS:
+            p.append(f"{where}: a passage is at most {PASSAGE_WORDS} words and {PASSAGE_CHARS} characters")
+        doi = norm_doi(w.get("doi")) if w.get("doi") else None
+        for e in entries:
+            if (doi and e.get("doi") == doi) or (e.get("stable_id") and e.get("stable_id") == str(w.get("url") or "").strip()) or (
+                    str(e.get("title") or "").lower() == str(w.get("title") or "").lower() and str(e.get("year")) == str(w.get("year"))):
+                p.append(f"{where}: the study's library already holds it as {e['id']}")
+        works.append({**w, "name": name, "doi": doi, "passage": {"at": at, "text": text}})
+    proposed_data = [{"role": {"is": "data"}, "id": w["name"], "title": w.get("title"), "found": {"product": w.get("product")}}
+                     for w in works if w.get("kind") == "data"]
+    for prod in products:
+        if not product_cited(prod, entries + proposed_data):
+            p.append(f"{prod} is a product the study used, and nothing proposed or held is its data citation: find the provider's citation "
+                     "for it (a DOI, or the page that says how to cite it)")
+    if not products:
+        p.append("say which data products the study used (`products_used`): each has its data citation")
+    return works, products, p
+
+
+def library_find(a) -> int:
+    """Find the literature (factory version 0.57.0): --list writes what the genre expects beside what the library holds; --file records the
+    works proposed, each with its kind, role, address and passage, for the scientist; --confirm adds each through `library add`, as the
+    scientist told the agent, and records the products the study used, whose data citations the draft must give."""
+    study = Study(a.study)
+    if not study.log.is_file():
+        raise Refused(f"{study.d} is not a started study (no study log)")
+    out, m, model = finder_of(study, a)
+    genre = paper_genre(getattr(a, "factory", None))
+    lit = (genre or {}).get("literature")
+    entries = Library.of_study(study.d).entries()
+    told_by, in_words = told_words(a)
+    if getattr(a, "confirm", False):
+        if not told_by:
+            raise Refused("the scientist confirms the works found, as their word told to the agent: --confirm with --told-by and --in-words")
+        e = m.last("literature.found")
+        if not e:
+            raise Refused("no works are proposed yet: propose them first (`sf.py library find --file <works>`)")
+        if (out / FOUND_FILE).is_file() and sha_file(out / FOUND_FILE) != e["data"]["file_sha"]:
+            raise Refused(f"{FOUND_FILE} is not the proposal recorded: propose it again")
+        leave = {" ".join(str(x).split()) for x in getattr(a, "leave_out", None) or []}
+        unknown = leave - {w["name"] for w in e["data"]["works"]}
+        if unknown:
+            raise Refused(f"--leave-out names no work proposed: {', '.join(sorted(unknown))}")
+        added, refused = [], []
+        for w in e["data"]["works"]:
+            if w["name"] in leave:
+                continue
+            ns = argparse.Namespace(what_to_add=w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
+                                    kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), title=w["title"],
+                                    authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"], year=int(w["year"]),
+                                    where=w.get("where"), doi=None, unpublished=False, stable_id=None, origin=None, told_by=told_by, in_words=in_words,
+                                    no_lookup=False, passage_at=[w["passage"]["at"]], passage=[w["passage"]["text"]])
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    library_add(ns)
+                added.append(next(x["id"] for x in Library.of_study(study.d).entries()[::-1] if x.get("title") == w["title"]))
+            except Refused as r:
+                refused.append(f"{w['name']}: {r}")
+        m.append(a.by, model, "literature.found.confirmed", {"added": added, "left_out": sorted(leave), "refused": refused,
+                                                             "products_used": e["data"]["products_used"], "told_by": told_by, "said": in_words,
+                                                             "standing": TOLD})
+        _, flags = literature_problems(Library.of_study(study.d).entries(), genre, e["data"]["products_used"])
+        print(f"{len(added)} work(s) added to the study's library, as {told_by} told the agent (standing: {TOLD}): {', '.join(added) or 'none'}"
+              + (f"; left out: {', '.join(sorted(leave))}" if leave else "") + (f"; refused: {'; '.join(refused)}" if refused else "")
+              + ". Next, place the literature (the skill place-the-literature)." + "".join(f"\nflag: {f}" for f in flags))
+        return 1 if refused else 0
+    if told_by:
+        raise Refused("--told-by and --in-words go with --confirm: the works are the agent's proposal, the confirmation the scientist's")
+    if getattr(a, "file", None):
+        try:
+            given = yaml.safe_load(Path(a.file).read_text()) or {}
+        except (OSError, yaml.YAMLError) as ex:
+            raise Refused(f"the works file {a.file} cannot be read as YAML ({' '.join(str(ex).split())[:100]})")
+        works, products, p = found_problems(given, entries, genre)
+        if p:
+            raise Refused("the works found cannot be proposed: " + "; ".join(p) + ". Nothing was written")
+        folder_to_write(out, "paper draft")
+        shutil.copyfile(Path(a.file), out / FOUND_FILE)
+        m.append(a.by, model, "literature.found", {"file_sha": sha_file(out / FOUND_FILE), "works": works, "products_used": products})
+        lines = [f"- {w['name']}: {w['title']} ({w['year']}), {w['kind']}, role {w['role']}; {' '.join(str(w['why']).split())} "
+                 f"Read at {w['url']}; it says (\"{w['passage']['at']}\"): \"{w['passage']['text']}\"" for w in works]
+        (out / FOUND_PAGE).write_text(f"# The works found for the paper on {study.d.name}, for you to confirm\n\nThe data products the study "
+                                      f"used: {', '.join(products)}.\n\n" + "\n".join(lines) + "\n")
+        flags = literature_problems(entries + [{"id": w["name"], "role": {"is": w["role"]}, "found": {"kind": w["kind"], "product": w.get("product")}}
+                                               for w in works], genre, products)[1]
+        print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE}:\n" + "\n".join(lines)
+              + "\nWhen they agree, record it with `sf.py library find --confirm --told-by <their name> --in-words \"<what they said>\"` "
+                "(and --leave-out <name> for each they do not want)." + "".join(f"\nflag: {f}" for f in flags))
+        return 0
+    kinds, named = {}, []
+    for e in entries:
+        kinds.setdefault(entry_kind(e), []).append(e["id"])
+    with contextlib.suppress(Refused, OSError, ValueError, TypeError):
+        named = products_named(study, study.plan())
+    sheet = {"says": "What a paper of this genre cites, beside what the study's library holds. Search for the works missing (the skill "
+                     "find-the-literature), read each, and propose them with `sf.py library find --file`.",
+             "genre": (genre or {}).get("name"), "works_usually": list(lit["works"]) if lit else None,
+             "kinds": {k: {"at_least": least, "what": what, "held": kinds.get(k, [])} for k, (least, what) in (lit or {}).get("kinds", {}).items()},
+             "products_named_in_the_plan": named,
+             "held": {e["id"]: {"kind": entry_kind(e), "role": (e.get("role") or {}).get("is"), "title": e.get("title")} for e in entries},
+             "a_work_proposed": {"name": "a short name", "kind": "|".join(LITERATURE_KINDS), "role": "|".join(LIBRARY_ROLES),
+                                 "product": "a data citation: the product", "title": "", "authors": "Family, Given; Family, Given (a team whole)",
+                                 "year": 2020, "where": "the journal, volume and pages", "doi": "10.xxxx/... where it has one",
+                                 "url": "the address you read it at", "why": "why a paper of this kind cites it",
+                                 "passage": {"at": "abstract, or a section or page", "text": "the words as the work has them"}}}
+    folder_to_write(out, "paper draft")
+    (out / FIND_LIST).write_text(yaml.safe_dump(sheet, sort_keys=False, allow_unicode=True, width=120))
+    flags = literature_problems(entries, genre, [])[1]
+    print(f"what {(genre or {}).get('name') or 'the paper'} cites, beside the study's library: {out / FIND_LIST}"
+          + "".join(f"\nflag: {f}" for f in flags))
+    return 0

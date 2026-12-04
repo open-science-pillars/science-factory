@@ -263,7 +263,7 @@ def ask_retractions(lib: "Library", ids, by: str, model) -> tuple:
 def entry_key(authors: list, year, taken: set) -> str:
     """The entry's id, which is its citation key: the first author's family name and the year (foster2011), a letter added on a clash."""
     first = str((authors or ["work"])[0])
-    fam = first.split(",")[0] if "," in first else (first.split() or ["work"])[-1]
+    fam = first.split(",")[0] if "," in first else first  # an author without a comma is a team or an agency, named whole (0.57.0)
     plain = "".join(c for c in unicodedata.normalize("NFKD", fam) if not unicodedata.combining(c))  # Müller as muller
     base = (re.sub(r"[^a-z]", "", plain.lower()) or "work") + str(year or "")
     k, n = base, 0
@@ -324,7 +324,9 @@ def retraction_problems(e: dict) -> list:
 
 
 def who_of(e: dict) -> str:
-    fams = [a.split(",")[0].strip() if "," in a else a.split()[-1] for a in e.get("authors") or []]
+    """How a work is cited: the family names (Family, Given), or an author written without a comma, such as a team or an agency (GISTEMP
+    Team), whole (factory version 0.57.0)."""
+    fams = [a.split(",")[0].strip() if "," in a else a.strip() for a in e.get("authors") or []]
     return (fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}" if len(fams) == 2 else f"{fams[0]} et al." if fams else e.get("title") or e["id"])
 
 
@@ -432,7 +434,7 @@ def repository_of(study) -> Path | None:
 
 
 def cmd_library(a) -> int:
-    return {"add": library_add, "seed": library_seed, "candidate": library_candidate, "confirm": library_confirm, "list": library_list,
+    return {"add": library_add, "find": library_find, "seed": library_seed, "candidate": library_candidate, "confirm": library_confirm, "list": library_list,
             "show": library_show, "role": library_role, "passage": library_passage, "check": library_check}[a.what](a)
 
 
@@ -449,7 +451,12 @@ def library_add(a, seeding: bool = False) -> int:
         raise Refused("a work of the scientist's own enters through `library seed`, which marks it as theirs and keeps its full text in your library")
     what = str(a.what_to_add).strip()
     doi, src = norm_doi(what), None
-    if not doi:
+    url = what if re.match(r"https?://\S+$", what) and not doi else None  # factory version 0.57.0: a published work with no DOI, by its address
+    if url:
+        if getattr(a, "stable_id", None) and " ".join(str(a.stable_id).split()) != url:
+            raise Refused("a work added by its address takes that address as its stable id: leave --stable-id out")
+        a.stable_id = url
+    elif not doi:
         src = Path(what).expanduser()
         if not src.is_file():
             raise Refused(f"`{what}` is neither a DOI (10.xxxx/...) nor a file: add a work by its DOI, or a PDF or a text of an unpublished one")
@@ -511,7 +518,8 @@ def library_add(a, seeding: bool = False) -> int:
             source["doi_not_read"] = why_not
         fields = given
         retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None,
-                      "how": (f"the DOI could not be read: {why_not}" if doi else "an unpublished work has no DOI to ask")}
+                      "how": (f"the DOI could not be read: {why_not}" if doi else "a work with no DOI has none to ask" if url
+                              else "an unpublished work has no DOI to ask")}
     for e in have:  # the same work by another door: the same first author, year and title
         if (fields.get("title") and str(e.get("title") or "").lower() == str(fields["title"]).lower() and e.get("year") == fields.get("year")
                 and str((e.get("authors") or [""])[0]).split(",")[0].lower() == str((fields.get("authors") or [""])[0]).split(",")[0].lower()):
@@ -543,6 +551,17 @@ def library_add(a, seeding: bool = False) -> int:
         entry["candidates"] = []
     elif (mine or {}).get("own"):
         entry["own"] = {"is": OWN_WORDS, "from": "your library", "library_id": mine.get("id")}
+    found = {k: " ".join(str(getattr(a, k2, None) or "").split()) for k, k2 in (("kind", "kind"), ("product", "product"), ("at", "found_at"))}
+    if any(found.values()):  # factory version 0.57.0: what the skill find-the-literature found it as, and where it was read
+        if study is None:
+            raise Refused("--kind, --product and --found-at describe a work's place in one study: give them with --study")
+        if found["kind"] and found["kind"] not in LITERATURE_KINDS:
+            raise Refused("--kind is one of " + ", ".join(LITERATURE_KINDS))
+        if found["at"] and not re.match(r"https?://\S+$", found["at"]):
+            raise Refused("--found-at is the address the work was found and read at (https://...)")
+        if found["kind"] == "data" and not found["product"]:
+            raise Refused("a data citation names its product (--product), as the provider names it")
+        entry["found"] = {k: v for k, v in found.items() if v}
     entry["passages"] = passages_given(a)
     too_much = work_words_problem(entry["passages"])
     if too_much:
@@ -1028,8 +1047,8 @@ def seeded_papers() -> list:
 
 
 def build_library_parser(p, by_help: str) -> None:
-    """`sf.py library add|seed|candidate|confirm|list|show|role|passage|check`, under the parser sf.py made for `library`."""
-    lsub = p.add_subparsers(dest="what", required=True, metavar="<add|seed|candidate|confirm|list|show|role|passage|check>")
+    """`sf.py library add|find|seed|candidate|confirm|list|show|role|passage|check`, under the parser sf.py made for `library`."""
+    lsub = p.add_subparsers(dest="what", required=True, metavar="<add|find|seed|candidate|confirm|list|show|role|passage|check>")
 
     def actor(q, required=True):
         q.add_argument("--by", required=required, help=by_help)
@@ -1085,7 +1104,21 @@ def build_library_parser(p, by_help: str) -> None:
     scope(q)
     actor(q)
     q.add_argument("--role", default=None, help="in a study, the role proposed: " + ", ".join(LIBRARY_ROLES))
+    q.add_argument("--kind", default=None, help="in a study, the kind of work, for the genre: " + ", ".join(LITERATURE_KINDS))
+    q.add_argument("--product", default=None, help="a data citation: the product it cites, as the provider names it")
+    q.add_argument("--found-at", dest="found_at", default=None, help="the address the work was found and read at (https://...)")
     work(q)
+    q = lsub.add_parser("find", allow_abbrev=False, description="find the literature a paper of its genre needs: list what is expected, propose "
+                                                               "works with a role and a passage each, and add them on the scientist's word")
+    q.add_argument("--study", required=True, help="the study (studies/STUDY-n)")
+    actor(q)
+    q.add_argument("--list", action="store_true", help="write what the genre expects and what the library holds (literature-to-find.yaml)")
+    q.add_argument("--file", default=None, help="the works proposed (YAML: products_used, works: [{kind, role, title, authors, year, url, passage, why}])")
+    q.add_argument("--confirm", action="store_true", help="the works proposed added, on the scientist's word, with --told-by and --in-words")
+    q.add_argument("--leave-out", dest="leave_out", action="append", default=None, help="with --confirm: a proposed work the scientist did not want (its name); repeatable")
+    q.add_argument("--told-by", dest="told_by", default=None, help="the scientist's name in words, as they gave it")
+    q.add_argument("--in-words", dest="in_words", default=None, help="what the scientist said, in their own words")
+    q.add_argument("--factory", default=str(FACTORY), help="the factory (default: factory/, this factory's own)")
     q = lsub.add_parser("list", allow_abbrev=False, description="both libraries: yours, and the study's")
     scope(q, "a study: its library is listed after yours")
     q.add_argument("--json", action="store_true", help="print both as JSON")

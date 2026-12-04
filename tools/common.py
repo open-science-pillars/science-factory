@@ -679,6 +679,14 @@ GENRES = {
         "sections": ["Introduction", "Data", "Methods", "Results", "Discussion", "Conclusions"],
         "supporting": ["the preregistered plan", "the simulation study in full", "from a test to an estimate", "sensitivity analyses, not preregistered"],
         "words": 3000, "abstract": 150, "key_points": 3, "methods_paragraphs": 4, "data_paragraphs": 2, "conclusions_paragraphs": 1,
+        # factory version 0.57.0: the works a letter of this kind cites (the skill find-the-literature finds them; the draft check flags a
+        # kind missing, and refuses a product used without its data citation): each kind with the least a referee expects, and the range
+        "literature": {"works": (15, 30), "kinds": {
+            "data": (2, "a data citation for every product used, with the paper that describes its uncertainty, and the other records it is set beside"),
+            "prior": (4, "the main prior results on the question, both those that find a change and those that do not"),
+            "method": (2, "the sources of the method: the trend and its interval, the correction for autocorrelation, the simulation study"),
+            "review": (1, "a review or assessment of the question, such as an assessment of the indicators of global climate change"),
+            "out-of-sample": (1, "preregistration and testing out of sample, on data not seen when the method was fixed")}},
     },
 }
 # The words of a paper (factory version 0.50.0): the second column of docs/WORDS.md, "in a paper". A paper draft's prose (everything but
@@ -699,6 +707,7 @@ PAPER_WORDS = (
     (r"working (?:data|release)", "the earlier release, the data the method was developed on"),
     (r"dry runs?", "nothing (Open Research, if anywhere)"),
     (r"(?:the )?difference that matters", "the smallest effect size of interest"),
+    (r"(?:the )?smallest (?:change|difference) (?:of interest|that matters)", "the smallest effect size of interest"),  # 0.57.0: a figure's label too
     (r"headlines?", "the estimate"),
     (r"verdicts?", "a conclusion"),
     (r"is it worth testing\??", "nothing"),
