@@ -8495,3 +8495,26 @@ def _selftest_057_recheck_lows(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_lows,)
+
+
+def _selftest_057_recheck_t9(tmp: Path, check) -> None:
+    """After the recheck, T9 (the demo paper's PDF): the table of the simulation's cases, nine columns with worded heads, was scaled to the
+    line until its type was about 3 points. A table of more than six columns is set as several, each with the first column and an even
+    share of the others, and a worded head is set on up to three lines, so that the columns stay narrow."""
+    heads = ["case", "share of runs judged supported", "share of runs judged not supported", "interval coverage", "mean width of the interval",
+             "bias", "share undecided", "runs", "mean estimate"]
+    rows = [heads] + [[f"case {n}"] + [f"0.{n}{k}" for k in range(8)] for n in range(1, 4)]
+    parts = table_parts(rows)
+    t = "\n".join(tex_table(rows))
+    check("0.57 recheck T9: a table of nine columns is set as two in the LaTeX, each with the case and four of the other columns in their order, "
+          f"and a worded head is set on more than one line ({[len(p[0]) for p in parts]})",
+          [p[0] for p in parts] == [heads[:5], [heads[0]] + heads[5:]] and [r[0] for r in parts[1]] == ["case", "case 1", "case 2", "case 3"]
+          and parts[1][1] == ["case 1", "0.14", "0.15", "0.16", "0.17"] and t.count("\\begin{tabular}{lrrrr}") == 2
+          and "\\parbox[b]{1.9cm}{\\raggedleft share of runs judged supported\\strut}" in t and " & bias & " in t)
+    small = [["quantity", "value"], ["runs per case", "1000"]]
+    check("0.57 recheck T9: a table of six columns or fewer is one table, as before",
+          table_parts(small) == [small] and len(table_parts([heads[:6]] + [r[:6] for r in rows[1:]])) == 1
+          and "\n".join(tex_table(small)).count("\\begin{tabular}{lr}") == 1)
+
+
+ROUND_057 += (_selftest_057_recheck_t9,)

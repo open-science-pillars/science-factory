@@ -1923,6 +1923,32 @@ def tall_figure_flag(f: dict) -> str:
             "better under its paragraph (the plan's `size`, width then height)")
 
 
+TABLE_COLUMNS = 6  # the most columns of one table in the LaTeX draft: the first and five more; a wider one is set as several
+HEAD_WRAPS = 12  # a head of more characters than this is set in a narrow box, on up to three lines
+
+
+def table_parts(rows: list, most: int = TABLE_COLUMNS) -> list:
+    """A table as the LaTeX draft sets it (after the recheck of 0.57.0, T9: the simulation's cases, nine columns with worded heads, were
+    scaled to the line until the type was about 3 points). A table of more than `most` columns is given as several, each with the
+    first column and an even share of the others, in their order."""
+    n = len(rows[0]) - 1
+    if n < most:
+        return [rows]
+    size = -(-n // -(-n // (most - 1)))
+    return [[[r[0]] + list(r[1 + i:1 + i + size]) for r in rows] for i in range(0, n, size)]
+
+
+def tex_table(rows: list) -> list:
+    """The LaTeX of a table: each part of it (`table_parts`) centred, a worded head set on up to three lines so that its column stays
+    narrow, and the whole scaled down only if it is still wider than the line."""
+    out = []
+    for part in table_parts(rows):
+        heads = [tex(part[0][0])] + ["\\parbox[b]{1.9cm}{\\raggedleft " + tex(c) + "\\strut}" if len(str(c)) > HEAD_WRAPS else tex(c) for c in part[0][1:]]
+        out += ["\\begin{center}", "\\fittable{\\begin{tabular}{l" + "r" * (len(part[0]) - 1) + "}", " & ".join(heads) + " \\\\ \\hline"]
+        out += [" & ".join(tex(c) for c in r) + " \\\\" for r in part[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
+    return out
+
+
 def render_tex(blocks: list, facts: dict) -> str:
     venue, cites = facts["venue"], {c["key"]: c for c in facts.get("citations") or []}
     cls = venue["class"] if venue["class_installed"] else "article"
@@ -1971,8 +1997,7 @@ def render_tex(blocks: list, facts: dict) -> str:
         elif kind == "evidence":
             t += ["\\begin{itemize}"] + [f"\\item {tex(i)}" for i in x] + ["\\end{itemize}", ""]
         elif kind == "table":
-            t += ["\\begin{center}", "\\fittable{\\begin{tabular}{l" + "r" * (len(x[0]) - 1) + "}", " & ".join(tex(c) for c in x[0]) + " \\\\ \\hline"]
-            t += [" & ".join(tex(c) for c in r) + " \\\\" for r in x[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
+            t += tex_table(x)
         elif kind == "p" and at + 1 < len(blocks) and blocks[at + 1][0] == "figure":  # its last lines stay with the figure that follows
             t += ["{" + KEEP_LINES + "\\relax", cite_tex(x, cites), "\\par}\\nopagebreak", ""]
         elif kind == "p":
