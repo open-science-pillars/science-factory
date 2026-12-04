@@ -6440,10 +6440,11 @@ def _selftest_054_recheck_two(tmp: Path, check) -> None:
     into_methods = dict(PAPER_WORDS_GOOD, methods=methods + " " + second.replace("drawn once", "drawn one time"))
     said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t1", into_methods)))
     md, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
-    check("0.54 recheck 2, 1: a replacement refused because it would put back what you deleted changes nothing, and the log names only "
-          "what you deleted" + (f" (said: {said[:200]}; not applied: {na})" if said else ""),
-          not said and "We estimated the gain with a 95 percent interval" in md and "drawn one time" not in md
-          and any(second[:40] in x for x in na) and not any(x.startswith("you deleted") and "We estimated" in x for x in na))
+    fl = (last_written(out) or {}).get("flags") or []
+    check("0.54 recheck 2, 1, as 0.58.0 has it (T20): a deletion is weighed in its own section, so the writer's Methods paragraph that holds "
+          "words you deleted from Data is applied, and a flag names it and what you deleted" + (f" (said: {said[:200]}; not applied: {na}; flags: {fl})" if said or na else ""),
+          not said and "drawn one time" in md and not na
+          and any(f.startswith("Methods: the writer's") and "holds words you deleted from Data" in f and second[:40].lower() in f.lower() for f in fl))
     for n, data in enumerate([PAPER_WORDS_GOOD["data"] + " " + second, second + " " + PAPER_WORDS_GOOD["data"],
                               PAPER_WORDS_GOOD["data"] + " " + second.split(", from")[0] + "."]):
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, f"t2{n}", dict(PAPER_WORDS_GOOD, data=data))))
@@ -9029,3 +9030,41 @@ def _selftest_058_text_layer(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_text_layer,)
+
+
+def _selftest_058_t20_deleted_elsewhere(tmp: Path, check) -> None:
+    """T20, found in a rehearsal of the revision after the trial referee: `paper-draft --words` withheld every Methods paragraph because the
+    new one shared a sentence with a paragraph the scientist had deleted in another section, and said only a count. A deletion is now
+    weighed in its own section; elsewhere the writer's paragraph is applied and a flag names it; each change not applied is named with its
+    section, its first words and the reason."""
+    study, out = _writer_study(tmp, git_repo=True)
+    second = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t0", dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + second))))
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("\n\n" + second, ""))
+    _git_commit(tmp, "Ada Scientist")
+    revised = ("We estimated the gain with a 95 percent interval, widened for autocorrelation as @foster2011 proposed, in the spirit of the "
+               "split-sample test of [@klemes1986]. " + second)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t1", dict(PAPER_WORDS_GOOD, methods=revised))))
+    md, w = (out / "draft.md").read_text(), last_written(out) or {}
+    check("0.58 T20: the writer's revised Methods paragraph, which shares a sentence with a paragraph you deleted from Data, is applied, and a "
+          "flag says so; Data does not get the paragraph back" + (f" (said: {said[:200]}; not applied: {w.get('not_applied')})" if said or w.get("not_applied") else ""),
+          not said and "widened for autocorrelation as" in md and md.count("The withheld values were drawn once") == 1
+          and any(u["section"].endswith("Methods") and "The withheld values" in u["text"] for u in md_units(md)) and not w.get("not_applied")
+          and any(f.startswith("Methods: the writer's") and "you deleted from Data" in f for f in w.get("flags") or [])
+          and "flag: Methods: the writer's" in buf.getvalue())
+    back = dict(PAPER_WORDS_GOOD, methods=revised, data=PAPER_WORDS_GOOD["data"] + " " + second.replace("drawn once", "drawn one time"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t2", back)))
+    na = (last_written(out) or {}).get("not_applied") or []
+    check("0.58 T20: a change not applied is named with its section, its first words and the reason, in the manuscript log and in what the "
+          "command prints, never only counted" + (f" (said: {said[:200]}; not applied: {na})" if said or not na else ""),
+          not said and na and all(x.startswith("Data: the writer's") and "was not applied: it would put back what you deleted" in x for x in na)
+          and "not applied: Data: the writer's" in buf.getvalue() and "each named below" in buf.getvalue() and "drawn one time" not in (out / "draft.md").read_text())
+
+
+ROUND_058 += (_selftest_058_t20_deleted_elsewhere,)
+

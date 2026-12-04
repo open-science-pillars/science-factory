@@ -2559,15 +2559,14 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     def compose(statement):
         pure = render_md(draft_blocks(facts, words, writer, None, statement), facts)
         if not yours_exist:
-            return pure, pure, []
-        merged, skipped = merge_into(latest_md, writer_text(m, last_writer), pure, mine, released, deleted, earlier)
-        return pure, merged, skipped
-    pure, merged, skipped = compose(None)
+            return pure, pure, [], []
+        return (pure, *merge_into(latest_md, writer_text(m, last_writer), pure, mine, released, deleted, earlier))
+    pure, merged, skipped, elsewhere = compose(None)
     statement = None
     if words:
         prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study))
         statement = ai_use_from(prov, writer, study.model, planned or None, read_in_words(facts.get("literature")))
-        pure, merged, skipped = compose(statement)
+        pure, merged, skipped, elsewhere = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged
     lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), state["used"], confirmed_conclusions(m),
@@ -2660,7 +2659,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         "not_applied": skipped, "flags": (summary_repeats(words) + results_first_flags(words, facts) + same_reading_flags(words, facts)
                                           + both_numbers_flags(words, facts) + preregistered_flags(words, facts, answered_flags(m))
                                           + copied_word_flags(words, facts, study_library(study), mine, answered_flags(m)) if words else [])
-        + your_flags + lit_flags
+        + your_flags + lit_flags + elsewhere  # words you deleted elsewhere, applied here and named (0.58.0, T20)
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
             [s1_words_flag(s1_words)] if s1_words else []) + (
             [s1_labels_flag(s1_labels)] if s1_labels else []),
@@ -3034,12 +3033,14 @@ def cmd_paper_draft(study: Study, a) -> None:
         against = [c["in_a_sentence"] for c in facts.get("citations") or [] if c.get("role") == "contradicts"]
         print(f"paper draft written for {v['name']}: {out}/draft.md, draft.tex and references.bib, the fact sheet {FACTS_FILE} beside "
               f"them ({n} words written{left}).{built}{cls} "
-              + (f"{lw.get('yours_kept')} unit(s) of yours stand as you left them"
-                 + (f", and {len(lw.get('not_applied') or [])} change(s) of the writer's were not applied because the unit is yours or gone" if lw.get("not_applied") else "")
-                 + ". " if lw.get("yours_kept") else f"The Introduction and the Discussion are marked for you to write; their evidence is in {NOTES_FILE}. ")
+              + (f"{lw.get('yours_kept')} unit(s) of yours stand as you left them. " if lw.get("yours_kept") else
+                 f"The Introduction and the Discussion are marked for you to write; their evidence is in {NOTES_FILE}. ")
+              + (f"{len(lw.get('not_applied') or [])} change(s) of the writer's were not applied, each named below. " if lw.get("not_applied") else "")
               + (f"The Discussion must discuss, not only cite, {', '.join(against)}. " if against else "")
               + f"Once the Introduction and the Discussion are written, `sf.py paper-draft --check` holds the draft to the study's library. The referee pass: give "
               f"{out / TASK_FILE} to the review agent in a fresh context. The finding is unchanged.")
+        for x in lw.get("not_applied") or []:  # factory version 0.58.0 (T20): each change not applied is named, never only counted
+            print(f"not applied: {x}")
         for f in last_written(out).get("flags") or []:
             print(f"flag: {f}")
     else:

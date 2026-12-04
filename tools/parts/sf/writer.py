@@ -1862,7 +1862,10 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped, groups = {}, set(), [], {}
+    put, drop, skipped, groups, moved = {}, set(), [], {}, []
+    sec_of = {}  # where the writer set each unit (a unit you deleted was the writer's), so a deletion is weighed in its own section only
+    for u in bef + nw:
+        sec_of.setdefault(norm(u["text"]), u["section"])
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -1870,7 +1873,8 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         here = [pos[i] for i in range(i1, i2) if i in pos]
         if tag in ("replace", "delete"):
             if not here and tag == "replace":
-                skipped += [norm(bef[i]["text"])[:60] for i in range(i1, i2)]
+                skipped += [f"{bef[i]['section'] or 'the head'}: the writer's change to \"{norm(bef[i]['text'])[:60]}\" was not applied: that unit "
+                            "is yours or gone" for i in range(i1, i2)]
                 continue
             drop.update(here)
             if tag == "replace":
@@ -1886,20 +1890,34 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
     gone = deleted - {norm(r["text"]) for r in release}
 
-    def kept(units):  # a unit you deleted is not put back, moved, reworded or merged into another (0.54.0, the rechecks' R1 and 2)
+    def kept(units):  # a unit you deleted is not put back, moved or reworded, nor merged into another in its section (0.54.0, R1 and 2)
         out = []
         for u in units:
-            k = norm(u["text"])
-            hit = k if k in gone else (deleted_inside(k, gone) if k not in earlier and u["kind"] != "heading" else None)
+            k, sec = norm(u["text"]), u["section"]
+            prose = k not in earlier and u["kind"] != "heading"
+            # factory version 0.58.0 (T20): the unit itself, or a near copy, is refused anywhere; a sentence of it inside another paragraph only
+            # in its own section. Elsewhere the writer's paragraph is applied and named (a revision's Methods paragraph was withheld for a
+            # sentence of a paragraph deleted from Open Research, and every change of its group with it)
+            here = {g for g in gone if sec_of.get(g, sec) == sec}
+            hit = k if k in gone else ((near(k, gone) or deleted_inside(k, here)) if prose else None)
             if hit:
-                skipped.append(f"the writer's \"{k[:50]}\" would put back what you deleted, \"{hit[:60]}\"")
+                skipped.append(f"{sec or 'the head'}: the writer's \"{k[:50]}\" was not applied: it would put back what you deleted"
+                               + ("" if sec_of.get(hit, sec) == sec else f" from {sec_of.get(hit) or 'the head'}") + f", \"{hit[:60]}\"")
                 continue
+            hit = deleted_inside(k, gone - here) if prose else None
+            if hit:
+                moved.append(f"{sec or 'the head'}: the writer's \"{k[:50]}\" holds words you deleted from {sec_of.get(hit) or 'the head'}, \"{hit[:60]}\"; "
+                             "it is applied here: delete it again if it should not stand")
             out.append(u)
         return out
     undo = set()  # a replacement refused in part is refused whole: the units it would have replaced stay (the second recheck's 1)
     for i, g in groups.items():
-        if len(kept(list(put[("at", i)]))) < len(put[("at", i)]):
+        whole = list(put[("at", i)])
+        ok = kept(whole)
+        if len(ok) < len(whole):
             undo |= g
+            skipped += [f"{u['section'] or 'the head'}: the writer's \"{norm(u['text'])[:50]}\" was not applied: it came with a unit that would put "
+                        "back what you deleted, and a replacement is applied whole or not at all" for u in ok]
             put[("at", i)] = []
     drop -= undo
     skipped = list(dict.fromkeys(skipped))
@@ -1913,7 +1931,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
-    return units_md(merged), skipped
+    return units_md(merged), skipped, list(dict.fromkeys(moved))
 
 
 def deleted_inside(text: str, gone) -> str | None:
