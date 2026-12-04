@@ -4920,7 +4920,7 @@ def _selftest_050_words(tmp: Path, check) -> None:
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("For you to write:") == 3 and "were drafted by an AI agent, the writer" in md and not tex_problems(tx)
+          and md.count("For you to write:") == 3 and "the writer agent (selftest-model) drafted the text the authors did not write" in md and not tex_problems(tx)
           and (out / "words.yaml").is_file() and json.loads((out / "manuscript-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
@@ -6124,8 +6124,9 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
           and "Ada Scientist, Some Institute" in md3 and "- Ada Scientist designed the study" in md3 and "(the 95 percent" in md3
           and "withheld from the analysis until the plan and its code" not in md3 and "Ada Scientist, Some Institute" in (out / "draft.tex").read_text())
     stmt = md3.split("## Use of AI")[1].split("##")[0]
-    check("0.54 review C1, H4: the Use of AI statement counts from the whole history, the title and your units included",
-          "edited by the authors, and 2 were written by the authors" in stmt and "had not yet been checked against the passages" in stmt)
+    check("0.54 review C1, H4: the Use of AI statement is drawn from the whole history, the title and your units included (since 0.57.0 it names "
+          "the parts; the counts are in provenance.md)",
+          "The authors wrote the title and the Introduction and edited parts of the Conclusions" in stmt and "had not yet been checked against the passages" in stmt)
     w2 = dict(w, simulation=PAPER_WORDS_GOOD["simulation"] + "\n\n" + intro)
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", w2)))
     check("0.54 review H1: words that copy your paragraph into another section are refused", "repeat a unit of yours" in said)
@@ -7835,3 +7836,44 @@ def _selftest_057_referee_rounding(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_referee_rounding,)
+
+
+def _selftest_057_referee_statement(tmp: Path, check) -> None:
+    """After the referee's report (findings 4 and 10c): the Use of AI statement is a few plain sentences a journal would print: what the
+    agents did, what the authors did, what was checked and by whom, how much of each cited work was read; in a paper's words; the counts by
+    origin are in provenance.md; that names and authorship are as declared is said once."""
+    study, out = _writer_study(tmp, git_repo=True)
+    _plan_figures(tmp, study, out)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PLAN_WORDS_GOOD)))
+    use = lambda: norm((out / "draft.md").read_text().split("## Use of AI")[1].split("## Author Contributions")[0])  # noqa: E731
+    first = use()
+    banned = ("the tool", "output record", "fact sheet", "manuscript log", "its caller declared", "The logs")
+    check("0.57 referee, statement: the Use of AI statement is at most five plain sentences, in a paper's words: no tool, output records, fact "
+          "sheet, manuscript log or caller; it says once that model names and authorship are as declared" + (f" (said: {said[:200]})" if said else f" ({first})" * any(b in first for b in banned)),
+          not said and not any(b in first for b in banned) and not common.factory_words_in(first) and len(SENTENCE_END.split(first)) <= 5
+          and first.count("as declared") == 1 and "not verified" in first)
+    check("0.57 referee, statement: it says what the agents did, that the figures were drawn by software to a plan the authors approved, what the "
+          "authors have written so far, and what was checked",
+          "AI agents did much of this work" in first and "the writer agent (selftest-model) drafted the text" in first
+          and "drawn by software from the archived results, to a plan the authors approved" in first
+          and "The authors have not yet written or edited any part of this draft" in first and "had not yet been checked against the passages they rely on" in first)
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    intro = "Whether a toy method beats its reference is a question every new method meets, and few answer it on data withheld in advance."
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", intro + "\n", md, flags=re.S).replace(
+        "One synthetic year cannot say whether the toy method helps.", "One synthetic year cannot say whether the toy method helps, though its sign leans toward a gain."))
+    _git_commit(tmp, "Ada Scientist")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w2", PLAN_WORDS_GOOD)))
+    _check_the_citations(tmp, study, out)
+    said2 = _refusal(manuscript_revise, study, A(by="agent:writer"))
+    then = use()
+    prov = (out / PROVENANCE_FILE).read_text() if (out / PROVENANCE_FILE).is_file() else ""
+    check("0.57 referee, statement: once the authors have written and the citations are checked, it names the parts the authors wrote and edited, "
+          "as their committed versions show, and who checked the citing sentences; the counts by origin are in provenance.md, not in the statement"
+          + (f" (said: {said[:200]} | {said2[:200]} | {then})" if said or said2 or "The authors wrote" not in then else ""),
+          not said and not said2 and "The authors wrote the Introduction and edited parts of the Conclusions, as the versions of the draft they committed show" in then
+          and "the writer agent checked" in then and "no person has checked them" in then and not re.search(r"\b\d+ (?:was|were) (?:drafted|written)", then)
+          and "## Counts by origin" in prov and "1 written by you" in prov and "1 edited by you from a draft" in prov)
+
+
+ROUND_057 += (_selftest_057_referee_statement,)

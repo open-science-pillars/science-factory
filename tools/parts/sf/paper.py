@@ -1309,21 +1309,27 @@ def checksum_rows(facts: dict) -> list:
 
 
 def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = None) -> tuple:
-    """(the AI-use statement, the author contributions), from the logs, in a paper's words; `from_the_log`, the sentences the manuscript
-    log gives on where each paragraph came from (factory version 0.54.0), in place of the general one."""
+    """(the AI-use statement, the author contributions), from the logs, in a paper's words. The statement is a few plain sentences a journal
+    would print (after the referee's report on the walkthrough's paper): what the agents did, with the figures the software drew; what the
+    authors did and what was checked, which the manuscript log gives (`from_the_log`, `ai_use_from`); and, once, that the names of the
+    models and who wrote each part are as declared."""
     c = facts["contributions"]
-    ai = []
-    if c["ai_agents"]:
-        ai.append("AI agents carried out much of this work, each in a role and under the model its caller declared.")
-    for who, did in c["ai_agents"].items():
-        ai.append(f"{who[0].upper() + who[1:]} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}.")
+    did = []
+    for who, work in c["ai_agents"].items():
+        m = re.match(r"the (.+) agent \((.+), as declared\)$", who)
+        did.append(f"the {m.group(1)} agent ({m.group(2)}) worked on {in_a_list(work)}" if m else f"{who} worked on {in_a_list(work)}")
+    by = facts.get("drafted_by") or {}
+    if writer:
+        did.append(f"the {writer} agent" + (f" ({by['model']})" if by.get("model") else "") + " drafted the text the authors did not write")
+    figs = (facts.get("figures") or []) if facts.get("figure_plan") else []
+    if any(f.get("drawn_by") != FREE_CODE for f in figs):
+        did.append("the figures were drawn by software from the archived results, to a plan the authors approved")
+    ai = ["AI agents did much of this work: " + "; ".join(did) + "."] if did else []
     if from_the_log:
         ai.append(from_the_log)
     elif writer:
-        ai.append(f"The prose of this draft was written by the {writer} agent from a fact sheet drawn from the record, and every number in it "
-                  "was checked against that sheet before it was assembled.")
-    ai.append("The logs record who wrote each step and nothing else; the thinking and conversations that left no record are not in "
-              "them, and an AI model's name is as its caller declared it.")
+        ai.append("Every number in the text was checked against the study's results before the draft was assembled.")
+    ai.append("The names of the AI models and who wrote each part are as declared when the work was done, and were not verified.")
     people = [f"{n} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}." for n, did in c["people"].items()] or ["The logs name no person."]
     people.append("Authors confirm and complete this list; the logs cannot show work that left no record.")
     return ai, people
@@ -1919,6 +1925,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         if f.get("source") != "the figure plan":
             f["dest"] = (Path("figures") / Path(f["file"]).name).as_posix()
     writer = by[6:] if words and str(by or "").startswith("agent:") else None
+    if writer:
+        facts["drafted_by"] = {"agent": writer, "model": study.model or Study.default_model}  # for the Use of AI statement: the model the writer declared
     meta = {"by": by, "model": study.model, "at": now()}
     last = m.versions()[-1] if m.versions() else None
     last_writer = m.last("written", "skeleton")

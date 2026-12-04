@@ -1475,38 +1475,35 @@ def study_library_at(out: Path) -> list:
 
 
 def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None, read: str = "") -> str:
-    """The sentences of the Use of AI statement the manuscript log gives, from the whole history: where each part of the prose came from,
-    who checked the citations, how much of each cited work was read (`read`, in words), and who drew the figures (the tool, or code the
-    writer wrote)."""
+    """The sentences of the Use of AI statement the manuscript log gives, from the whole history, as a journal would print them (after the
+    referee's report): which parts the authors wrote or edited, as the versions they committed show (the counts by origin are in
+    provenance.md); who checked the sentences that credit published work; how much of each cited work was read (`read`, in words); and a
+    figure drawn by code the writer wrote."""
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
-    who = f"an AI agent, the {writer or 'writer'} ({model}, as declared)," if model else f"an AI agent, the {writer or 'writer'},"
-    were = lambda k: f"{k} {'was' if k == 1 else 'were'}"
-    what = "parts of the prose of this draft (its title, paragraphs, key points, list items and captions) outside the sections written from the record"
-    if not c[EDITED] and not c[YOURS]:
-        s = f"All {n} {what} were drafted by {who} from a fact sheet drawn from the study's record; the authors have not yet edited or added any."
+    named = lambda sec: "the title" if not sec else sec if sec.lower().startswith("the ") else f"the {sec}"  # noqa: E731
+    wrote = list(dict.fromkeys(named(p["section"]) for p in prov["paragraphs"] if p["origin"] == YOURS))
+    edited = [x for x in dict.fromkeys(named(p["section"]) for p in prov["paragraphs"] if p["origin"] == EDITED) if x not in wrote]
+    if not wrote and not edited:
+        s = "The authors have not yet written or edited any part of this draft."
     else:
-        s = (f"Of the {n} {what}, {were(c[DRAFTED])} drafted by {who} from a fact sheet drawn from the study's record, {were(c[EDITED])} "
-             f"drafted that way and then edited by the authors, and {were(c[YOURS])} written by the authors.")
-    s += " Each origin is worked out from the differences between all versions of the draft, which its manuscript log records."
+        s = ("The authors " + " and ".join(x for x in (f"wrote {in_a_list(wrote)}" if wrote else "", f"edited parts of {in_a_list(edited)}" if edited else "") if x)
+             + ", as the versions of the draft they committed show.")
     k = len(prov["sentences"])
     if k and prov["checked"]:
-        s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against the passage of the work "
-              "each relies on and the conclusion the authors confirmed for that work; no person checked them.")
+        s += (f" Of the {k} sentences that credit published work, the writer agent checked {prov['checked']} against a passage of the work each "
+              "relies on, and no person has checked them")
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
-        s += (f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version "
-              "was written.")
+        s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
     if read:  # after the review, M2: a passage from an excerpt is not a work that was read
-        s += f" Of the works cited, the agents read {read}."
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"
+    s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
-    if figs and len(free) < len(figs):
-        s += (" The tool drew " + ("the figures" if not free else "the other figures") + " from the figure plan the authors approved, from "
-              "values held in the study's output records and the library's passages alone.")
     if free:
         s += (f" {'Figure' if len(free) == 1 else 'Figures'} {', '.join(map(str, free))} {'was' if len(free) == 1 else 'were'} drawn by code the "
-              "writer agent wrote, whose values the tool did not check.")
+              "writer agent wrote, and the values shown were not checked.")
     return s
 
 
@@ -1849,7 +1846,10 @@ def manuscript_revise(study: Study, a) -> None:
     (out / PROVENANCE_FILE).write_text("# Where each paragraph of the draft came from\n\nWorked out by `sf.py manuscript revise` from the differences "
                                        "between versions of draft.md (the writer's, kept by the tool; yours, from git). Nobody tags anything by hand.\n\n"
                                        "| Opens with | Section | Origin | Who | When | Facts or passages |\n|---|---|---|---|---|---|\n"
-                                       + "\n".join(rows) + f"\n\n## The AI-use statement these give\n\n{statement}\n")
+                                       + "\n".join(rows) + "\n\n## Counts by origin\n\n" + f"Of {len(prov['paragraphs'])} parts of the prose (the title, "
+                                       "paragraphs, key points, list items and captions, outside the sections the tool writes from the record): "
+                                       + ", ".join(f"{v} {k}" for k, v in prov["counts"].items()) + f". {len(prov['sentences'])} sentence(s) credit a "
+                                       f"work, {prov['checked']} checked against their passages by the writer.\n\n## The AI-use statement these give\n\n{statement}\n")
     m.append(a.by, model, "provenance", {"draft_sha": sha_file(out / "draft.md"), "counts": prov["counts"], "cites": len(prov["sentences"]),
                                          "checked": prov["checked"], "paragraphs": [{k: p.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")}
                                                                                      for p in prov["paragraphs"]]})
