@@ -40,19 +40,38 @@ def tex(s) -> str:
 
 
 # ---- citations: from the study's library, never from memory (factory version 0.53.0) ------------------------------------------
+WHERE_FORM = re.compile(r"^(?P<journal>.*?[A-Za-z.)])[,:]?\s+(?P<volume>\d{1,4})(?:\s*\((?P<number>[\w\u2013-]+)\))?"
+                        r"(?:[,:]?\s*(?P<pages>[A-Za-z]{0,2}\d[\w.]*(?:\s*[-\u2013]+\s*[A-Za-z]{0,2}\d[\w.]*)?))?\.?$")
+
+
+def where_parts(c: dict) -> dict:
+    """Where a work appeared, as BibTeX's own fields (after the referee's report: a volume and pages inside the journal's name were set
+    in italics with it): the journal, volume, number and pages the entry holds (from the DOI's record), else read from `where` as a paper
+    writes it (Journal Name 53(5), 100-110); a `where` in another form is the journal's name whole."""
+    got = {k: str(c[k]) for k in ("journal", "volume", "number", "pages") if c.get(k)}
+    if not got.get("journal") and c.get("where"):
+        m = WHERE_FORM.match(" ".join(str(c["where"]).split()))
+        got = {k: v for k, v in m.groupdict().items() if v} if m else {"journal": str(c["where"])}
+    if got.get("pages"):
+        got["pages"] = re.sub(r"\s*[-\u2013]+\s*", "--", got["pages"])
+    return got
+
+
 def bib_entry(c: dict) -> str:
     """One entry of references.bib from a library entry as the fact sheet gives it: @article when it appeared somewhere and has a
-    DOI, else @misc; the title in double braces so BibTeX keeps its capitals, the link as a url note, what it says in annote."""
+    DOI, else @misc; the title in double braces so BibTeX keeps its capitals, the link as a url note, what it says in annote; the
+    journal's name, volume, number and pages each in its own field."""
     kind = "article" if c.get("where") and str(c.get("link") or "").startswith("https://doi.org/") else "misc"
-    # factory version 0.57.0: an author written without a comma is a team or an agency (GISTEMP Team), braced so BibTeX keeps the name
-    # whole and does not read its last word as a family name; "others" is BibTeX's own word for et al.
-    who = " and ".join(tex(a) if "," in a or a.strip() == "others" else f"{{{tex(a)}}}" for a in str(c.get("authors") or "").split(" and ") if a.strip())
-    lines = [f"  author = {{{who}}}"] if c.get("authors") else []
+    # factory version 0.57.0: a team or an agency (an author without a comma, or in braces) is braced so BibTeX keeps the name whole and
+    # does not read its last word as a family name; "others" is BibTeX's own word for et al.
+    authors = c.get("authors_list") or [a for a in str(c.get("authors") or "").split(" and ") if a.strip()]
+    who = " and ".join("others" if str(a).strip().lower() in ET_AL else f"{{{tex(family_of(a))}}}" if is_team(a) else tex(a) for a in authors)
+    lines = [f"  author = {{{who}}}"] if authors else []
     lines += [f"  title = {{{{{tex(c['title'])}}}}}"] + ([f"  year = {{{c['year']}}}"] if c.get("year") else [])
-    if c.get("journal") and kind == "article":
-        lines += [f"  {k} = {{{tex(c[k])}}}" for k in ("journal", "volume", "pages") if c.get(k)]
+    if kind == "article":
+        lines += [f"  {k} = {{{tex(v)}}}" for k, v in where_parts(c).items()]
     elif c.get("where"):
-        lines.append(f"  {'journal' if kind == 'article' else 'howpublished'} = {{{tex(c['where'])}}}")
+        lines.append(f"  howpublished = {{{tex(c['where'])}}}")
     if c.get("link"):
         lines.append(f"  note = {{\\url{{{str(c['link']).strip()}}}}}" if str(c["link"]).startswith("http") else f"  note = {{{tex(c['link'])}}}")
     if c.get("says"):
@@ -74,13 +93,14 @@ def paper_citations(study: Study, plan: dict) -> list:
         r = e.get("role") or {}
         role = r.get("is") if r.get("is") in LIBRARY_ROLES else "background"
         first = (e.get("passages") or [{}])[0]
-        out.append({"key": e["id"], "authors": " and ".join(e.get("authors") or []), "year": e.get("year"), "title": e.get("title"),
+        out.append({"key": e["id"], "authors": " and ".join(e.get("authors") or []), "authors_list": list(e.get("authors") or []),
+                    "year": e.get("year"), "title": e.get("title"),
                     "where": e.get("where"), "link": link_of(e) or e.get("stable_id"),
                     "says": says.get(e["id"]) or (f"\"{first['text']}\" ({first['at']})" if first.get("text") else None),
                     "in_a_sentence": text, "in_parentheses": paren, "role": role, "goes_in": LIBRARY_ROLES[role][0], "must_say": LIBRARY_ROLES[role][1],
                     "role_confirmed": bool(r.get("confirmed")), "passages": [{"at": x.get("at"), "text": x.get("text")} for x in e.get("passages") or []],
                     "retraction": retraction_words(e), "year_label": paren[1:-1].rsplit(", ", 1)[-1], "read": read_of(e),
-                    **{k: e[k] for k in ("journal", "volume", "pages") if e.get(k)}})
+                    **{k: e[k] for k in ("journal", "volume", "number", "pages") if e.get(k)}})
     return out
 
 
@@ -942,18 +962,38 @@ def entry_kind(e: dict) -> str:
     return k if k in LITERATURE_KINDS else ROLE_KIND.get((e.get("role") or {}).get("is"), "other")
 
 
+PRODUCT_SMALL_WORDS = {"the", "a", "of", "dataset", "data", "product", "version", "release"}
+
+
+def product_family(name) -> set:
+    """The words of a product's name, its version apart: HadCRUT5 and HadCRUT4 are hadcrut; GISTEMP v4 is gistemp."""
+    return set(re.findall(r"[a-z]+", re.sub(r"(?i)(?<=[a-z])(?=\d)|v?\d+(?:\.\d+)*", " ", str(name or "").lower())))
+
+
+def product_version(name) -> str | None:
+    """The version a product's name ends with (ERA5, HadCRUT5, GISTEMP v4, MERRA-2), or None."""
+    m = re.search(r"(?i)(?:\bv(?:ersion)?\.?\s*|(?<=[a-z])-?)(\d+(?:\.\d+)*)\s*$", str(name or "").strip())
+    return m.group(1) if m else None
+
+
 def product_cited(product: str, entries: list) -> list:
-    """The data citations of a product: entries with role data whose product, or title, names it (its family, whole words)."""
-    fam = set(re.findall(r"[a-z]+", re.sub(r"(?i)(?<=[a-z])(?=\d)|v?\d+(?:\.\d+)*", " ", str(product).lower())))
-    out = []
+    """The data citations of a product, the best first (after the review of 0.57.0, L4): entries with role data that name the product
+    (`found.product`: the same family of words, small words apart, and the same version where both give one, so ERA-Interim is no citation
+    of ERA5 and HadCRUT4 none of HadCRUT5), the dataset's own page before a paper about it; then entries that name no product and whose
+    title names it."""
+    fam, ver = product_family(product), product_version(product)
+    own, by_title = [], []
     for e in entries:
-        if (e.get("role") or {}).get("is") != "data":
+        if (e.get("role") or {}).get("is") != "data" or not fam:
             continue
-        named = " ".join([str((e.get("found") or {}).get("product") or ""), str(e.get("title") or "")]).lower()
-        words = set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z])(?=\d)", " ", named)))
-        if fam and fam <= words:
-            out.append(e["id"])
-    return out
+        f = e.get("found") or {}
+        if f.get("product"):
+            theirs, their_ver = product_family(f["product"]) - PRODUCT_SMALL_WORDS, product_version(f["product"])
+            if theirs == fam - PRODUCT_SMALL_WORDS and not (ver and their_ver and ver != their_ver):
+                own.append((0 if f.get("read") == "the dataset's page" else 1, 0 if str(f["product"]).strip().lower() == str(product).strip().lower() else 1, e["id"]))
+        elif fam <= set(re.findall(r"[a-z]+", re.sub(r"(?<=[a-z])(?=\d)", " ", str(e.get("title") or "").lower()))):
+            by_title.append(e["id"])
+    return [i for _, _, i in sorted(own, key=lambda x: x[:2])] + by_title
 
 
 FLAG_NAMES = ("data", "prior", "method", "review", "out-of-sample", "both-sides", "count")  # what a flag is answered by (`library find --answer`)
@@ -1507,8 +1547,12 @@ def in_a_list(items) -> str:
 
 
 def names_in_words(authors) -> str:
-    names = [n for n in str(authors or "").split(" and ") if n]
-    return names[0] if len(names) == 1 else " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + ", and " + names[-1] if names else ""
+    """The authors as a reference list names them: a list, or names joined by " and "; a team without its braces; `others` as et al."""
+    names = [str(n).strip() for n in (authors if isinstance(authors, list) else str(authors or "").split(" and ")) if str(n).strip()]
+    more = any(n.lower() in ET_AL for n in names)
+    names = [n[1:-1].strip() if n.startswith("{") and n.endswith("}") else n for n in names if n.lower() not in ET_AL]
+    said = names[0] if len(names) == 1 else " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + ", and " + names[-1] if names else ""
+    return said + (" et al." if more and said else "")
 
 
 NO_REFERENCES = "No published work is cited: the study's library holds none."
@@ -1518,7 +1562,7 @@ FIGURE_PLACEMENT = "H"  # factory version 0.57.0: a figure stays right after the
 def reference_line(c: dict) -> str:
     """One item of the References, as the tool writes it from the study's library."""
     title = str(c["title"]) + ("" if str(c["title"]).rstrip()[-1:] in "?!." else ".")
-    return (f"{names_in_words(c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {title}" + (f" {c['where']}." if c.get("where") else "")
+    return (f"{names_in_words(c.get('authors_list') or c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {title}" + (f" {c['where']}." if c.get("where") else "")
             + f" <{c['link']}>")
 
 

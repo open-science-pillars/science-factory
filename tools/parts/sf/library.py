@@ -215,8 +215,7 @@ def same_family(a, b) -> bool:
 
 def first_family(authors) -> str:
     """The family name of a work's first author as given (Family, Given), or a team's name whole."""
-    first = str((list(authors or []) or [""])[0])
-    return (first.split(",")[0] if "," in first else first).strip()
+    return family_of((list(authors or []) or [""])[0])
 
 
 def notices_of(doi: str, record: dict) -> list:
@@ -264,7 +263,7 @@ def from_crossref(doc: dict, doi: str) -> dict:
     except OSError as e:
         retraction = {"status": RETRACTION_NOT_CHECKED, "checked": None, "how": f"the record was read, the notices that update it could not be ({e})"}
     return {"title": title, "authors": authors, "year": year, "where": where or None, "journal": journal,
-            "volume": m.get("volume"), "pages": pages, "retraction": retraction}
+            "volume": m.get("volume"), "number": m.get("issue"), "pages": pages, "retraction": retraction}
 
 
 def read_doi(doi: str) -> tuple:
@@ -311,8 +310,7 @@ def ask_retractions(lib: "Library", ids, by: str, model) -> tuple:
 # ---- an entry -------------------------------------------------------------------------------------------------------------------
 def entry_key(authors: list, year, taken: set) -> str:
     """The entry's id, which is its citation key: the first author's family name and the year (foster2011), a letter added on a clash."""
-    first = str((authors or ["work"])[0])
-    fam = first.split(",")[0] if "," in first else first  # an author without a comma is a team or an agency, named whole (0.57.0)
+    fam = family_of((authors or ["work"])[0])  # an author without a comma, or in braces, is a team or an agency, named whole (0.57.0)
     plain = "".join(c for c in unicodedata.normalize("NFKD", fam) if not unicodedata.combining(c))  # Müller as muller
     base = (re.sub(r"[^a-z]", "", plain.lower()) or "work") + str(year or "")
     k, n = base, 0
@@ -372,11 +370,31 @@ def retraction_problems(e: dict) -> list:
         if r.get("status") == RETRACTED else []
 
 
+ET_AL = ("others", "et al", "et al.")  # an author given as `others` stands for the authors a page did not show
+
+
+def family_of(author) -> str:
+    """How one author is cited: the family name (Family, Given); or a team or an agency whole: an author written without a comma
+    (GISTEMP Team), or, when its name holds a comma, in braces ({National Academies of Sciences, Engineering, and Medicine})."""
+    a = str(author or "").strip()
+    return a[1:-1].strip() if a.startswith("{") and a.endswith("}") else (a.split(",")[0].strip() if "," in a else a)
+
+
+def is_team(author) -> bool:
+    a = str(author or "").strip()
+    return (a.startswith("{") and a.endswith("}")) or ("," not in a and a.lower() not in ET_AL)
+
+
 def who_of(e: dict) -> str:
-    """How a work is cited: the family names (Family, Given), or an author written without a comma, such as a team or an agency (GISTEMP
-    Team), whole (factory version 0.57.0)."""
-    fams = [a.split(",")[0].strip() if "," in a else a.strip() for a in e.get("authors") or []]
-    return (fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}" if len(fams) == 2 else f"{fams[0]} et al." if fams else e.get("title") or e["id"])
+    """How a work is cited: the family names, a team whole (factory version 0.57.0); three or more authors, or one or two with `others`
+    after them (the page showed only the first), as the first et al. (after the review, L3)."""
+    authors = [a for a in e.get("authors") or [] if str(a).strip()]
+    fams = [family_of(a) for a in authors if str(a).strip().lower() not in ET_AL]
+    if not fams:
+        return e.get("title") or e["id"]
+    if len(fams) > 2 or len(fams) < len(authors):
+        return f"{fams[0]} et al."
+    return fams[0] if len(fams) == 1 else f"{fams[0]} and {fams[1]}"
 
 
 def cited_forms(e: dict, entries: list | None = None) -> tuple:
@@ -390,7 +408,7 @@ def cited_forms(e: dict, entries: list | None = None) -> tuple:
 
 
 def link_of(e: dict) -> str | None:
-    return f"https://doi.org/{e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
+    return f"https://doi.org/{e.get('doi_as_given') or e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
 
 
 def origin_words(e: dict) -> str:
@@ -607,7 +625,10 @@ def library_add(a, seeding: bool = False) -> int:
              entry_key(fields["authors"], fields["year"], {e["id"] for e in have}),
              "doi": doi, "stable_id": stable if not doi else (stable or None), "title": fields["title"], "authors": list(fields["authors"]),
              "year": fields["year"], "where": fields.get("where"),
-             **{k: (meta or mine or {}).get(k) for k in ("journal", "volume", "pages") if (meta or mine or {}).get(k)}, "metadata": source}
+             **{k: (meta or mine or {}).get(k) for k in ("journal", "volume", "number", "pages") if (meta or mine or {}).get(k)}, "metadata": source}
+    given_doi = DOI_FORM.match(what if norm_doi(what) else str(getattr(a, "doi", None) or "").strip())
+    if doi and given_doi and given_doi.group(1).rstrip(".") != doi:  # a DOI is found in any case, and printed as it was given
+        entry["doi_as_given"] = given_doi.group(1).rstrip(".")
     kind = "added" if (told_by or str(a.by).startswith("human:")) else "found"
     if seeding or ((mine or {}).get("origin") or {}).get("kind") == "seeded":
         kind = "seeded"  # a study's entry of one of your own works keeps that it is yours

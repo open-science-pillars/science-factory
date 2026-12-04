@@ -7877,3 +7877,52 @@ def _selftest_057_referee_statement(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_referee_statement,)
+
+
+def _selftest_057_referee_references(tmp: Path, check) -> None:
+    """After the referee's report (finding 13) and the review's L3 and L4: volume, number and pages are BibTeX fields of their own, never
+    part of the journal's name; a DOI is printed as it was given; `others` is et al.; a team whose name holds a comma is written in braces
+    and cited whole; the data citation of a product is the entry that names that product and version, the dataset's own page first."""
+    global DOI_FETCH
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    study = _fresh(tmp / "studies", "STUDY-REF")
+    lib = Library.of_study(study.d)
+    library_add(_lib(study, "10.5555/ABC-Def.2020", role="data", kind="data", product="ERA5", found_at="https://journal.example.org/era5", read="abstract",
+                     title="The ERA5 global reanalysis", authors="Hersbach, Hans; others", year=2020, where="Quarterly Journal of Toy Weather 146(730), 1999-2049"))
+    library_add(_lib(study, "https://academies.example.org/report", role="context", title="Toy climate in review",
+                     authors="{National Academies of Sciences, Engineering, and Medicine}", year=2021, where="The Academies Press"))
+    e, team = lib.find("hersbach2020") or {}, lib.find("nationalacademiesofsciencesengineeringandmedicine2021") or {}
+    cites = {c["key"]: c for c in paper_citations(study, study.plan())}
+    bib = bib_entry(cites["hersbach2020"]) if "hersbach2020" in cites else ""
+    check("0.57 referee, references: the journal's name, the volume, the number and the pages are fields of their own in BibTeX, so only the name "
+          "is set in italics; a DOI is printed as it was given, and found in any case" + (f" ({bib})" if "volume = {146}" not in bib else ""),
+          "journal = {Quarterly Journal of Toy Weather}" in bib and "volume = {146}" in bib and "number = {730}" in bib and "pages = {1999--2049}" in bib
+          and "\\url{https://doi.org/10.5555/ABC-Def.2020}" in bib and e.get("doi") == "10.5555/abc-def.2020" and lib.find("10.5555/abc-DEF.2020") is not None
+          and "<https://doi.org/10.5555/ABC-Def.2020>" in reference_line(cites["hersbach2020"]))
+    check("0.57 review L3: one named author and `others` is cited as et al., in the text, in the reference list and in BibTeX (which has its own "
+          "word for it)", cited_forms(e)[0] == "Hersbach et al. (2020)" and "author = {Hersbach, Hans and others}" in bib
+          and reference_line(cites["hersbach2020"]).startswith("Hersbach, Hans et al. (2020). "))
+    tb = bib_entry(cites[team["id"]]) if team else ""
+    check("0.57 review L3: a team whose name holds a comma is given in braces and cited whole, never read as a person" + (f" ({tb})" if "author = {{National" not in tb else ""),
+          bool(team) and cited_forms(team)[0] == "National Academies of Sciences, Engineering, and Medicine (2021)"
+          and "author = {{National Academies of Sciences, Engineering, and Medicine}}" in tb
+          and reference_line(cites[team["id"]]).startswith("National Academies of Sciences, Engineering, and Medicine (2021). "))
+    DOI_FETCH = _crossref_of({"10.5555/gain-2019": dict(CROSSREF_ANSWER["message"], issue="4")})
+    try:
+        library_add(_lib(study, "10.5555/gain-2019", role="method"))
+    finally:
+        DOI_FETCH = _no_network
+    got = bib_entry({c["key"]: c for c in paper_citations(study, study.plan())}["okafor2019"])
+    check("0.57 referee, references: the issue Crossref gives is kept as the number", (lib.find("okafor2019") or {}).get("number") == "4" and "number = {4}" in got
+          and "journal = {Journal of Instruments}" in got)
+    d = lambda i, product, title, **f: {"id": i, "role": {"is": "data"}, "title": title, "found": {"kind": "data", "product": product, **f}}  # noqa: E731
+    held = [d("lenssen2019", "GISTEMP", "Improvements in the GISTEMP uncertainty model", read="abstract"),
+            d("gistempteam2026", "GISTEMP v4", "GISS Surface Temperature Analysis (GISTEMP), version 4", read="the dataset's page"),
+            d("dee2011", "ERA-Interim", "The ERA-Interim reanalysis"), d("morice2012", "HadCRUT4", "Quantifying uncertainties: the HadCRUT4 data set")]
+    check("0.57 review L4: the data citation of a product is the dataset's own page before a paper about it; an entry that names another product "
+          "of the family (ERA-Interim for ERA5) or another version (HadCRUT4 for HadCRUT5) is not it",
+          product_cited("GISTEMP", held) == ["gistempteam2026", "lenssen2019"] and product_cited("ERA5", held) == [] and product_cited("HadCRUT5", held) == []
+          and product_cited("HadCRUT4", held) == ["morice2012"])
+
+
+ROUND_057 += (_selftest_057_referee_references,)
