@@ -42,5 +42,6 @@ They are not a citation: a sentence of the paper still says what the work found 
 ## With the factory's tools
 
 - The notes go beside the draft, never in it: `paper-drafts/<STUDY>/reading-notes.md`.
+- Each reading goes on the work's entry in the study's library, how much and where, as you read it: `uv run tools/sf.py library read <id> --study studies/<STUDY> --by agent:writer --model <your model> --read "full text" --found-at <the address read>` (`--read` is one of full text, abstract, excerpt, the dataset's page). How much of each work was read is then the most any reading declares, in the notes for the authors, the referee's task and the paper's Use of AI statement; nothing checks it, so declare what is true.
 - A quotation the paper will rest on enters the study's library as a passage, at most 60 words, and at most 300 for the work: `uv run tools/sf.py library passage <id> --study studies/<STUDY> --by agent:writer --model <your model> --at "<section or page>" --text "<the words, as the work has them>"`. A work the library lacks enters through the skill `find-the-literature`.
 - What each work concludes, both halves, and its role are proposed next, from these notes, by the skill `place-the-literature`, and the scientist confirms them with the passages.

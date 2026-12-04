@@ -121,9 +121,10 @@ def paper_citations(study: Study, plan: dict) -> list:
 
 
 def read_of(e: dict) -> str | None:
-    """How much of a work was read, as whoever found it said (`found.read`); a work whose text your library keeps counts as read in full;
-    None when the entry does not say (a work added before the find step, or by hand without `--read`)."""
-    r = (e.get("found") or {}).get("read")
+    """How much of a work was read, as whoever found it said (`found.read`) or a later reading recorded (`library read`, factory version
+    0.58.0), the most of these; a work whose text your library keeps counts as read in full; None when the entry does not say (a work added
+    before the find step, or by hand without `--read`)."""
+    r = read_most(e)
     return r if r in READ_KINDS else ("full text" if (e.get("full_text") or {}).get("in_your_library") else None)
 
 
@@ -134,7 +135,8 @@ def literature_read(entries: list) -> dict:
     read = {}
     for e in live:
         read[read_of(e) or "not said"] = read.get(read_of(e) or "not said", 0) + 1
-    return {"works": len(live), "read": read, "excerpt_only": [e["id"] for e in live if read_of(e) == "excerpt"]}
+    return {"works": len(live), "read": read, "excerpt_only": [e["id"] for e in live if read_of(e) == "excerpt"],
+            **({"read_again": sum(1 for e in live if e.get("readings"))} if any(e.get("readings") for e in live) else {})}
 
 
 def read_in_words(lit: dict | None) -> str:
@@ -143,7 +145,9 @@ def read_in_words(lit: dict | None) -> str:
     r = (lit or {}).get("read") or {}
     parts = [f"{r[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),
                                         ("the dataset's page", "on the dataset's own page")) if r.get(k)]
-    return in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
+    return (in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
+            # nothing checks it (0.57.1); a later reading is declared as the first was (0.58.0, `library read`)
+            + (", as declared when each work was added" + (" or read again" if (lit or {}).get("read_again") else "") if parts else ""))
 
 
 def read_lines(lit: dict | None) -> list:
@@ -2877,6 +2881,16 @@ def bib_files_of(out: Path, tex_text: str) -> tuple:
     return got, p
 
 
+def unanswered_reports(m) -> list:
+    """A flag for each referee's report the manuscript log records with no response recorded after it (factory version 0.58.0)."""
+    ev, out = m.events(), []
+    for i, e in enumerate(ev):
+        if e["kind"] == "refereed" and not any(x["kind"] == "responded" and x["data"].get("report") == e["data"].get("report") for x in ev[i + 1:]):
+            out.append(f"the referee's report {e['data'].get('report')} has no response recorded after it: answer it finding by finding (the skill "
+                       "answer-the-referee) and record the response (`sf.py manuscript respond`)")
+    return out
+
+
 def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     """`sf.py paper-draft --check`: the draft as it stands, in every form the tool wrote (draft.md, draft.tex with every file it inputs, and
     every .bib it names), held to the study's library, each cited work's retraction asked again; in the writer's flow, every sentence that
@@ -2928,6 +2942,7 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     p = list(dict.fromkeys(p))
     # flags, never refusals, in the draft as it stands: the writer's own words were held to these when it wrote them
     flags = lit_flags + [f"your text: {q}" for q in dict.fromkeys(leak_flags)]
+    flags += unanswered_reports(m)  # factory version 0.58.0
     flags += [q for u in md_units(md) if counted(u, tool) and "copied" not in answered_flags(m)
               for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     if p:
@@ -3012,6 +3027,41 @@ def referee_flags(text: str) -> tuple:
     return flags, p
 
 
+# factory version 0.58.0: the referee's table of works, one row a work that carries a claim, each marked (the skill referee-a-paper-draft)
+WORK_MARKS = ("confirmed", "exists but miscited", "could not verify", "not found", "not checked")
+
+
+def works_table(text: str) -> tuple:
+    """(counts, problems) from the first Markdown table of a referee's report with a column headed Mark, outside code blocks: how many works
+    each mark has, a mark read from the start of its cell (`confirmed, quotation not exact` is confirmed). (None, []) with no such table."""
+    rows, in_code, cells_of = [], False, lambda ln: [c.strip() for c in ln.strip().strip("|").split("|")]
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        in_code = not in_code if ln.lstrip().startswith("```") else in_code
+        if in_code or not ln.lstrip().startswith("|") or i + 1 >= len(lines) or not re.fullmatch(r"\s*\|?[\s:|-]+\|?\s*", lines[i + 1]):
+            continue
+        head = [re.sub(r"[*_`]", "", c).lower() for c in cells_of(ln)]
+        if "mark" not in head:
+            continue
+        col = head.index("mark")
+        for row in lines[i + 2:]:
+            if not row.lstrip().startswith("|"):
+                break
+            cells = cells_of(row)
+            rows.append(re.sub(r"[*_`]", "", cells[col]).strip().lower() if col < len(cells) else "")
+        break
+    else:
+        return None, []
+    counts, problems = {k: 0 for k in WORK_MARKS}, []
+    for cell in rows:
+        mark = next((k for k in WORK_MARKS if cell.startswith(k)), None)
+        if mark:
+            counts[mark] += 1
+        else:
+            problems.append(f"a row of the table of works is marked \"{cell[:40]}\", which begins with none of the marks ({', '.join(WORK_MARKS)})")
+    return counts, problems
+
+
 def cmd_referee(study: Study, a) -> None:
     """Record a referee's report on the paper draft beside it (referee-report.md), with the checksum of the draft it read: refused from
     the name that wrote the draft's words, and refused unless each flag quotes a line the draft has. It changes nothing in the draft
@@ -3029,6 +3079,8 @@ def cmd_referee(study: Study, a) -> None:
                       "`sf.py manuscript revise`, or write it again with `sf.py paper-draft --words`, then referee that")
     text = Path(a.file).read_text(errors="replace")
     flags, problems = referee_flags(text)
+    works, wp = works_table(text)
+    problems += wp
     bias = bias_review_problem(study.events(), text)  # factory version 0.55.0: the referee of the scientist's own claim speaks to confirmation bias
     if bias:
         problems.append(bias)
@@ -3041,7 +3093,10 @@ def cmd_referee(study: Study, a) -> None:
     dest = out / (REFEREE_REPORT if n == 1 else f"referee-report-{n}.md")
     shutil.copyfile(Path(a.file), dest)
     m.append(a.by, study.model, "refereed", {"draft_sha": sha_file(out / "draft.md"), "report": dest.name, "report_sha": sha_file(dest),
-                                             "flags": {k: sum(1 for f in flags if f["kind"] == k) for k in FLAG_KINDS}})
+                                             "flags": {k: sum(1 for f in flags if f["kind"] == k) for k in FLAG_KINDS},
+                                             **({"works": works} if works is not None else {})})
     said = ", ".join(f"{sum(1 for f in flags if f['kind'] == k)} {k}" for k in FLAG_KINDS) if flags else "no line flagged"
+    if works is not None:
+        said += f"; its table of works marks {sum(works.values())}: " + ", ".join(f"{v} {k}" for k, v in works.items() if v)
     print(f"referee's report recorded beside the draft: {dest} ({said}). The draft and the finding are unchanged; the writer "
           "takes the flags into a new words file, and the scientist decides on the rest.")

@@ -1757,7 +1757,7 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
         s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
     if read:  # after the review, M2: a passage from an excerpt is not a work that was read
-        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}, as declared when each work was added"  # nothing checks it (0.57.1)
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"  # `read` ends with how it was declared (read_in_words)
     s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
@@ -2131,6 +2131,34 @@ def manuscript_revise(study: Study, a) -> None:
           f"The origins are in {out / PROVENANCE_FILE}; the AI-use statement is written from them at the next draft.")
 
 
+# ---- answer the referee (factory version 0.58.0) -------------------------------------------------------------------------------------
+def response_file(report: str) -> str:
+    """The response beside the draft to a referee's report: response-to-referee.md for referee-report.md, response-to-referee-N.md for the
+    Nth report."""
+    n = re.fullmatch(r"referee-report-(\d+)\.md", report)
+    return f"response-to-referee-{n.group(1)}.md" if n else "response-to-referee.md"
+
+
+def manuscript_respond(study: Study, a) -> None:
+    """The writer's response to a referee's report, written beside the draft (the skill answer-the-referee), recorded in the manuscript log
+    with the report it answers and the checksums of the response and of the draft as it stands. The tool judges nothing in it."""
+    out, m, model = manuscript_of(study, a)
+    reports = [e for e in m.events() if e["kind"] == "refereed"]
+    if not reports:
+        raise Refused("the manuscript log records no referee's report to respond to (`sf.py referee` records one)")
+    named = getattr(a, "report", None)
+    report = next((e for e in reversed(reports) if e["data"].get("report") == named), None) if named else reports[-1]
+    if report is None:
+        raise Refused(f"the manuscript log records no referee's report {named}: it records " + ", ".join(e["data"].get("report") for e in reports))
+    name = response_file(report["data"]["report"])
+    if not (out / name).is_file():
+        raise Refused(f"there is no response at {out / name}: write it there (the skill answer-the-referee), then record it")
+    m.append(a.by, model, "responded", {"report": report["data"]["report"], "report_sha": report["data"].get("report_sha"), "response": name,
+                                        "response_sha": sha_file(out / name), "draft_sha": sha_file(out / "draft.md") if (out / "draft.md").is_file() else None})
+    print(f"the response to {report['data']['report']} is recorded: {out / name}, by its checksum, beside the draft as it stands. The tool "
+          "judges none of it: the scientist reads it, and the revised draft, before sending either.")
+
+
 def manuscript_check_log(study: Study, a) -> None:
     out = paper_out(study, getattr(a, "out", None))
     ev = Manuscript(out).events()
@@ -2144,12 +2172,12 @@ def manuscript_check_log(study: Study, a) -> None:
 
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
-     "revise": manuscript_revise, "check-log": manuscript_check_log}[a.what](study, a)
+     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log}[a.what](study, a)
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2184,6 +2212,9 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     q.add_argument("--file", default=None, help="the sentences with the passage each relies on, whether it supports it and why")
     q = msub.add_parser("revise", allow_abbrev=False, description="your edits and the co-authors' rounds, from git: each paragraph's origin worked out from the differences")
     common_args(q)
+    q = msub.add_parser("respond", allow_abbrev=False, description="the response to a referee's report, written beside the draft, recorded by its checksum")
+    common_args(q)
+    q.add_argument("--report", default=None, help="the report it answers, as recorded beside the draft (default: the last, referee-report.md for the first)")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 

@@ -3659,6 +3659,19 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_058", ()):  # factory version 0.58.0: the standard paper skills
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.58 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -8752,7 +8765,7 @@ def _selftest_0571_statement_and_references(tmp: Path, check) -> None:
           seen("verdicts/001-R.md") == (True, ["verdicts/001-R.md"]) and seen("verdicts/002-R.md") == (None, ["verdicts/002-R.md"])
           and models_at_registration(asked, c["ai_agents"]) == {"analyst": "m2"})
     prov = {"counts": {}, "paragraphs": [{"section": "Results", "origin": "drafted from facts"}], "sentences": [], "checked": 0}
-    read = ai_use_from(prov, "writer", None, None, "3 in full and 2 as an abstract")
+    read = ai_use_from(prov, "writer", None, None, "3 in full and 2 as an abstract, as declared when each work was added")  # since 0.58.0 the clause is read_in_words's
     out = tmp / "paper-drafts" / "STUDY-ST"
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
     held = yaml.safe_load((out / FACTS_FILE).read_text()) if not said else {"contributions": {}}
@@ -8783,3 +8796,119 @@ def _selftest_0571_statement_and_references(tmp: Path, check) -> None:
 
 
 ROUND_0571 += (_selftest_0571_supplement, _selftest_0571_statement_and_references)
+
+
+# ---- factory version 0.58.0: the standard paper skills --------------------------------------------------------------------------------
+# What the paper rounds did by hand becomes three skills (read-the-works, the referee's two outside checks, answer-the-referee); the tool
+# gains only what lets each step be recorded. Each check fails on the tools of 0.57.1 (a name that does not exist there, or another count).
+def _selftest_058_library_read(tmp: Path, check) -> None:
+    """A later reading of a work (the skill read-the-works): `sf.py library read` records how much was read and where, beside how the work
+    was first found; how much of each work was read is then the most any reading declares, and the Use of AI statement says so."""
+    study, out = _writer_study(tmp, place=False)
+    lib = Library.of_study(study.d)
+    before = read_of(lib.find("klemes1986"))
+    said = [_refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="skimmed", found_at="https://example.org/klemes")),
+            _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="full text", found_at="from memory")),
+            _refusal(library_read, A(study=str(study.d), by="agent:writer", id="nobody1999", read="full text", found_at="https://example.org/n")),
+            _refusal(library_read, A(study=None, by="agent:writer", id="klemes1986", read="full text", found_at="https://example.org/klemes"))]
+    check("0.58 library read: a reading names how much was read (one of the four), the address it was read at, a work the study's library holds, "
+          f"and the study; otherwise nothing is recorded ({[s[:60] for s in said]})",
+          "--read says how much" in said[0] and "never read from memory" in said[1] and "has no entry nobody1999" in said[2] and "--study" in said[3]
+          and not Library.of_study(study.d).find("klemes1986").get("readings"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        first = _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="abstract", found_at="https://example.org/klemes/abs"))
+        second = _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="full text", found_at="https://example.org/klemes.pdf"))
+    e = Library.of_study(study.d).find("klemes1986")
+    check("0.58 library read: each reading is kept on the entry with who read it, the model and when, and how much of the work was read is the most "
+          f"any reading declares; the first finding stays as it was (before {before}, now {read_of(e)})" + (f" (said: {first[:120]} {second[:120]})" if first or second else ""),
+          not first and not second and [r["read"] for r in e["readings"]] == ["abstract", "full text"] and read_of(e) == "full text"
+          and e["readings"][1]["at"] == "https://example.org/klemes.pdf" and e["readings"][1]["by"] == "agent:writer" and e["readings"][1].get("model")
+          and e.get("found") == lib.find("klemes1986").get("found") and "now counts as full text" in buf.getvalue()
+          and study.last("library.written") is not None and "a reading of klemes1986" in json.dumps(study.last("library.written")))
+    lit = literature_read(Library.of_study(study.d).entries())
+    plain = literature_read([dict(x, readings=[], found={**(x.get("found") or {}), "read": "abstract"}) for x in Library.of_study(study.d).entries()])
+    prov = {"counts": {}, "paragraphs": [{"section": "Results", "origin": "drafted from facts"}], "sentences": [], "checked": 0}
+    check(f"0.58 library read: the Use of AI statement's count of works read says the counts are as declared when each work was added or read again, "
+          f"where a reading was recorded, and as before where none was ({read_in_words(lit)} | {read_in_words(plain)})",
+          lit.get("read_again") == 1 and read_in_words(lit).endswith(", as declared when each work was added or read again")
+          and read_in_words(plain).endswith(", as declared when each work was added") and "read_again" not in plain
+          and f"the agents read {read_in_words(lit)}." in ai_use_from(prov, "writer", None, None, read_in_words(lit)))
+
+
+REPORT_WITH_WORKS = ("# Referee's report\n\nMinor revision. I run on the same model as the writer: a fresh context, not a different mind.\n\n"
+                     "### Table of works\n\n| Work | Carries a claim in | **Mark** | How |\n|---|---|---|---|\n"
+                     "| Foster and Rahmstorf (2011) | Methods | confirmed, quotation not exact | search and fetch |\n"
+                     "| Klemes (1986) | Methods | **exists but miscited** (one half missing) | fetch |\n"
+                     "| The toy record | Data | not checked | |\n\nCounts: 1, 1, 1.\n\n"
+                     "```\n| Work | Mark |\n|---|---|\n| inside a code block | fine |\n```\n\n```flags\nnone\n```\n")
+
+
+def _selftest_058_referee_works(tmp: Path, check) -> None:
+    """The referee's table of works (the skill referee-a-paper-draft, outside check a): `sf.py referee` counts its marks into the manuscript
+    log, refuses a mark it cannot read, and records a report without such a table as before."""
+    study, out = _writer_study(tmp, place=False)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PAPER_WORDS_GOOD)))
+    report = tmp / "report.md"
+    report.write_text(REPORT_WITH_WORKS.replace("| not checked |", "| fine, I think |"))
+    bad = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    check("0.58 referee: a row of the table of works whose mark is none of the five is refused, naming it, and nothing is recorded"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and "marked \"fine, i think\"" in bad and "could not verify" in bad and not (out / "referee-report.md").is_file()
+          and Manuscript(out).last("refereed") is None)
+    report.write_text(REPORT_WITH_WORKS)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    rec = Manuscript(out).last("refereed")
+    check("0.58 referee: the marks of the table of works (the column headed Mark, read from the start of each cell, outside code blocks) are "
+          "counted into the manuscript log and said when the report is recorded" + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and rec and rec["data"].get("works") == {"confirmed": 1, "exists but miscited": 1, "could not verify": 0, "not found": 0, "not checked": 1}
+          and "its table of works marks 3: 1 confirmed, 1 exists but miscited, 1 not checked" in buf.getvalue())
+    report.write_text("# Referee's report\n\n| Work | Note |\n|---|---|\n| Klemes (1986) | fine |\n\n```flags\nnone\n```\n")
+    ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    rec = Manuscript(out).last("refereed")
+    check("0.58 referee: a report with no table headed Mark is recorded as before, with no count of works",
+          not ok and rec["data"]["report"] == "referee-report-2.md" and "works" not in rec["data"] and works_table("no table here") == (None, []))
+
+
+def _selftest_058_respond(tmp: Path, check) -> None:
+    """The response to a referee (the skill answer-the-referee): `sf.py manuscript respond` records the response beside the draft by its
+    checksum, with the report it answers; `paper-draft --check` flags a report with no response after it; nothing in a response is judged."""
+    study, out = _writer_study(tmp, place=False)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PAPER_WORDS_GOOD)))
+    none_yet = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    flags_before = check_paper_draft(study, out)
+    (tmp / "report.md").write_text("# Referee's report\n\n1. Say what the interval is.\n\n```flags\nnone\n```\n")
+    _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report.md")))
+    flagged = check_paper_draft(study, out)
+    no_file = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    (out / "response-to-referee.md").write_text("| No. | Finding | Answer | Where |\n|---|---|---|---|\n| 1 | What the interval is | partly | Results |\n")
+    not_writer = _refusal(manuscript_respond, study, A(by="agent:review"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    rec = Manuscript(out).last("responded")
+    check("0.58 respond: the response beside the draft is recorded by its checksum with the report it answers and the draft as it stands, by the "
+          "writer only; there is nothing to respond to before a report, and no response before its file is written"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          "no referee's report" in none_yet and "there is no response at" in no_file and "writer" in not_writer and not ok and rec
+          and rec["data"]["report"] == "referee-report.md" and rec["data"]["response"] == "response-to-referee.md"
+          and rec["data"]["response_sha"] == sha_file(out / "response-to-referee.md") and rec["data"]["draft_sha"] == sha_file(out / "draft.md")
+          and rec["data"]["report_sha"] == sha_file(out / "referee-report.md") and "judges none of it" in buf.getvalue())
+    answered = check_paper_draft(study, out)
+    (tmp / "report2.md").write_text("# Referee's report, second round\n\n```flags\nnone\n```\n")
+    _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report2.md")))
+    second = check_paper_draft(study, out)
+    wrong = _refusal(manuscript_respond, study, A(by="agent:writer", report="referee-report-9.md"))
+    (out / "response-to-referee-2.md").write_text("All taken.\n")
+    ok2 = _refusal(manuscript_respond, study, A(by="agent:writer", report="referee-report-2.md"))
+    check("0.58 respond: `paper-draft --check` flags a referee's report with no response recorded after it, never refuses for it, and ends the "
+          "flag once the response is recorded; a second report has its own response file, and a report the log does not hold is named",
+          "has no response" not in flags_before and "flag: the referee's report referee-report.md has no response recorded after it" in flagged
+          and "has no response" not in answered and "referee-report-2.md has no response" in second and "referee-report.md has no response" not in second
+          and "no referee's report referee-report-9.md" in wrong and not ok2 and "has no response" not in check_paper_draft(study, out)
+          and Manuscript(out).last("responded")["data"]["response"] == "response-to-referee-2.md")
+
+
+ROUND_058 = (_selftest_058_library_read, _selftest_058_referee_works, _selftest_058_respond)
