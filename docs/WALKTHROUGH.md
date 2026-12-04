@@ -2,11 +2,11 @@
 
 The science factory is a set of tools and AI agents that take a question about data from exploring to a signed finding. The agents (coordinating, analyst, review and curating, and the writer for the paper) do the work; you make the decisions, register the plan before the data that will check it is seen, and sign off the result. For the reference, see [For scientists](FOR-SCIENTISTS.md).
 
-> **What this is.** A demonstration of the factory's real tools, on one Linux machine, on a real question and real public data: monthly global temperature anomalies, the GCAG and GISTEMP series of the datasets/global-temp package. Every number, figure and refusal is a tool's own, and the published works came from a real web search. The scientist's turns were played, in the real scientist's words where they exist. It is not a finding about the climate; do not cite it.
+> **What this is.** A demonstration of the factory's real tools, on one Linux machine, on a real question and real public data: monthly global temperature anomalies, the GCAG and GISTEMP series of the datasets/global-temp package. Every number, figure and refusal is a tool's own, and the published works came from a real web search. The scientist's turns were played, in the real scientist's words where they exist; in the paper's part an agent stood in for the scientist in its own words, and the paper says so. It is not a finding about the climate; do not cite it.
 >
 > **The held-out data.** The working data is the release of 2017-01-21, treated as the newest. The months later releases add were held out before the first analysis and unblinded once, after the plan was registered. **The honest limit:** the model knows roughly how warm those years were, and two of the papers read before any analysis report on them; the held-out years were unseen by this work's analyses, not unknown to the agents that planned them.
 >
-> **Two departures.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing*. And no separate agent session could be started for the reviews or for the referee of the paper, so the model that did the work wrote them under the reviewer's name: they checked every number, but they are not independent. On your machine each review is an agent that did none of the work.
+> **Two departures.** The real scientist's answer to "is it worth testing?" was *try something else first* (take out El Nino, volcanic and solar variation); those series cannot be fetched here, so the scientist here says *worth testing*. And no separate agent session could be started for the reviews, so the model that did the work wrote them under the reviewer's name: they checked every number, but they are not independent (the paper's referee, later, was an agent in a fresh context). On your machine each review is an agent that did none of the work.
 
 A **bold** name opens each turn; quoted blocks are what a tool printed or wrote.
 
@@ -219,39 +219,41 @@ Not registered and changing nothing: it puts the first caveat in numbers (the es
 
 ## On request: the paper
 
-**Scientist (played):** Now the paper.
+*From here an agent stood in for the scientist, in its own words and under the placeholder name, and the paper says so.*
 
-**Claude:** I hand it to the writer, the agent that drafts the paper from the record after your sign-off and never touches the finding. The study's library holds the three works the analysis relied on; a letter cites more, so the writer searched for the rest and read each where it found it. It proposes twenty-two (seven data citations, ten prior results for and against a speed-up, two sources of the method, an assessment, two on preregistration), each with a role, the address read and a passage. One:
+**Scientist (played by an agent):** Now the paper.
 
-> - nosek-2018: Nosek et al. (2018), The preregistration revolution, out-of-sample, role method; [...] it says ("abstract"): "define the research questions and analysis plan before observing the research outcomes"
+**Claude:** I hand it to the writer, the agent that drafts the paper from the record after your sign-off and never touches the finding. A letter cites its data, the results for and against, the sources of its method and an assessment, and the study's library held none of these. The writer searched for them and proposes thirty-two (eight data citations, fourteen prior results, four sources of the method, two assessments, four on testing on later data), each with the address read, how much of it was read and its passages. One:
 
-The passages are short excerpts, most from an abstract. (The DOI service was out of reach: the works' details were typed in as read, and their retraction is unchecked.)
+> - samset-2023: Samset et al. (2023), Steady global surface warming from 1973 to 2022 but increased warming rate after 1990, a prior result; [...] Read in full, at https://www.nature.com/articles/s43247-023-01061-4.pdf; it says [...] ("abstract, the step-up"): "However, we also find clear indications, in all observational series, of a step-up in warming rate since around 1990."; [...]
 
-**Scientist (played):** Yes, add all twenty-two. [...]
+How they were read matters. Each page went to a small model that answers one question about it at a time, so "in full" means the whole text was open to that reader and was questioned, not that every sentence was seen. Nineteen works were read that way, six as an abstract, five as a short excerpt, two on the dataset's own page. (The DOI service was out of reach: the works' details were typed in as read, and their retraction is unchecked.)
 
-**Claude:** Recorded. The writer then placed all twenty-five: where each goes in the paper and what it concludes, from a passage.
+**Scientist (played by an agent):** Yes, add all thirty-two. In this demonstration I stand in for the scientist and have read none of them beyond the passages listed here [...] and the paper must say so.
 
-**Scientist (played):** Yes, all twenty-five as placed, passages included. Keep Hansen and Rantanen on one side and Samset and Raghuraman on the other in the Introduction; none of them contradicts an interval this wide.
+**Claude:** Recorded, as your word told to me. The writer then placed all thirty-two: where each goes in the paper and what it concludes, both halves where a work finds two things.
 
-**Claude:** The writer planned three figures, each around one sentence: the result; where it sits beside the published rates and your 0.05; when we will know. Two waited on an analysis no output record held; the analyst ran both as notebook variations, `sf.py` reran their code, and the paper marks them not preregistered.
+**Scientist (played by an agent):** Yes, all thirty-two as placed, with what each concludes and its passages. Hold the text to three things: Foster and Rahmstorf's two rates are of the adjusted NASA series at the end of 2024, as we read their Table 1; Samset's two findings are cited together; Goessling leaves the cause of the cloud decline open. [...]
 
-**Scientist (played):** Yes to all three. The third is the one people will remember, so keep this study's nine-year estimate on it.
+**Claude:** The writer planned four figures, each around one sentence: the result, in its three periods; where it sits beside the published rates; when we will know; what the last three years do. A figure that sets your value beside a published one must draw each with its interval and say what the published one measures, and no output record held an interval for either trend. The analyst ran that and two more analyses as notebook variations; `sf.py` reran their code before drawing, and the paper's Methods says they were not part of the plan.
 
-**Claude:** `sf.py` drew each from its records alone, and the PDF sets each right after the Results paragraph that opens with it. The third, on its page:
+**Scientist (played by an agent):** Yes to all four. In the second, lead with the estimate and keep every published rate labelled with what it measures and whose uncertainty it carries. [...]
 
-![The top of page 6 of the draft: the Results paragraph on Figure 3, the figure (the smallest speed-up detected in 80 of 100 simulated records: 0.47 at nine years, 0.07 at sixty, still above the dashed 0.05) and its caption.](walkthrough/paper-figure.png)
+**Claude:** `sf.py` drew each from its records alone, and the PDF sets each right after the Results paragraph that leads with its finding. The second, on its page:
 
-As your settings ask, the writer wrote an AGU letter on whether a trend has changed, from the fact sheet (numbers, figures and your decisions, drawn from the record). The Introduction and the Discussion are yours: the draft marks each in one line, and `notes-for-the-authors.md` beside it holds the evidence for them.
+![The top of page 5 of the draft: the end of the Results paragraph on Figure 2, which says the later trend cannot be told apart from any published value; the figure, (a) the speed-up of 0.26 with its interval from -0.13 to 0.64 beside no change and 0.05, (b) the two trends and three published rates, each labelled with what it measures and its interval where it has one; and its caption.](walkthrough/paper-figure.png)
 
-*The scientist writes the Introduction and the Discussion in `draft.md`, changes a phrase in the Conclusions, and commits with `git commit -m "my edits"` (played).*
+As your settings ask, the writer wrote an AGU letter on whether a trend has changed, from the fact sheet (numbers, figures and your decisions, drawn from the record). On the way `sf.py` refused, among others, three sentences that repeated six words of a work's passage and a date beside a citation whose passage does not give it. The Introduction and the Discussion are yours: the draft marks each in one line, and `notes-for-the-authors.md` beside it holds the evidence for them.
 
-**Claude:** Git says who edited what and when. The check of every sentence that credits a work refused two of yours (one put this study's numbers beside a citation, one read as reversing Foster and Rahmstorf); you changed both, and the writer's next draft kept your words as they stand. `sf.py paper-draft --check` confirmed every citation is in the library, the data has its citation, and nothing in the draft is a field's name or an error. The Use of AI statement is counted from the versions:
+*The scientist writes the Introduction and the Discussion in `draft.md` and commits with `git commit -m "my edits"`. Here the agent standing in wrote them.*
 
-> Of the 29 parts of the prose of this draft [...], 21 were drafted by an AI agent, the writer [...], 1 was drafted that way and then edited by the authors, and 7 were written by the authors.
+**Claude:** Git says who edited what and when. The writer checked each of the forty-one sentences that credit a work against the passages it relies on, yours included, and `sf.py paper-draft --check` passed. The Use of AI statement counts what was read, and ends with the stand-in's own sentences:
 
-![Page 2 of the draft: the scientist's Introduction, citing the works found, then Data.](walkthrough/paper-page.png)
+> [...] of the works cited, the agents read 19 in full, 6 as an abstract, 5 as a short excerpt only and 2 on the dataset's own page. [...] In this demonstration the authors are an AI agent that stood in for the scientist under a placeholder name: it wrote the Introduction and the Discussion, confirmed the works cited and what each concludes, and approved the figure plan, and it read the passages quoted from those works, not the works themselves. No person has read this draft.
 
-The reviewer refereed it (here not independent; see the top). Of eleven flags, the main three: the works found rest on short excerpts, and four sentences say more than theirs does; Foster and Rahmstorf's rates lack their series; and the abstract does not say the 60-year result comes from simulations that were not preregistered. The draft is `paper-drafts/STUDY-1/draft.pdf`, twelve pages, twenty-five references. Still yours: the authors and contributions, two links in Open Research, which flags to take, and reading the works themselves, since no person has checked the citing sentences. Nobody approves or signs the draft; it stays outside the record.
+![Page 2 of the draft: the Introduction, which sorts the published results by what explains their disagreement (whether natural variability was removed, whether 2023 and 2024 are in the data, what quantity was measured) and ends on what the design can and cannot test.](walkthrough/paper-page.png)
+
+An earlier draft went to a referee, an agent in a fresh context that had done none of the work. Its verdict was major revision: the figure beside the literature compared unlike rates and drew no uncertainty, the citations rested on fragments of abstracts, and three statements about the study's process said more than its record. The works were then read past their abstracts and the paper written again from the start. What you see is that second draft, which no referee has read: `paper-drafts/STUDY-1/draft.pdf`, fifteen pages, thirty-two references. Still yours: reading the works themselves, the authors, an archive for the plan and the code, and the next referee. Nobody approves or signs the draft; it stays outside the record.
 
 ## Curating, and the close
 
