@@ -2303,7 +2303,7 @@ def words_template(facts: dict) -> str:
     return "\n".join(lines)
 
 
-def referee_task(facts: dict, out: Path, study: Study) -> str:
+def referee_task(facts: dict, out: Path, study: Study, writer_model: str | None = None) -> str:
     """The task the coordinating agent gives the review agent in a fresh context, for the referee pass: the draft, the record and the works,
     what each work concludes as the scientist confirmed it, and the framing question; never the writer's own account or working files."""
     sample = facts.get("writing_sample")
@@ -2317,8 +2317,16 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
         f"Read, as a referee for {facts['venue']['name']} would: {out / 'draft.md'}, then the fact sheet {out / FACTS_FILE}, then the "
         f"study's record in {study.d} (the plan, the output records, the finding, the result page), and the study's library "
         f"({study.d / LIBRARY_FILE}) with the passages it keeps. Do not read the analyst's account of the work (record/analyst/), the "
-        f"writer's (record/writer/), or the writer's own working files beside the draft ({CITATIONS_FILE}, {WORDS_COPY}, {PROVENANCE_FILE}): "
-        "judge the draft against the record and the works, not against what its authors say of it.",
+        f"writer's (record/writer/), or the writer's own working files beside the draft ({CITATIONS_FILE}, {WORDS_COPY}, {PROVENANCE_FILE}, "
+        "reading-notes.md): judge the draft against the record and the works, not against what its authors say of it.",
+        "",
+        # factory version 0.58.0: the referee's two outside checks (the skill referee-a-paper-draft, steps 6 and 7)
+        "Check outside the draft: each work that carries a claim in the Introduction, Results or Discussion read at its publisher's or a "
+        "repository's page and marked in a table of works with a column headed Mark (confirmed, exists but miscited, could not verify, not found, "
+        f"not checked), with the address read; the headline numbers recomputed from the data with code of your own, in {out / 'referee'}/; and "
+        "each statement the draft makes about the study's own process checked against the study log and this draft's manuscript log."
+        + (f" The draft was written by a writer that declared the model {writer_model}: if you run on it too, say so in your report's first "
+           "paragraph (a fresh context, not a different mind)." if writer_model else ""),
         "",
         *(["What each work concludes, as the scientist confirmed it, with the passage it rests on:"]
           + [f"- {c['in_a_sentence']}: " + "; ".join(f"{x['says']} ({x['direction']}; {x['passage']})" for x in concl.get(c["key"]) or [])
@@ -2592,7 +2600,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         (out / TEMPLATE_FILE).unlink(missing_ok=True)
     else:
         (out / TEMPLATE_FILE).write_text(words_template(facts))
-    (out / TASK_FILE).write_text(referee_task(facts, out, study))
+    (out / TASK_FILE).write_text(referee_task(facts, out, study, (study.model or Study.default_model) if str(by).startswith("agent:") else None))  # the model the writer declares as it writes this draft, as the manuscript log records it
     (out / NOTES_FILE).write_text(notes_for_the_authors(facts, lit_refused + lit_flags, answered_flags(m)))
     prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study)) if words else None
     keys, tokens = {c["key"] for c in facts.get("citations") or []}, fact_numbers(facts)

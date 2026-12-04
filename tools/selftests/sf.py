@@ -8849,6 +8849,11 @@ def _selftest_058_referee_works(tmp: Path, check) -> None:
     log, refuses a mark it cannot read, and records a report without such a table as before."""
     study, out = _writer_study(tmp, place=False)
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PAPER_WORDS_GOOD)))
+    task, wrote = (out / TASK_FILE).read_text(), Manuscript(out).last("written")
+    check("0.58 referee: the referee's task asks for the two outside checks (a table of works headed Mark, the numbers recomputed with code of "
+          "the referee's own, the process checked against the logs), names the model the writer declared, and keeps the reading notes away",
+          "a column headed Mark" in task and "code of your own" in task and "study log and this draft's manuscript log" in task
+          and wrote and f"declared the model {wrote['model']}" in task and "reading-notes.md): judge the draft" in task)
     report = tmp / "report.md"
     report.write_text(REPORT_WITH_WORKS.replace("| not checked |", "| fine, I think |"))
     bad = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
