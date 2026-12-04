@@ -8838,8 +8838,8 @@ def _selftest_058_library_read(tmp: Path, check) -> None:
 
 REPORT_WITH_WORKS = ("# Referee's report\n\nMinor revision. I run on the same model as the writer: a fresh context, not a different mind.\n\n"
                      "### Table of works\n\n| Work | Carries a claim in | **Mark** | How |\n|---|---|---|---|\n"
-                     "| Foster and Rahmstorf (2011) | Methods | confirmed, quotation not exact | search and fetch |\n"
-                     "| Klemes (1986) | Methods | **exists but miscited** (one half missing) | fetch |\n"
+                     "| Foster and Rahmstorf (2011) | Methods | confirmed | search and fetch; the quotation is not exact |\n"
+                     "| Klemes (1986) | Methods | **exists but miscited** | fetch; one half missing |\n"
                      "| The toy record | Data | not checked | |\n\nCounts: 1, 1, 1.\n\n"
                      "```\n| Work | Mark |\n|---|---|\n| inside a code block | fine |\n```\n\n```flags\nnone\n```\n")
 
@@ -8854,6 +8854,11 @@ def _selftest_058_referee_works(tmp: Path, check) -> None:
           "the referee's own, the process checked against the logs), names the model the writer declared, and keeps the reading notes away",
           "a column headed Mark" in task and "code of your own" in task and "study log and this draft's manuscript log" in task
           and wrote and f"declared the model {wrote['model']}" in task and "reading-notes.md): judge the draft" in task)
+    check("0.58 referee, after the trial (notes 1 and 4): the task says which factory version wrote it, for which study and draft, not to run "
+          "its command from another repository or version, and that the study does not test the scientist's own claim",
+          f"by the tools of factory version {factory_version()} for the study at {study.d} and the draft at {out}" in task
+          and factory_version() not in (None, "None") and "do not run the command below" in task
+          and "does not test a claim of the scientist's own work" in task)
     report = tmp / "report.md"
     report.write_text(REPORT_WITH_WORKS.replace("| not checked |", "| fine, I think |"))
     bad = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
@@ -8866,10 +8871,16 @@ def _selftest_058_referee_works(tmp: Path, check) -> None:
     with contextlib.redirect_stdout(buf):
         ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
     rec = Manuscript(out).last("refereed")
-    check("0.58 referee: the marks of the table of works (the column headed Mark, read from the start of each cell, outside code blocks) are "
-          "counted into the manuscript log and said when the report is recorded" + (f" (said: {ok[:200]})" if ok else ""),
+    check("0.58 referee: the marks of the table of works (the column headed Mark, outside code blocks) are counted into the manuscript log "
+          "and said when the report is recorded" + (f" (said: {ok[:200]})" if ok else ""),
           not ok and rec and rec["data"].get("works") == {"confirmed": 1, "exists but miscited": 1, "could not verify": 0, "not found": 0, "not checked": 1}
           and "its table of works marks 3: 1 confirmed, 1 exists but miscited, 1 not checked" in buf.getvalue())
+    partly = [works_table(REPORT_WITH_WORKS.replace("| confirmed | search", f"| {m} | search", 1)) for m in ("confirmed in part", "confirmed, quotation not exact",
+                                                                                                    "Confirmed.", "**Could not verify**")]
+    check("0.58 referee, after the trial (note 5): a mark is one of the five and nothing else, so a work confirmed in part is not counted as "
+          "confirmed; the refusal says a caveat goes in another column and a claim read only in a preprint is could not verify",
+          all(len(q) == 1 and "nothing else" in q[0] and "preprint" in q[0] and "could not verify, the claim named" in q[0] for _, q in partly[:2])
+          and partly[2][1] == [] and partly[2][0]["confirmed"] == 1 and partly[3][1] == [] and partly[3][0]["could not verify"] == 1)
     report.write_text("# Referee's report\n\n| Work | Note |\n|---|---|\n| Klemes (1986) | fine |\n\n```flags\nnone\n```\n")
     ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
     rec = Manuscript(out).last("refereed")
@@ -8917,3 +8928,48 @@ def _selftest_058_respond(tmp: Path, check) -> None:
 
 
 ROUND_058 = (_selftest_058_library_read, _selftest_058_referee_works, _selftest_058_respond)
+
+
+def _selftest_058_exploration_found(tmp: Path, check) -> None:
+    """After the trial referee's top finding: a draft gave a number of the plan's own as what prompted the study. The fact sheet carries what
+    the exploratory study found, from its preliminary result's own file (its estimate with interval and analysis, and what it set beside it
+    for each choice), and each call of the scientist's with what they were shown when they chose; the notes for the authors give both."""
+    d = tmp / "studies" / "STUDY-X"
+    ex = tmp / "explorations" / "EXPLORATION-9"
+    d.mkdir(parents=True)
+    ex.mkdir(parents=True)
+    (ex / "preliminary-result.json").write_text(json.dumps({
+        "estimate": {"value": 0.131, "low": -0.167, "high": 0.428, "level": 0.95, "units": "C per decade (change of the rate at 2010, one continuous line)",
+                     "analysis": "A-003"},
+        "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "two separate lines give 0.336, zero still inside (A-009)"}],
+        "proposed_plan": {"quantity_estimated": "the rate of the later months alone minus the earlier rate"}}))
+    (ex / "exploration-log.jsonl").write_text("\n".join(json.dumps(e) for e in [
+        {"kind": "judgement.asked", "data": {"id": "CALL-002", "choices": ["CHOICE-002"], "question": "One continuous line, or two separate lines?",
+                                             "why_it_decides": "One line gives 0.131 (A-003); two lines give 0.336 (A-009), interval -0.127 to 0.800."}},
+        {"kind": "judgement.answered", "data": {"call": "CALL-002", "chose": "the continuous line", "in_words": "The continuous line: nothing jumps in 2010.",
+                                                "told_by": "Ada Scientist"}}]) + "\n")
+    fake = type("S", (), {"d": d})()
+    ev = [{"kind": "study.started", "data": {"from_exploration": {"id": "EXPLORATION-9", "path_from_study": "../../explorations/EXPLORATION-9"}}}]
+    plan = {"estimates": [{"role": "primary", "statement": "The excess rate of the later months over the earlier rate."}]}
+    found, calls = exploration_found(fake, ev, plan), handoff_decisions(fake, ev)
+    facts = {"question": {}, "results": {}, "method": {}, "exploration_found": found, "decisions_and_judgement_calls": calls}
+    nums = fact_numbers(facts)
+    intro = evidence_lists(facts)[0]
+    check("0.58 after the trial: the fact sheet carries the exploratory study's estimate as its preliminary result recorded it (interval, units, "
+          "analysis), what it set beside it, what it proposed to estimate and what the plan estimates, so that the writer may print each",
+          found and found["estimate"] == {"value": 0.131, "low": -0.167, "high": 0.428, "level": 0.95, "units": "C per decade (change of the rate at 2010, one continuous line)",
+                                         "analysis": "A-003"}
+          and found["in_words"].startswith("0.131 (95 percent interval -0.167 to 0.428) C per decade") and found["beside_it"][0]["choice"] == "CHOICE-002"
+          and found["the_plan_estimates"] == "The excess rate of the later months over the earlier rate." and "plan departs" in found["say"]
+          and all(x in nums for x in ("0.131", "-0.167", "0.428", "0.336", "-0.127", "0.800"))
+          and exploration_found(fake, [], plan) is None)
+    check("0.58 after the trial: each call of the scientist's carries what they were shown when they chose, and the notes for the authors set "
+          "the preliminary result, what it set beside it, the plan's estimate and each call before the Introduction is written",
+          calls and calls[0]["what_they_were_shown"].startswith("One line gives 0.131") and calls[0]["call"] == "CALL-002"
+          and any(x.startswith("What the exploratory study found, as its preliminary result recorded it: 0.131") and "The plan estimates: The excess rate" in x for x in intro)
+          and any("CHOICE-002: two separate lines give 0.336" in x for x in intro)
+          and any(x.startswith("Your call before the plan: One continuous line, or two separate lines? You were shown: One line gives 0.131") for x in intro))
+
+
+ROUND_058 += (_selftest_058_exploration_found,)
+

@@ -2220,6 +2220,40 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
 
 
 # ---- the analyst's hand-off ---------------------------------------------------------------------------------------------------------
+def exploration_found(study: Study, ev: list, plan: dict) -> dict | None:
+    """What the exploratory study the study was started from found, as its preliminary result recorded it (factory version 0.58.0, after the
+    trial referee's top finding: the draft gave a number of the plan's own as what prompted the study): its estimate with its interval,
+    units and analysis, the quantity it proposed to estimate, and beside them what the plan estimates. The tool cannot tell whether two
+    methods differ: it sets them side by side, and the writer and the scientist say how and why. None for a study not started from one."""
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    rel = (((start or {}).get("data") or {}).get("from_exploration") or {}).get("path_from_study")
+    pr = (study.d / rel / "preliminary-result.json") if rel else None
+    try:
+        got = json.loads(pr.read_text()) if pr and pr.is_file() else None
+    except (OSError, ValueError):
+        got = None
+    if not isinstance(got, dict):
+        return None
+    est = got.get("estimate") if isinstance(got.get("estimate"), dict) else {}
+    primary = next((x for x in plan.get("estimates") or [] if isinstance(x, dict) and x.get("role") == "primary"), None) or {}
+    said = (f"{est.get('value')}" + (f" ({int(round(float(est.get('level') or 0.95) * 100))} percent interval {est.get('low')} to {est.get('high')})"
+                                    if est.get("low") is not None and est.get("high") is not None else "")
+            + (f" {est['units']}" if est.get("units") else "") + (f", analysis {est['analysis']}" if est.get("analysis") else "")) if est.get("value") is not None else None
+    beside = [{"choice": str(c.get("choice")), "how": " ".join(str(c.get("how") or "").split())}
+              for c in got.get("choices_that_would_change_it") or [] if isinstance(c, dict) and c.get("how")]
+    plan_says = " ".join(str(primary.get("statement") or "").split()) or None
+    return {"exploration": (((start or {}).get("data") or {}).get("from_exploration") or {}).get("id"),
+            "estimate": {k: est.get(k) for k in ("value", "low", "high", "level", "units", "analysis") if est.get(k) is not None} or None,
+            "in_words": said,
+            "beside_it": beside or None,  # each choice the preliminary result says would change it, as it says (the calls give what the scientist was shown)
+            "it_proposed_to_estimate": " ".join(str((got.get("proposed_plan") or {}).get("quantity_estimated") or "").split()) or None,
+            "the_plan_estimates": plan_says,
+            "say": ("Say what the exploratory study found as it found it: this estimate, by its own method, with what it set beside it. The plan "
+                    "departs from the preliminary result where the plan estimates another quantity, or by another method, than the preliminary "
+                    "result or a call of the scientist's on the method (decisions_and_judgement_calls): say so and why. A number the plan's own "
+                    "runs gave on the working data is not what the exploratory study found.")}
+
+
 def handoff_decisions(study: Study, ev: list) -> list:
     """The decisions and judgement calls the writer is handed, from the logs: the scientist's early answers, each judgement call with the
     option chosen, and the decision that the exploratory result was worth testing, each in the scientist's words, from the exploratory
@@ -2234,10 +2268,14 @@ def handoff_decisions(study: Study, ev: list) -> list:
             e = json.loads(line)
             d = e["data"]
             if e["kind"] == "judgement.asked":
-                asked[d.get("id")] = " ".join(str(d.get("question") or "").split())
+                asked[d.get("id")] = {"question": " ".join(str(d.get("question") or "").split()), "shown": " ".join(str(d.get("why_it_decides") or "").split()),
+                                      "choices": [str(c) for c in d.get("choices") or []]}
             elif e["kind"] == "judgement.answered":
-                out.append({"kind": "a judgement call", "question": asked.get(d.get("call")), "chose": d.get("chose"),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
+                a = asked.get(d.get("call")) or {}
+                out.append({"kind": "a judgement call", "call": d.get("call"), "question": a.get("question"),
+                            # factory version 0.58.0: what the scientist was shown when they chose, with its numbers and analyses, as the call recorded it
+                            **({"what_they_were_shown": a["shown"]} if a.get("shown") else {}), **({"choices": a["choices"]} if a.get("choices") else {}),
+                            "chose": d.get("chose"), "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "early.answered":
                 out.append({"kind": "an early answer", "question": " ".join(str(d.get("question") or "").split()),
                             "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})

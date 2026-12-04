@@ -749,6 +749,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "results": result,
         "the_result_in_words": page or None,
         "decisions_and_judgement_calls": handoff_decisions(study, ev),  # the analyst's hand-off to the writer (factory version 0.54.0)
+        "exploration_found": exploration_found(study, ev, plan),  # factory version 0.58.0: the preliminary result as recorded, beside the plan
         "sensitivity_not_preregistered": variations,
         "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
         "figures": figs,
@@ -1457,6 +1458,18 @@ def evidence_lists(facts: dict) -> tuple:
         if c.get("role") in ("context", "background"):
             intro.append(f"{c['in_a_sentence']}, {c['title']}, which says {c.get('says') or 'what its passages say'} (its place: "
                          f"{c['goes_in']}; cite it as [@{c['key']}])")
+    found = facts.get("exploration_found") or {}  # factory version 0.58.0: what prompted the study, as the exploratory study found it
+    if found.get("in_words"):
+        intro.append(f"What the exploratory study found, as its preliminary result recorded it: {found['in_words']}"
+                     + (f"; it proposed to estimate {found['it_proposed_to_estimate']}" if found.get("it_proposed_to_estimate") else "")
+                     + (f". The plan estimates: {found['the_plan_estimates']}" if found.get("the_plan_estimates") else "")
+                     + ". Where these differ in quantity or method, or from a call of yours below, say so and why.")
+    for x in found.get("beside_it") or []:
+        intro.append(f"Beside it, the preliminary result says of {x['choice']}: {x['how']}")
+    for d in facts.get("decisions_and_judgement_calls") or []:
+        if d.get("kind") == "a judgement call":
+            intro.append(f"Your call before the plan: {d.get('question')}" + (f" You were shown: {d['what_they_were_shown']}" if d.get("what_they_were_shown") else "")
+                         + f" You chose {d.get('chose')}: \"{d.get('in_their_words')}\"")
     if q.get("what_it_can_show"):
         intro.append(f"What the study can show: {q['what_it_can_show']}")
     if q.get("what_the_model_may_already_know"):
@@ -1559,7 +1572,7 @@ def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None =
         lines += [f"- answered ({k}), as {v.get('told_by')} told the agent: \"{v.get('said')}\"" for k, v in (answered or {}).items()]
     how_read = read_lines(facts.get("literature"))
     if how_read:
-        lines += ["", "## How much of each work was read", "", "As whoever found each work said when it was found; nothing checks it. " + how_read[0]
+        lines += ["", "## How much of each work was read", "", "As declared when each work was found or read again; nothing checks it. " + how_read[0]
                   + " A passage taken from an excerpt or an abstract was checked against nothing else: read the work before a sentence of yours "
                     "leans on it."]
     rl = retraction_lines(facts)
@@ -2303,6 +2316,14 @@ def words_template(facts: dict) -> str:
     return "\n".join(lines)
 
 
+def factory_version() -> str | None:
+    """The version of the factory beside these tools, as its factory.yaml says (for a task that says which tools wrote it)."""
+    try:
+        return str((yaml.safe_load((FACTORY / "factory.yaml").read_text()) or {}).get("version"))
+    except (OSError, yaml.YAMLError, AttributeError):
+        return None
+
+
 def referee_task(facts: dict, out: Path, study: Study, writer_model: str | None = None) -> str:
     """The task the coordinating agent gives the review agent in a fresh context, for the referee pass: the draft, the record and the works,
     what each work concludes as the scientist confirmed it, and the framing question; never the writer's own account or working files."""
@@ -2319,6 +2340,11 @@ def referee_task(facts: dict, out: Path, study: Study, writer_model: str | None 
         f"({study.d / LIBRARY_FILE}) with the passages it keeps. Do not read the analyst's account of the work (record/analyst/), the "
         f"writer's (record/writer/), or the writer's own working files beside the draft ({CITATIONS_FILE}, {WORDS_COPY}, {PROVENANCE_FILE}, "
         "reading-notes.md): judge the draft against the record and the works, not against what its authors say of it.",
+        "",
+        # after the trial of 0.58.0 (its note 1): a task copied with its study names the old place and an older factory
+        f"Written on {now()[:10]} by the tools of factory version {factory_version()} for the study at {study.d} and the draft at {out}. If you "
+        "are in another repository, or its factory is at another version, do not run the command below: ask the coordinating agent for the "
+        "task to be written again.",
         "",
         # factory version 0.58.0: the referee's two outside checks (the skill referee-a-paper-draft, steps 6 and 7)
         "Check outside the draft: each work that carries a claim in the Introduction, Results or Discussion read at its publisher's or a "
@@ -2350,7 +2376,8 @@ def referee_task(facts: dict, out: Path, study: Study, writer_model: str | None 
            "checked the held-out data against the scientist's seeded datasets; what it cannot check is yours: write a line that begins "
            f"`Confirmation bias:`, in at least {BIAS_LINE_WORDS} words of your own, on the choices that favour the claim and a reading kinder "
            "to it than the record allows.", ""]
-          if own_claim_of(study.events()) else []),
+          if own_claim_of(study.events()) else
+          ["This study does not test a claim of the scientist's own work, as its record stands: no line on confirmation bias is required.", ""]),
         *(["How much of each work was read, as whoever found it said: " + read_lines(facts.get("literature"))[0] + " A passage taken from an "
            "excerpt or an abstract was checked against nothing else: read each such work at the address its entry gives before you judge a "
            "sentence that credits it, and say in your report how much of each you could read.", ""] if read_lines(facts.get("literature")) else []),
@@ -3041,7 +3068,7 @@ WORK_MARKS = ("confirmed", "exists but miscited", "could not verify", "not found
 
 def works_table(text: str) -> tuple:
     """(counts, problems) from the first Markdown table of a referee's report with a column headed Mark, outside code blocks: how many works
-    each mark has, a mark read from the start of its cell (`confirmed, quotation not exact` is confirmed). (None, []) with no such table."""
+    each mark has, the cell holding the mark alone (bold or a full stop aside). (None, []) with no such table."""
     rows, in_code, cells_of = [], False, lambda ln: [c.strip() for c in ln.strip().strip("|").split("|")]
     lines = text.splitlines()
     for i, ln in enumerate(lines):
@@ -3061,12 +3088,14 @@ def works_table(text: str) -> tuple:
     else:
         return None, []
     counts, problems = {k: 0 for k in WORK_MARKS}, []
-    for cell in rows:
-        mark = next((k for k in WORK_MARKS if cell.startswith(k)), None)
-        if mark:
+    for cell in rows:  # after the trial of 0.58.0 (its note 5): `confirmed in part` was counted as confirmed; a mark is one of the five, alone
+        mark = " ".join(cell.rstrip(".").split())
+        if mark in counts:
             counts[mark] += 1
         else:
-            problems.append(f"a row of the table of works is marked \"{cell[:40]}\", which begins with none of the marks ({', '.join(WORK_MARKS)})")
+            problems.append(f"a row of the table of works is marked \"{cell[:40]}\": the Mark column holds one of the five marks and nothing else "
+                            f"({', '.join(WORK_MARKS)}); a caveat goes in another column, and a work whose claim could be read only in a preprint or "
+                            "another version is marked could not verify, the claim named in its note")
     return counts, problems
 
 
