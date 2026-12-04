@@ -8022,3 +8022,66 @@ def _selftest_057_referee_not_in_the_plan(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_referee_units_and_standing, _selftest_057_referee_not_in_the_plan)
+
+
+THEIRS = {"work": "klemes1986", "passage": "p. 20", "numbers": {"theirs": 0.31}, "plus_minus": {"theirs": 0.05},
+          "measures": "the gain on the withheld record of that study, as measured"}
+COMPARED = {"id": "where-it-sits", "message": "The gain sits beside the gain an earlier study reported, and the two intervals overlap.",
+            "sources": [{"record": "output-records/held-out.json", "fields": ["gain.estimate", "gain.ci_low", "gain.ci_high"]}, THEIRS],
+            "draw": {"panels": [{"title": "The gain beside a published one", "x_label": "gain, times the reference", "marks": [{"kind": "categories", "items": [
+                {"x": "gain.estimate", "low": "gain.ci_low", "high": "gain.ci_high", "label": "this study, the withheld year"},
+                {"x": "theirs", "low": "theirs_low", "high": "theirs_high", "label": "Klemes, the withheld record of that study", "color": "grey"}]}]}]}}
+COVERAGE_COMPARED = {"id": "coverage", "message": "Coverage in the simulations sits well above the gain an earlier study reported.",
+                     "sources": [{"record": "output-records/simulation-study.json", "fields": ["estimates.e.coverage_when_true"]}, THEIRS],
+                     "draw": {"panels": [{"title": "Coverage beside a published gain", "x_label": "value", "marks": [{"kind": "categories", "items": [
+                         {"x": "estimates.e.coverage_when_true", "label": "coverage in the simulations"},
+                         {"x": "theirs", "low": "theirs_low", "high": "theirs_high", "label": "Klemes, the withheld record of that study", "color": "grey"}]}]}]}}
+
+
+def _selftest_057_referee_comparison(tmp: Path, check) -> None:
+    """After the referee's report (finding 1): a figure that sets the study's own value beside a value from a work draws each with its
+    interval where the output record or the passage holds one, and says what the work's value measures; where no output record holds an
+    interval for the study's value, the plan step says so and the caption must say none is shown."""
+    study, out = _writer_study(tmp, place=False)
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 20", text="The gain reported there is 0.31 ± 0.05 on the withheld record."))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    plan = lambda fig2=None, fig3=None: {"figures": [FIGURE_PLAN_GOOD["figures"][0], fig2 or COMPARED, fig3 or FIGURE_PLAN_GOOD["figures"][2]]}  # noqa: E731
+    bare = copy_of(COMPARED)
+    bare["draw"]["panels"][0]["marks"][0]["items"][0] = {"x": "gain.estimate", "label": "this study, the withheld year"}
+    said = _plan_figures(tmp, study, out, plan(bare), approve=False)
+    check("0.57 referee, comparison: the study's own value set beside a work's without its interval, which the output record holds, is refused, "
+          "naming the fields that hold it" + (f" (said: {said[:200]})" if "interval" not in said else ""),
+          "gain.estimate" in said and "without its interval" in said and "gain.ci_low" in said and "gain.ci_high" in said)
+    unsaid = copy_of(COMPARED)
+    del unsaid["sources"][1]["measures"], unsaid["sources"][1]["plus_minus"]
+    unsaid["draw"]["panels"][0]["marks"][0]["items"][1] = {"x": "theirs", "label": "Klemes", "color": "grey"}
+    said = _plan_figures(tmp, study, out, plan(unsaid), approve=False)
+    check("0.57 referee, comparison: a work's value set beside the study's says what it measures (which series, adjusted or as measured, which "
+          "years), and carries the uncertainty its passage gives" + (f" (said: {said[:300]})" if "measures" not in said else ""),
+          "says what its numbers measure (`measures`" in said and "the passage gives an uncertainty" in said and "plus_minus" in said)
+    buf = io.StringIO()
+    (tmp / "figure-plan.yaml").write_text(yaml.safe_dump(plan(fig3=COVERAGE_COMPARED), sort_keys=False))
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(tmp / "figure-plan.yaml")))
+    told = buf.getvalue()
+    check("0.57 referee, comparison: a plan that draws each compared value with its interval is recorded, and the list for the scientist says "
+          "what each work's value measures; where no output record holds an interval for the study's value the plan step says so, and what "
+          "would record it" + (f" (said: {said[:300]})" if said else ""),
+          not said and "which measures the gain on the withheld record of that study, as measured" in told
+          and "no output record holds an interval for estimates.e.coverage_when_true" in told and "analysis that records it" in told)
+    said = _plan_figures(tmp, study, out, plan(fig3=COVERAGE_COMPARED))
+    words = dict(PLAN_WORDS_GOOD, results=PLAN_WORDS_GOOD["results"].replace(" [@klemes1986]", ""))
+    said1 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "nocap", words)))
+    caps = {"coverage": "Coverage of the interval in the simulations beside the gain Klemes reported with its uncertainty. No interval is shown for the coverage, because none was recorded."}
+    said2 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "cap", dict(words, captions=caps))))
+    check("0.57 referee, comparison: the figures are drawn with their intervals; the caption of a comparison whose own value has no interval "
+          "must say none is shown" + (f" (said: {said[:200]} | {said2[:300]})" if said or said2 else ""),
+          not said and "the caption of coverage" in said1 and "no interval" in said1 and not said2)
+    skill = (FACTORY / "agents" / "writer" / "skills" / "plan-the-figures" / "SKILL.md").read_text()
+    check("0.57 referee, comparison: the skill says not to set unlike quantities side by side without saying what differs, and that a comparison "
+          "without intervals is not a result", "unlike quantities side by side" in skill and "A comparison without intervals is not a result" in skill)
+
+
+ROUND_057 += (_selftest_057_referee_comparison,)

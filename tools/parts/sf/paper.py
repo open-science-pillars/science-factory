@@ -951,6 +951,9 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
     for f in chosen:  # factory version 0.57.0: a caption stands on its own, and is short
         if f in ids:
             p += caption_problems(f"the caption of {f}", str(caps.get(f) or ids[f]["caption"]))
+            if ids[f].get("no_interval_for") and not NO_INTERVAL_SAID.search(str(caps.get(f) or ids[f]["caption"])):  # the referee's finding 1
+                p.append(f"the caption of {f}: the figure sets {in_a_list(ids[f]['no_interval_for'])} beside a published value with no interval, because "
+                         "no output record holds one: its caption says that no interval is shown for it")
     # factory version 0.54.0: the referee's main complaint, the same thing said again and again, in the body; the title, the key points,
     # the abstract and the plain-language summary stand alone by convention and may repeat the result
     texts = [(k.replace("_", " "), str(words.get(k) or "")) for k in BODY_SLOTS] + [(f"the caption of {k}", str(v)) for k, v in caps.items()]

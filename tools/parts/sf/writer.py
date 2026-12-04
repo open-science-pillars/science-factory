@@ -503,7 +503,91 @@ def source_values(study: Study, plan: dict, ev: list, src: dict, entries: list, 
     if why:
         raise Refused(why)
     vals = {k: v for k, v in numbers.items() if number_in_passage(v, passage.get("text"))}
-    return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, [k for k in numbers if k not in vals], False)
+    missing = [k for k in numbers if k not in vals]
+    for k, pm in (src.get("plus_minus") if isinstance(src.get("plus_minus"), dict) else {}).items():  # the uncertainty the passage gives beside a number
+        if k not in vals or not number_in_passage(pm, passage.get("text")):
+            missing.append(f"{k}, plus or minus {pm}")
+            continue
+        import decimal
+        v, d = decimal.Decimal(str(vals[k])), decimal.Decimal(str(pm))
+        vals.update({f"{k}_plus_minus": pm, f"{k}_low": float(v - d), f"{k}_high": float(v + d)})
+    return (f"{cited_forms(e, entries)[0]}, {passage['at']}", passage.get("sha256"), vals, missing, False)
+
+
+# ---- a figure that sets the study's own value beside a work's (after the referee's report on the walkthrough's paper, finding 1) --------
+# Four bare points, two of them another paper's rates for another series, were read as a result. In a panel that draws a value of the study
+# (from an output record or a notebook's variation) and a value from a work's passage, each value is drawn with its interval where the
+# record or the passage holds one, each carries a label, and the work's source says what its numbers measure. Where no output record holds
+# an interval for the study's value, the plan step says so, with what would record it, and the caption says none is shown.
+INTERVAL_END = re.compile(r"(?:^|[._])(?:ci_)?(?:low|high|lower|upper)$|_plus_minus$")
+UNCERTAINTY_SHOWN = re.compile(r"\u00b1|\+/-|\+-|\(\d{1,2}\)|(?i:standard error|uncertaint|confidence|interval)")
+NO_INTERVAL_SAID = re.compile(r"(?i)\bno (?:interval|uncertainty|error bar)|without (?:an?|its|their) (?:interval|uncertainty|error bar)|intervals? (?:is|are) not shown")
+
+
+def record_interval(whole, path: str) -> list | None:
+    """The fields of an output record that hold the interval of the value at a dotted path: <leaf>_ci_low and <leaf>_ci_high (or _low and
+    _high) beside it, or ci_low and ci_high (low and high) beside an estimate; None when the record holds none."""
+    keys = str(path).split(".")
+    leaf, up = keys[-1], keys[:-1]
+    try:
+        parent = field_of(whole, up) if up else whole
+    except KeyError:
+        return None
+    if not isinstance(parent, dict):
+        return None
+    pairs = [(f"{leaf}_ci_low", f"{leaf}_ci_high"), (f"{leaf}_low", f"{leaf}_high")] + ([("ci_low", "ci_high"), ("low", "high")] if leaf in ("estimate", "value", "mean") else [])
+    return next(([".".join(up + [lo]), ".".join(up + [hi])] for lo, hi in pairs if is_num(parent.get(lo)) and is_num(parent.get(hi))), None)
+
+
+def comparison_problems(draw, srcs: list) -> tuple:
+    """(problems, notes for the plan step, the study's own values drawn with no interval because no output record holds one) for the
+    panels of a drawing that set a value of the study beside a value from a work."""
+    if not isinstance(draw, dict) or not isinstance(draw.get("panels"), list):
+        return [], [], []
+    source_of = {f: src for src in srcs for f in src["values"]}
+    p, notes, bare = [], [], []
+    for n, panel in enumerate(draw["panels"], 1):
+        drawn = []  # (field, has an interval drawn, label, may carry one)
+        for m in [x for x in panel.get("marks") or [] if isinstance(x, dict)]:
+            if m.get("kind") == "interval":
+                drawn.append((m.get("estimate"), True, m.get("label"), True))
+            elif m.get("kind") == "reference":
+                drawn.append((m.get("x", m.get("y")), False, m.get("label"), False))
+            elif m.get("kind") == "categories":
+                drawn += [(it.get("x"), "low" in it and "high" in it, it.get("label"), True) for it in m.get("items") or [] if isinstance(it, dict)]
+        drawn = [d for d in drawn if isinstance(d[0], str) and d[0] in source_of and not INTERVAL_END.search(d[0])]
+        if not (any(source_of[f]["spec"].get("work") for f, *_ in drawn) and any(not source_of[f]["spec"].get("work") for f, *_ in drawn)):
+            continue
+        for f, with_interval, label, can in drawn:
+            src, where = source_of[f], f"panel {n}"
+            if not str(label or "").strip():
+                p.append(f"{where}: {f} is set beside another value with no label: each value compared says what it is")
+            if src["spec"].get("work"):
+                spec = src["spec"]
+                if len(str(spec.get("measures") or "").split()) < 4:
+                    p.append(f"{where}: the source {spec['work']} says what its numbers measure (`measures`: which series, adjusted or as measured, "
+                             "which years), in words the scientist confirms with the plan: unlike quantities are not set side by side unsaid")
+                held = f in (spec.get("plus_minus") if isinstance(spec.get("plus_minus"), dict) else {})
+                if not held and UNCERTAINTY_SHOWN.search(str(src.get("passage_text") or "")) and len(str(spec.get("no_interval") or "").split()) < 4:
+                    p.append(f"{where}: the passage gives an uncertainty beside {f}: name it as the passage has it (`plus_minus: {{{f}: <value>}}`) so "
+                             "that the figure draws it, or say in `no_interval` why the passage holds none for this number")
+                elif held and not with_interval:
+                    p.append(f"{where}: {f} is drawn without its interval, which the passage gives: draw it as a category with `low: {f}_low` and "
+                             f"`high: {f}_high`")
+                elif not held:
+                    notes.append(f"the passage of {spec['work']} gives no interval for {f}: the figure shows none for it")
+            else:
+                ends = record_interval(src.get("whole"), f) if src.get("whole") is not None else None
+                if ends and not with_interval:
+                    p.append(f"{where}: {f} is set beside a work's value without its interval, which the output record holds ({', '.join(ends)}): "
+                             "draw it (an `interval` mark, or `low` and `high` on the item, with those fields among the source's `fields`)")
+                elif not ends and not with_interval:
+                    bare.append(str(label or f))
+                    notes.append(f"no output record holds an interval for {f}, which the figure sets beside a published value: the figure shows none, "
+                                 f"and its caption must say so. An analysis that records it (the interval's two ends beside the value, such as "
+                                 f"{f.rsplit('.', 1)[-1]}_ci_low and {f.rsplit('.', 1)[-1]}_ci_high, in a notebook variation with its own output record) "
+                                 "would let the figure draw it: a comparison without intervals is not a result")
+    return p, notes, bare
 
 
 def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=None) -> tuple:
@@ -534,7 +618,16 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=No
         srcs, missing, not_prereg = [], [], False
         for s in f.get("sources") or []:
             what, sha, vals, miss, np_ = source_values(study, plan, ev, s, entries, confirmed_passages(m))
-            srcs.append({"from": what, "sha256": sha, "values": vals, "spec": s})
+            whole, text = None, None
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                if s.get("record"):
+                    whole = json.loads((study.d / str(s["record"])).read_text())
+                elif s.get("notebook"):
+                    whole = {"record": notebook_variation(study, s["notebook"])["record_data"]}
+                else:
+                    text = " ".join(str(x.get("text") or "") for x in next(e for e in entries if e["id"] == s["work"]).get("passages") or [] if x.get("at") == s.get("passage"))
+            srcs.append({"from": what + (f", which measures {norm(s['measures'])}" if s.get("work") and s.get("measures") else ""), "sha256": sha, "values": vals,
+                         "spec": s, "whole": whole, "passage_text": text})
             missing += [f"{k} ({what})" for k in miss]
             not_prereg |= np_
         if not srcs:
@@ -546,14 +639,18 @@ def figure_plan_problems(study: Study, plan_file: Path, genre: dict | None, m=No
         if bool(draw) == bool(script):
             p.append(f"figure {n} ({fid}): it is drawn either by the tool, from `draw` (its panels and marks, each from a field of its data), or "
                      "by free code, from `script` (marked drawn by free code, values not checked); give one")
+        notes, bare = [], []
         if draw and not missing:
             merged = {k: v for x in srcs for k, v in x["values"].items()}
             p += [f"figure {n} ({fid}): {q}" for q in spec_problems(draw, merged)]
+            q, notes, bare = comparison_problems(draw, srcs)
+            p += [f"figure {n} ({fid}): {x}" for x in q]
         needs = " ".join(str(f.get("needs_analysis") or "").split())
         if missing and len(needs.split()) < 6:
             p.append(f"figure {n} ({fid}) needs {', '.join(missing)}, which no output record holds: say in `needs_analysis` what analysis would produce it")
         out.append({"id": fid, "n": n, "message": msg, "held": not missing, "missing": missing, "needs_analysis": needs or None,
                     "not_preregistered": not_prereg, "script": script, "draw": draw, "drawn_by": FREE_CODE if script else BY_THE_TOOL,
+                    "comparison_notes": notes, "no_interval_for": bare,
                     "sources": [{"from": s["from"], "sha256": s["sha256"], "fields": sorted(s["values"]), **({"values": s["values"]})} for s in srcs]})
     return out, p
 
@@ -730,6 +827,11 @@ for ax, p in zip(axes[0], panels):
             shown = apart([get(it["x"]) for it in items])
             for i, it in enumerate(items):
                 x, y = get(it["x"]), len(items) - 1 - i
+                if "low" in it and "high" in it:  # a value with its interval, as an error bar with its numbers beside it
+                    lo, hi = get(it["low"]), get(it["high"])
+                    ax.errorbar([x], [y], xerr=[[x - lo], [hi - x]], fmt="o", color=COLORS.get(it.get("color"), c), ms=6, capsize=4, lw=1.6)
+                    ax.annotate(shown[i] + ", from " + num(lo) + " to " + num(hi), (x, y), textcoords="offset points", xytext=(5, 6), fontsize=7)
+                    continue
                 ax.plot([x], [y], "o", color=COLORS.get(it.get("color"), c), ms=6)
                 ax.annotate(shown[i], (x, y), textcoords="offset points", xytext=(5, 5), fontsize=7)
             ax.set_yticks(range(len(items)))
@@ -820,6 +922,11 @@ def spec_problems(spec, values: dict) -> list:
                     field(m.get("x", m.get("y")), where)
             for it in m.get("items") or []:
                 field(it.get("x"), where)
+                if ("low" in it) != ("high" in it):
+                    p.append(f"{where}: an item's interval gives both `low` and `high`")
+                for k in ("low", "high"):
+                    if k in it:
+                        field(it[k], where)
         for t in re.findall(r"\{([^{}:]+)", " ".join(str(x) for x in [panel.get("title"), panel.get("x_label"), panel.get("y_label")]
                                                     + [mm.get("label") for mm in panel.get("marks") or []]
                                                     + [it.get("label") for mm in panel.get("marks") or [] for it in mm.get("items") or []] if x)):
@@ -896,7 +1003,8 @@ def manuscript_figures(study: Study, a) -> None:
     m.append(a.by, model, "figures.planned", {"plan_sha": sha_file(out / FIGURE_PLAN), "figures": figs})
     lines = [f"Figure {f['n']} ({f['id']}): {f['message']} From " + "; ".join(s["from"] for s in f["sources"])
              + ("" if f["held"] else f". Refused for now: it needs {', '.join(f['missing'])}, which no output record holds; the analysis that "
-                                     f"would produce it: {f['needs_analysis']}") for f in figs]
+                                     f"would produce it: {f['needs_analysis']}")
+             + "".join(f"\n  To tell the scientist: {x}." for x in f.get("comparison_notes") or []) for f in figs]
     print("figure plan recorded, for the scientist to approve or change:\n" + "\n".join(lines)
           + ("\nOnce every figure is held, record their approval with `sf.py manuscript figures --approve --told-by <their name> --in-words \"<what they said>\"`."))
 
@@ -1039,7 +1147,7 @@ def plan_figures_for_draft(out: Path) -> list | None:
         figs.append({"id": f["id"], "file": d["file"], "dest": d["file"], "caption": f["message"], "message": f["message"],
                      "source": "the figure plan", "not_preregistered": f["not_preregistered"],
                      "values": [s["values"] for s in f["sources"]], "drawn_from": [s["from"] for s in f["sources"]],
-                     "source_shas": [s.get("sha256") for s in f["sources"]],
+                     "source_shas": [s.get("sha256") for s in f["sources"]], "no_interval_for": list(f.get("no_interval_for") or []),
                      "drawn_by": d.get("drawn_by") or FREE_CODE})
     return figs
 
