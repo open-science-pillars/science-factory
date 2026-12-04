@@ -522,8 +522,17 @@ def selftest() -> int:
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
                         and set(st["skills"]) == {"read-what-is-known", "propose-held-out-data", "explore-a-record", "write-up-a-preliminary-result", "review-work", "draft-a-knowledge-page", "note-the-fit",
                                                  "write-the-result-page", "draft-from-facts", "referee-a-paper-draft", "place-the-literature",
-                                                 "plan-the-figures", "check-the-citations", "revise-with-you", "seed-from-your-work", "find-the-literature"}
+                                                 "plan-the-figures", "check-the-citations", "revise-with-you", "seed-from-your-work", "find-the-literature",
+                                                 "read-the-works", "answer-the-referee"}
                         and all(SHA.match(v) for v in st["skills"].values())))
+        writer_calls, review_calls = describe(a)["agents"]["writer"]["may_call"], describe(a)["agents"]["review"]["may_call"]
+        results.append(("0.58 the writer's own skills include reading the works (after finding them, before placing them) and answering a referee, "
+                        "and the review role keeps refereeing the draft",
+                        [c for c in writer_calls if c in ("skill:find-the-literature", "skill:read-the-works", "skill:place-the-literature")]
+                        == ["skill:find-the-literature", "skill:read-the-works", "skill:place-the-literature"]
+                        and "skill:answer-the-referee" in writer_calls and "skill:referee-a-paper-draft" in review_calls
+                        and (a / "agents/writer/skills/read-the-works/SKILL.md").is_file() and (a / "agents/writer/skills/answer-the-referee/SKILL.md").is_file()
+                        and not any(c in review_calls for c in ("skill:read-the-works", "skill:answer-the-referee"))))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to
         # A6-09: a uv configuration at the repository's top chose the tools' own packages. Now a tool started by uv without
