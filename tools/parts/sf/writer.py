@@ -1404,21 +1404,22 @@ def same_reading_flags(words: dict, facts: dict) -> list:
     recorded 0.07 and a recorded 0.065). Where two recorded values would print the same and differ, a paper gives one more digit. Not
     flagged (after the recheck of 0.57.0, T5): a number the results hold at these digits, which a reader takes for the result (the estimate
     is one of its figure's values); and a number one of whose two values the words also give with one more digit, which tells them apart."""
-    own = {t.replace("\u2212", "-").lstrip("-") for t in fact_numbers(facts.get("results") or {})}
+    # factory version 0.58.0 (T18): numbers are matched with their sign; -0.07, the low end of an interval, is not 0.07 or 0.065
+    own = {t.replace("\u2212", "-") for t in fact_numbers(facts.get("results") or {})}
     series = [(f.get("id"), [x for x in v if isinstance(x, (int, float)) and not isinstance(x, bool)])
               for f in facts.get("figures") or [] for src in f.get("values") or [] if isinstance(src, dict) for v in src.values() if isinstance(v, list)]
     out = []
     texts = [x for k in ("key_points", "plain_summary", "abstract", "results", "conclusions") for x in as_list(words.get(k))]
     texts += [str(v) for v in (words.get("captions") or {}).values()] if isinstance(words.get("captions"), dict) else []
     tokens = list(dict.fromkeys(m.group(0).replace("\u2212", "-") for t in texts for m in PAGE_NUMBER.finditer(FIGURE_REF.sub(" ", without_marks(t))) if "." in m.group(0)))
-    given = {t.lstrip("-") for t in tokens}
+    given = set(tokens)
     for tok in tokens:
         dec = len(tok.partition(".")[2])
-        if tok.lstrip("-") in own:
+        if tok in own:
             continue
         for fid, vals in series:
-            same = sorted({v for v in vals if rounded(abs(v), dec) == tok.lstrip("-") and len(repr(float(v)).partition(".")[2]) >= dec}, reverse=True)
-            if len(same) > 1 and not any(rounded(abs(v), dec + 1) in given for v in same):
+            same = sorted({v for v in vals if rounded(v, dec).replace("\u2212", "-") == tok and len(repr(float(v)).partition(".")[2]) >= dec}, reverse=True)
+            if len(same) > 1 and not any(rounded(v, dec + 1).replace("\u2212", "-") in given for v in same):
                 out.append(f"{tok} is what {' and '.join(repr(v) for v in same)} of the data of figure {fid} both read at these digits: give the one you "
                            "mean with one more digit, so that a reader can tell them apart")
                 break
@@ -1757,7 +1758,7 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
         s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
     if read:  # after the review, M2: a passage from an excerpt is not a work that was read
-        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}, as declared when each work was added"  # nothing checks it (0.57.1)
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"  # `read` ends with how it was declared (read_in_words)
     s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
@@ -1838,17 +1839,34 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     because the unit they would change is yours or gone)."""
     lat, bef, nw = md_units(latest), md_units(before), md_units(new)
     bef_keys = [norm(u["text"]) for u in bef]
+    # where each unit you deleted stood, from the version it was deleted from (0.58.0, the review's M1), else where the writer sets it
+    sec_of = dict(deleted) if isinstance(deleted, dict) else {}
+    for u in bef + nw:
+        sec_of.setdefault(norm(u["text"]), u["section"])
+    restored, gave_way = set(), []  # the writer's units a release puts back in place of yours, no longer weighed as deleted (0.58.0, T20)
     for r in release:
         at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
         if at is None:
             continue
         present = {norm(u["text"]) for u in lat}
-        gone = [u for u in bef if norm(u["text"]) not in present and u["kind"] == lat[at]["kind"]]
-        best = max(gone, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), norm(r["text"]).split()).ratio(), default=None)
+        rk, sec, kind = norm(r["text"]), lat[at]["section"], lat[at]["kind"]
+        # the review's H1: only a writer's unit of the same section that stood in the same place, or that your unit is a near copy of, is
+        # put back; otherwise your unit simply gives way, and nothing you deleted elsewhere comes back
+        here = [u for u in bef if norm(u["text"]) not in present and u["kind"] == kind and u["section"] == sec]
+        above = next((bef_keys.index(norm(lat[j]["text"])) for j in range(at - 1, -1, -1) if norm(lat[j]["text"]) in bef_keys), -1)
+        same = bef[above + 1] if above + 1 < len(bef) and bef[above + 1] in here else None
+        likes = [u for u in here if near(rk, [norm(u["text"])])]
+        best = same or max(likes, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), rk.split()).ratio(), default=None)
         if best is not None:
             lat[at] = dict(best)
+            restored.add(norm(best["text"]))
+            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way to the writer's \"{norm(best['text'])[:50]}\", "
+                            "which it was made from")
         else:
             del lat[at]
+            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way; no paragraph of the writer's was put in its place")
+        # the review's H2: every earlier version of it you deleted in that section is answered too, not the last alone
+        restored |= {k for k in deleted if sec_of.get(k) == sec and (near(k, [rk]) or (best is not None and near(k, [norm(best["text"])])))}
     used = set()
 
     def where(key):
@@ -1862,7 +1880,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped, groups = {}, set(), [], {}
+    put, drop, skipped, groups, moved = {}, set(), [], {}, list(gave_way)
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -1870,7 +1888,8 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         here = [pos[i] for i in range(i1, i2) if i in pos]
         if tag in ("replace", "delete"):
             if not here and tag == "replace":
-                skipped += [norm(bef[i]["text"])[:60] for i in range(i1, i2)]
+                skipped += [f"{bef[i]['section'] or 'the head'}: the writer's change to \"{norm(bef[i]['text'])[:60]}\" was not applied: that unit "
+                            "is yours or gone" for i in range(i1, i2)]
                 continue
             drop.update(here)
             if tag == "replace":
@@ -1884,22 +1903,36 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             put.setdefault(("before", pos[i1]), []).extend(nw[j1:j2])
         else:
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
-    gone = deleted - {norm(r["text"]) for r in release}
+    gone = set(deleted) - {norm(r["text"]) for r in release} - restored
 
-    def kept(units):  # a unit you deleted is not put back, moved, reworded or merged into another (0.54.0, the rechecks' R1 and 2)
+    def kept(units):  # a unit you deleted is not put back, moved or reworded, nor merged into another in its section (0.54.0, R1 and 2)
         out = []
         for u in units:
-            k = norm(u["text"])
-            hit = k if k in gone else (deleted_inside(k, gone) if k not in earlier and u["kind"] != "heading" else None)
+            k, sec = norm(u["text"]), u["section"]
+            prose = k not in earlier and u["kind"] != "heading"
+            # factory version 0.58.0 (T20): the unit itself, or a near copy, is refused anywhere; a sentence of it inside another paragraph only
+            # in its own section. Elsewhere the writer's paragraph is applied and named (a revision's Methods paragraph was withheld for a
+            # sentence of a paragraph deleted from Open Research, and every change of its group with it)
+            here = {g for g in gone if sec_of.get(g, sec) == sec}
+            hit = k if k in gone else ((near(k, gone) or deleted_inside(k, here)) if prose else None)
             if hit:
-                skipped.append(f"the writer's \"{k[:50]}\" would put back what you deleted, \"{hit[:60]}\"")
+                skipped.append(f"{sec or 'the head'}: the writer's \"{k[:50]}\" was not applied: it would put back what you deleted"
+                               + ("" if sec_of.get(hit, sec) == sec else f" from {sec_of.get(hit) or 'the head'}") + f", \"{hit[:60]}\"")
                 continue
+            hit = deleted_inside(k, gone - here) if prose else None
+            if hit:
+                moved.append(f"{sec or 'the head'}: the writer's \"{k[:50]}\" holds words you deleted from {sec_of.get(hit) or 'the head'}, \"{hit[:60]}\"; "
+                             "it is applied here: delete it again if it should not stand")
             out.append(u)
         return out
     undo = set()  # a replacement refused in part is refused whole: the units it would have replaced stay (the second recheck's 1)
     for i, g in groups.items():
-        if len(kept(list(put[("at", i)]))) < len(put[("at", i)]):
+        whole = list(put[("at", i)])
+        ok = kept(whole)
+        if len(ok) < len(whole):
             undo |= g
+            skipped += [f"{u['section'] or 'the head'}: the writer's \"{norm(u['text'])[:50]}\" was not applied: it came with a unit that would put "
+                        "back what you deleted, and a replacement is applied whole or not at all" for u in ok]
             put[("at", i)] = []
     drop -= undo
     skipped = list(dict.fromkeys(skipped))
@@ -1913,7 +1946,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
-    return units_md(merged), skipped
+    return units_md(merged), skipped, list(dict.fromkeys(moved)), sorted(restored)
 
 
 def deleted_inside(text: str, gone) -> str | None:
@@ -1931,19 +1964,23 @@ def deleted_inside(text: str, gone) -> str | None:
     return None
 
 
-def deleted_in(m, history: list) -> set:
-    """The writer's units you deleted: in the version before one of yours, rendered by the writer, and gone from yours (and not put back
-    by you later)."""
+def deleted_in(m, history: list) -> dict:
+    """The writer's units you deleted, each with the section it stood in: in the version before one of yours, rendered by the writer, and
+    gone from yours (and not put back by you later)."""
     docs = [(e["kind"], m.text_of(e)) for e in m.versions()]
     writer = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
-    out = set()
+    out = {}  # each with the section it stood in when it was deleted (0.58.0, the review's M1)
     for i, (kind, text) in enumerate(docs):
         if kind != "version.yours" or text is None or i == 0 or docs[i - 1][1] is None:
             continue
         here = {norm(u["text"]) for u in md_units(text)}
-        out -= here
-        out |= ({norm(u["text"]) for u in md_units(docs[i - 1][1]) if u["kind"] != "heading"} - here) & writer
-    return {k for k in out if k in writer}
+        for k in here:
+            out.pop(k, None)
+        for u in md_units(docs[i - 1][1]):
+            k = norm(u["text"])
+            if u["kind"] != "heading" and k not in here and k in writer:
+                out[k] = u["section"]
+    return {k: s for k, s in out.items() if k in writer}
 
 
 def mine_in(versions: list) -> set:
@@ -2131,6 +2168,34 @@ def manuscript_revise(study: Study, a) -> None:
           f"The origins are in {out / PROVENANCE_FILE}; the AI-use statement is written from them at the next draft.")
 
 
+# ---- answer the referee (factory version 0.58.0) -------------------------------------------------------------------------------------
+def response_file(report: str) -> str:
+    """The response beside the draft to a referee's report: response-to-referee.md for referee-report.md, response-to-referee-N.md for the
+    Nth report."""
+    n = re.fullmatch(r"referee-report-(\d+)\.md", report)
+    return f"response-to-referee-{n.group(1)}.md" if n else "response-to-referee.md"
+
+
+def manuscript_respond(study: Study, a) -> None:
+    """The writer's response to a referee's report, written beside the draft (the skill answer-the-referee), recorded in the manuscript log
+    with the report it answers and the checksums of the response and of the draft as it stands. The tool judges nothing in it."""
+    out, m, model = manuscript_of(study, a)
+    reports = [e for e in m.events() if e["kind"] == "refereed"]
+    if not reports:
+        raise Refused("the manuscript log records no referee's report to respond to (`sf.py referee` records one)")
+    named = getattr(a, "report", None)
+    report = next((e for e in reversed(reports) if e["data"].get("report") == named), None) if named else reports[-1]
+    if report is None:
+        raise Refused(f"the manuscript log records no referee's report {named}: it records " + ", ".join(e["data"].get("report") for e in reports))
+    name = response_file(report["data"]["report"])
+    if not (out / name).is_file():
+        raise Refused(f"there is no response at {out / name}: write it there (the skill answer-the-referee), then record it")
+    m.append(a.by, model, "responded", {"report": report["data"]["report"], "report_sha": report["data"].get("report_sha"), "response": name,
+                                        "response_sha": sha_file(out / name), "draft_sha": sha_file(out / "draft.md") if (out / "draft.md").is_file() else None})
+    print(f"the response to {report['data']['report']} is recorded: {out / name}, by its checksum, beside the draft as it stands. The tool "
+          "judges none of it: the scientist reads it, and the revised draft, before sending either.")
+
+
 def manuscript_check_log(study: Study, a) -> None:
     out = paper_out(study, getattr(a, "out", None))
     ev = Manuscript(out).events()
@@ -2144,12 +2209,12 @@ def manuscript_check_log(study: Study, a) -> None:
 
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
-     "revise": manuscript_revise, "check-log": manuscript_check_log}[a.what](study, a)
+     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log}[a.what](study, a)
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2184,11 +2249,48 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     q.add_argument("--file", default=None, help="the sentences with the passage each relies on, whether it supports it and why")
     q = msub.add_parser("revise", allow_abbrev=False, description="your edits and the co-authors' rounds, from git: each paragraph's origin worked out from the differences")
     common_args(q)
+    q = msub.add_parser("respond", allow_abbrev=False, description="the response to a referee's report, written beside the draft, recorded by its checksum")
+    common_args(q)
+    q.add_argument("--report", default=None, help="the report it answers, as recorded beside the draft (default: the last, referee-report.md for the first)")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 
 
 # ---- the analyst's hand-off ---------------------------------------------------------------------------------------------------------
+def exploration_found(study: Study, ev: list, plan: dict) -> dict | None:
+    """What the exploratory study the study was started from found, as its preliminary result recorded it (factory version 0.58.0, after the
+    trial referee's top finding: the draft gave a number of the plan's own as what prompted the study): its estimate with its interval,
+    units and analysis, the quantity it proposed to estimate, and beside them what the plan estimates. The tool cannot tell whether two
+    methods differ: it sets them side by side, and the writer and the scientist say how and why. None for a study not started from one."""
+    start = next((e for e in ev if e["kind"] == "study.started"), None)
+    rel = (((start or {}).get("data") or {}).get("from_exploration") or {}).get("path_from_study")
+    pr = (study.d / rel / "preliminary-result.json") if rel else None
+    try:
+        got = json.loads(pr.read_text()) if pr and pr.is_file() else None
+    except (OSError, ValueError):
+        got = None
+    if not isinstance(got, dict):
+        return None
+    est = got.get("estimate") if isinstance(got.get("estimate"), dict) else {}
+    primary = next((x for x in plan.get("estimates") or [] if isinstance(x, dict) and x.get("role") == "primary"), None) or {}
+    said = (f"{est.get('value')}" + (f" ({int(round(float(est.get('level') or 0.95) * 100))} percent interval {est.get('low')} to {est.get('high')})"
+                                    if est.get("low") is not None and est.get("high") is not None else "")
+            + (f" {est['units']}" if est.get("units") else "") + (f", analysis {est['analysis']}" if est.get("analysis") else "")) if est.get("value") is not None else None
+    beside = [{"choice": str(c.get("choice")), "how": " ".join(str(c.get("how") or "").split())}
+              for c in got.get("choices_that_would_change_it") or [] if isinstance(c, dict) and c.get("how")]
+    plan_says = " ".join(str(primary.get("statement") or "").split()) or None
+    return {"exploration": (((start or {}).get("data") or {}).get("from_exploration") or {}).get("id"),
+            "estimate": {k: est.get(k) for k in ("value", "low", "high", "level", "units", "analysis") if est.get(k) is not None} or None,
+            "in_words": said,
+            "beside_it": beside or None,  # each choice the preliminary result says would change it, as it says (the calls give what the scientist was shown)
+            "it_proposed_to_estimate": " ".join(str((got.get("proposed_plan") or {}).get("quantity_estimated") or "").split()) or None,
+            "the_plan_estimates": plan_says,
+            "say": ("Say what the exploratory study found as it found it: this estimate, by its own method, with what it set beside it. The plan "
+                    "departs from the preliminary result where the plan estimates another quantity, or by another method, than the preliminary "
+                    "result or a call of the scientist's on the method (decisions_and_judgement_calls): say so and why. A number the plan's own "
+                    "runs gave on the working data is not what the exploratory study found.")}
+
+
 def handoff_decisions(study: Study, ev: list) -> list:
     """The decisions and judgement calls the writer is handed, from the logs: the scientist's early answers, each judgement call with the
     option chosen, and the decision that the exploratory result was worth testing, each in the scientist's words, from the exploratory
@@ -2203,10 +2305,14 @@ def handoff_decisions(study: Study, ev: list) -> list:
             e = json.loads(line)
             d = e["data"]
             if e["kind"] == "judgement.asked":
-                asked[d.get("id")] = " ".join(str(d.get("question") or "").split())
+                asked[d.get("id")] = {"question": " ".join(str(d.get("question") or "").split()), "shown": " ".join(str(d.get("why_it_decides") or "").split()),
+                                      "choices": [str(c) for c in d.get("choices") or []]}
             elif e["kind"] == "judgement.answered":
-                out.append({"kind": "a judgement call", "question": asked.get(d.get("call")), "chose": d.get("chose"),
-                            "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
+                a = asked.get(d.get("call")) or {}
+                out.append({"kind": "a judgement call", "call": d.get("call"), "question": a.get("question"),
+                            # factory version 0.58.0: what the scientist was shown when they chose, with its numbers and analyses, as the call recorded it
+                            **({"what_they_were_shown": a["shown"]} if a.get("shown") else {}), **({"choices": a["choices"]} if a.get("choices") else {}),
+                            "chose": d.get("chose"), "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})
             elif e["kind"] == "early.answered":
                 out.append({"kind": "an early answer", "question": " ".join(str(d.get("question") or "").split()),
                             "in_their_words": " ".join(str(d.get("in_words") or "").split()), "told_by": d.get("told_by")})

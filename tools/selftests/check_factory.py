@@ -502,6 +502,7 @@ def selftest() -> int:
         edit(b, "agents/review/agent.md", '  - "tools/sf.py note"', '  - "tools/sf.py note"\n  - "tools/sf.py attach"')
         edit(b, "agents/review/agent.md", '  - "path:record/analyst/*"\n', "")
         edit(b, "agents/analyst/agent.md", "model: claude-sonnet-5-5", "model: claude-opus-5-5")
+        edit(b, "agents/curating/agent.md", "mcp_servers: [openwiki]", "mcp_servers: [openwiki]\nweb: true")
         edit(b, "scorers/plan-adherence/scorer.md", "type: deterministic\n", "type: deterministic\napplies_to: study\n")
         edit(b, "factory.yaml", "      done_when: [tests-pass, dry-runs-pass]", "      done_when: [tests-pass]")
         (b / "scorers/notes-curated").rename(tmp / "notes-curated-moved-away")
@@ -516,14 +517,28 @@ def selftest() -> int:
                         and "the stage `test` was finished by ['tests-pass', 'dry-runs-pass'] and is now finished by ['tests-pass']" in said
                         and "The scorer `notes-curated` is removed." in said))
         results.append(("the summary says so when the factory changed and its version did not", "its version did not" in said))
+        results.append(("0.58 the summary names, first and marked, an agent newly given the web, and one no longer given it",
+                        "TAKE NOTE: the agent `curating` may now search and fetch the web (`web: true`)." in said
+                        and "TAKE NOTE: the agent `curating` is no longer given the web." in "\n".join(summary(b, a))))
+        case("0.58 an agent's `web` is true or false: anything else is refused",
+             lambda d: edit(d, "agents/writer/agent.md", "web: true", "web: sometimes"), "agents/writer/agent.md")
         results.append(("the summary of a tree against nothing says everything is new", "everything is new" in summary(tmp / "nowhere", a)[0]))
         st = stamp(a)
         results.append(("the stamp of a factory carries its checksum, the model each agent declares and each skill used by checksum",
                         st["sha256"] == tree_checksum(a)["sha256"] and st["models"]["review"] == {"harness": "claude-code", "model": "claude-opus-5-5"}
                         and set(st["skills"]) == {"read-what-is-known", "propose-held-out-data", "explore-a-record", "write-up-a-preliminary-result", "review-work", "draft-a-knowledge-page", "note-the-fit",
                                                  "write-the-result-page", "draft-from-facts", "referee-a-paper-draft", "place-the-literature",
-                                                 "plan-the-figures", "check-the-citations", "revise-with-you", "seed-from-your-work", "find-the-literature"}
+                                                 "plan-the-figures", "check-the-citations", "revise-with-you", "seed-from-your-work", "find-the-literature",
+                                                 "read-the-works", "answer-the-referee"}
                         and all(SHA.match(v) for v in st["skills"].values())))
+        writer_calls, review_calls = describe(a)["agents"]["writer"]["may_call"], describe(a)["agents"]["review"]["may_call"]
+        results.append(("0.58 the writer's own skills include reading the works (after finding them, before placing them) and answering a referee, "
+                        "and the review role keeps refereeing the draft",
+                        [c for c in writer_calls if c in ("skill:find-the-literature", "skill:read-the-works", "skill:place-the-literature")]
+                        == ["skill:find-the-literature", "skill:read-the-works", "skill:place-the-literature"]
+                        and "skill:answer-the-referee" in writer_calls and "skill:referee-a-paper-draft" in review_calls
+                        and (a / "agents/writer/skills/read-the-works/SKILL.md").is_file() and (a / "agents/writer/skills/answer-the-referee/SKILL.md").is_file()
+                        and not any(c in review_calls for c in ("skill:read-the-works", "skill:answer-the-referee"))))
         results.append(("the checks a stage and a scorer may name are known here", len(STAGE_CHECKS) == 11 and len(SCORER_CHECKS) == 9))
         # the command line, like the factory server, does not run code a workspace carries unless told to
         # A6-09: a uv configuration at the repository's top chose the tools' own packages. Now a tool started by uv without

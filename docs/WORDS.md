@@ -141,6 +141,10 @@ One map holds every word, every old spelling it replaced and what the validator 
 | **genre**: the usual figures, sections and lengths of a kind of paper, such as `trend-detection-letter` (setting `outputs.paper_draft.genre`) | **a letter** |
 | **origin** of a part of the draft (the title, a paragraph, a key point, a list item, a caption): **drafted from facts**, **edited by you from a draft**, **written by you**; of a sentence that credits a work, **from a work** (`origins`, `provenance.md`, `sf.py manuscript revise`) | **the Use of AI statement**, computed from them |
 | **citation check**: each sentence that credits a work, read against the passage it relies on (`sf.py manuscript check-citations`, `citations.checked`) | (not in a paper) |
+| **reading the works**: each work that carries a claim read in an open full text, with pointed questions, before it is placed; the notes beside the draft, each reading on the work's entry (the skill `read-the-works`, `reading-notes.md`, `sf.py library read`, `readings`) | (not in a paper; the Use of AI statement counts how much was read) |
+| **referee's report**: the review agent's reading of the draft in a fresh context, its flags, its **table of works** with a **mark** for each (confirmed, exists but miscited, could not verify, not found, not checked) and what it recomputed (`sf.py referee`, `referee-report.md`, `refereed`) | (not in a paper; a referee's report) |
+| **response to the referee**: the writer's answer, finding by finding, answered, partly, not, or not needed (the referee mistaken), beside the draft (the skill `answer-the-referee`, `response-to-referee.md`, `sf.py manuscript respond`, `responded`) | **the response to the reviewers** |
+| **the web**: WebSearch and WebFetch, given to a role whose file says `web: true` (the writer and the review roles) | (not in a paper) |
 
 ## Modes, the factory and measuring
 

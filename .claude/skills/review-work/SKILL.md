@@ -9,6 +9,8 @@ A review is by someone who did none of the work, starting from the files, to pic
 
 **Where you write.** Write the review file in the work's `review/` folder (the exploring tool makes one at the start). `explore.py review` copies it to `verdicts/REVIEW-00N.md` and logs the copy by checksum: the copy is the record, and your file stays as you wrote it. Your account for the coordinating agent goes in `record/review/`, your own place, when the launcher keeps one; in a plain exploratory study, with no `record/` folder, it goes in the exploratory study's `review/` folder beside your review file. You never read `record/analyst/`, or any file in `record/` with `analysis` in its name, where the analyst's own account is: the harness refuses it, and if you see it by accident you say so and stop, so that a fresh review agent can be started.
 
+**The web.** You may search for and fetch published work, to read what is known and to check a citation. Before the unblinding (a plan, a preliminary result, a proposal of held-out data), never search for or fetch a page that shows values of the held-out data the plan names (a search result's own lines can show them): the provider's page of the data for that period, a bulletin or a news item that reports it. Its metadata (dates, versions, counts) is what you may read.
+
 ## 1. The record
 
 - An exploratory study: `uv run tools/explore.py check-log --exploration <x>` and `status`. A study: `uv run tools/sf.py check-log --study <s>`, `status`, `scorecard`.

@@ -3659,6 +3659,19 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_058", ()):  # factory version 0.58.0: the standard paper skills
+        kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.58 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
+            finally:
+                if kept_home is None:
+                    os.environ.pop("SCIENCE_FACTORY_HOME", None)
+                else:
+                    os.environ["SCIENCE_FACTORY_HOME"] = kept_home
+                SETTINGS_CLI[:] = []
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -6427,10 +6440,11 @@ def _selftest_054_recheck_two(tmp: Path, check) -> None:
     into_methods = dict(PAPER_WORDS_GOOD, methods=methods + " " + second.replace("drawn once", "drawn one time"))
     said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t1", into_methods)))
     md, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
-    check("0.54 recheck 2, 1: a replacement refused because it would put back what you deleted changes nothing, and the log names only "
-          "what you deleted" + (f" (said: {said[:200]}; not applied: {na})" if said else ""),
-          not said and "We estimated the gain with a 95 percent interval" in md and "drawn one time" not in md
-          and any(second[:40] in x for x in na) and not any(x.startswith("you deleted") and "We estimated" in x for x in na))
+    fl = (last_written(out) or {}).get("flags") or []
+    check("0.54 recheck 2, 1, as 0.58.0 has it (T20): a deletion is weighed in its own section, so the writer's Methods paragraph that holds "
+          "words you deleted from Data is applied, and a flag names it and what you deleted" + (f" (said: {said[:200]}; not applied: {na}; flags: {fl})" if said or na else ""),
+          not said and "drawn one time" in md and not na
+          and any(f.startswith("Methods: the writer's") and "holds words you deleted from Data" in f and second[:40].lower() in f.lower() for f in fl))
     for n, data in enumerate([PAPER_WORDS_GOOD["data"] + " " + second, second + " " + PAPER_WORDS_GOOD["data"],
                               PAPER_WORDS_GOOD["data"] + " " + second.split(", from")[0] + "."]):
         said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, f"t2{n}", dict(PAPER_WORDS_GOOD, data=data))))
@@ -8752,7 +8766,7 @@ def _selftest_0571_statement_and_references(tmp: Path, check) -> None:
           seen("verdicts/001-R.md") == (True, ["verdicts/001-R.md"]) and seen("verdicts/002-R.md") == (None, ["verdicts/002-R.md"])
           and models_at_registration(asked, c["ai_agents"]) == {"analyst": "m2"})
     prov = {"counts": {}, "paragraphs": [{"section": "Results", "origin": "drafted from facts"}], "sentences": [], "checked": 0}
-    read = ai_use_from(prov, "writer", None, None, "3 in full and 2 as an abstract")
+    read = ai_use_from(prov, "writer", None, None, "3 in full and 2 as an abstract, as declared when each work was added")  # since 0.58.0 the clause is read_in_words's
     out = tmp / "paper-drafts" / "STUDY-ST"
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
     held = yaml.safe_load((out / FACTS_FILE).read_text()) if not said else {"contributions": {}}
@@ -8783,3 +8797,510 @@ def _selftest_0571_statement_and_references(tmp: Path, check) -> None:
 
 
 ROUND_0571 += (_selftest_0571_supplement, _selftest_0571_statement_and_references)
+
+
+# ---- factory version 0.58.0: the standard paper skills --------------------------------------------------------------------------------
+# What the paper rounds did by hand becomes three skills (read-the-works, the referee's two outside checks, answer-the-referee); the tool
+# gains only what lets each step be recorded. Each check fails on the tools of 0.57.1 (a name that does not exist there, or another count).
+def _selftest_058_library_read(tmp: Path, check) -> None:
+    """A later reading of a work (the skill read-the-works): `sf.py library read` records how much was read and where, beside how the work
+    was first found; how much of each work was read is then the most any reading declares, and the Use of AI statement says so."""
+    study, out = _writer_study(tmp, place=False)
+    lib = Library.of_study(study.d)
+    before = read_of(lib.find("klemes1986"))
+    said = [_refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="skimmed", found_at="https://example.org/klemes")),
+            _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="full text", found_at="from memory")),
+            _refusal(library_read, A(study=str(study.d), by="agent:writer", id="nobody1999", read="full text", found_at="https://example.org/n")),
+            _refusal(library_read, A(study=None, by="agent:writer", id="klemes1986", read="full text", found_at="https://example.org/klemes"))]
+    check("0.58 library read: a reading names how much was read (one of the four), the address it was read at, a work the study's library holds, "
+          f"and the study; otherwise nothing is recorded ({[s[:60] for s in said]})",
+          "--read says how much" in said[0] and "never read from memory" in said[1] and "has no entry nobody1999" in said[2] and "--study" in said[3]
+          and not Library.of_study(study.d).find("klemes1986").get("readings"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        first = _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="abstract", found_at="https://example.org/klemes/abs"))
+        second = _refusal(library_read, A(study=str(study.d), by="agent:writer", id="klemes1986", read="full text", found_at="https://example.org/klemes.pdf"))
+    e = Library.of_study(study.d).find("klemes1986")
+    check("0.58 library read: each reading is kept on the entry with who read it, the model and when, and how much of the work was read is the most "
+          f"any reading declares; the first finding stays as it was (before {before}, now {read_of(e)})" + (f" (said: {first[:120]} {second[:120]})" if first or second else ""),
+          not first and not second and [r["read"] for r in e["readings"]] == ["abstract", "full text"] and read_of(e) == "full text"
+          and e["readings"][1]["at"] == "https://example.org/klemes.pdf" and e["readings"][1]["by"] == "agent:writer" and e["readings"][1].get("model")
+          and e.get("found") == lib.find("klemes1986").get("found") and "now counts as full text" in buf.getvalue()
+          and study.last("library.written") is not None and "a reading of klemes1986" in json.dumps(study.last("library.written")))
+    lit = literature_read(Library.of_study(study.d).entries())
+    plain = literature_read([dict(x, readings=[], found={**(x.get("found") or {}), "read": "abstract"}) for x in Library.of_study(study.d).entries()])
+    prov = {"counts": {}, "paragraphs": [{"section": "Results", "origin": "drafted from facts"}], "sentences": [], "checked": 0}
+    check(f"0.58 library read: the Use of AI statement's count of works read says the counts are as declared when each work was added or read again, "
+          f"where a reading was recorded, and as before where none was ({read_in_words(lit)} | {read_in_words(plain)})",
+          lit.get("read_again") == 1 and read_in_words(lit).endswith(", as declared when each work was added or read again")
+          and read_in_words(plain).endswith(", as declared when each work was added") and "read_again" not in plain
+          and f"the agents read {read_in_words(lit)}." in ai_use_from(prov, "writer", None, None, read_in_words(lit)))
+
+
+REPORT_WITH_WORKS = ("# Referee's report\n\nMinor revision. I run on the same model as the writer: a fresh context, not a different mind.\n\n"
+                     "### Table of works\n\n| Work | Carries a claim in | **Mark** | How |\n|---|---|---|---|\n"
+                     "| Foster and Rahmstorf (2011) | Methods | confirmed | search and fetch; the quotation is not exact |\n"
+                     "| Klemes (1986) | Methods | **exists but miscited** | fetch; one half missing |\n"
+                     "| The toy record | Data | not checked | |\n\nCounts: 1, 1, 1.\n\n"
+                     "```\n| Work | Mark |\n|---|---|\n| inside a code block | fine |\n```\n\n```flags\nnone\n```\n")
+
+
+def _selftest_058_referee_works(tmp: Path, check) -> None:
+    """The referee's table of works (the skill referee-a-paper-draft, outside check a): `sf.py referee` counts its marks into the manuscript
+    log, refuses a mark it cannot read, and records a report without such a table as before."""
+    study, out = _writer_study(tmp, place=False)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PAPER_WORDS_GOOD)))
+    task, wrote = (out / TASK_FILE).read_text(), Manuscript(out).last("written")
+    check("0.58 referee: the referee's task asks for the two outside checks (a table of works headed Mark, the numbers recomputed with code of "
+          "the referee's own, the process checked against the logs), names the model the writer declared, and keeps the reading notes away",
+          "a column headed Mark" in task and "code of your own" in task and "study log and this draft's manuscript log" in task
+          and wrote and f"declared the model {wrote['model']}" in task and "reading-notes.md): judge the draft" in task)
+    check("0.58 referee, after the trial (notes 1 and 4): the task says which factory version wrote it, for which study and draft, not to run "
+          "its command from another repository or version, and that the study does not test the scientist's own claim",
+          f"by the tools of factory version {factory_version()} for the study at {study.d} and the draft at {out}" in task
+          and factory_version() not in (None, "None") and "do not run the command below" in task
+          and "does not test a claim of the scientist's own work" in task)
+    report = tmp / "report.md"
+    report.write_text(REPORT_WITH_WORKS.replace("| not checked |", "| fine, I think |"))
+    bad = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    check("0.58 referee: a row of the table of works whose mark is none of the five is refused, naming it, and nothing is recorded"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and "marked \"fine, i think\"" in bad and "could not verify" in bad and not (out / "referee-report.md").is_file()
+          and Manuscript(out).last("refereed") is None)
+    report.write_text(REPORT_WITH_WORKS)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    rec = Manuscript(out).last("refereed")
+    check("0.58 referee: the marks of the table of works (the column headed Mark, outside code blocks) are counted into the manuscript log "
+          "and said when the report is recorded" + (f" (said: {ok[:200]})" if ok else ""),
+          not ok and rec and rec["data"].get("works") == {"confirmed": 1, "exists but miscited": 1, "could not verify": 0, "not found": 0, "not checked": 1}
+          and "its table of works marks 3: 1 confirmed, 1 exists but miscited, 1 not checked" in buf.getvalue())
+    partly = [works_table(REPORT_WITH_WORKS.replace("| confirmed | search", f"| {m} | search", 1)) for m in ("confirmed in part", "confirmed, quotation not exact",
+                                                                                                    "Confirmed.", "**Could not verify**")]
+    check("0.58 referee, after the trial (note 5): a mark is one of the five and nothing else, so a work confirmed in part is not counted as "
+          "confirmed; the refusal says a caveat goes in another column and a claim read only in a preprint is could not verify",
+          all(len(q) == 1 and "nothing else" in q[0] and "preprint" in q[0] and "could not verify, the claim named" in q[0] for _, q in partly[:2])
+          and partly[2][1] == [] and partly[2][0]["confirmed"] == 1 and partly[3][1] == [] and partly[3][0]["could not verify"] == 1)
+    report.write_text("# Referee's report\n\n| Work | Note |\n|---|---|\n| Klemes (1986) | fine |\n\n```flags\nnone\n```\n")
+    ok = _refusal(cmd_referee, study, A(by="agent:review", file=str(report)))
+    rec = Manuscript(out).last("refereed")
+    check("0.58 referee: a report with no table headed Mark is recorded as before, with no count of works",
+          not ok and rec["data"]["report"] == "referee-report-2.md" and "works" not in rec["data"] and works_table("no table here") == (None, []))
+
+
+def _selftest_058_respond(tmp: Path, check) -> None:
+    """The response to a referee (the skill answer-the-referee): `sf.py manuscript respond` records the response beside the draft by its
+    checksum, with the report it answers; `paper-draft --check` flags a report with no response after it; nothing in a response is judged."""
+    study, out = _writer_study(tmp, place=False)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w", PAPER_WORDS_GOOD)))
+    none_yet = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    flags_before = check_paper_draft(study, out)
+    (tmp / "report.md").write_text("# Referee's report\n\n1. Say what the interval is.\n\n```flags\nnone\n```\n")
+    _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report.md")))
+    flagged = check_paper_draft(study, out)
+    no_file = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    (out / "response-to-referee.md").write_text("| No. | Finding | Answer | Where |\n|---|---|---|---|\n| 1 | What the interval is | partly | Results |\n")
+    not_writer = _refusal(manuscript_respond, study, A(by="agent:review"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        ok = _refusal(manuscript_respond, study, A(by="agent:writer"))
+    rec = Manuscript(out).last("responded")
+    check("0.58 respond: the response beside the draft is recorded by its checksum with the report it answers and the draft as it stands, by the "
+          "writer only; there is nothing to respond to before a report, and no response before its file is written"
+          + (f" (said: {ok[:200]})" if ok else ""),
+          "no referee's report" in none_yet and "there is no response at" in no_file and "writer" in not_writer and not ok and rec
+          and rec["data"]["report"] == "referee-report.md" and rec["data"]["response"] == "response-to-referee.md"
+          and rec["data"]["response_sha"] == sha_file(out / "response-to-referee.md") and rec["data"]["draft_sha"] == sha_file(out / "draft.md")
+          and rec["data"]["report_sha"] == sha_file(out / "referee-report.md") and "judges none of it" in buf.getvalue())
+    answered = check_paper_draft(study, out)
+    (tmp / "report2.md").write_text("# Referee's report, second round\n\n```flags\nnone\n```\n")
+    _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report2.md")))
+    second = check_paper_draft(study, out)
+    wrong = _refusal(manuscript_respond, study, A(by="agent:writer", report="referee-report-9.md"))
+    (out / "response-to-referee-2.md").write_text("All taken.\n")
+    ok2 = _refusal(manuscript_respond, study, A(by="agent:writer", report="referee-report-2.md"))
+    check("0.58 respond: `paper-draft --check` flags a referee's report with no response recorded after it, never refuses for it, and ends the "
+          "flag once the response is recorded; a second report has its own response file, and a report the log does not hold is named",
+          "has no response" not in flags_before and "flag: the referee's report referee-report.md has no response recorded after it" in flagged
+          and "has no response" not in answered and "referee-report-2.md has no response" in second and "referee-report.md has no response" not in second
+          and "no referee's report referee-report-9.md" in wrong and not ok2 and "has no response" not in check_paper_draft(study, out)
+          and Manuscript(out).last("responded")["data"]["response"] == "response-to-referee-2.md")
+
+
+ROUND_058 = (_selftest_058_library_read, _selftest_058_referee_works, _selftest_058_respond)
+
+
+def _selftest_058_exploration_found(tmp: Path, check) -> None:
+    """After the trial referee's top finding: a draft gave a number of the plan's own as what prompted the study. The fact sheet carries what
+    the exploratory study found, from its preliminary result's own file (its estimate with interval and analysis, and what it set beside it
+    for each choice), and each call of the scientist's with what they were shown when they chose; the notes for the authors give both."""
+    d = tmp / "studies" / "STUDY-X"
+    ex = tmp / "explorations" / "EXPLORATION-9"
+    d.mkdir(parents=True)
+    ex.mkdir(parents=True)
+    (ex / "preliminary-result.json").write_text(json.dumps({
+        "estimate": {"value": 0.131, "low": -0.167, "high": 0.428, "level": 0.95, "units": "C per decade (change of the rate at 2010, one continuous line)",
+                     "analysis": "A-003"},
+        "choices_that_would_change_it": [{"choice": "CHOICE-002", "how": "two separate lines give 0.336, zero still inside (A-009)"}],
+        "proposed_plan": {"quantity_estimated": "the rate of the later months alone minus the earlier rate"}}))
+    (ex / "exploration-log.jsonl").write_text("\n".join(json.dumps(e) for e in [
+        {"kind": "judgement.asked", "data": {"id": "CALL-002", "choices": ["CHOICE-002"], "question": "One continuous line, or two separate lines?",
+                                             "why_it_decides": "One line gives 0.131 (A-003); two lines give 0.336 (A-009), interval -0.127 to 0.800."}},
+        {"kind": "judgement.answered", "data": {"call": "CALL-002", "chose": "the continuous line", "in_words": "The continuous line: nothing jumps in 2010.",
+                                                "told_by": "Ada Scientist"}}]) + "\n")
+    fake = type("S", (), {"d": d})()
+    ev = [{"kind": "study.started", "data": {"from_exploration": {"id": "EXPLORATION-9", "path_from_study": "../../explorations/EXPLORATION-9"}}}]
+    plan = {"estimates": [{"role": "primary", "statement": "The excess rate of the later months over the earlier rate."}]}
+    found, calls = exploration_found(fake, ev, plan), handoff_decisions(fake, ev)
+    facts = {"question": {}, "results": {}, "method": {}, "exploration_found": found, "decisions_and_judgement_calls": calls}
+    nums = fact_numbers(facts)
+    intro = evidence_lists(facts)[0]
+    check("0.58 after the trial: the fact sheet carries the exploratory study's estimate as its preliminary result recorded it (interval, units, "
+          "analysis), what it set beside it, what it proposed to estimate and what the plan estimates, so that the writer may print each",
+          found and found["estimate"] == {"value": 0.131, "low": -0.167, "high": 0.428, "level": 0.95, "units": "C per decade (change of the rate at 2010, one continuous line)",
+                                         "analysis": "A-003"}
+          and found["in_words"].startswith("0.131 (95 percent interval -0.167 to 0.428) C per decade") and found["beside_it"][0]["choice"] == "CHOICE-002"
+          and found["the_plan_estimates"] == "The excess rate of the later months over the earlier rate." and "plan departs" in found["say"]
+          and all(x in nums for x in ("0.131", "-0.167", "0.428", "0.336", "-0.127", "0.800"))
+          and exploration_found(fake, [], plan) is None)
+    check("0.58 after the trial: each call of the scientist's carries what they were shown when they chose, and the notes for the authors set "
+          "the preliminary result, what it set beside it, the plan's estimate and each call before the Introduction is written",
+          calls and calls[0]["what_they_were_shown"].startswith("One line gives 0.131") and calls[0]["call"] == "CALL-002"
+          and any(x.startswith("What the exploratory study found, as its preliminary result recorded it: 0.131") and "The plan estimates: The excess rate" in x for x in intro)
+          and any("CHOICE-002: two separate lines give 0.336" in x for x in intro)
+          and any(x.startswith("Your call before the plan: One continuous line, or two separate lines? You were shown: One line gives 0.131") for x in intro))
+
+
+ROUND_058 += (_selftest_058_exploration_found,)
+
+
+
+def _selftest_058_skill_texts(tmp: Path, check) -> None:
+    """After the trial of the referee skill and the first steps of answer-the-referee: what the trial's notes asked the texts to say."""
+    ref = " ".join((FACTORY / "agents" / "review" / "skills" / "referee-a-paper-draft" / "SKILL.md").read_text().split())
+    ans = " ".join((FACTORY / "agents" / "writer" / "skills" / "answer-the-referee" / "SKILL.md").read_text().split())
+    check("0.58 after the trial: the referee's skill reads the exploratory study the study came from, separates what a paper says from what the "
+          "draft infers, recomputes by the paper's method and by one defensible alternative, names the headline numbers, says a DOI is not a page, "
+          "marks a claim read only in a preprint could not verify, says when no retraction service could be reached, quotes from the source text, "
+          "and checks the task's version and place",
+          all(x in ref for x in ("its preliminary result and the scientist's calls on the method", "Separate what the paper says from what the draft infers",
+                                 "once by the method the paper states", "once by one defensible alternative", "every number in the Key Points and the Abstract",
+                                 "a DOI is not a page", "read only in a preprint or another version", "that it was not asked", "Quote from the source",
+                                 "do not run its command", "the same number or claim stated in three places")))
+    check("0.58 after the trial: answer-the-referee answers a flag that repeats a finding with it, marks where each falls (yours, the "
+          "scientist's, the tools'), quotes a passage the referee could not reach from the library's address, answers a fault of the tools as "
+          "partly the tools', says which model revised the draft, marks a finding where the referee is mistaken not needed, places answers by "
+          "section and paragraph, leaves the scientist's paragraphs to the scientist's own commit, dates a new analysis in Methods, cuts as it adds, "
+          "checks each change is in the draft, and never records a report again under the referee's name",
+          all(x in ans for x in ("a flag that repeats a finding is answered with it", "your words, the scientist's words, or the text the tools write",
+                                 "saying it is the same copy the paper used", "\"partly: the tools'\"", "Say which model revised the draft",
+                                 "**not needed** (the referee is mistaken", "by section and paragraph rather than page", "the scientist makes the change and commits it",
+                                 "that the referee asked for it", "A revision that adds must also cut", "is in the draft word for word",
+                                 "never record it again under the referee's name")))
+
+
+ROUND_058 += (_selftest_058_skill_texts,)
+
+
+def _selftest_058_text_layer(tmp: Path, check) -> None:
+    """T16, found while the trial's writer checked the referee's finding 8: the PDF was set in bitmap fonts with no Unicode map, so its text
+    layer lost the quotation marks and the fi and ff ligatures. The plain article class now loads Latin Modern and a Unicode map where they
+    are installed; where pdflatex is, the compiled PDF's text holds the words and the marks as written."""
+    blocks = [("stamp", "DRAFT"), ("title", "A paper to read aloud"), ("h1", "Results"),
+              ("p", "We fitted two separately fitted lines, and the effect is difficult to find; the authors wrote that “the record is noisy”.")]
+    facts = {"study": "STUDY-X", "stamp": "DRAFT", "citations": [], "venue": dict(common.VENUES["plain"], key="plain", class_installed=True)}
+    tx = render_tex(blocks, facts)
+    lines = tx.splitlines()
+    check("0.58 T16: the plain article class loads a Unicode map (before fontenc), Latin Modern and pdfTeX's glyph names, each only where it is "
+          "installed, so the draft compiles as before where it is not",
+          "\\IfFileExists{cmap.sty}{\\usepackage{cmap}}{}" in lines and "\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}" in lines
+          and lines.index("\\IfFileExists{cmap.sty}{\\usepackage{cmap}}{}") < lines.index("\\usepackage[T1]{fontenc}")
+          < lines.index("\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}") and any(x.startswith("\\ifdefined\\pdfgentounicode") for x in lines))
+    if not (shutil.which("pdflatex") and shutil.which("pdftotext") and shutil.which("pdffonts")):
+        return  # compiled only where TeX and poppler are installed; the runners of checks.yml have none
+    work = tmp / "text-layer"
+    work.mkdir()
+    (work / "draft.tex").write_text(tx)
+    done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "draft.tex"], cwd=work, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    text = subprocess.run(["pdftotext", "-enc", "UTF-8", "draft.pdf", "-"], cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+    fonts = subprocess.run(["pdffonts", "draft.pdf"], cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+    flat = " ".join(text.replace("ﬁ", "fi").replace("ﬀ", "ff").replace("ﬃ", "ffi").split())
+    check("0.58 T16, compiled: the PDF's text layer holds \"fitted\", \"separately fitted\", \"difficult\" and the quotation marks as written, "
+          "and no font is a bitmap (Type 3)" + ("" if done.returncode == 0 else f" (exit {done.returncode})")
+          + (f" (text: {flat[:160]}; fonts: {' '.join(fonts.split())[:200]})" if "separately fitted" not in flat else ""),
+          done.returncode == 0 and "We fitted" in flat and "separately fitted" in flat and "difficult" in flat
+          and "“the record is noisy”" in flat and "Type 3" not in fonts)
+
+
+ROUND_058 += (_selftest_058_text_layer,)
+
+
+def _selftest_058_t20_deleted_elsewhere(tmp: Path, check) -> None:
+    """T20, found in a trial run of the revision after the trial referee: `paper-draft --words` withheld every Methods paragraph because the
+    new one shared a sentence with a paragraph the scientist had deleted in another section, and said only a count. A deletion is now
+    weighed in its own section; elsewhere the writer's paragraph is applied and a flag names it; each change not applied is named with its
+    section, its first words and the reason."""
+    study, out = _writer_study(tmp, git_repo=True)
+    second = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t0", dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + second))))
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("\n\n" + second, ""))
+    _git_commit(tmp, "Ada Scientist")
+    revised = ("We estimated the gain with a 95 percent interval, widened for autocorrelation as @foster2011 proposed, in the spirit of the "
+               "split-sample test of [@klemes1986]. " + second)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t1", dict(PAPER_WORDS_GOOD, methods=revised))))
+    md, w = (out / "draft.md").read_text(), last_written(out) or {}
+    check("0.58 T20: the writer's revised Methods paragraph, which shares a sentence with a paragraph you deleted from Data, is applied, and a "
+          "flag says so; Data does not get the paragraph back" + (f" (said: {said[:200]}; not applied: {w.get('not_applied')})" if said or w.get("not_applied") else ""),
+          not said and "widened for autocorrelation as" in md and md.count("The withheld values were drawn once") == 1
+          and any(u["section"].endswith("Methods") and "The withheld values" in u["text"] for u in md_units(md)) and not w.get("not_applied")
+          and any(f.startswith("Methods: the writer's") and "you deleted from Data" in f for f in w.get("flags") or [])
+          and "flag: Methods: the writer's" in buf.getvalue())
+    back = dict(PAPER_WORDS_GOOD, methods=revised, data=PAPER_WORDS_GOOD["data"] + " " + second.replace("drawn once", "drawn one time"))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "t2", back)))
+    na = (last_written(out) or {}).get("not_applied") or []
+    check("0.58 T20: a change not applied is named with its section, its first words and the reason, in the manuscript log and in what the "
+          "command prints, never only counted" + (f" (said: {said[:200]}; not applied: {na})" if said or not na else ""),
+          not said and na and all(x.startswith("Data: the writer's") and "was not applied: it would put back what you deleted" in x for x in na)
+          and "not applied: Data: the writer's" in buf.getvalue() and "each named below" in buf.getvalue() and "drawn one time" not in (out / "draft.md").read_text())
+
+
+ROUND_058 += (_selftest_058_t20_deleted_elsewhere,)
+
+
+
+def _selftest_058_t17_t18_t19(tmp: Path, check) -> None:
+    """Three more from the trial run of the revision: T18, a number is matched with its sign (-0.07, an interval's low end, was flagged as
+    reading like 0.07 and 0.065); T17, with a genre the Supporting Information's slots are not counted against the letter's words; T19,
+    the Use of AI statement names each model the writer declared across the rounds."""
+    facts = {"figures": [{"id": "when", "values": [{"record.years": [9, 50, 60, 70], "record.detectable": [0.475, 0.07, 0.065, -0.0738]}]}]}
+    low = same_reading_flags({"results": "The lower end of the interval was -0.07 when the window ended in 2022 (Figure 1)."}, facts)
+    still = same_reading_flags({"results": "The speed-up detected was still 0.07 with 60 years (Figure 1)."}, facts)
+    check(f"0.58 T18: a number is matched with its sign, so -0.07 is no reading of 0.07 or 0.065, while 0.07 still is ({low} | {still})",
+          low == [] and len(still) == 1 and "0.065" in still[0] and "-0.0738" not in still[0])
+    words = {"data": "One two three four.", "methods": "Five six seven.", "results": "Eight nine (Figure 1).", "conclusions": "Ten.",
+             "simulation": " ".join(["word"] * 400), "from_test_to_estimate": " ".join(["word"] * 50), "sensitivity": " ".join(["word"] * 300)}
+    check(f"0.58 T17: with a genre the simulation study, how a test became an estimate and the sensitivity analyses are in the Supporting "
+          f"Information and not counted against the letter's words; without one they are in the main text and counted "
+          f"({body_words(words, {'key': 'trend-detection-letter'})}, {body_words(words)})",
+          body_words(words, {"key": "trend-detection-letter"}) == 12 and body_words(words) == 762)
+    study, out = _writer_study(tmp, place=False)
+    study.model = "model-one-1"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w1", PAPER_WORDS_GOOD)))
+    study.model = "model-two-2"
+    said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w2", PAPER_WORDS_GOOD)))
+    by = (yaml.safe_load((out / FACTS_FILE).read_text()) or {}).get("drafted_by") or {}
+    md = (out / "draft.md").read_text()
+    check("0.58 T19: after the writer's model changed between rounds, the fact sheet holds each model it declared, in order, and the Use of AI "
+          "statement names both" + (f" (said: {said[:200]}; {by})" if said or by.get("models") != ["model-one-1", "model-two-2"] else ""),
+          not said and by.get("models") == ["model-one-1", "model-two-2"] and by.get("model") == "model-two-2"
+          and "The writer agent (model-one-1, then model-two-2, as it declared from one round to the next) drafted the text" in " ".join(md.split()))
+
+
+ROUND_058 += (_selftest_058_t17_t18_t19,)
+
+
+def _selftest_058_t20_release(tmp: Path, check) -> None:
+    """A regression of T20's fix, found by the paper agent's trial run: a Use of AI paragraph the scientist made by editing the tool's
+    statement, released with their word (--rewrite-yours), was refused as putting back a deletion, because the tool's earlier statement it
+    was made from stayed among the units deleted. On their word the writer's unit it replaced is no longer weighed as a deletion."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", words)))
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    tools = next(u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block")
+    yours = tools.replace("AI agents did much of this work.", "AI agents did much of this work, and an AI agent stood in for the scientist.", 1)
+    (out / "draft.md").write_text(md.replace(tools, yours, 1))
+    _git_commit(tmp, "Ada Scientist")
+    study.model = "model-two-2"  # the writer's model changes between rounds, so the tool's statement written again differs from the first (T19)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", words),
+                                                          rewrite_yours=[" ".join(yours.split()[:12])], told_by="Ada Scientist",
+                                                          in_words="Yes, write the statement again from the record."))
+    md2, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block = md2.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md2 else ""
+    check("0.58 T20, release: a Use of AI paragraph the scientist made by editing the tool's statement, released on their word, gives way to the "
+          "tool's statement written again, and nothing is reported as not applied" + (f" (said: {said[:200]}; not applied: {na})" if said or na else ""),
+          not said and yours not in md2 and "AI agents did much of this work." in block and "model-two-2" in block and not na and "not applied:" not in buf.getvalue())
+    study.model = "model-three-3"  # T22: one more draft after the release, its statement changed again
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", words)))
+    md3, na3 = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block3 = md3.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md3 else ""
+    check("0.58 T22: once a release has let the writer's statement back in, the deletion it answered no longer counts: the next draft's "
+          "changed statement reaches the paragraph" + (f" (said: {said3[:200]}; not applied: {na3})" if said3 or na3 else ""),
+          not said3 and "model-three-3" in block3 and not na3 and "not applied:" not in buf.getvalue()
+          and (Manuscript(out).events()[-1]["data"].get("rewrote_yours") is None)
+          and any((e["data"].get("rewrote_yours") or {}).get("cleared") for e in Manuscript(out).events() if e["kind"] == "written"))
+
+
+ROUND_058 += (_selftest_058_t20_release,)
+
+
+def _selftest_058_review_release(tmp: Path, check) -> None:
+    """The review of 0.58.0, H1 and H2: a release (--rewrite-yours) puts back only the writer's unit of the same section that stood in the
+    same place or that the released unit is a near copy of, and says what gave way; and it answers every earlier version of it the scientist
+    deleted there, so a release after a writer's round with the statement changed writes the statement again."""
+    study, out = _writer_study(tmp / "h1", git_repo=True)
+    t1 = tmp / "h1"
+    p1 = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    words = dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + p1)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a0", words)))
+    _git_commit(t1, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    meth = next(u for u in md_units(md) if u["section"].endswith("Methods") and u["kind"] != "heading")
+    y = "We chose this design ourselves, after a long talk about what the earlier years can and cannot tell us about the later ones."
+    (out / "draft.md").write_text(md.replace("\n\n" + p1, "").replace(meth["text"], meth["text"] + "\n\n" + y, 1))
+    _git_commit(t1, "Ada Scientist")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a1", words),
+                                                          rewrite_yours=[" ".join(y.split()[:10])], told_by="Ada Scientist",
+                                                          in_words="Yes, you may rewrite my paragraph on the design."))
+    md2, w = (out / "draft.md").read_text(), last_written(out) or {}
+    _git_commit(t1, "The Writer Agent")
+    said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a2", words)))
+    check("0.58 review H1: a paragraph of yours written from scratch, released on your word, gives way and nothing is put in its place: a "
+          "paragraph you deleted in another section does not come back, now or in the next draft, nothing is recorded as cleared, and the output "
+          "says what gave way" + (f" (said: {said[:200]} | {said3[:200]}; {w.get('rewrote_yours')})" if said or said3 else ""),
+          not said and not said3 and y not in md2 and p1 not in md2 and p1 not in (out / "draft.md").read_text()
+          and (w.get("rewrote_yours") or {}).get("cleared") == []
+          and "gave way; no paragraph of the writer's was put in its place" in buf.getvalue())
+    study, out = _writer_study(tmp / "h2", git_repo=True)
+    t2 = tmp / "h2"
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+
+    def edit_statement(addition):
+        md = (out / "draft.md").read_text()
+        s = next(u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block")
+        mine = s.replace("AI agents did much of this work.", f"AI agents did much of this work, {addition}.", 1)
+        (out / "draft.md").write_text(md.replace(s, mine, 1))
+        _git_commit(t2, "Ada Scientist")
+        return mine
+
+    def draft(name, model, release=None):
+        study.model = model
+        more = dict(rewrite_yours=[" ".join(release.split()[:12])], told_by="Ada Scientist", in_words="Yes, write the statement again from the record.") if release else {}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t2, name, words), **more))
+        _git_commit(t2, "The Writer Agent")
+        return got, buf.getvalue()
+    said = [draft("b0", "model-one-1")[0]]
+    y1 = edit_statement("and an AI agent stood in for the scientist")
+    said.append(draft("b1", "model-two-2", release=y1)[0])
+    y2 = edit_statement("and an AI agent stood in for the scientist throughout")
+    said.append(draft("b2", "model-three-3")[0])
+    got, printed = draft("b3", "model-four-4", release=y2)
+    said.append(got)
+    md4, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block = md4.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md4 else ""
+    check("0.58 review H2: two rounds of your edits to the statement, a writer's round between with the statement changed, then a release: the "
+          "statement is written again with this round's model, nothing is reported as not applied, and the output says what gave way"
+          + (f" (said: {[x[:120] for x in said if x]}; not applied: {na})" if any(said) or na else ""),
+          not any(said) and y2 not in md4 and "model-four-4" in block and not na and "not applied:" not in printed
+          and "gave way to the writer's" in printed)
+
+
+ROUND_058 += (_selftest_058_review_release,)
+
+
+def _selftest_058_review_m1(tmp: Path, check) -> None:
+    """The review of 0.58.0, M1: a deleted unit keeps the section it was deleted from, so T20's rule holds after the writer stops writing it:
+    a Methods paragraph holding a sentence of a Data paragraph you deleted two drafts back is applied and flagged, not withheld."""
+    study, out = _writer_study(tmp, git_repo=True)
+    p1 = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+
+    def draft(tag, words):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, tag, words)))
+        return got, buf.getvalue()
+    said = [draft("c0", dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + p1))[0]]
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("\n\n" + p1, ""))
+    _git_commit(tmp, "Ada Scientist")
+    said.append(draft("c1", PAPER_WORDS_GOOD)[0])  # the writer stops writing it
+    _git_commit(tmp, "The Writer Agent")
+    revised = ("We estimated the gain with a 95 percent interval, widened for autocorrelation as @foster2011 proposed, in the spirit of the "
+               "split-sample test of [@klemes1986]. " + p1)
+    got, printed = draft("c2", dict(PAPER_WORDS_GOOD, methods=revised))
+    said.append(got)
+    md, w = (out / "draft.md").read_text(), last_written(out) or {}
+    check("0.58 review M1: a deleted unit keeps its section after the writer stops writing it, so the Methods paragraph holding one of its "
+          "sentences is applied and flagged, and Data does not get it back" + (f" (said: {[x[:120] for x in said if x]}; not applied: {w.get('not_applied')})"
+                                                                                 if any(said) or w.get("not_applied") else ""),
+          not any(said) and "widened for autocorrelation as" in md and not w.get("not_applied")
+          and any("holds words you deleted from Data" in f for f in w.get("flags") or []))
+
+
+ROUND_058 += (_selftest_058_review_m1,)
+
+
+def _selftest_058_review_m2(tmp: Path, check) -> None:
+    """The review of 0.58.0, M2: the held-out guard stands in the skill that sends a role to the web first, and covers searching too."""
+    known = " ".join((FACTORY / "skills" / "read-what-is-known" / "SKILL.md").read_text().split())
+    review = " ".join((FACTORY / "agents" / "review" / "skills" / "review-work" / "SKILL.md").read_text().split())
+    role = " ".join((FACTORY / "agents" / "review" / "agent.md").read_text().split())
+    check("0.58 review M2: read-what-is-known says, before the unblinding, to search for and open nothing that reports the held-out period "
+          "itself; review-work and the review role's file say never search for or fetch such a page",
+          "Before the unblinding, search for and open nothing that reports the held-out period itself" in known
+          and "never search for or fetch a page that shows values of the held-out data" in review
+          and "never search for or fetch a page that shows values of the held-out data" in role)
+
+
+ROUND_058 += (_selftest_058_review_m2,)
+
+
+def _selftest_058_review_m3(tmp: Path, check) -> None:
+    """The review of 0.58.0, M3: where the counts of works read rest on an agent's declaration, the Use of AI statement says the pages were
+    read through a web fetch tool that may hand each page to another model; a count resting only on people's declarations says nothing more."""
+    agent = [{"id": "a2020", "origin": {"by": "agent:writer"}, "found": {"read": "full text"}, "retraction": {}},
+             {"id": "b2021", "origin": {"by": "human:throwaway-placeholder"}, "found": {"read": "abstract"}, "retraction": {},
+              "readings": [{"read": "full text", "by": "agent:writer", "at": "https://example.org/b"}]}]
+    person = [{"id": "c2022", "origin": {"by": "human:throwaway-placeholder"}, "found": {"read": "full text"}, "retraction": {}}]
+    said, plain = read_in_words(literature_read(agent)), read_in_words(literature_read(person))
+    check(f"0.58 review M3: the statement says the agents' pages were read through a fetch tool that may hand them to another model, and says "
+          f"nothing of the kind for works only people declared ({said} | {plain})",
+          said == "2 in full through a web fetch tool that may hand each page to another model to read, as declared when each work was added or read again"
+          and plain == "1 in full, as declared when each work was added")
+
+
+ROUND_058 += (_selftest_058_review_m3,)
+
+
+
+def _selftest_058_review_lows(tmp: Path, check) -> None:
+    """The review of 0.58.0, the lows: L4, the exploratory study's numbers pass the prose check where the draft tells what prompted the study,
+    not in the Results, the Abstract, the Key Points or the plain summary; L1 to L3, the texts."""
+    facts = {"venue": dict(common.VENUES["plain"], key="plain"), "citations": [], "figures": [], "question": {}, "method": {},
+             "results": {"estimate": {"value": "0.26", "low": "-0.13", "high": "0.64"}}, "simulation": {"rates": {"coverage": "0.9"}},
+             "exploration_found": {"estimate": {"value": 0.131, "low": -0.167, "high": 0.428}, "in_words": "0.131 (95 percent interval -0.167 to 0.428)"},
+             "decisions_and_judgement_calls": [{"kind": "a judgement call", "what_they_were_shown": "two separate lines give 0.336 (A-009)"}]}
+    told = "The exploratory study found a speed-up of 0.131, and 0.336 with two separate lines."
+    in_methods = [q for q in paper_words_problems({"methods": told}, facts, []) if "0.131" in q or "0.336" in q]
+    in_results = [q for q in paper_words_problems({"results": told + " (Figure 1)"}, facts, []) if "0.131" in q or "0.336" in q]
+    in_key = [q for q in paper_words_problems({"key_points": [told]}, facts, []) if "0.131" in q or "0.336" in q]
+    check(f"0.58 review L4: the exploration's numbers pass in Methods and are refused in the Results and the Key Points ({in_results[:1]})",
+          not in_methods and in_results and in_key)
+    rtw = " ".join((FACTORY / "agents" / "writer" / "skills" / "read-the-works" / "SKILL.md").read_text().split())
+    atr = " ".join((FACTORY / "agents" / "writer" / "skills" / "answer-the-referee" / "SKILL.md").read_text().split())
+    words_md = " ".join((REPO / "docs" / "WORDS.md").read_text().split())
+    writer = " ".join((FACTORY / "agents" / "writer" / "agent.md").read_text().split())
+    check("0.58 review L1 to L3: read-the-works says a smaller reading does not lower the count and the scientist is told; answer-the-referee "
+          "says a report recorded elsewhere comes in by git and the log is checked after; WORDS.md and the writer's file give the fourth status",
+          "does not lower how much the work counts as read" in rtw and "a merge or a cherry-pick of its commit" in atr
+          and "`manuscript check-log` passes after" in atr.replace("`uv run tools/sf.py manuscript check-log", "`manuscript check-log")
+          and "or not needed (the referee mistaken)" in words_md and "or not needed (the referee mistaken)" in writer)
+
+
+ROUND_058 += (_selftest_058_review_lows,)

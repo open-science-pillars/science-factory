@@ -510,7 +510,7 @@ def repository_of(study) -> Path | None:
 
 def cmd_library(a) -> int:
     return {"add": library_add, "find": library_find, "seed": library_seed, "candidate": library_candidate, "confirm": library_confirm, "list": library_list,
-            "show": library_show, "role": library_role, "passage": library_passage, "check": library_check}[a.what](a)
+            "show": library_show, "role": library_role, "passage": library_passage, "read": library_read, "check": library_check}[a.what](a)
 
 
 def library_add(a, seeding: bool = False) -> int:
@@ -735,6 +735,37 @@ def library_passage(a) -> int:
     lib.save(entries, a.by, model, f"a passage added to {a.id} ({new['at']})")
     print(f"passage added to {a.id} in {lib.name()}: {new['at']}, checksum {new['sha256'][:12]}")
     return 0
+
+
+def library_read(a) -> int:
+    """A later reading of a work of the study's library (factory version 0.58.0, the skill read-the-works): how much of it was read and at
+    which address, recorded on the entry beside how it was first found (`readings`). How much of each work was read is then the most any
+    reading declares; nothing checks the reading itself."""
+    if not getattr(a, "study", None):
+        raise Refused("a reading is recorded on a work of one study's library: name it with --study")
+    lib, study = library_scope(a)
+    model = actor_for_library(a, study)
+    if a.read not in READ_KINDS:
+        raise Refused("--read says how much of the work was read, one of: " + ", ".join(READ_KINDS))
+    at = " ".join(str(a.found_at or "").split())
+    if not re.match(r"https?://\S+$", at):
+        raise Refused("--found-at is the address the work was read at (https://...): a work is never read from memory. Nothing was recorded")
+    entries = lib.entries()
+    e = next((x for x in entries if x["id"] == a.id), None)
+    if e is None:
+        raise Refused(f"{lib.name()} has no entry {a.id}: add the work first (`sf.py library add`, or the skill find-the-literature)")
+    e["readings"] = list(e.get("readings") or []) + [{"read": a.read, "at": at, "by": a.by, **({"model": model} if model else {}), "at_time": now()}]
+    lib.save(entries, a.by, model, f"a reading of {a.id} recorded ({a.read})")
+    print(f"reading recorded on {a.id} in {lib.name()}: {a.read}, at {at}. How much of the work was read now counts as {read_most(e)}, "
+          "as declared; nothing checks a reading. Its passages are added with `sf.py library passage`.")
+    return 0
+
+
+def read_most(e: dict) -> str | None:
+    """How much of a work was read, the most of what found it (`found.read`) and each later reading (`readings`) declare, in the order full
+    text, abstract, excerpt; the dataset's page counts where nothing else is declared. None where nothing is declared."""
+    said = [r for r in [(e.get("found") or {}).get("read"), *[x.get("read") for x in e.get("readings") or []]] if r in READ_KINDS]
+    return next((k for k in ("full text", "abstract", "excerpt", "the dataset's page") if k in said), None)
 
 
 def library_role(a) -> int:
@@ -1250,6 +1281,12 @@ def build_library_parser(p, by_help: str) -> None:
     actor(q)
     q.add_argument("--at", required=True, help="where it is: a page or a section")
     q.add_argument("--text", required=True, help=f"its words as the work has them (at most {PASSAGE_WORDS})")
+    q = lsub.add_parser("read", allow_abbrev=False, description="a later reading of a work of the study's library: how much was read, and where")
+    q.add_argument("id", help="the entry's id")
+    scope(q, "the study (required)")
+    actor(q)
+    q.add_argument("--read", required=True, help="how much of the work was read: " + ", ".join(READ_KINDS))
+    q.add_argument("--found-at", dest="found_at", required=True, help="the address it was read at (https://...)")
     q = lsub.add_parser("check", allow_abbrev=False, description="every entry checked; each DOI's retraction status asked again where there is network")
     scope(q)
     actor(q)

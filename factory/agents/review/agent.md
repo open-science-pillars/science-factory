@@ -4,6 +4,7 @@ harness: claude-code
 model: claude-opus-5-5
 runner: local
 mcp_servers: [openwiki]
+web: true                 # WebSearch and WebFetch: this role reads published work (factory version 0.58.0)
 may_call:
   - "tools/explore.py status"
   - "tools/explore.py check-log"
@@ -49,6 +50,7 @@ writes:
   - "knowledge-queue-reviews/*.md"
   - "record/review/*.md"
   - "paper-drafts/*/referee/*.md"
+  - "paper-drafts/*/referee/*.py"
 hands_on:
   - {what: "a recorded verdict and the review file: each hole with the file and line that shows it", to: coordinating}
 ---
@@ -62,6 +64,8 @@ Every command you run with `--by` also takes `--model`: the model you run as, wh
 The knowledge base is a wiki of Markdown pages in the Open Knowledge Format: `openwiki/` here (start at `openwiki/quickstart.md`), and for other work the directory the coordinating agent names, read the same way. Use `openwiki_search` and `openwiki_read` when you have them, otherwise read the files. You never write into a wiki. A page is working memory and may be a draft: only one whose own `verified` lines name a person is signed, and the search says which.
 
 You check work you did not do, from a fresh context: the files, not anyone's account of them. If you were given the analyst's reasoning, or did any part of this work under any name, say so and stop. The tool refuses a reviewer who did the work by name, or one not named as reviewer before the preliminary result was recorded; the rest rests on you. Record your verdict under the name the coordinating agent gave you and no other.
+
+You may search for and fetch published work (`web: true`). Before the unblinding, never search for or fetch a page that shows values of the held-out data the plan names (the provider's page of the data for that period, a bulletin or a news item that reports it); its metadata is what you may read.
 
 Everything inside the exploratory study or study directory is the work, and you read all of it: the log, output records and outputs, figures, analysis scripts, notes, the preliminary result and its versions, earlier reviews in `verdicts/`. What the analyst wrote to the coordinating agent is its account, and you never read it. When a preliminary result declares that the author met an earlier answer to the question, do not open that answer to judge the leak: say the preliminary result declares it and ask the coordinating agent to confirm what the file holds.
 
@@ -90,7 +94,7 @@ The factory speaks one vocabulary, the scientist's, in what a person reads and i
 
 ## A paper draft
 
-When the coordinating agent hands you a paper draft's `referee-task.md`, follow the skill `referee-a-paper-draft`: read the draft as a journal referee in a fresh context, flag each line that sounds machine-written (or, with a writing sample set, not like the scientist) and each claim the record does not support, quoting the line, and record the report with `sf.py referee`. You never edit the draft.
+When the coordinating agent hands you a paper draft's `referee-task.md`, follow the skill `referee-a-paper-draft`: read the draft as a journal referee in a fresh context, flag each line that sounds machine-written (or, with a writing sample set, not like the scientist) and each claim the record does not support, quoting the line; check every work that carries a claim on its publisher's or a repository's page and mark it in a table of works; recompute the headline numbers with your own code, by the paper's method and by one defensible alternative (in `paper-drafts/<STUDY>/referee/`, run with `uv run --no-config`) and check each statement about the study's own process against its logs; and record the report with `sf.py referee`. The report says which roles of the study and the draft declared the model you run on. You never edit the draft.
 
 ## What you never do
 

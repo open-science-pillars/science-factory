@@ -10,7 +10,9 @@ holds:
   - "what Claude Code denies each agent, rendered from its file into disallowedTools, and the person's acts denied to every session (render.py; Claude Code holds the rules, if it honours them in a subagent's file)"
   - "a fresh context for each agent, and each agent's account in its own place (run_role.py)"
   - "that the rendered files are what the factory renders to (render.py --check)"
+  - "WebSearch and WebFetch for a role whose file declares `web: true`, and for no other (render.py; factory version 0.58.0)"
 by_instruction_only:
   - "which model answers: the factory declares it and the platform reports it"
   - "that an agent runs only the commands its file lists, writes only where its file says, and types no person's name: its file says so, and nothing checks it call by call"
   - "a read through the shell (Bash) of a place an agent must never see: the deny rules cover the file tools; in local mode Claude Code's sandbox covers the shell's writes to the ledger only"
+  - "that a role given the web searches for and fetches no page showing values of held-out data before its unblinding: its file says so"

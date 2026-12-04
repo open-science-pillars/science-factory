@@ -46,6 +46,8 @@ uv run tools/sf.py library find --study studies/STUDY-1 --by agent:writer --mode
 
 A draft is refused while a product the study used has no data citation: the products of every list you confirmed, with those the plan names. When that list is wrong, say which products the study used (`--products`, each one; `--no-products` for a study on its own measurements or synthetic values), and your list replaces it. A product whose citation you left out is asked about, not kept. With a genre that expects literature, the draft in full waits until you have confirmed a list or said which products were used.
 
+Then the writer reads the works that will carry a claim (the skill `read-the-works`): each in an open full text where one exists, questioned one point at a time (which series, adjusted or as measured, which years, what the plus or minus is), with notes beside the draft. Each reading is recorded on the work's entry (`library read`: how much was read, and where), and how much of each work was read is then the most that how it was found and its readings declare, as declared: nothing checks a reading.
+
 A kind that is missing, prior results that all point one way, and more works than the genre usually cites are flags in `notes-for-the-authors.md`: have the writer find the work, or tell it why the paper does without (`library find --answer <name>`, in your words), and the flag is not raised again. The notes also count how much of each work was read; so do the referee's task and the paper's Use of AI statement. A passage from an abstract or an excerpt was checked against nothing else.
 
 ## An entry
@@ -56,6 +58,7 @@ Each work in the study's library holds:
 - **the DOI**, or for unpublished work another stable id (`--stable-id`: a handle, an arXiv id, a URL that will not move; for a file, its checksum by default);
 - **the title, authors and year**, and the journal, volume, number and pages, read from the DOI's record (Crossref's) or given, and which; an author written without a comma is a team or an agency, cited whole (`GISTEMP Team`), and a team whose name holds a comma is written in braces (`{National Academies of Sciences, Engineering, and Medicine}`); `others` after the authors a page showed is et al.;
 - **how it was found**, for a work the writer found: its kind, the address it was read at and how much of it was read (`found`);
+- **its readings**, each a later reading of the work: how much was read, the address, who read it and when (`readings`, `sf.py library read`);
 - **its origin**: found by the agent (with your confirmation beside it, when you confirmed a list it found), added by you (your own command, or your word told to the agent), or seeded from your own work (`library seed`, below), which the study's entry of one of your own works keeps;
 - **the passages relied on**, each with its location, its words (at most 60 words and 400 characters) and the checksum of those words; all of one work's passages add up to at most 300 words, a fair quotation;
 - **its role**, one of the six below, with who proposed it and whether you confirmed it (your word, told to the agent, standing `told the agent`), and the history of every proposal and confirmation;
@@ -72,6 +75,7 @@ uv run tools/sf.py library list [--study <dir>]
 uv run tools/sf.py library show <id> [--study <dir>]
 uv run tools/sf.py library role <id> <role> --study <dir> --by <agent> --model <model> [--told-by "<your name>" --in-words "<what you said>"]
 uv run tools/sf.py library passage <id> [--study <dir>] --by <who> [--model <model>] --at "<where>" --text "<words>"
+uv run tools/sf.py library read <id> --study <dir> --by <who> [--model <model>] --read <full text|abstract|excerpt|the dataset's page> --found-at <address>
 uv run tools/sf.py library check [--study <dir>] --by <who> [--model <model>] [--no-lookup]
 ```
 
@@ -126,4 +130,4 @@ Onboarding from the whole of a scientist's work is a later design; this is one w
 
 The tool asks Crossref twice for a DOI: the work's own record, where a notice that takes it back may stand under `updated-by`, and the records that update it (`updates:<doi>`), where a retraction notice names it under `update-to`, the place Crossref's documentation gives for retractions, including those from Retraction Watch. A retraction, withdrawal or removal in either, or a title that says it is retracted, makes it retracted. When the second answer cannot be read, the status is not checked, never not retracted. Not checked: a retraction that Crossref does not hold, a work with no DOI (your own unpublished work, which has none to ask), and anything after the date shown. The network that built this refused Crossref, so the answers the self-test uses are written in Crossref's documented shape, not captured from it.
 
-What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100, seeding in rows 1.108 to 1.111, finding the literature in row 1.115, and what a paper says of the works it cites in row 1.117.
+What else the checks do not hold, and which rows hold the rest, is in [what is enforced](WHAT-IS-ENFORCED.md), rows 1.97 to 1.100, seeding in rows 1.108 to 1.111, finding the literature in row 1.115, what a paper says of the works it cites in row 1.117, and a later reading of a work in row 1.121.

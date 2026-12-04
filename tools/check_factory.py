@@ -435,7 +435,8 @@ FACTORY = {
     "where_it_runs": {"default!": TEXT, "tests": TEXT, "unblinding_held_out_data": TEXT},
     "measure": {"scorecard": TEXT, "blind_test_of_the_system": TEXT, "improving_the_procedure": {"rule": TEXT, "change_log": TEXT}},
 }
-AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "may_call!": STRINGS, "must_never_see!": STRINGS,
+# `web: true` (factory version 0.58.0): the role reads published work, and a harness gives it the web (the Claude Code rendering: WebSearch and WebFetch)
+AGENT = {"description!": TEXT, "harness": TEXT, "model": TEXT, "runner": TEXT, "mcp_servers": STRINGS, "web": FLAG, "may_call!": STRINGS, "must_never_see!": STRINGS,
          "reads!": STRINGS, "writes!": STRINGS, "hands_on!": [{"what!": TEXT, "to!": TEXT}]}
 HARNESS = {"description!": TEXT, "starts!": TEXT, "models!": ANY, "status!": ("one", ("built", "built, not exercised", "specified")),
            "holds": STRINGS, "by_instruction_only": STRINGS,
@@ -1273,7 +1274,7 @@ def describe(root: Path) -> dict:
             "stages": {s.get("id"): s for s in proc.get("stages") or [] if isinstance(s, dict)},
             "stage_order": [s.get("id") for s in proc.get("stages") or [] if isinstance(s, dict)],
             "acts": common.acts_declared(spec),
-            "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")},
+            "agents": {a: {**{k: fm.get(k, defaults.get(k)) for k in ("harness", "model", "runner")}, "web": fm.get("web") is True,
                            **{k: [str(x) for x in fm.get(k) or []] for k in ("may_call", "must_never_see", "writes", "mcp_servers")}}
                        for a, fm in agents_of(root).items()},
             "scorers": scorers,
@@ -1344,6 +1345,8 @@ def summary(old: Path | None, new: Path) -> list:
         for key in ("model", "harness", "runner"):
             if x[key] != y[key]:
                 first.append(f"TAKE NOTE: the agent `{name}` declares the {key} {y[key]} (it was {x[key]}).")
+        if x.get("web") != y.get("web"):  # factory version 0.58.0
+            first.append(f"TAKE NOTE: the agent `{name}` " + ("may now search and fetch the web (`web: true`)." if y.get("web") else "is no longer given the web."))
     added_removed("TAKE NOTE: the MCP server", a.get("mcp_servers") or {}, b.get("mcp_servers") or {}, first)
     for name in sorted(set(a.get("mcp_servers") or {}) & set(b.get("mcp_servers") or {})):
         if a["mcp_servers"][name] != b["mcp_servers"][name]:

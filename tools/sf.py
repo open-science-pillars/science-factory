@@ -137,9 +137,11 @@ Commands, by stage. Each has one name.
                           `check-citations` (each sentence that credits
                           a work, against its passage), `revise` (your
                           edits from git, and the origin of every
-                          paragraph), `check-log` (docs/WRITER.md)
+                          paragraph), `respond` (the response to a
+                          referee's report), `check-log` (docs/WRITER.md)
     referee               a referee's report on the paper draft, from a
-                          fresh context, recorded beside the draft
+                          fresh context, recorded beside the draft, with
+                          the marks of its table of works counted
     review                a review agent that did none of the study
                           records approve or block, after the finding
     request-sign-off      write the sign-off request into the study: the
@@ -179,7 +181,9 @@ Commands, by stage. Each has one name.
                           study's (library.yaml). `library add <doi|pdf|
                           path>` is the only way in; `list`, `show`,
                           `role` (proposed, or confirmed as the scientist
-                          told the agent), `passage`, `check`. A plan's
+                          told the agent), `passage`, `read` (a later
+                          reading of a work: how much, where), `check`.
+                          A plan's
                           `published` and a paper draft's citations name
                           its entries (docs/LIBRARY.md)
 
@@ -1819,10 +1823,10 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'result': "the result page, RESULT.md, at the finding step: one phone screen, every number and figure filled by the tool from the output record, the agent's plain words in its slots (--file), refused over the scientist's settings or without the number with its interval, the standing or the caveat that changes the conclusion",
     'notebook': 'after the unblinding, on demand: a marimo notebook outside the study whose first cell, "Reproduce the registered result", runs the registered analysis and stops if the number differs, then a section headed "not registered"; it never writes into the study, and its runs are logged beside it',
     'paper-draft': "the writer's only, on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the writer's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains, repetition and the venue's and genre's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), merged into your latest version so every unit of yours stands, citations only from the study's library, stamped as a draft with its standing in the header; with --check (the writer's or yours), the draft held to the library; it never edits the finding",
-    'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `check-log`; it never edits the finding (docs/WRITER.md)",
-    'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum; refused from the name that wrote the draft's words; it changes nothing",
+    'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `respond` (the response to a referee's report, beside the draft, by its checksum), `check-log`; it never edits the finding (docs/WRITER.md)",
+    'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum, and the marks of its table of works counted into the manuscript log; refused from the name that wrote the draft's words; it changes nothing",
     'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",
-    'library': "the library, yours (~/.science-factory/library, where full texts stay) and each study's (library.yaml): `add` a work by its DOI or a file, the only way in, with its origin, passages and proposed role; `list` both, `show` one, `role` proposed or confirmed as the scientist told the agent, `passage`, `check` (passages and retractions, asked again)",
+    'library': "the library, yours (~/.science-factory/library, where full texts stay) and each study's (library.yaml): `add` a work by its DOI or a file, the only way in, with its origin, passages and proposed role; `list` both, `show` one, `role` proposed or confirmed as the scientist told the agent, `passage`, `read` (a later reading of a work: how much was read, and where), `check` (passages and retractions, asked again)",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
 
 
