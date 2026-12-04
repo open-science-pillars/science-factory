@@ -8318,3 +8318,37 @@ def _selftest_057_recheck_t1(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_t1,)
+
+
+def _selftest_057_recheck_citation_check(tmp: Path, check) -> None:
+    """After the recheck, T2 at the citation check and T8 (found in the demo paper's trial run): a sentence may give the uncertainty its
+    work prints in brackets as the final digits of a number; and a sentence that begins with a citation mark or a quotation mark is a
+    sentence of its own, not the end of the one before."""
+    study, out = _writer_study(tmp, place=False)
+    library_passage(A(study=str(study.d), by="agent:analyst", id="klemes1986", at="p. 13", text="The gain on the withheld record was 0.27(3)."))
+    (tmp / "roles-good.yaml").write_text(yaml.safe_dump(ROLES_GOOD))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-good.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"] + " An earlier study put the gain at 0.27, with a standard error of 0.03 [@klemes1986].")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "brackets", words)))
+    told = _check_the_citations(tmp, study, out) if not said else ""
+    check("0.57 recheck T2: the citation check takes a number that the work's passage prints in brackets as the final digits of another, 0.03 "
+          f"for 0.27(3) (said: {(said or told)[:260]})", not said and bool(told) and not told.startswith("REFUSED"))
+    wrong = dict(words, methods=words["methods"].replace("standard error of 0.03", "standard error of 0.07"))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "wrong", wrong)))
+    told = _check_the_citations(tmp, study, out) if not said else ""
+    check("0.57 recheck T2: the same digits at another scale are still a number the passages do not give",
+          "numbers the fact sheet does not hold: 0.07" in said and not bracketed_in_passage(None, "0.3", "0.27(3)")
+          and bracketed_in_passage(None, "0.03", "0.27(3)") and not bracketed_in_passage(0.36, 0.03, "0.27(3) 0.36(4)"))
+    entries = [{"id": i, "authors": [f"{n}, A."], "year": y, "passages": []} for i, n, y in
+               (("a2001", "Abel", 2001), ("b2002", "Baker", 2002), ("c2003", "Cole", 2003), ("d2004", "Dunn", 2004))]
+    md = ("# A title\n\n## Discussion\n\nThe record is long, as a first study showed [@a2001]. @b2002 found a break near 1970. “No pause” is the "
+          "reading of a third study [@c2003]. \"The trend holds,\" a fourth says [@d2004].\n")
+    got = [(s.split()[0], ids) for _, s, ids in citing_sentences(md, set(), entries)]
+    check(f"0.57 recheck T8: a sentence that begins with a citation mark or a quotation mark is a sentence of its own at the citation check ({got})",
+          got == [("The", ["a2001"]), ("@b2002", ["b2002"]), ("“No", ["c2003"]), ("\"The", ["d2004"])])
+    check("0.57 recheck T8: a full stop inside a sentence, before a small letter or a number, still ends nothing",
+          sentences_of("The rate was 0.2 per decade, i.e. small. It held to 2020. 14 sites agree.") == ["The rate was 0.2 per decade, i.e. small.", "It held to 2020. 14 sites agree."])
+
+
+ROUND_057 += (_selftest_057_recheck_citation_check,)

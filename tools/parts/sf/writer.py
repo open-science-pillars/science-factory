@@ -436,18 +436,25 @@ def number_in_passage(value, text: str) -> bool:
     return any(t.replace("\u2212", "-") == want for t in NUMBER_IN_TEXT.findall(str(text or "")))
 
 
-def bracketed_in_passage(value, plus_minus, text: str) -> bool:
-    """Whether a passage prints this uncertainty in brackets as the final digits of this number (after the recheck of 0.57.0, T2): 0.27(3)
-    is 0.27 plus or minus 0.03, 1.52(13) is 1.52 plus or minus 0.13, 12(3) is 12 plus or minus 3. The digits are scaled to the number's
-    last decimal as the passage prints it; the brackets of another number, or the same digits at another scale, are not this one's."""
+def bracketed_uncertainties(text) -> list:
+    """[(a number as a text prints it, the uncertainty its brackets stand for)] for each number printed with its uncertainty in brackets as
+    the final digits (after the recheck of 0.57.0, T2): 0.27(3) is 0.27 plus or minus 0.03, 1.52(13) is 1.52 plus or minus 0.13, 12(3) is 12
+    plus or minus 3. The digits are scaled to the number's last decimal as printed."""
     import decimal
-    want = str(value).strip().lstrip("+").replace("\u2212", "-")
+    return [(m.group(1).replace("\u2212", "-"), decimal.Decimal(m.group(3)).scaleb(-len(m.group(2) or "")))
+            for m in re.finditer(r"(?<![\w.(/])([-\u2212]?\d+(?:\.(\d+))?)\((\d{1,3})\)", str(text or ""))]
+
+
+def bracketed_in_passage(value, plus_minus, text: str) -> bool:
+    """Whether a passage prints this uncertainty in brackets after this number (`bracketed_uncertainties`), or, with no number named, after
+    any number. The brackets of another number, or the same digits at another scale, are not this one's."""
+    import decimal
+    want = None if value is None else str(value).strip().lstrip("+").replace("\u2212", "-")
     try:
-        pm = decimal.Decimal(str(plus_minus).strip())
+        pm = decimal.Decimal(str(plus_minus).strip().replace("\u2212", "-"))
     except decimal.InvalidOperation:
         return False
-    return any(decimal.Decimal(m.group(3)).scaleb(-len(m.group(2) or "")) == pm
-               for m in re.finditer(r"(?<![\w.(/])([-\u2212]?\d+(?:\.(\d+))?)\((\d{1,3})\)", str(text or "")) if m.group(1).replace("\u2212", "-") == want)
+    return any(d == pm and want in (None, n) for n, d in bracketed_uncertainties(text))
 
 
 def confirmed_passages(m) -> dict:
@@ -1415,9 +1422,15 @@ def counted(u: dict, tool: set) -> bool:
     return True
 
 
+SENTENCE_START = re.compile(r"(?<=[.!?])\s+(?=(?:[\"\u201c\u2018]|``)?[A-Z@])")  # a sentence may begin with a citation mark or a quotation mark
+
+
 def sentences_of(text: str) -> list:
+    """The sentences of a unit of the draft, for its origin and for the citation check. A sentence begins with a capital letter, with a
+    citation mark (@key found ...) or with a quotation mark before either (after the recheck of 0.57.0, T8: such a sentence was read as
+    the end of the one before, which then cited every work of both)."""
     t = re.sub(r"^(?:- |# )", "", norm(text))
-    return [s for s in SENTENCE_END.split(t) if s.strip()]
+    return [s for s in SENTENCE_START.split(t) if s.strip()]
 
 
 DATE_IN_TEXT = re.compile(r"\b(?:\d{1,2} )?(?:" + "|".join(MONTHS) + r")(?: \d{1,2},)? \d{4}\b|\b\d{4}-\d{2}(?:-\d{2})?\b")
@@ -1931,7 +1944,7 @@ def manuscript_check_citations(study: Study, a) -> None:
             continue
         body = strip_citations(s, entries)
         numbers = [t.group(0) for t in NUMBER_IN_TEXT.finditer(FIGURE_REF.sub(" ", body))]  # "Figure 2" is no number of the work's
-        loose = [t for t in numbers if not any(number_in_passage(t, x) for x in texts)]
+        loose = [t for t in numbers if not any(number_in_passage(t, x) or bracketed_in_passage(None, t, x) for x in texts)]  # 0.03 is in 0.27(3)
         if loose:
             p.append(f"\"{s[:60]}\" gives {', '.join(loose)} beside a work whose passages do not give it: a number a sentence credits to a work "
                      "is in a passage of that work (say this study's own numbers in a sentence of their own)")

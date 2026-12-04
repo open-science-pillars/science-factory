@@ -784,6 +784,7 @@ def fact_numbers(facts) -> list:
             out.append(str(v))
         else:
             out.extend(m.group(0) for m in PAGE_NUMBER.finditer(str(v)))
+            out.extend(str(d) for _, d in bracketed_uncertainties(v))  # a passage's 0.27(3) holds 0.03 too (after the recheck, T2)
     walk(facts)
     return out
 
