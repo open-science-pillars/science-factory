@@ -57,11 +57,16 @@ def where_parts(c: dict) -> dict:
     return got
 
 
+# where a report or a chapter of a book appeared: a publisher, pages marked pp., a report, a chapter, editors (factory version 0.57.1: the
+# IPCC's Summary for Policymakers was set as a journal article, its book and publisher in italics as the journal's name)
+NOT_A_JOURNAL = re.compile(r"(?i)\bpp?\.\s*\d|\bpress\b|\breport\b|\bchapter\b|\bcontribution of\b|\bedited by\b|\beds?\.|\bin:\s")
+
+
 def bib_entry(c: dict) -> str:
     """One entry of references.bib from a library entry as the fact sheet gives it: @article when it appeared somewhere and has a
     DOI, else @misc; the title in double braces so BibTeX keeps its capitals, the link as a url note, what it says in annote; the
     journal's name, volume, number and pages each in its own field."""
-    kind = "article" if c.get("where") and str(c.get("link") or "").startswith("https://doi.org/") else "misc"
+    kind = "article" if c.get("where") and str(c.get("link") or "").startswith("https://doi.org/") and not NOT_A_JOURNAL.search(str(c["where"])) else "misc"
     # factory version 0.57.0: a team or an agency (an author without a comma, or in braces) is braced so BibTeX keeps the name whole and
     # does not read its last word as a family name; "others" is BibTeX's own word for et al.
     authors = c.get("authors_list") or [a for a in str(c.get("authors") or "").split(" and ") if a.strip()]
@@ -72,11 +77,22 @@ def bib_entry(c: dict) -> str:
         lines += [f"  {k} = {{{tex(v)}}}" for k, v in where_parts(c).items()]
     elif c.get("where"):
         lines.append(f"  howpublished = {{{tex(c['where'])}}}")
+    seen = f"Accessed {c['accessed']['in_words']}. " if (c.get("accessed") or {}).get("in_words") else ""  # a dataset's page, with the date it was read
     if c.get("link"):
-        lines.append(f"  note = {{\\url{{{str(c['link']).strip()}}}}}" if str(c["link"]).startswith("http") else f"  note = {{{tex(c['link'])}}}")
+        lines.append(f"  note = {{{seen}\\url{{{str(c['link']).strip()}}}}}" if str(c["link"]).startswith("http") else f"  note = {{{seen}{tex(c['link'])}}}")
     if c.get("says"):
         lines.append(f"  annote = {{{tex(c['says'])}}}")
     return f"@{kind}{{{c['key']},\n" + ",\n".join(lines) + "\n}"
+
+
+def accessed_of(e: dict) -> dict:
+    """{accessed: the date} for a dataset cited by its page: the day the entry says the page was read, which is the day it was found there
+    (factory version 0.57.1: NASA asks for the date of access, and the reference gave none). Nothing for a work with a DOI."""
+    found = e.get("found") or {}
+    if e.get("doi") or found.get("kind") != "data" or not re.match(r"https?://", str(e.get("stable_id") or "")):
+        return {}
+    at = e.get("accessed") or (e.get("origin") or {}).get("at")
+    return {"accessed": dated(at)} if at and date_in_words(str(at)[:10]) else {}
 
 
 def paper_citations(study: Study, plan: dict) -> list:
@@ -95,7 +111,7 @@ def paper_citations(study: Study, plan: dict) -> list:
         first = (e.get("passages") or [{}])[0]
         out.append({"key": e["id"], "authors": " and ".join(e.get("authors") or []), "authors_list": list(e.get("authors") or []),
                     "year": e.get("year"), "title": e.get("title"),
-                    "where": e.get("where"), "link": link_of(e) or e.get("stable_id"),
+                    "where": e.get("where"), "link": link_of(e) or e.get("stable_id"), **accessed_of(e),
                     "says": says.get(e["id"]) or (f"\"{first['text']}\" ({first['at']})" if first.get("text") else None),
                     "in_a_sentence": text, "in_parentheses": paren, "role": role, "goes_in": LIBRARY_ROLES[role][0], "must_say": LIBRARY_ROLES[role][1],
                     "role_confirmed": bool(r.get("confirmed")), "passages": [{"at": x.get("at"), "text": x.get("text")} for x in e.get("passages") or []],
@@ -266,8 +282,9 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
     for r in items_of(plan):
         for c in evidence_of(r).get("require") or []:
             got = ((last["data"].get("rates") or {}).get(r["id"]) or {}).get(c["field"])
+            over_now = ((last["data"].get("cases") or {}).get(r["id"]) or {}).get(c["field"])
             crit.append({"rate": common.rate_name(c["field"]), "needed": bound_words(c["op"], c["value"]),
-                         "measured": rounded(got, 2) if is_num(got) else None})
+                         "measured": rounded(got, 2) if is_num(got) else None, **({"over": list(over_now)} if isinstance(over_now, list) else {})})
             before = []  # what an earlier run of the same simulation study measured for this criterion, where it differs (finding 2)
             for e in runs:
                 if e is last or e["seq"] >= last["seq"]:
@@ -281,7 +298,11 @@ def simulation_facts(study: Study, plan: dict, ev: list, d: int) -> dict | None:
             if before:
                 crit[-1]["earlier"] = [x for i, x in enumerate(before) if x["measured"] not in [y["measured"] for y in before[:i]]]
     fixed = criteria_fixed_event(ev)
-    facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit,
+    kept = {(r["id"], str(c["field"])) for r in items_of(plan) for c in evidence_of(r).get("require") or []}
+    # factory version 0.57.1 (the second referee's finding 1c): every criterion as first fixed, and whether the plan as it stands keeps it
+    first = [{"rate": common.rate_name(c["field"]), "needed": bound_words(c["op"], c["value"]), "kept": (item, str(c["field"])) in kept}
+             for item, c_ in ((((fixed or {}).get("data") or {}).get("criteria") or {}).get("items") or {}).items() for c in c_.get("require") or []]
+    facts = {"runs_per_case": (out or {}).get("runs_per_case"), "criteria": crit, "criteria_first": first, "items": [r["id"] for r in items_of(plan)],
              "criteria_fixed": dated(fixed["at"]) if fixed else None, "criteria_changed_after": bool(criteria_changes(ev)),
              # each change after the criteria were fixed, in words: which criterion, of what, from what to what, when and why (review L3)
              "criteria_changes": [{"criterion": common.rate_name(c["field"]), "of": c["item"], "what": "its cases" if c.get("cases") else "its value",
@@ -434,6 +455,24 @@ def result_page_words(study: Study, ev: list) -> dict:
         elif head and ln.strip() and not ln.startswith("*"):
             sections[head] = " ".join(ln.split())
     return {"means": means, "caveats": caveats, "sections": sections}
+
+
+FETCHED_IN_A_PAPER = {"held-out": "the later data", "working-data": "the earlier data", "simulation-study": "the inputs of the simulation study"}
+
+
+def fetched_at(plan: dict) -> list:
+    """[{commit, what}]: each commit of a data source the plan names in a fetch, with what was fetched there in a paper's words (factory
+    version 0.57.1: a row of the identifiers that read only "fetched by the commit" said neither)."""
+    got = {}
+    for name, t in (plan.get("tests") or {}).items():
+        for w in (t.get("fetch") or []) if isinstance(t, dict) else []:
+            if re.fullmatch(r"[0-9a-f]{40}", str(w)):
+                got.setdefault(str(w), []).append(FETCHED_IN_A_PAPER.get(str(name)) or "the data of " + common.in_paper_words(str(name).replace("_", " ")))
+    for r in plan.get("dry_runs") or []:
+        for w in [w for st in (r.get("steps") or []) if isinstance(r, dict) for w in st] if isinstance(r, dict) else []:
+            if re.fullmatch(r"[0-9a-f]{40}", str(w)):
+                got.setdefault(str(w), []).append("the data of a trial run")
+    return [{"commit": k, "what": in_a_list(list(dict.fromkeys(v)))} for k, v in got.items()]
 
 
 def fetch_commits(plan: dict) -> list:
@@ -711,14 +750,16 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "figures": figs,
         "citations": cites,
         "literature": literature_read(study_library(study)),  # how much of each work was read, as whoever found it said (the review's M2)
-        "contributions": {"people": people, "ai_agents": agents},
+        "contributions": {"people": people, "ai_agents": agents, "models_at_registration": models_at_registration(study, agents),
+                          "review_not_independent": review_independence(study, ev)[0], "reviews": review_independence(study, ev)[1]},
         "open_research": {
             "study": plan["study"], "definition": (registration or {}).get("data", {}).get("definition", {}).get("version") if registration else None,
             "preregistration": {"date": dated(registration["at"]) if registration else None, "plan_sha256": (registration or {}).get("data", {}).get("plan_sha"),
                                 "how_it_stands": paper_standing(study, ev, factory)},
             "repository": repository_of_record(factory),
             "code": {k: v for k, v in ((registration or {}).get("data", {}).get("code") or {}).items() if not k.startswith("(")},
-            "data": {"later_file": fin[-1]["data"].get("data"), "later_sha256": fin[-1]["data"].get("data_sha"), "fetched_by_commit": fetch_commits(plan)},
+            "data": {"later_file": fin[-1]["data"].get("data"), "later_sha256": fin[-1]["data"].get("data_sha"), "fetched_by_commit": fetch_commits(plan),
+                     "fetched": fetched_at(plan)},
             "seed": study_seed(ev),
             "output_records": {e["data"].get("test") or e["data"].get("id") or e["kind"]: e["data"].get("output_record_sha") for e in ev
                                if e["kind"] in ("test.run", "unblinding.finished") and e["data"].get("output_record_sha")},
@@ -1520,6 +1561,17 @@ def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None =
     rl = retraction_lines(facts)
     if rl:
         lines += ["", "## Retraction not checked", "", rl[0]] + [f"- {x}" for x in rl[1:]]
+    c = facts.get("contributions") or {}
+    lines += ["", "## Author Contributions and Use of AI", "", "- Confirm and complete the list of Author Contributions; the logs cannot show work "
+              "that left no record."]  # factory version 0.57.1: this request was printed in the paper, among the contributions
+    if c.get("reviews") and not c.get("review_not_independent"):
+        lines.append(f"- The record does not say whether a review of the study was made in a fresh context, by a model that did none of the work: "
+                     f"read the first paragraph of {in_a_list(c['reviews'])}, and where it says the review was not independent, say so in the "
+                     "Use of AI section.")
+    if c.get("models_at_registration"):
+        lines.append("- The record holds two declarations of a model for " + in_a_list([f"the {k} agent" for k in c["models_at_registration"]])
+                     + ": the one each step declared and the one the record of the plan's approval names. The Use of AI section gives both; "
+                       "neither was verified.")
     return "\n".join(lines) + "\n"
 
 
@@ -1572,8 +1624,9 @@ def checksum_rows(facts: dict) -> list:
         rows.append([f"code or input, {re.sub(r'^[{][^}]*[}]/', '', str(k))}", str(v)])
     if o["data"].get("later_file"):
         rows.append([f"the later data, {Path(str(o['data']['later_file'])).name}", str(o["data"]["later_sha256"])])
-    for c in o["data"].get("fetched_by_commit") or []:
-        rows.append(["fetched by the commit", str(c)])
+    said = {f["commit"]: f["what"] for f in o["data"].get("fetched") or []}
+    for c in o["data"].get("fetched_by_commit") or []:  # what was fetched, and at which commit of its source (factory version 0.57.1)
+        rows.append([f"the commit of the source at which {said[c]} were fetched" if said.get(c) else "the commit of the source at which data were fetched", str(c)])
     for k, v in (o.get("output_records") or {}).items():
         rows.append([f"archived output, {TEST_IN_A_PAPER.get(str(k)) or common.in_paper_words(str(k).replace('_', ' '))}", str(v)])
     if o.get("seed") is not None:
@@ -1586,32 +1639,85 @@ def checksum_rows(facts: dict) -> list:
     return rows
 
 
+DONE_IN_WORDS = {"framing": "framed", "judging": "judged", "choosing": "chose", "reviewing": "reviewed", "coordinating": "coordinated",
+                 "approving": "approved", "running": "ran", "writing": "wrote", "checking": "checked", "deciding": "decided",
+                 "answering": "answered", "making": "made"}
+DONE_WHOLE = {"the exploratory analysis": "made the exploratory analysis", "the method and its simulation study": "planned the method and its simulation study",
+              "notes for the group's knowledge base": "recorded what the study learned for later work"}
+
+
+def done_in_words(work: str) -> str:
+    """A kind of work as a sentence says a role did it (factory version 0.57.1): framing the question as framed the question; a kind the
+    table does not hold as worked on it."""
+    work = str(work)
+    first, _, rest = work.partition(" ")
+    return DONE_WHOLE.get(work) or (f"{DONE_IN_WORDS[first]} {rest}" if first in DONE_IN_WORDS and rest else f"worked on {work}")
+
+
+REVIEW_SAYS_NOT_INDEPENDENT = re.compile(r"(?i)not an? independent|not independent|no fresh context|same (?:model )?(?:context|session)")
+
+
+def review_independence(study: Study, ev: list) -> tuple:
+    """(whether a review of the study says of itself that it was not made in a fresh context, the review files read), from the first
+    lines of each review the log names (factory version 0.57.1). The record holds nothing else on it: None when no review says so, in
+    which case the notes for the authors ask them to read each review's first paragraph."""
+    files = list(dict.fromkeys(str(e["data"]["file"]) for e in ev if e["kind"] == "review.verdict" and (e.get("data") or {}).get("file")))
+    said = False
+    for f in files:
+        with contextlib.suppress(OSError):
+            said = said or bool(REVIEW_SAYS_NOT_INDEPENDENT.search((study.d / f).read_text(errors="replace")[:1500]))
+    return (True if said else None), files
+
+
+def models_at_registration(study: Study, agents: dict) -> dict:
+    """{role: the model the record of the plan's approval names for it}, for each role whose steps declared another (factory version
+    0.57.1, the second referee's finding 1d: the record held two declarations and the paper printed one)."""
+    reg = study.last("registration.recorded")
+    named = (((reg or {}).get("data") or {}).get("definition") or {}).get("models") or {}
+    out = {}
+    for who in agents:
+        m = re.match(r"the (.+) agent \((.+), as declared\)$", who)
+        there = (named.get(m.group(1)) or {}).get("model") if m and isinstance(named.get(m.group(1)), dict) else None
+        if there and there != m.group(2):
+            out[m.group(1)] = str(there)
+    return out
+
+
 def statement_lines(facts: dict, writer: str | None, from_the_log: str | None = None) -> tuple:
     """(the AI-use statement, the author contributions), from the logs, in a paper's words. The statement is a few plain sentences a journal
     would print (after the referee's report on the walkthrough's paper): what the agents did, with the figures the software drew; what the
     authors did and what was checked, which the manuscript log gives (`from_the_log`, `ai_use_from`); and, once, that the names of the
     models and who wrote each part are as declared."""
     c = facts["contributions"]
-    did = []
+    did = []  # a sentence for each role (factory version 0.57.1; one chain of phrases before), no label and colon (after the recheck, T11)
+    other, review = c.get("models_at_registration") or {}, c.get("review_not_independent")
     for who, work in c["ai_agents"].items():
         m = re.match(r"the (.+) agent \((.+), as declared\)$", who)
-        did.append(f"the {m.group(1)} agent ({m.group(2)}) worked on {in_a_list(work)}" if m else f"{who} worked on {in_a_list(work)}")
+        role, model = (m.group(1), m.group(2)) if m else (None, None)
+        line = (f"The {role} agent ({model}) " if m else f"{who[:1].upper() + who[1:]} ") + in_a_list([done_in_words(x) for x in work])
+        if role == "review" and review:
+            line += "; that review was not made in a fresh context and was not independent, as the review itself says"
+        did.append(line + ".")
+    if other:  # where the record of the plan's approval names another model for a role than its steps declared, one sentence says both
+        by_model = {}
+        for role, model in other.items():
+            by_model.setdefault(model, []).append(role)
+        did.append("The models named here are those each step declared; the record of the plan's approval names "
+                   + in_a_list([f"{model} for the {in_a_list(roles)} agent{'s' if len(roles) > 1 else ''}" for model, roles in by_model.items()]) + ".")
     by = facts.get("drafted_by") or {}
     if writer:
-        did.append(f"the {writer} agent" + (f" ({by['model']})" if by.get("model") else "") + " drafted the text the authors did not write")
+        did.append(f"The {writer} agent" + (f" ({by['model']})" if by.get("model") else "") + " drafted the text the authors did not write.")
     figs = (facts.get("figures") or []) if facts.get("figure_plan") else []
     if any(f.get("drawn_by") != FREE_CODE for f in figs):
-        did.append("the figures were drawn by software from the archived results, to a plan the authors approved")
-    said = "; ".join(did)  # no label and colon: in a paragraph the scientist has made theirs it was flagged as one (after the recheck, T11)
-    ai = ["AI agents did much of this work. " + said[:1].upper() + said[1:] + "."] if did else []
+        did.append("The figures were drawn by software from the archived results, to a plan the authors approved.")
+    ai = ["AI agents did much of this work. " + " ".join(did)] if did else []
     if from_the_log:
         ai.append(from_the_log)
     elif writer:
         ai.append("Every number in the text was checked against the study's results before the draft was assembled.")
     ai.append("The names of the AI models and who wrote each part are as declared when the work was done, and were not verified.")
     people = [f"{n} worked on {', '.join(did[:-1]) + ' and ' + did[-1] if len(did) > 1 else did[0]}." for n, did in c["people"].items()] or ["The logs name no person."]
-    people.append("Authors confirm and complete this list; the logs cannot show work that left no record.")
-    return ai, people
+    return ai, people  # the request to confirm and complete the list is in the notes for the authors, not in the paper (factory version 0.57.1)
 
 
 # A field of an output record as a reader says it, for a table of the Supporting Information (after the review of 0.57.0, M4, and the
@@ -1643,10 +1749,77 @@ def plain_name(path: str) -> str:
 TEST_IN_A_PAPER = {"held-out": "the analysis of the later data", "working-data": "the analysis of the earlier data", "simulation-study": "the simulation study"}
 
 
-def supplement_lines(facts: dict) -> tuple:
-    """(S1, the preregistered plan in words; S2, the simulation study in full as blocks, its cases in a table), from the record. S1 is the
-    plan's own sentences in a paper's words (`common.in_paper_words`): the archived plan holds them as written. A decision rule is given
-    in a paper's words, or left to the archived plan when it names more than the estimate and its interval."""
+COUNT_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+RULE_COLUMNS = ("supported", "refuted", "inconclusive")  # what a decision rule judged of each simulated record: no columns of an estimate
+
+
+def count_word(n: int) -> str:
+    return COUNT_WORDS[n] if 0 <= n < len(COUNT_WORDS) else str(n)
+
+
+def periods_in_words(text) -> str:
+    """A sentence of the plan with each month or day as a paper writes it: 1970-01 as January 1970, 2026-12-02 as 2 December 2026."""
+    return re.sub(r"(?<![\w.-])\d{4}-(?:0[1-9]|1[0-2])(?:-\d{2})?(?![\w-])", lambda m: date_in_words(m.group(0)) or m.group(0), str(text))
+
+
+def settings_in_words(settings: dict) -> str:
+    """The settings of simulations run outside the plan, as half a sentence: how many records, the seed, the step searched; what else the
+    record holds is left to it (factory version 0.57.1: a row of fields was printed)."""
+    parts = []
+    for k, v in (settings or {}).items():
+        if re.search(r"(?i)(?:^|_)runs(?:$|_)", str(k)):
+            parts.append(f"{v} simulated records" + (" for each case" if "per_case" in str(k) else ""))
+        elif re.search(r"(?i)(?:^|_)seeds?(?:$|_)", str(k)):
+            parts.append(f"the random seed {v}")
+        elif re.search(r"(?i)(?:^|_)(?:grid|step)(?:$|_)", str(k)):
+            parts.append(f"a search step of {v}")
+    return " with " + in_a_list(parts) if parts else ""
+
+
+def criteria_line(sim: dict) -> str:
+    """The supplement's sentence on the criteria (factory version 0.57.1, the second referee's finding 1c): which were fixed first, which
+    went with a decision rule the plan no longer has, which the plan keeps at its value, and where what each run measured is given. It
+    says that none was changed only where the record shows no criterion dropped and no run that measured one otherwise."""
+    when = sim["criteria_fixed"]["in_words"]
+    again = [x for c in sim.get("criteria") or [] for x in c.get("earlier") or []]
+    first = sim.get("criteria_first") or []
+    dropped, held = [c for c in first if not c["kept"]], [c for c in first if c["kept"]]
+    if sim.get("criteria_changed_after"):
+        return f"The criteria were fixed on {when}, before the first simulation ran; one was changed after it, as the log records."
+    if not again and not dropped:
+        return f"The criteria were fixed on {when}, before the first simulation ran; none was changed after."
+    if not first:  # a fact sheet written before 0.57.1 (after the recheck of 0.57.0, T7)
+        return (f"The criteria were fixed on {when}, before the first simulation ran. The value each criterion asks for was not changed after it; "
+                "the simulations were run more than once, and what an earlier run measured" + (", over which cases," if any(x.get("over") for x in again) else "")
+                + " and whether it met the criterion is given above.")
+    n = len(first)
+    line = (f"{count_word(n).capitalize()} criteri{'on was' if n == 1 else 'a were'} fixed on {when}, before the first simulation ran: "
+            + in_a_list([f"{c['rate']} {c['needed']}" for c in first]) + ".")
+    if dropped:
+        which = f"{count_word(len(dropped)).capitalize()} of them ({in_a_list([c['rate'] for c in dropped])})" if held else None
+        if sim.get("became_an_estimate"):
+            line += f" {which or 'All of them'} went with the decision rule of the first plan, which the plan as fixed does not have."
+        elif not held:
+            line += " None of them is a criterion of the plan as fixed."
+        else:
+            line += f" {which} {'is not a criterion' if len(dropped) == 1 else 'are not criteria'} of the plan as fixed."
+    if held:
+        line += f" The plan as fixed keeps {in_a_list([c['rate'] + ' ' + c['needed'] for c in held])}, at the value{'' if len(held) == 1 else 's'} first fixed"
+        named = any(x.get("over") for x in again) or any(c.get("over") for c in sim.get("criteria") or [])
+        if again:
+            line += ("; the simulations were run more than once, and what each run measured for " + ("it" if len(held) == 1 else "them")
+                     + (", and over which cases," if named else "") + " is given above")
+        line += "."
+        if again and not named:
+            line += " The record does not name the cases over which each run measured it, so a change of the cases between the runs is not shown here."
+    return line
+
+
+def supplement_lines(facts: dict, checksums: str = "the last section of this Supporting Information") -> tuple:
+    """(S1, the preregistered plan in words; S2, the simulation study in full as blocks, its tables numbered and captioned), from the
+    record. S1 is the plan's own sentences in a paper's words (`common.in_paper_words`), its periods in words, and says that it is a
+    paraphrase and where the plan's checksum is (`checksums`: the section of the identifiers, which the draft numbers). A decision rule is
+    given in a paper's words, or left to the archived plan when it names more than the estimate and its interval."""
     q, s1 = facts["question"], []
     s1.append(f"The question, as preregistered: {q['as_preregistered']}")
     if q.get("quantity"):
@@ -1658,51 +1831,78 @@ def supplement_lines(facts: dict) -> tuple:
                   "The decision rule is part of the preregistered plan, which is archived with the code; the table at the end of this Supporting "
                   "Information gives the plan's checksum.")
     s1 += [f"A limitation stated in advance: {x}" for x in facts["method"].get("limitations") or []]
-    worded = [as_it_stands(common.in_paper_words(x), facts) for x in s1]
+    worded = [periods_in_words(as_it_stands(common.in_paper_words(x), facts)) for x in s1]
     if worded != s1:
-        worded.append("The plan's sentences are given here in a paper's terms; the archived plan holds them as written.")
+        worded.append(f"The plan is paraphrased here; its checksum is in {checksums}.")
     s1 = worded
     sim, s2 = facts.get("simulation") or {}, []
+    cases_of = lambda x: f" over {len(x['over'])} cases ({', '.join(common.in_paper_words(str(k)) for k in x['over'])})" if x.get("over") else ""  # noqa: E731
     for c in sim.get("criteria") or []:
-        s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}."
+        s2.append(f"Criterion: {c['rate']} {c['needed']}; measured {c['measured']}{cases_of(c)}."
                   + "".join(f" In an earlier run of the same simulations{' (' + x['date']['in_words'] + ')' if x.get('date') else ''}"
-                            + (f", measured over {len(x['over'])} cases ({', '.join(common.in_paper_words(str(k)) for k in x['over'])})" if x.get("over") else "")
+                            + (f", measured{cases_of(x)}" if x.get("over") else "")
                             + f", it was {x['measured']}, which {'met' if x.get('met') else 'missed'} the criterion." for x in c.get("earlier") or []))
-    for d in sim.get("drawn_on_by_figures") or []:  # what a figure draws on that was run outside the plan (finding 8)
-        simulated = ran_simulations(d.get("settings"))  # simulations only where the record holds runs or a seed (the recheck's T1)
-        s2.append(f"Figure {d['figure']} draws on " + ("simulations that were not part of the plan, run" if simulated else
-                                                        "an analysis that was not part of the plan, made") + " in the notebook"
-                  + (f" on {d['date']['in_words']}" if (d.get("date") or {}).get("in_words") else "") + f" (\"{d['variation']}\")"
-                  + (": " + ", ".join(f"{field_words(k)} {v}" for k, v in d["settings"].items()) if simulated else "") + ".")
+    # what a figure draws on that was run outside the plan (the first referee's finding 8), in a sentence: simulations only where the record
+    # holds runs or a seed (the recheck's T1), with their settings in words; no internal label, no row of fields (factory version 0.57.1);
+    # the date is that of the run the figure is drawn from, which need not be the first time the analysis was made
+    lines, plain = [], {}
+    for d in sim.get("drawn_on_by_figures") or []:
+        when = (d.get("date") or {}).get("in_words")
+        if ran_simulations(d.get("settings")):
+            lines.append((d["figure"], f"Figure {d['figure']} draws on simulations that were not part of the plan, as run in the notebook"
+                          + (f" on {when}" if when else "") + settings_in_words(d["settings"]) + "."))
+        else:
+            plain.setdefault(when, []).append(d["figure"])
+    for when, figs in plain.items():
+        lines.append((figs[0], (f"Figure {figs[0]} draws on an analysis that was" if len(figs) == 1 else f"Figures {in_a_list(figs)} draw on analyses that were")
+                      + " not part of the plan, as run in the notebook" + (f" on {when}" if when else "") + "."))
+    s2 += [x for _, x in sorted(lines)]
     if sim.get("criteria_fixed"):
-        # after the recheck, T7: "none was changed after" is not said where an earlier run measured a criterion otherwise, since what changed
-        # between the runs (the cases a criterion was measured over, as a rule) is then the point; the line says where both are given
-        again = [x for c in sim.get("criteria") or [] for x in c.get("earlier") or []]
-        s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
-                  + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else
-                     "; none was changed after." if not again else
-                     ". The value each criterion asks for was not changed after it; the simulations were run more than once, and what an "
-                     "earlier run measured" + (", over which cases," if any(x.get("over") for x in again) else "")
-                     + " and whether it met the criterion is given above."))
+        s2.append(criteria_line(sim))
         for ch in sim.get("criteria_changes") or []:
             s2.append(f"Changed after it ({ch['date']['in_words']}), {ch['what']}: {ch['change']} Because {ch['because'].rstrip('.')}.")
-    tables = sim.get("tables") or {}
+    tables, items = sim.get("tables") or {}, set(sim.get("items") or [])
     rest = [[k, str(v)] for k, v in (sim.get("output") or {}).items() if k.split(".")[0] not in tables
             and re.fullmatch(r"-?\d+(?:\.\d+)?", str(v))]
-    short = [plain_name(k) for k, _ in rest]  # named in words, by its last two keys; by every key where two would share a name
+
+    def named(path) -> str:  # a quantity in words: the last key, and what holds it unless that is the plan's own name for its estimate
+        keys = [k for k in str(path).split(".") if k and not k.isdigit()]
+        if not keys:
+            return ""
+        return field_words(keys[-1]) if len(keys) == 1 or keys[-2] in items else f"{field_words(keys[-1])} of the {field_words(keys[-2])}"
+    short = [named(k) for k, _ in rest]  # named in words; by every key where two would share a name
     rest = [[n if short.count(n) == 1 else ": ".join(field_words(x) for x in str(k).split(".") if x and not x.isdigit()), v] for n, (k, v) in zip(short, rest)]
     b = sim.get("became_an_estimate")
     if b:
         s2.append(f"The first plan, with {b['first_plan']}, missed its criteria on {b['date']['in_words']}: "
                   + "; ".join(f"{m['rate']} {m['measured']} (needed {m['needed']})" for m in b["missed"]) + f"; then {b['then']}.")
-    blocks = [("evidence", s2)] if s2 else []
+    blocks, k = ([("evidence", s2)] if s2 else []), 0
     if rest:  # factory version 0.57.0: the other numbers of the simulation's output as a small table, named in words, never by their field
-        blocks.append(("table", [["quantity", "value"]] + rest))
+        k += 1
+        blocks += [("note", f"Table S{k}. Settings of the simulation study and the rates it measured over its cases."), ("table", [["quantity", "value"]] + rest)]
+    estimate = not facts["results"].get("decision_rule")  # an estimate has no rule: what a dropped rule judged of each record is left out
     for name, rows in tables.items():
-        cols = list(dict.fromkeys(c for r in rows.values() for c in r))
+        cols = [c for c in dict.fromkeys(c for r in rows.values() for c in r) if not (estimate and c in RULE_COLUMNS)]
+        k += 1
+        blocks.append(("note", f"Table S{k}. " + ("The cases of the simulation study" + (f", {sim['runs_per_case']} simulated records each" if sim.get("runs_per_case") else "")
+                                                  + ": what was put into each and what the estimator returned." if name == "cases" else
+                                                  f"The simulation study by {field_words(name)}.")))
         blocks.append(("table", [["case" if name == "cases" else field_words(name)] + [field_words(c) for c in cols]]
                        + [[common.in_paper_words(str(r).replace("_", " "))] + [str(rows[r].get(c, "")) for c in cols] for r in rows]))
     return s1, blocks
+
+
+def sensitivity_title(facts: dict) -> str:
+    """The title of the supplement's section on analyses outside the plan: "not preregistered" is a word for a study that was (factory
+    version 0.57.1); under a standing that is not public the section says what the analyses are, outside the plan."""
+    return "Sensitivity analyses, not preregistered" if plan_is_public(facts) else "Sensitivity analyses outside the plan"
+
+
+def s1_unexplained(facts: dict, body: str) -> list:
+    """Labels in capitals that the plan's own sentences use in S1 and the paper's text never does (GCAG, a column of the data file): the
+    reader meets them nowhere else (factory version 0.57.1)."""
+    seen = set(re.findall(r"(?<![\w-])[A-Z][A-Z0-9]{2,}(?![\w-])", str(body or "")))
+    return list(dict.fromkeys(w for t in supplement_lines(facts)[0] for w in re.findall(r"(?<![\w-])[A-Z][A-Z0-9]{2,}(?![\w-])", t) if w not in seen))
 
 
 def s1_record_words(facts: dict) -> list:
@@ -1717,6 +1917,13 @@ def s1_words_flag(found: list) -> str:
     return (f"the Supporting Information still uses the record's words ({', '.join(found)}), in the plan's own sentences (S1). These are the "
             "tool's text, given as the plan has them, so there is nothing for the writer to change: the scientist may put them in a paper's "
             "words there in a version of their own, or leave them, since the archived plan holds the sentences as written") if found else ""
+
+
+def s1_labels_flag(found: list) -> str:
+    """The flag for a label of the plan's sentences that the paper's text never uses (factory version 0.57.1); nothing when none."""
+    return (f"the plan's own sentences in S1 use {'a label' if len(found) == 1 else 'labels'} the paper's text never does ({', '.join(found)}): a "
+            "reader meets it nowhere else. These sentences are the tool's text, given as the plan has them: the scientist may say what it is "
+            "there in a version of their own, or leave it") if found else ""
 
 
 def figure_mentioned(n: int, text: str, count: int | None = None) -> bool:
@@ -1744,9 +1951,10 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
     if venue["key_points"]:
         b.append(("h", "Key Points"))
         b.append(("list", as_list(w.get("key_points")) or [to_write(f"at most {venue['key_points']} key points, each at most {venue['key_point_chars']} characters")]))
+    # AGU's order: Key Points, Abstract, Plain Language Summary (factory version 0.57.1; the summary stood before the abstract)
+    b += [("h", "Abstract"), ("p", w.get("abstract") or to_write("the abstract" + (f", at most {venue['abstract']} words" if venue["abstract"] else "")))]
     if venue["plain_summary"] or w.get("plain_summary"):
         b += [("h", "Plain Language Summary"), ("p", w.get("plain_summary") or to_write(f"the plain-language summary, at most {venue['plain_summary_words']} words"))]
-    b += [("h", "Abstract"), ("p", w.get("abstract") or to_write("the abstract" + (f", at most {venue['abstract']} words" if venue["abstract"] else "")))]
     b.append(("h1", "Introduction"))
     b += [("p", x) for x in carried["Introduction"]] if carried.get("Introduction") else [("note", your_part_placeholder("Introduction"))]
     b += [("h1", "Data")] + [("p", x) for x in paragraphs(w.get("data"))] if w.get("data") else [("h1", "Data"), ("p", to_write("the data and where they come from"))]
@@ -1788,7 +1996,9 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
     ai, people = statement_lines(facts, writer, from_the_log)
     b += [("h", "Use of AI"), ("p", " ".join(ai)), ("h", "Author Contributions"), ("list", people)]
     b.append(("references", None))
-    s1, s2 = supplement_lines(facts)
+    s3 = bool(genre and (w.get("from_test_to_estimate") or (facts.get("simulation") or {}).get("became_an_estimate")))
+    s4 = bool(genre and (w.get("sensitivity") or facts.get("sensitivity_not_preregistered")))
+    s1, s2 = supplement_lines(facts, f"Section S{3 + s3 + s4}")  # where the identifiers and checksums are, by its number
     n = 1
     b += [("h", "Supporting Information"), ("hs", as_it_stands(f"S{n}. The preregistered plan", facts)), ("evidence", s1)]
     n += 1
@@ -1802,7 +2012,7 @@ def draft_blocks(facts: dict, words: dict | None, writer: str | None, carried: d
         b += [("p", x) for x in paragraphs(w.get("from_test_to_estimate"))] if w.get("from_test_to_estimate") else [("p", to_write("how the test became an estimate"))]
     if genre and (w.get("sensitivity") or facts.get("sensitivity_not_preregistered")):
         n += 1
-        b.append(("hs", f"S{n}. Sensitivity analyses, not preregistered"))
+        b.append(("hs", f"S{n}. {sensitivity_title(facts)}"))
         b += [("p", x) for x in paragraphs(w.get("sensitivity"))] if w.get("sensitivity") else [("p", to_write("the sensitivity analyses"))]
     n += 1
     b += [("hs", f"S{n}. Identifiers and checksums"), ("table", checksum_rows(facts))]
@@ -1832,7 +2042,7 @@ def reference_line(c: dict) -> str:
     """One item of the References, as the tool writes it from the study's library."""
     title = str(c["title"]) + ("" if str(c["title"]).rstrip()[-1:] in "?!." else ".")
     return (f"{names_in_words(c.get('authors_list') or c['authors']) or c['title']} ({c.get('year_label') or c['year'] or 'n.d.'}). {title}" + (f" {c['where']}." if c.get("where") else "")
-            + f" <{c['link']}>")
+            + (f" Accessed {c['accessed']['in_words']}." if (c.get("accessed") or {}).get("in_words") else "") + f" <{c['link']}>")
 
 
 def render_md(blocks: list, facts: dict) -> str:
@@ -2364,6 +2574,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         raise Refused(f"draft.tex shows {', '.join(only_tex)}, which draft.md does not, and which a paper never prints (a field's name, a tool's "
                       "message or an error). No draft was written")
     s1_words = s1_record_words(facts)
+    s1_labels = s1_unexplained(facts, merged.split("## Supporting Information")[0])  # a label S1 uses and the paper's text never does
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
     (out / "draft.tex").write_text(tex_text)
@@ -2399,7 +2610,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
                                           + copied_word_flags(words, facts, study_library(study), mine, answered_flags(m)) if words else [])
         + your_flags + lit_flags
         + [tall_figure_flag(f) for f in tall_figures([x for k, x in blocks if k == "figure"])] + (
-            [s1_words_flag(s1_words)] if s1_words else []),
+            [s1_words_flag(s1_words)] if s1_words else []) + (
+            [s1_labels_flag(s1_labels)] if s1_labels else []),
         "rewrote_yours": ({"units": [sha_text(norm(r["text"])) for r in released], "told_by": told[0], "said": told[1], "standing": TOLD}
                           if released else None),
         "origins": [{k: x.get(k) for k in ("sha256", "section", "origin", "author", "by", "at", "facts")} for x in (prov or {}).get("paragraphs") or []]})

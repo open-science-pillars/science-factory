@@ -1744,7 +1744,7 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
         s += f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version was written"
     if read:  # after the review, M2: a passage from an excerpt is not a work that was read
-        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}"
+        s += ("; of" if k else " Of") + f" the works cited, the agents read {read}, as declared when each work was added"  # nothing checks it (0.57.1)
     s += "." if k or read else ""
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
