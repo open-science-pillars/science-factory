@@ -1839,19 +1839,34 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     because the unit they would change is yours or gone)."""
     lat, bef, nw = md_units(latest), md_units(before), md_units(new)
     bef_keys = [norm(u["text"]) for u in bef]
-    restored = set()  # the writer's units a release puts back in place of yours: on your word, no longer weighed as deleted (0.58.0, T20)
+    # where each unit you deleted stood, from the version it was deleted from (0.58.0, the review's M1), else where the writer sets it
+    sec_of = dict(deleted) if isinstance(deleted, dict) else {}
+    for u in bef + nw:
+        sec_of.setdefault(norm(u["text"]), u["section"])
+    restored, gave_way = set(), []  # the writer's units a release puts back in place of yours, no longer weighed as deleted (0.58.0, T20)
     for r in release:
         at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
         if at is None:
             continue
         present = {norm(u["text"]) for u in lat}
-        gone = [u for u in bef if norm(u["text"]) not in present and u["kind"] == lat[at]["kind"]]
-        best = max(gone, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), norm(r["text"]).split()).ratio(), default=None)
+        rk, sec, kind = norm(r["text"]), lat[at]["section"], lat[at]["kind"]
+        # the review's H1: only a writer's unit of the same section that stood in the same place, or that your unit is a near copy of, is
+        # put back; otherwise your unit simply gives way, and nothing you deleted elsewhere comes back
+        here = [u for u in bef if norm(u["text"]) not in present and u["kind"] == kind and u["section"] == sec]
+        above = next((bef_keys.index(norm(lat[j]["text"])) for j in range(at - 1, -1, -1) if norm(lat[j]["text"]) in bef_keys), -1)
+        same = bef[above + 1] if above + 1 < len(bef) and bef[above + 1] in here else None
+        likes = [u for u in here if near(rk, [norm(u["text"])])]
+        best = same or max(likes, key=lambda u: difflib.SequenceMatcher(None, norm(u["text"]).split(), rk.split()).ratio(), default=None)
         if best is not None:
             lat[at] = dict(best)
             restored.add(norm(best["text"]))
+            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way to the writer's \"{norm(best['text'])[:50]}\", "
+                            "which it was made from")
         else:
             del lat[at]
+            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way; no paragraph of the writer's was put in its place")
+        # the review's H2: every earlier version of it you deleted in that section is answered too, not the last alone
+        restored |= {k for k in deleted if sec_of.get(k) == sec and (near(k, [rk]) or (best is not None and near(k, [norm(best["text"])])))}
     used = set()
 
     def where(key):
@@ -1865,10 +1880,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped, groups, moved = {}, set(), [], {}, []
-    sec_of = {}  # where the writer set each unit (a unit you deleted was the writer's), so a deletion is weighed in its own section only
-    for u in bef + nw:
-        sec_of.setdefault(norm(u["text"]), u["section"])
+    put, drop, skipped, groups, moved = {}, set(), [], {}, list(gave_way)
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -1891,7 +1903,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
             put.setdefault(("before", pos[i1]), []).extend(nw[j1:j2])
         else:
             put.setdefault(("after", len(lat) - 1), []).extend(nw[j1:j2])
-    gone = deleted - {norm(r["text"]) for r in release} - restored
+    gone = set(deleted) - {norm(r["text"]) for r in release} - restored
 
     def kept(units):  # a unit you deleted is not put back, moved or reworded, nor merged into another in its section (0.54.0, R1 and 2)
         out = []
@@ -1952,19 +1964,23 @@ def deleted_inside(text: str, gone) -> str | None:
     return None
 
 
-def deleted_in(m, history: list) -> set:
-    """The writer's units you deleted: in the version before one of yours, rendered by the writer, and gone from yours (and not put back
-    by you later)."""
+def deleted_in(m, history: list) -> dict:
+    """The writer's units you deleted, each with the section it stood in: in the version before one of yours, rendered by the writer, and
+    gone from yours (and not put back by you later)."""
     docs = [(e["kind"], m.text_of(e)) for e in m.versions()]
     writer = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
-    out = set()
+    out = {}  # each with the section it stood in when it was deleted (0.58.0, the review's M1)
     for i, (kind, text) in enumerate(docs):
         if kind != "version.yours" or text is None or i == 0 or docs[i - 1][1] is None:
             continue
         here = {norm(u["text"]) for u in md_units(text)}
-        out -= here
-        out |= ({norm(u["text"]) for u in md_units(docs[i - 1][1]) if u["kind"] != "heading"} - here) & writer
-    return {k for k in out if k in writer}
+        for k in here:
+            out.pop(k, None)
+        for u in md_units(docs[i - 1][1]):
+            k = norm(u["text"])
+            if u["kind"] != "heading" and k not in here and k in writer:
+                out[k] = u["section"]
+    return {k: s for k, s in out.items() if k in writer}
 
 
 def mine_in(versions: list) -> set:

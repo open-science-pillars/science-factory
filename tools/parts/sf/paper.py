@@ -2555,11 +2555,11 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     latest_md = m.text_of(last) if last else None
     history = history_of(m)
     mine = mine_in(history) if yours_exist else set()
-    deleted = deleted_in(m, history) if yours_exist else set()
+    deleted = deleted_in(m, history) if yours_exist else {}
     # factory version 0.58.0 (T22): a deletion a release answered (the writer's unit put back on the scientist's word) no longer counts in
     # later drafts, so a later change of the writer's unit there reaches the paragraph
     cleared = {c for e in m.events() if e["kind"] == "written" for c in ((e["data"].get("rewrote_yours") or {}).get("cleared") or [])}
-    deleted = {k for k in deleted if sha_text(k) not in cleared}
+    deleted = {k: s for k, s in deleted.items() if sha_text(k) not in cleared}
     earlier = {norm(u["text"]) for whose, _, t in history if whose == "writer" for u in md_units(t)}
     released = []
     if yours_exist:

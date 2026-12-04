@@ -9144,3 +9144,103 @@ def _selftest_058_t20_release(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_t20_release,)
+
+
+def _selftest_058_review_release(tmp: Path, check) -> None:
+    """The review of 0.58.0, H1 and H2: a release (--rewrite-yours) puts back only the writer's unit of the same section that stood in the
+    same place or that the released unit is a near copy of, and says what gave way; and it answers every earlier version of it the scientist
+    deleted there, so a release after a writer's round with the statement changed writes the statement again."""
+    study, out = _writer_study(tmp / "h1", git_repo=True)
+    t1 = tmp / "h1"
+    p1 = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+    words = dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + p1)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a0", words)))
+    _git_commit(t1, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    meth = next(u for u in md_units(md) if u["section"].endswith("Methods") and u["kind"] != "heading")
+    y = "We chose this design ourselves, after a long talk about what the earlier years can and cannot tell us about the later ones."
+    (out / "draft.md").write_text(md.replace("\n\n" + p1, "").replace(meth["text"], meth["text"] + "\n\n" + y, 1))
+    _git_commit(t1, "Ada Scientist")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = said or _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a1", words),
+                                                          rewrite_yours=[" ".join(y.split()[:10])], told_by="Ada Scientist",
+                                                          in_words="Yes, you may rewrite my paragraph on the design."))
+    md2, w = (out / "draft.md").read_text(), last_written(out) or {}
+    _git_commit(t1, "The Writer Agent")
+    said3 = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t1, "a2", words)))
+    check("0.58 review H1: a paragraph of yours written from scratch, released on your word, gives way and nothing is put in its place: a "
+          "paragraph you deleted in another section does not come back, now or in the next draft, nothing is recorded as cleared, and the output "
+          "says what gave way" + (f" (said: {said[:200]} | {said3[:200]}; {w.get('rewrote_yours')})" if said or said3 else ""),
+          not said and not said3 and y not in md2 and p1 not in md2 and p1 not in (out / "draft.md").read_text()
+          and (w.get("rewrote_yours") or {}).get("cleared") == []
+          and "gave way; no paragraph of the writer's was put in its place" in buf.getvalue())
+    study, out = _writer_study(tmp / "h2", git_repo=True)
+    t2 = tmp / "h2"
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"])
+
+    def edit_statement(addition):
+        md = (out / "draft.md").read_text()
+        s = next(u["text"] for u in md_units(md) if u["section"] == "Use of AI" and u["kind"] == "block")
+        mine = s.replace("AI agents did much of this work.", f"AI agents did much of this work, {addition}.", 1)
+        (out / "draft.md").write_text(md.replace(s, mine, 1))
+        _git_commit(t2, "Ada Scientist")
+        return mine
+
+    def draft(name, model, release=None):
+        study.model = model
+        more = dict(rewrite_yours=[" ".join(release.split()[:12])], told_by="Ada Scientist", in_words="Yes, write the statement again from the record.") if release else {}
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(t2, name, words), **more))
+        _git_commit(t2, "The Writer Agent")
+        return got, buf.getvalue()
+    said = [draft("b0", "model-one-1")[0]]
+    y1 = edit_statement("and an AI agent stood in for the scientist")
+    said.append(draft("b1", "model-two-2", release=y1)[0])
+    y2 = edit_statement("and an AI agent stood in for the scientist throughout")
+    said.append(draft("b2", "model-three-3")[0])
+    got, printed = draft("b3", "model-four-4", release=y2)
+    said.append(got)
+    md4, na = (out / "draft.md").read_text(), (last_written(out) or {}).get("not_applied") or []
+    block = md4.split("## Use of AI")[1].split("## Author Contributions")[0] if "## Use of AI" in md4 else ""
+    check("0.58 review H2: two rounds of your edits to the statement, a writer's round between with the statement changed, then a release: the "
+          "statement is written again with this round's model, nothing is reported as not applied, and the output says what gave way"
+          + (f" (said: {[x[:120] for x in said if x]}; not applied: {na})" if any(said) or na else ""),
+          not any(said) and y2 not in md4 and "model-four-4" in block and not na and "not applied:" not in printed
+          and "gave way to the writer's" in printed)
+
+
+ROUND_058 += (_selftest_058_review_release,)
+
+
+def _selftest_058_review_m1(tmp: Path, check) -> None:
+    """The review of 0.58.0, M1: a deleted unit keeps the section it was deleted from, so T20's rule holds after the writer stops writing it:
+    a Methods paragraph holding a sentence of a Data paragraph you deleted two drafts back is applied and flagged, not withheld."""
+    study, out = _writer_study(tmp, git_repo=True)
+    p1 = "The withheld values were drawn once, from the same generator as the earlier year, and never shown to the analysis."
+
+    def draft(tag, words):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, tag, words)))
+        return got, buf.getvalue()
+    said = [draft("c0", dict(PAPER_WORDS_GOOD, data=PAPER_WORDS_GOOD["data"] + "\n\n" + p1))[0]]
+    _git_commit(tmp, "The Writer Agent")
+    (out / "draft.md").write_text((out / "draft.md").read_text().replace("\n\n" + p1, ""))
+    _git_commit(tmp, "Ada Scientist")
+    said.append(draft("c1", PAPER_WORDS_GOOD)[0])  # the writer stops writing it
+    _git_commit(tmp, "The Writer Agent")
+    revised = ("We estimated the gain with a 95 percent interval, widened for autocorrelation as @foster2011 proposed, in the spirit of the "
+               "split-sample test of [@klemes1986]. " + p1)
+    got, printed = draft("c2", dict(PAPER_WORDS_GOOD, methods=revised))
+    said.append(got)
+    md, w = (out / "draft.md").read_text(), last_written(out) or {}
+    check("0.58 review M1: a deleted unit keeps its section after the writer stops writing it, so the Methods paragraph holding one of its "
+          "sentences is applied and flagged, and Data does not get it back" + (f" (said: {[x[:120] for x in said if x]}; not applied: {w.get('not_applied')})"
+                                                                                 if any(said) or w.get("not_applied") else ""),
+          not any(said) and "widened for autocorrelation as" in md and not w.get("not_applied")
+          and any("holds words you deleted from Data" in f for f in w.get("flags") or []))
+
+
+ROUND_058 += (_selftest_058_review_m1,)
