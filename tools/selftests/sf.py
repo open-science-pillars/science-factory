@@ -8990,9 +8990,14 @@ def _selftest_058_skill_texts(tmp: Path, check) -> None:
                                  "do not run its command", "the same number or claim stated in three places")))
     check("0.58 after the trial: answer-the-referee answers a flag that repeats a finding with it, marks where each falls (yours, the "
           "scientist's, the tools'), quotes a passage the referee could not reach from the library's address, answers a fault of the tools as "
-          "partly the tools', and says which model revised the draft",
+          "partly the tools', says which model revised the draft, marks a finding where the referee is mistaken not needed, places answers by "
+          "section and paragraph, leaves the scientist's paragraphs to the scientist's own commit, dates a new analysis in Methods, cuts as it adds, "
+          "checks each change is in the draft, and never records a report again under the referee's name",
           all(x in ans for x in ("a flag that repeats a finding is answered with it", "your words, the scientist's words, or the text the tools write",
-                                 "saying it is the same copy the paper used", "\"partly: the tools'\"", "Say which model revised the draft")))
+                                 "saying it is the same copy the paper used", "\"partly: the tools'\"", "Say which model revised the draft",
+                                 "**not needed** (the referee is mistaken", "by section and paragraph rather than page", "the scientist makes the change and commits it",
+                                 "that the referee asked for it", "A revision that adds must also cut", "is in the draft word for word",
+                                 "never record it again under the referee's name")))
 
 
 ROUND_058 += (_selftest_058_skill_texts,)
