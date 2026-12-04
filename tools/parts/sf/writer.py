@@ -1183,7 +1183,7 @@ def fact_ids_of(text: str, facts: dict) -> list:
     """The places in the fact sheet that hold the numbers a paragraph gives, whole tokens only, at most twelve (factory version 0.57.0, after
     the walkthrough): a date's day and year, a count of one digit (said in words), and a number in a sentence that credits a work (it is the
     work's, from its passage) are not looked up; a series' single values are not facts a sentence quotes; and a Results paragraph that opens
-    with its figure looks in that figure's values first, then the results, the sensitivity analyses and the simulation study."""
+    with its figure is read against that figure's values first, then the results, the sensitivity analyses and the simulation study."""
     index = []
 
     def walk(v, at=""):

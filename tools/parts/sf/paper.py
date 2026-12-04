@@ -291,8 +291,8 @@ def who_did_what(study: Study, factory) -> tuple:
         if d.get("told_by") and d["kind"] in ANSWERED_IN_A_PAPER:
             people.setdefault(d["told_by"], []).append(ANSWERED_IN_A_PAPER[d["kind"]])
     order = list(WORK_IN_A_PAPER.values()) + list(ANSWERED_IN_A_PAPER.values())
-    tidy = lambda v: sorted(dict.fromkeys(v), key=lambda x: order.index(x) if x in order else len(order))  # noqa: E731
-    return ({k: tidy(v) for k, v in people.items()},
+    in_order = lambda v: sorted(dict.fromkeys(v), key=lambda x: order.index(x) if x in order else len(order))  # noqa: E731
+    return ({k: in_order(v) for k, v in people.items()},
             {f"the {k[0]} agent ({k[1]}, as declared)": list(dict.fromkeys(v)) for k, v in agents.items()})
 
 
@@ -786,9 +786,9 @@ def literature_problems(entries: list, genre: dict | None, products: list, concl
         if not product_cited(prod, live):
             refused.append(f"{prod} is data the study used, and the study's library holds no data citation for it (a work with role data that "
                            "names the product, with its DOI or link): find it (the skill find-the-literature) and add it with `sf.py library add`")
-    if not products and not data:
-        refused.append("the study's library holds no data citation (a work with role data): every product a paper analyses is cited, with "
-                       "its version and its DOI or link (the skill find-the-literature)")
+    if not data:
+        flags.append("the study's library holds no data citation (a work with role data): every product a paper analyses is cited, with "
+                     "its version and its DOI or link (the skill find-the-literature)")
     lit = (genre or {}).get("literature")
     if not lit:
         return refused, flags
@@ -809,10 +809,15 @@ def literature_problems(entries: list, genre: dict | None, products: list, concl
     return refused, flags
 
 
-def products_used(m) -> list:
-    """The data products the study used, as the scientist confirmed them with the literature found (`library find --confirm`)."""
+def products_used(m, study=None) -> list:
+    """The data products the study used: as the scientist confirmed them with the literature found (`library find --confirm`), else those of
+    a short list of well-known products that the plan's data names (a product the list lacks is caught only through the find step)."""
     e = m.last("literature.found.confirmed") if m is not None else None
-    return list((e or {}).get("data", {}).get("products_used") or [])
+    if e:
+        return list(e["data"].get("products_used") or [])
+    with contextlib.suppress(Refused, OSError, ValueError, TypeError, AttributeError):
+        return products_named(study, study.plan()) if study is not None else []
+    return []
 
 
 def plan_and_genre_problems(words: dict, facts: dict, chosen: list, caps: dict, n: int) -> list:
@@ -1594,7 +1599,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         pure, merged, skipped = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged
-    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), products_used(m), confirmed_conclusions(m))
+    lit_refused, lit_flags = literature_problems(study_library(study), facts.get("genre"), products_used(m, study), confirmed_conclusions(m))
     leaks = leak_problems(pure)
     order = figure_order_problems(draft_blocks(facts, words, writer, None, statement)) if words else []
     if leaks or order or (words and lit_refused):
@@ -1941,7 +1946,7 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         p += [f"draft.md, {sec}: \"{s[:70]}\" credits a work and is not checked against its passage (`sf.py manuscript check-citations`)"
               for sec, s, _ in citing_sentences(md, tool, live) if sha_text(s) not in ok]
     p += leak_problems(md) + figure_order_problems(md_to_blocks(md, facts))  # factory version 0.57.0: the draft as it stands is a paper
-    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), products_used(m), confirmed_conclusions(m))
+    lit_refused, lit_flags = literature_problems(entries, facts.get("genre"), products_used(m, study), confirmed_conclusions(m))
     p += lit_refused
     p = list(dict.fromkeys(p))
     if p:

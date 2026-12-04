@@ -4856,8 +4856,8 @@ def _selftest_050_facts(tmp: Path, check) -> None:
              "## Supporting Information", "### S1. The preregistered plan", "### S2. The simulation study in full"]
     check("0.50 skeleton: the whole outline, the Introduction and the Discussion marked for you to write with their evidence lists, the "
           "parts the record supports saying what to write them from" + (f" (missing: {[h for h in heads if h not in md]})" if [h for h in heads if h not in md] else ""),
-          all(h in md for h in heads) and md.count("*For you to write:") == 3 and "cite as [@klemes1986]" in md
-          and "To be written by the writer from facts.yaml" in md and (out / "words-template.yaml").is_file()
+          all(h in md for h in heads) and md.count("For you to write:") == 3 and "cite it as [@klemes1986]" in (out / NOTES_FILE).read_text()
+          and "[To be written by the writer:" in md and "facts.yaml" not in md and (out / "words-template.yaml").is_file()
           and (out / "referee-task.md").is_file())
     tx = (out / "draft.tex").read_text()
     seed = str(study_seed(study.events()))
@@ -4904,7 +4904,7 @@ def _selftest_050_words(tmp: Path, check) -> None:
           "the LaTeX" + (f" (said: {said[:300]})" if said else ""),
           not said and "the split-sample test of (Klemes, 1986)" in md and "widened for autocorrelation as Foster and Rahmstorf (2011) proposed" in md
           and "\\citep{klemes1986}" in tx and "\\citet{foster2011}" in tx and "## 2 Data\n\nThe data were synthetic values" in md
-          and md.count("*For you to write:") == 3 and "were drafted by an AI agent, the writer" in md and not tex_problems(tx)
+          and md.count("For you to write:") == 3 and "were drafted by an AI agent, the writer" in md and not tex_problems(tx)
           and (out / "words.yaml").is_file() and json.loads((out / "manuscript-log.jsonl").read_text().splitlines()[-1])["kind"] == "written")
     check("0.50 draft in full: the tool's own sections (Use of AI, Author Contributions) use no word a journal does not use",
           not common.factory_words_in(md.split("## Use of AI")[1].split("## References")[0]))
@@ -5627,8 +5627,8 @@ def _selftest_053_draft(tmp: Path, check) -> None:
     _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "good2", PAPER_WORDS_GOOD)))
     md = (out / "draft.md").read_text()
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", check=True))
-    check("0.53 draft --check: a contradicting work only in the Discussion's evidence list is not discussed, and is refused",
-          "Discuss Ruiz (2020)" in md and "Ruiz (2020) (ruiz2020) contradicts the result and is not discussed" in said)
+    check("0.53 draft --check: a contradicting work only in the notes for the authors is not discussed, and is refused",
+          "Discuss Ruiz (2020)" in (out / NOTES_FILE).read_text() and "Ruiz (2020) (ruiz2020) contradicts the result and is not discussed" in said)
     head, tex_head = "\n\n## 6 Conclusions", "\\section{Conclusions}"
     tx = (out / "draft.tex").read_text()
     engaged = "Our estimate is smaller than that of Ruiz (2020), whose interval is narrower; the two records differ in their reference."
@@ -5726,7 +5726,7 @@ def _selftest_053_review_draft(tmp: Path, check) -> None:
     cmd_paper_draft(study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "good3", PAPER_WORDS_GOOD)))
     md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
     head, tex_head = "\n\n## 6 Conclusions", "\\section{Conclusions}"
-    evidence = next(ln for ln in md.splitlines() if ln.startswith("- Discuss Ruiz"))[2:]
+    evidence = next(ln for ln in (out / NOTES_FILE).read_text().splitlines() if ln.startswith("- Discuss Ruiz"))[2:]
     named = [p for p in ("Others report larger gains (Ruiz, 2020).", "See also Ruiz (2020).", "We do not discuss Ruiz (2020) here.", "[@ruiz2020]", evidence)
              if "is not discussed" not in refused_with("draft.md", md.replace(head, "\n\n" + p + head))]
     check("0.53 review M1: a contradicting work only named in the Discussion (a passing mention, a bare key, the tool's own line) is not "
@@ -5845,9 +5845,9 @@ FIGURE_PLAN_GOOD = {"figures": [
     {"id": "where-it-sits", "message": "The interval is wide beside the share the split-sample test holds out.",
      "sources": [{"record": "output-records/held-out.json", "fields": ["gain.ci_low", "gain.ci_high"]},
                  {"work": "klemes1986", "passage": "p. 13", "numbers": {"share": 30}}],
-     "draw": {"panels": [{"title": "The interval beside the share held out", "x_label": "value", "marks": [{"kind": "categories", "items": [
+     "draw": {"panels": [{"title": "The interval beside the share kept back", "x_label": "value", "marks": [{"kind": "categories", "items": [
          {"x": "gain.ci_low", "label": "low end of the interval"}, {"x": "gain.ci_high", "label": "high end of the interval"},
-         {"x": "share", "label": "share held out, percent", "color": "grey"}]}]}]}},
+         {"x": "share", "label": "share kept back, percent", "color": "grey"}]}]}]}},
     {"id": "coverage", "message": "Simulations with the gain known covered it often enough to trust the interval.",
      "sources": [{"record": "output-records/simulation-study.json", "fields": ["estimates.e.coverage_when_true"]}],
      "draw": {"panels": [{"title": "Coverage in the simulations: {estimates.e.coverage_when_true}", "y_label": "coverage", "marks": [
@@ -6059,7 +6059,7 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
     edited = "One synthetic year cannot say whether the toy method helps, though the sign of its estimate leans toward a gain."
     intro = "Whether a toy method beats its reference is a question every new method meets, and few answer it on data withheld in advance."
     md2 = md.replace("One synthetic year cannot say whether the toy method helps.", edited)
-    md2 = re.sub(r"\*For you to write: your argument.*?(?=\n## 2 Data)", intro + "\n", md2, flags=re.S)
+    md2 = re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", intro + "\n", md2, flags=re.S)
     md2 = md2.replace("# How large is the gain of a toy method over its reference?", "# A toy method's gain, estimated on data nobody had seen")
     md2 = md2.replace("*For you to write: the authors and their affiliations.*", "Ada Scientist, Some Institute")
     md2 = md2.replace("- Authors confirm and complete this list", "- Ada Scientist designed the study and wrote the Introduction.\n- Authors confirm and complete this list")
