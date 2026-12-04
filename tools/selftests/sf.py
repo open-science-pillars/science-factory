@@ -6106,7 +6106,7 @@ def _selftest_054_provenance(tmp: Path, check) -> None:
           and "withheld from the analysis until the plan and its code" not in md3 and "Ada Scientist, Some Institute" in (out / "draft.tex").read_text())
     stmt = md3.split("## Use of AI")[1].split("##")[0]
     check("0.54 review C1, H4: the Use of AI statement counts from the whole history, the title and your units included",
-          "edited by the authors, and 2 were written by the authors" in stmt and "the writer agent checked 0" in stmt)
+          "edited by the authors, and 2 were written by the authors" in stmt and "had not yet been checked against the passages" in stmt)
     w2 = dict(w, simulation=PAPER_WORDS_GOOD["simulation"] + "\n\n" + intro)
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", w2)))
     check("0.54 review H1: words that copy your paragraph into another section are refused", "repeat a unit of yours" in said)
