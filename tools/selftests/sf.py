@@ -8352,3 +8352,35 @@ def _selftest_057_recheck_citation_check(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_recheck_citation_check,)
+
+
+def _selftest_057_recheck_own_sentences(tmp: Path, check) -> None:
+    """After the recheck, T7 and T3 (found in the demo paper's trial run): two sentences of the tool's own that said what was not so. The
+    Supporting Information said that no criterion was changed after the first simulation ran, two lines under an earlier run that missed
+    one; and Open Research called the notebook's result preregistered under a standing that is not public."""
+    crit = {"rate": "interval coverage", "needed": "at least 0.9", "measured": "0.94"}
+    before = {"measured": "0.86", "met": False, "date": {"in_words": "1 December 2026"}, "over": ["0", "0.05", "0.10"]}
+    sim = {"criteria": [dict(crit, earlier=[before])], "criteria_fixed": {"in_words": "2 December 2026"}, "criteria_changed_after": False}
+    facts = {"question": {"as_preregistered": "q"}, "results": {}, "method": {}, "simulation": sim}
+    s2 = lambda f: " ".join(x for kind, block in supplement_lines(f)[1] if kind == "evidence" for x in block)  # noqa: E731
+    again, once = s2(facts), s2(dict(facts, simulation=dict(sim, criteria=[crit])))
+    check("0.57 recheck T7: where an earlier run of the simulations measured a criterion otherwise, the Supporting Information no longer says "
+          f"that none was changed after: it says the simulations were run more than once and where the earlier run is given ({again[-260:]})",
+          "which missed the criterion" in again and "none was changed after" not in again and "run more than once" in again
+          and "The criteria were fixed on 2 December 2026, before the first simulation ran" in again
+          and once.endswith("before the first simulation ran; none was changed after."))
+    study, out = _paper_study(tmp, "STUDY-OWN"), tmp / "paper-drafts" / "STUDY-OWN"
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True))
+    held = yaml.safe_load((out / FACTS_FILE).read_text()) if not said else {"open_research": {}, "method": {"preregistration": {}}}
+    held["open_research"]["notebook"] = "notebooks/STUDY-OWN"
+    code = next((x for x in open_research_lines(held, None) if x.startswith("The code of the analysis")), "") if not said else ""
+    public = copy_of(held)
+    public["method"]["preregistration"]["public"] = True
+    code_public = next((x for x in open_research_lines(public, None) if x.startswith("The code of the analysis")), "") if not said else ""
+    check("0.57 recheck T3: under a standing that is not public, Open Research says the notebook reproduces the result, not the preregistered "
+          f"result; where the approval is public it keeps the word ({code[:120]})",
+          held["method"]["preregistration"].get("public") is False and "with a notebook that reproduces the result," in code
+          and "preregistered" not in code and "with a notebook that reproduces the preregistered result," in code_public)
+
+
+ROUND_057 += (_selftest_057_recheck_own_sentences,)

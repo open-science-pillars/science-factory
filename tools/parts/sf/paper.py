@@ -1540,7 +1540,8 @@ def open_research_lines(facts: dict, notice: str | None) -> list:
         lines.append("[For you to give: where the data analysed are archived, with a DOI or a link.]")
     link = archive_link(facts)
     give = "[for you to give: a DOI or link, such as an archived copy of the study's repository]"
-    lines.append("The code of the analysis" + (", with a notebook that reproduces the preregistered result," if o.get("notebook") else "")
+    lines.append("The code of the analysis" + ((", with a notebook that reproduces the preregistered result," if plan_is_public(facts) else
+                                                ", with a notebook that reproduces the result,") if o.get("notebook") else "")  # the recheck's T3
                  + (f" is available at <{link}>." if link else f" is archived at {give}."))  # a repository is where it is available; an archive has a DOI
     pre = o["preregistration"]
     on = f" on {pre['date']['in_words']}" if pre.get("date") else ""
@@ -1669,8 +1670,15 @@ def supplement_lines(facts: dict) -> tuple:
                   + (f" on {d['date']['in_words']}" if (d.get("date") or {}).get("in_words") else "") + f" (\"{d['variation']}\")"
                   + (": " + ", ".join(f"{field_words(k)} {v}" for k, v in d["settings"].items()) if simulated else "") + ".")
     if sim.get("criteria_fixed"):
+        # after the recheck, T7: "none was changed after" is not said where an earlier run measured a criterion otherwise, since what changed
+        # between the runs (the cases a criterion was measured over, as a rule) is then the point; the line says where both are given
+        again = [x for c in sim.get("criteria") or [] for x in c.get("earlier") or []]
         s2.append(f"The criteria were fixed on {sim['criteria_fixed']['in_words']}, before the first simulation ran"
-                  + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else "; none was changed after."))
+                  + ("; one was changed after it, as the log records." if sim.get("criteria_changed_after") else
+                     "; none was changed after." if not again else
+                     ". The value each criterion asks for was not changed after it; the simulations were run more than once, and what an "
+                     "earlier run measured" + (", over which cases," if any(x.get("over") for x in again) else "")
+                     + " and whether it met the criterion is given above."))
         for ch in sim.get("criteria_changes") or []:
             s2.append(f"Changed after it ({ch['date']['in_words']}), {ch['what']}: {ch['change']} Because {ch['because'].rstrip('.')}.")
     tables = sim.get("tables") or {}
