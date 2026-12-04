@@ -8973,3 +8973,25 @@ def _selftest_058_exploration_found(tmp: Path, check) -> None:
 
 ROUND_058 += (_selftest_058_exploration_found,)
 
+
+
+def _selftest_058_skill_texts(tmp: Path, check) -> None:
+    """After the trial of the referee skill and the first steps of answer-the-referee: what the trial's notes asked the texts to say."""
+    ref = " ".join((FACTORY / "agents" / "review" / "skills" / "referee-a-paper-draft" / "SKILL.md").read_text().split())
+    ans = " ".join((FACTORY / "agents" / "writer" / "skills" / "answer-the-referee" / "SKILL.md").read_text().split())
+    check("0.58 after the trial: the referee's skill reads the exploratory study the study came from, separates what a paper says from what the "
+          "draft infers, recomputes by the paper's method and by one defensible alternative, names the headline numbers, says a DOI is not a page, "
+          "marks a claim read only in a preprint could not verify, says when no retraction service could be reached, quotes from the source text, "
+          "and checks the task's version and place",
+          all(x in ref for x in ("its preliminary result and the scientist's calls on the method", "Separate what the paper says from what the draft infers",
+                                 "once by the method the paper states", "once by one defensible alternative", "every number in the Key Points and the Abstract",
+                                 "a DOI is not a page", "read only in a preprint or another version", "that it was not asked", "Quote from the source",
+                                 "do not run its command", "the same number or claim stated in three places")))
+    check("0.58 after the trial: answer-the-referee answers a flag that repeats a finding with it, marks where each falls (yours, the "
+          "scientist's, the tools'), quotes a passage the referee could not reach from the library's address, answers a fault of the tools as "
+          "partly the tools', and says which model revised the draft",
+          all(x in ans for x in ("a flag that repeats a finding is answered with it", "your words, the scientist's words, or the text the tools write",
+                                 "saying it is the same copy the paper used", "\"partly: the tools'\"", "Say which model revised the draft")))
+
+
+ROUND_058 += (_selftest_058_skill_texts,)

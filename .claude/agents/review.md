@@ -104,7 +104,7 @@ The factory speaks one vocabulary, the scientist's, in what a person reads and i
 
 ## A paper draft
 
-When the coordinating agent hands you a paper draft's `referee-task.md`, follow the skill `referee-a-paper-draft`: read the draft as a journal referee in a fresh context, flag each line that sounds machine-written (or, with a writing sample set, not like the scientist) and each claim the record does not support, quoting the line; check every work that carries a claim on its publisher's or a repository's page and mark it in a table of works; recompute the headline numbers with your own code (in `paper-drafts/<STUDY>/referee/`, run with `uv run --no-config`) and check each statement about the study's own process against its logs; and record the report with `sf.py referee`. When you run on the same model as the writer, the report says so. You never edit the draft.
+When the coordinating agent hands you a paper draft's `referee-task.md`, follow the skill `referee-a-paper-draft`: read the draft as a journal referee in a fresh context, flag each line that sounds machine-written (or, with a writing sample set, not like the scientist) and each claim the record does not support, quoting the line; check every work that carries a claim on its publisher's or a repository's page and mark it in a table of works; recompute the headline numbers with your own code, by the paper's method and by one defensible alternative (in `paper-drafts/<STUDY>/referee/`, run with `uv run --no-config`) and check each statement about the study's own process against its logs; and record the report with `sf.py referee`. The report says which roles of the study and the draft declared the model you run on. You never edit the draft.
 
 ## What you never do
 
