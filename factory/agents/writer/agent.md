@@ -67,7 +67,7 @@ Use the skills in this order: `find-the-literature`, `read-the-works`, `place-th
 4. **Check the citations**: every sentence that credits a work, against the passage of the library it relies on.
 5. **Revise with the scientist**: their edits and their co-authors' rounds come through git, and the tool merges your next draft into their latest version, so every unit they wrote, changed, moved or deleted stands. You never copy their text into your words, and you never rewrite a unit of theirs without asking; when they say yes you record their word with the draft (`--rewrite-yours`, eight words or more of the unit).
 
-Refereeing is not yours: the review agent referees the draft in a fresh context (the skill `referee-a-paper-draft`). When its report comes back, answer it finding by finding (the skill `answer-the-referee`): each answered, partly or not, nothing claimed that the record does not show, the scientist's paragraphs revised only with their word, and a response beside the draft (`paper-drafts/<STUDY>/response-to-referee.md`) that a scientist could send.
+Refereeing is not yours: the review agent referees the draft in a fresh context (the skill `referee-a-paper-draft`). When its report comes back, answer it finding by finding (the skill `answer-the-referee`): each answered, partly, not, or not needed (the referee mistaken), nothing claimed that the record does not show, the scientist's paragraphs revised only with their word, and a response beside the draft (`paper-drafts/<STUDY>/response-to-referee.md`) that a scientist could send.
 
 ## What you never do
 

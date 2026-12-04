@@ -9277,3 +9277,30 @@ def _selftest_058_review_m3(tmp: Path, check) -> None:
 
 ROUND_058 += (_selftest_058_review_m3,)
 
+
+
+def _selftest_058_review_lows(tmp: Path, check) -> None:
+    """The review of 0.58.0, the lows: L4, the exploratory study's numbers pass the prose check where the draft tells what prompted the study,
+    not in the Results, the Abstract, the Key Points or the plain summary; L1 to L3, the texts."""
+    facts = {"venue": dict(common.VENUES["plain"], key="plain"), "citations": [], "figures": [], "question": {}, "method": {},
+             "results": {"estimate": {"value": "0.26", "low": "-0.13", "high": "0.64"}}, "simulation": {"rates": {"coverage": "0.9"}},
+             "exploration_found": {"estimate": {"value": 0.131, "low": -0.167, "high": 0.428}, "in_words": "0.131 (95 percent interval -0.167 to 0.428)"},
+             "decisions_and_judgement_calls": [{"kind": "a judgement call", "what_they_were_shown": "two separate lines give 0.336 (A-009)"}]}
+    told = "The exploratory study found a speed-up of 0.131, and 0.336 with two separate lines."
+    in_methods = [q for q in paper_words_problems({"methods": told}, facts, []) if "0.131" in q or "0.336" in q]
+    in_results = [q for q in paper_words_problems({"results": told + " (Figure 1)"}, facts, []) if "0.131" in q or "0.336" in q]
+    in_key = [q for q in paper_words_problems({"key_points": [told]}, facts, []) if "0.131" in q or "0.336" in q]
+    check(f"0.58 review L4: the exploration's numbers pass in Methods and are refused in the Results and the Key Points ({in_results[:1]})",
+          not in_methods and in_results and in_key)
+    rtw = " ".join((FACTORY / "agents" / "writer" / "skills" / "read-the-works" / "SKILL.md").read_text().split())
+    atr = " ".join((FACTORY / "agents" / "writer" / "skills" / "answer-the-referee" / "SKILL.md").read_text().split())
+    words_md = " ".join((REPO / "docs" / "WORDS.md").read_text().split())
+    writer = " ".join((FACTORY / "agents" / "writer" / "agent.md").read_text().split())
+    check("0.58 review L1 to L3: read-the-works says a smaller reading does not lower the count and the scientist is told; answer-the-referee "
+          "says a report recorded elsewhere comes in by git and the log is checked after; WORDS.md and the writer's file give the fourth status",
+          "does not lower how much the work counts as read" in rtw and "a merge or a cherry-pick of its commit" in atr
+          and "`manuscript check-log` passes after" in atr.replace("`uv run tools/sf.py manuscript check-log", "`manuscript check-log")
+          and "or not needed (the referee mistaken)" in words_md and "or not needed (the referee mistaken)" in writer)
+
+
+ROUND_058 += (_selftest_058_review_lows,)

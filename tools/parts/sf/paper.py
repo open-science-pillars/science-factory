@@ -819,6 +819,16 @@ def dates_in(facts: dict) -> dict:
     return dict(sorted(found.items()))
 
 
+HEADLINE_SLOTS = ("results", "abstract", "plain_summary")  # with the key points: where the result is told, and an exploration's numbers are not
+
+
+def without_exploration(facts: dict) -> dict:
+    """The fact sheet without what the exploratory study found and what the scientist was shown at each call (factory version 0.58.0)."""
+    return {**{k: v for k, v in facts.items() if k != "exploration_found"},
+            "decisions_and_judgement_calls": [{k: v for k, v in d.items() if k != "what_they_were_shown"} for d in facts.get("decisions_and_judgement_calls") or []
+                                              if isinstance(d, dict)]}
+
+
 def fact_numbers(facts) -> list:
     """Every number token the fact sheet holds as the prose may give it, Open Research, the stamp and the venue apart."""
     out = []
@@ -986,9 +996,12 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
         p.append("`from_test_to_estimate`: the record shows no test that became an estimate, so the draft has no such section")
     keys = {c["key"] for c in facts.get("citations") or []}
     tokens = fact_numbers(facts)
+    # the review of 0.58.0, L4: the exploratory study's numbers are for telling what prompted the study (Methods, the Introduction's
+    # evidence), not for the result's own places
+    headline = fact_numbers(without_exploration(facts))
     for k in PROSE_SLOTS:
         if words.get(k):
-            p += prose_problems(k, str(words[k]), keys, tokens) + unit_problems(k, str(words[k]), facts)
+            p += prose_problems(k, str(words[k]), keys, headline if k in HEADLINE_SLOTS else tokens) + unit_problems(k, str(words[k]), facts)
     cited = keys_cited(words)
     texts = [(k, x) for k in PAPER_SLOTS if k not in ("figures", "captions") for x in as_list(words.get(k))]
     texts += [(f"the caption of {k}", str(v)) for k, v in (words.get("captions") or {}).items()] if isinstance(words.get("captions"), dict) else []
@@ -1006,7 +1019,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None, yours:
                      f"saying {c['must_say']}")
     kp = as_list(words.get("key_points"))
     for i, x in enumerate(kp, 1):
-        p += prose_problems(f"key point {i}", x, keys, tokens) + unit_problems(f"key point {i}", x, facts)
+        p += prose_problems(f"key point {i}", x, keys, headline) + unit_problems(f"key point {i}", x, facts)
         if len(x) > venue["key_point_chars"]:
             p.append(f"key point {i} takes {len(x)} characters, and {venue['name']} allows {venue['key_point_chars']}")
     if venue["key_points"] and len(kp) > venue["key_points"]:
