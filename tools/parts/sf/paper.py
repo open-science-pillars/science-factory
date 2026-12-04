@@ -1924,7 +1924,8 @@ def tall_figure_flag(f: dict) -> str:
 
 
 TABLE_COLUMNS = 6  # the most columns of one table in the LaTeX draft: the first and five more; a wider one is set as several
-HEAD_WRAPS = 12  # a head of more characters than this is set in a narrow box, on up to three lines
+HEAD_WRAPS = 12  # in a table of four columns or more, a head of more characters than this, and longer than what its column holds, is set
+#                 in a narrow box on up to three lines (a table of two columns, such as the identifiers and checksums, keeps its heads whole)
 
 
 def table_parts(rows: list, most: int = TABLE_COLUMNS) -> list:
@@ -1943,7 +1944,8 @@ def tex_table(rows: list) -> list:
     narrow, and the whole scaled down only if it is still wider than the line."""
     out = []
     for part in table_parts(rows):
-        heads = [tex(part[0][0])] + ["\\parbox[b]{1.9cm}{\\raggedleft " + tex(c) + "\\strut}" if len(str(c)) > HEAD_WRAPS else tex(c) for c in part[0][1:]]
+        wraps = [len(part[0]) >= 4 and len(str(c)) > max([HEAD_WRAPS] + [len(str(r[n])) for r in part[1:] if n < len(r)]) for n, c in enumerate(part[0])]
+        heads = [tex(part[0][0])] + ["\\parbox[b]{1.9cm}{\\raggedleft " + tex(c) + "\\strut}" if wraps[n] else tex(c) for n, c in enumerate(part[0]) if n]
         out += ["\\begin{center}", "\\fittable{\\begin{tabular}{l" + "r" * (len(part[0]) - 1) + "}", " & ".join(heads) + " \\\\ \\hline"]
         out += [" & ".join(tex(c) for c in r) + " \\\\" for r in part[1:]] + ["\\end{tabular}}", "\\end{center}", ""]
     return out

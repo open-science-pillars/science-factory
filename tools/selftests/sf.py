@@ -7625,7 +7625,7 @@ def _selftest_057_review_m3(tmp: Path, check) -> None:
           "of the scientist's, a grant number, an e-mail in the authors line, your institution, a sensor that timed out" + (f" ({[g for g in got if g][:2]})" if any(got) else ""),
           not any(got))
     leaks = ("The estimate (results.estimate) is small.", "The interval runs from gain.ci_low to its upper end.", "Coverage was coverage_when_true in the runs.",
-             "The lookup ended with HTTP Error 403: Forbidden.", "It raised a JSONDecodeError on the answer.", "Nothing was written to the record that day.",
+             "The lookup ended with HTTP Error 403: Forbidden.", "It raised a JSONDecodeError on the answer.", "The draft's words were not yet a paper's. Nothing was written.",
              "The request failed: certificate verify failed.", "The sign-off was approved by you.")
     got = [leak_problems(f"## 5 Discussion\n\n{t}\n", (), names) for t in leaks]
     check("0.57 review M3, L6: a name the fact sheet or an output record holds, by its key or its dotted path, and a tool's message in its usual forms "
@@ -8511,10 +8511,12 @@ def _selftest_057_recheck_t9(tmp: Path, check) -> None:
           [p[0] for p in parts] == [heads[:5], [heads[0]] + heads[5:]] and [r[0] for r in parts[1]] == ["case", "case 1", "case 2", "case 3"]
           and parts[1][1] == ["case 1", "0.14", "0.15", "0.16", "0.17"] and t.count("\\begin{tabular}{lrrrr}") == 2
           and "\\parbox[b]{1.9cm}{\\raggedleft share of runs judged supported\\strut}" in t and " & bias & " in t)
-    small = [["quantity", "value"], ["runs per case", "1000"]]
-    check("0.57 recheck T9: a table of six columns or fewer is one table, as before",
+    small = [["What", "Identifier or SHA-256 checksum"], ["the study", "STUDY-PD"], ["the analysis plan", "0" * 64]]
+    one = "\n".join(tex_table(small))
+    check("0.57 recheck T9: a table of six columns or fewer is one table, as before, and a table of two columns, such as the identifiers and "
+          "checksums, keeps its heads on one line",
           table_parts(small) == [small] and len(table_parts([heads[:6]] + [r[:6] for r in rows[1:]])) == 1
-          and "\n".join(tex_table(small)).count("\\begin{tabular}{lr}") == 1)
+          and one.count("\\begin{tabular}{lr}") == 1 and "What & Identifier or SHA-256 checksum \\\\ \\hline" in one and "parbox" not in one)
 
 
 ROUND_057 += (_selftest_057_recheck_t9,)
