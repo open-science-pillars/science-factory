@@ -2178,6 +2178,15 @@ def tex_table(rows: list) -> list:
     return out
 
 
+# After the trial of 0.58.0 (T16): with T1 encoding and no outline fonts the PDF was set in bitmap fonts with no Unicode map, so its text
+# layer lost the quotation marks and the fi and ff ligatures ("separately tted"); a reader who copies, searches or listens gets other words.
+# Latin Modern (outline fonts) and a Unicode map for each glyph, each only where it is installed, and the map only under pdfTeX.
+TEXT_LAYER = ("\\IfFileExists{cmap.sty}{\\usepackage{cmap}}{}",  # before fontenc, as cmap asks
+              "\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}",
+              # the primitive form of \\input: TeX's own table of glyph names, which `--check` does not follow as a file of the draft's
+              "\\ifdefined\\pdfgentounicode\\IfFileExists{glyphtounicode.tex}{\\input glyphtounicode \\pdfgentounicode=1}{}\\fi")
+
+
 def render_tex(blocks: list, facts: dict) -> str:
     venue, cites = facts["venue"], {c["key"]: c for c in facts.get("citations") or []}
     cls = venue["class"] if venue["class_installed"] else "article"
@@ -2186,8 +2195,9 @@ def render_tex(blocks: list, facts: dict) -> str:
         t.append(f"% The venue's class ({venue['class']}.cls) is not installed here, so this draft uses the plain article class.")
     t += {"agujournal2019": ["\\documentclass[draft]{agujournal2019}", "\\usepackage{url}", "\\journalname{Geophysical Research Letters}"],
           "iopart": ["\\documentclass[12pt]{iopart}", "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}"]}.get(
-        cls, ["\\documentclass[11pt]{article}", "\\usepackage[T1]{fontenc}", "\\usepackage{textcomp}", "\\usepackage[margin=1in]{geometry}",
-              "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}", "\\setlength{\\emergencystretch}{3em}"])
+        cls, ["\\documentclass[11pt]{article}", *TEXT_LAYER[:1], "\\usepackage[T1]{fontenc}", *TEXT_LAYER[1:], "\\usepackage{textcomp}",
+              "\\usepackage[margin=1in]{geometry}", "\\usepackage{graphicx}", "\\usepackage[round,authoryear]{natbib}", "\\usepackage{url}",
+              "\\setlength{\\emergencystretch}{3em}"])
     t.append("\\usepackage{float}")  # factory version 0.57.0: each figure [H], where its paragraph puts it, never floated into another section
     # a table wider than the line is scaled down to it; a narrower one keeps its size (it was scaled up to the line before 0.57.0)
     t += ["\\newsavebox{\\sftable}", "\\newcommand{\\fittable}[1]{\\sbox{\\sftable}{#1}\\ifdim\\wd\\sftable>\\linewidth"

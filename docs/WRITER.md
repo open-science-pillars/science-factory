@@ -56,6 +56,7 @@ The Use of AI statement in the draft is a few plain sentences computed from thes
 - That what a published value is said to measure in a comparison is what it measures: you approve the wording, and the referee reads the work.
 - That a plan you say is deposited is: your answer is recorded as you gave it.
 - That a work was read as much as its entry says, how it was found and every later reading (`sf.py library read`) included: each is declared, and the most any declares is what the paper counts. That a referee's mark is right, or that its table holds every work that carries a claim: the tool counts the marks. That a response marks a finding answered only where the revised draft shows it: the tool records the response by its checksum, flags a report with none, and judges nothing in it.
+- That the PDF's text reads as written under a journal's own class: the plain class is set in Latin Modern with a Unicode map where they are installed, so that its text can be copied, searched and read aloud with its quotation marks and ligatures; a journal's class sets its own fonts.
 - What each page of the PDF shows under a journal's own class: the tool sets each figure after its paragraph, one self-test compiles the plain class where TeX is installed, and the writer is told to view every page.
 
 [What is enforced](WHAT-IS-ENFORCED.md), rows 1.101 to 1.107 and 1.113 to 1.121, says what each command holds, the manuscript log and the sandbox included.

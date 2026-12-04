@@ -8995,3 +8995,37 @@ def _selftest_058_skill_texts(tmp: Path, check) -> None:
 
 
 ROUND_058 += (_selftest_058_skill_texts,)
+
+
+def _selftest_058_text_layer(tmp: Path, check) -> None:
+    """T16, found while the trial's writer checked the referee's finding 8: the PDF was set in bitmap fonts with no Unicode map, so its text
+    layer lost the quotation marks and the fi and ff ligatures. The plain article class now loads Latin Modern and a Unicode map where they
+    are installed; where pdflatex is, the compiled PDF's text holds the words and the marks as written."""
+    blocks = [("stamp", "DRAFT"), ("title", "A paper to read aloud"), ("h1", "Results"),
+              ("p", "We fitted two separately fitted lines, and the effect is difficult to find; the authors wrote that “the record is noisy”.")]
+    facts = {"study": "STUDY-X", "stamp": "DRAFT", "citations": [], "venue": dict(common.VENUES["plain"], key="plain", class_installed=True)}
+    tx = render_tex(blocks, facts)
+    lines = tx.splitlines()
+    check("0.58 T16: the plain article class loads a Unicode map (before fontenc), Latin Modern and pdfTeX's glyph names, each only where it is "
+          "installed, so the draft compiles as before where it is not",
+          "\\IfFileExists{cmap.sty}{\\usepackage{cmap}}{}" in lines and "\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}" in lines
+          and lines.index("\\IfFileExists{cmap.sty}{\\usepackage{cmap}}{}") < lines.index("\\usepackage[T1]{fontenc}")
+          < lines.index("\\IfFileExists{lmodern.sty}{\\usepackage{lmodern}}{}") and any(x.startswith("\\ifdefined\\pdfgentounicode") for x in lines))
+    if not (shutil.which("pdflatex") and shutil.which("pdftotext") and shutil.which("pdffonts")):
+        return  # compiled only where TeX and poppler are installed; the runners of checks.yml have none
+    work = tmp / "text-layer"
+    work.mkdir()
+    (work / "draft.tex").write_text(tx)
+    done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "draft.tex"], cwd=work, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    text = subprocess.run(["pdftotext", "-enc", "UTF-8", "draft.pdf", "-"], cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+    fonts = subprocess.run(["pdffonts", "draft.pdf"], cwd=work, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+    flat = " ".join(text.replace("ﬁ", "fi").replace("ﬀ", "ff").replace("ﬃ", "ffi").split())
+    check("0.58 T16, compiled: the PDF's text layer holds \"fitted\", \"separately fitted\", \"difficult\" and the quotation marks as written, "
+          "and no font is a bitmap (Type 3)" + ("" if done.returncode == 0 else f" (exit {done.returncode})")
+          + (f" (text: {flat[:160]}; fonts: {' '.join(fonts.split())[:200]})" if "separately fitted" not in flat else ""),
+          done.returncode == 0 and "We fitted" in flat and "separately fitted" in flat and "difficult" in flat
+          and "“the record is noisy”" in flat and "Type 3" not in fonts)
+
+
+ROUND_058 += (_selftest_058_text_layer,)
