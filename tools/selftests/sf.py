@@ -6916,11 +6916,11 @@ ROUND_056 += (_selftest_056_review, _selftest_056_review_m2)
 FOUND_GOOD = {"products_used": ["Toy record"], "works": [
     {"name": "toy-data", "kind": "data", "role": "data", "product": "Toy record", "title": "The Toy record of synthetic values, version 2",
      "authors": "Toy Record Team", "year": 2026, "where": "Some Data Centre", "url": "https://data.example.org/toy-record",
-     "why": "It is the provider's citation for the product the study analysed.",
+     "why": "It is the provider's citation for the product the study analysed.", "read": "the dataset's page",
      "passage": {"at": "the dataset's page", "text": "The Toy record holds synthetic monthly values for testing methods."}},
     {"name": "ruiz", "kind": "prior", "role": "context", "title": "A toy method gains nothing on new data", "authors": "Ruiz, Ana; Okafor, Ben",
      "year": 2025, "where": "Journal of Toy Results 3, 1-9", "doi": "10.5555/ruiz-2025", "url": "https://journal.example.org/ruiz-2025",
-     "why": "It is the main prior result against a gain, on other data.",
+     "why": "It is the main prior result against a gain, on other data.", "read": "abstract",
      "passage": {"at": "abstract", "text": "On data withheld in advance the toy method shows no gain over its reference."}}]}
 
 
@@ -7050,9 +7050,9 @@ def _selftest_057_literature(tmp: Path, check) -> None:
         check("0.57 find: a product the study used with no data citation proposed or held is refused at the proposal",
               "Toy record is a product the study used, and nothing proposed or held is its data citation" in _found(tmp, study, none))
         said = _found(tmp, study, FOUND_GOOD)
-        check("0.57 find: the works proposed are listed for the scientist, each as a paper cites it, with its kind, its role, the address read and its passage",
+        check("0.57 find: the works proposed are listed for the scientist, each as a paper cites it, with its kind, its role, how much was read, the address read and its passage",
               "2 work(s) proposed" in said and "- ruiz: Ruiz and Okafor (2025), A toy method gains nothing on new data, prior, role context" in said
-              and "Read at https://journal.example.org/ruiz-2025" in said and (out / FOUND_PAGE).is_file())
+              and "Read as an abstract, at https://journal.example.org/ruiz-2025" in said and (out / FOUND_PAGE).is_file())
         check("0.57 find: the confirmation is the scientist's word, never the agent's own",
               "as their word told to the agent" in _refusal(library_find, A(study=str(study.d), by="agent:writer", confirm=True)))
         library_find(A(study=str(study.d), by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Add Ruiz; leave the data citation, I will find a better one.",
@@ -7061,8 +7061,8 @@ def _selftest_057_literature(tmp: Path, check) -> None:
         ruiz = entries.get("ruiz2025") or {}
         check("0.57 find: a confirmed work enters through the library's one way in, as given when its DOI cannot be read, with its kind, the address "
               "read, its passage, its role proposed and the scientist's word; a work left out does not enter",
-              (ruiz.get("found") or {}) == {"kind": "prior", "at": "https://journal.example.org/ruiz-2025"} and ruiz.get("doi") == "10.5555/ruiz-2025"
-              and (ruiz.get("origin") or {}).get("told_by") == "Ada Scientist" and (ruiz.get("role") or {}).get("is") == "context"
+              (ruiz.get("found") or {}) == {"kind": "prior", "at": "https://journal.example.org/ruiz-2025", "read": "abstract"} and ruiz.get("doi") == "10.5555/ruiz-2025"
+              and ((ruiz.get("origin") or {}).get("confirmed") or {}).get("told_by") == "Ada Scientist" and (ruiz.get("role") or {}).get("is") == "context"
               and ruiz["passages"][0]["at"] == "abstract" and "doi_not_read" in ruiz["metadata"] and not any("toy" in k for k in entries))
         m = Manuscript(out)
         check("0.57 find: the products the study used are on the manuscript's record with the confirmation",
@@ -7220,8 +7220,6 @@ def _selftest_057_review_h1(tmp: Path, check) -> None:
     global DOI_FETCH
     study, out = _writer_study(tmp)
     given = copy_of(FOUND_GOOD)
-    for w in given["works"]:
-        w["read"] = "abstract" if w["kind"] != "data" else "the dataset's page"
     given["works"].append(copy_of(FOUND_BREAKS))
     undated = copy_of(given)
     undated["works"][1]["year"] = "n.d."
@@ -7340,3 +7338,72 @@ def _selftest_057_review_m1(tmp: Path, check) -> None:
 
 
 ROUND_057 += (_selftest_057_review_m1,)
+
+
+FOUND_EXCERPT = {"name": "okoye", "kind": "prior", "role": "comparison", "title": "Gains of toy methods on withheld years", "authors": "Okoye, Chi; others", "year": 2024,
+                 "where": "Toy Letters 9, 44", "doi": "10.5555/okoye-2024", "url": "https://index.example.org/okoye-2024", "read": "excerpt",
+                 "why": "It gives the published gain the estimate is set beside.",
+                 "passage": {"at": "abstract, as a search result showed it", "text": "a gain of 0.31 on withheld years"}}
+
+
+def _selftest_057_review_m2(tmp: Path, check) -> None:
+    """After the review, M2, and the referee's finding 3: each work proposed says how much of it was read (full text, abstract, excerpt,
+    the dataset's page); the entry keeps it, the list for the scientist prints it, the notes for the authors, the referee's task and the Use
+    of AI statement count it. A work the agent found is found by the agent, with the scientist's confirmation beside it, never added by the
+    scientist. A work may carry several passages, so that what it concludes is not read from half a sentence."""
+    study, out = _writer_study(tmp)
+    unread = copy_of(FOUND_GOOD)
+    del unread["works"][1]["read"]
+    unread["works"][0]["read"] = "skimmed"
+    said = _found(tmp, study, unread)
+    check("0.57 review M2: a work proposed without how much of it was read, or with another word for it, is refused",
+          said.startswith("REFUSED") and "ruiz: say how much of it you read" in said and "toy-data: say how much of it you read" in said
+          and "full text, abstract, excerpt, the dataset's page" in said)
+    given = copy_of(FOUND_GOOD)
+    given["works"][1]["passages"] = [given["works"][1].pop("passage"), {"at": "abstract, last sentence", "text": "On the data it was fitted to, the same method gains a tenth."}]
+    given["works"].append(copy_of(FOUND_EXCERPT))
+    said = _found(tmp, study, given)
+    page = (out / FOUND_PAGE).read_text() if (out / FOUND_PAGE).is_file() else ""
+    check("0.57 review M2: the list for the scientist says how much of each work was read and how many were read as an excerpt only, prints every "
+          "passage, and flags a work set beside the result whose passages are a few words" + (f" (said: {said[:300]})" if "Read as" not in page else ""),
+          "Read as an excerpt, at https://index.example.org/okoye-2024" in page and "Read as an abstract" in page and "Read on the dataset's page" in page
+          and "1 of the 3 works proposed was read as an excerpt only" in page and "abstract, last sentence" in page
+          and "flag: okoye: its passages hold 8 words" in said and "flag: ruiz" not in said)
+    code = _confirm_found(study)
+    held = {e["id"]: e for e in Library.of_study(study.d).entries()}
+    ruiz, okoye = held.get("ruiz2025") or {}, held.get("okoye2024") or {}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        library_list(A(study=str(study.d)))
+    check("0.57 review M2: a work the agent found is recorded as found by the agent, with the scientist's confirmation beside it, never as added by "
+          "the scientist; the entry keeps how much was read and every passage" + ("" if code == 0 else f" (ended: {code})"),
+          code == 0 and (ruiz.get("origin") or {}).get("kind") == "found" and ruiz["origin"]["by"] == "agent:writer" and "told_by" not in ruiz["origin"]
+          and (ruiz["origin"].get("confirmed") or {}).get("told_by") == "Ada Scientist" and ruiz["origin"]["confirmed"].get("standing") == TOLD
+          and (ruiz.get("found") or {}).get("read") == "abstract" and [x["at"] for x in ruiz.get("passages") or []] == ["abstract", "abstract, last sentence"]
+          and (okoye.get("found") or {}).get("read") == "excerpt" and (held.get("toyrecordteam2026", {}).get("found") or {}).get("read") == "the dataset's page"
+          and "found by the agent, confirmed by Ada Scientist (told the agent)" in buf.getvalue())
+    roles = copy_of(ROLES_GOOD)
+    roles["works"]["ruiz2025"] = {"role": "context", "why": "It is the main prior result against a gain.", "concludes": {
+        "says": "On data withheld in advance the toy method shows no gain.", "passage": "abstract", "direction": "no-change"}}
+    roles["works"]["okoye2024"] = {"role": "comparison", "why": "It gives the published gain beside ours.", "concludes": {
+        "says": "Toy methods gain 0.31 on withheld years.", "passage": "abstract, as a search result showed it", "direction": "increase", "value": 0.31}}
+    roles["works"]["toyrecordteam2026"] = {"role": "data", "why": "It is the provider's citation for the data analysed."}
+    (tmp / "roles-m2.yaml").write_text(yaml.safe_dump(roles))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-m2.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, as placed."))
+    words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"], data=PAPER_WORDS_GOOD["data"][:-1] + " [@toyrecordteam2026].",
+                 results=PAPER_WORDS_GOOD["results"] + " @okoye2024 reported a gain on withheld years.")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "m2", words)))
+    notes = (out / NOTES_FILE).read_text() if (out / NOTES_FILE).is_file() else ""
+    task = (out / TASK_FILE).read_text() if (out / TASK_FILE).is_file() else ""
+    use = (out / "draft.md").read_text().split("## Use of AI")[1].split("## Author Contributions")[0] if (out / "draft.md").is_file() else ""
+    facts = yaml.safe_load((out / FACTS_FILE).read_text()) if (out / FACTS_FILE).is_file() else {}
+    check("0.57 review M2: the notes for the authors and the referee's task count how much of each work was read and name the works read as an "
+          "excerpt only; the Use of AI statement says it in half a sentence; the fact sheet holds it for each work" + (f" (said: {said[:300]})" if said else ""),
+          not said and "## How much of each work was read" in notes and "1 of the 5 works was read as an excerpt only (okoye2024)" in notes
+          and "1 of the 5 works was read as an excerpt only (okoye2024)" in task and "read each such work" in task
+          and "1 as a short excerpt only" in use and "1 as an abstract" in use
+          and {c["key"]: c.get("read") for c in facts.get("citations") or []}.get("okoye2024") == "excerpt")
+
+
+ROUND_057 += (_selftest_057_review_m2,)

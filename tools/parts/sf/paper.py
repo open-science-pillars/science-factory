@@ -79,9 +79,47 @@ def paper_citations(study: Study, plan: dict) -> list:
                     "says": says.get(e["id"]) or (f"\"{first['text']}\" ({first['at']})" if first.get("text") else None),
                     "in_a_sentence": text, "in_parentheses": paren, "role": role, "goes_in": LIBRARY_ROLES[role][0], "must_say": LIBRARY_ROLES[role][1],
                     "role_confirmed": bool(r.get("confirmed")), "passages": [{"at": x.get("at"), "text": x.get("text")} for x in e.get("passages") or []],
-                    "retraction": retraction_words(e), "year_label": paren[1:-1].rsplit(", ", 1)[-1],
+                    "retraction": retraction_words(e), "year_label": paren[1:-1].rsplit(", ", 1)[-1], "read": read_of(e),
                     **{k: e[k] for k in ("journal", "volume", "pages") if e.get(k)}})
     return out
+
+
+def read_of(e: dict) -> str | None:
+    """How much of a work was read, as whoever found it said (`found.read`); a work whose text your library keeps counts as read in full;
+    None when the entry does not say (a work added before the find step, or by hand without `--read`)."""
+    r = (e.get("found") or {}).get("read")
+    return r if r in READ_KINDS else ("full text" if (e.get("full_text") or {}).get("in_your_library") else None)
+
+
+def literature_read(entries: list) -> dict:
+    """How much of the study's library was read (after the review of 0.57.0, M2): the count of works, how many by each kind of reading
+    (`not said` for an entry that does not say), and the works read as an excerpt only."""
+    live = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
+    read = {}
+    for e in live:
+        read[read_of(e) or "not said"] = read.get(read_of(e) or "not said", 0) + 1
+    return {"works": len(live), "read": read, "excerpt_only": [e["id"] for e in live if read_of(e) == "excerpt"]}
+
+
+def read_in_words(lit: dict | None) -> str:
+    """How much of the works cited was read, for half a sentence of the Use of AI statement: `2 in full, 1 as an abstract and 21 as a
+    short excerpt only`; '' when no entry says."""
+    r = (lit or {}).get("read") or {}
+    parts = [f"{r[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),
+                                        ("the dataset's page", "on the dataset's own page")) if r.get(k)]
+    return in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
+
+
+def read_lines(lit: dict | None) -> list:
+    """How much of each work was read, for the notes for the authors and the referee's task: the works read as an excerpt only, named, then
+    the other counts; [] when no entry says."""
+    r = (lit or {}).get("read") or {}
+    if not lit or not any(k in r for k in READ_KINDS):
+        return []
+    ex = lit.get("excerpt_only") or []
+    rest = [f"{r[k]} {READ_AS[k]}" for k in ("full text", "abstract", "the dataset's page") if r.get(k)] + (
+        [f"{r['not said']} with no note of how much was read"] if r.get("not said") else [])
+    return [excerpt_line(len(ex), lit["works"], "works") + (f" ({', '.join(ex)})" if ex else "") + ("; " + in_a_list(rest) if rest else "") + "."]
 
 
 def library_draft_problems(study: Study) -> list:
@@ -461,6 +499,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         "next_test": {k: " ".join(str(v).split()) for k, v in (plan.get("scheduled_retest") or {}).items()} or None,
         "figures": figs,
         "citations": cites,
+        "literature": literature_read(study_library(study)),  # how much of each work was read, as whoever found it said (the review's M2)
         "contributions": {"people": people, "ai_agents": agents},
         "open_research": {
             "study": plan["study"], "definition": (registration or {}).get("data", {}).get("definition", {}).get("version") if registration else None,
@@ -1023,6 +1062,11 @@ def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None =
                   "the paper does without it, and it records your answer under the name in brackets (`sf.py library find --answer`).", ""]
         lines += [f"- {f}" for f in flags]
         lines += [f"- answered ({k}), as {v.get('told_by')} told the agent: \"{v.get('said')}\"" for k, v in (answered or {}).items()]
+    how_read = read_lines(facts.get("literature"))
+    if how_read:
+        lines += ["", "## How much of each work was read", "", "As whoever found each work said when it was found; nothing checks it. " + how_read[0]
+                  + " A passage taken from an excerpt or an abstract was checked against nothing else: read the work before a sentence of yours "
+                    "leans on it."]
     rl = retraction_lines(facts)
     if rl:
         lines += ["", "## Retraction not checked", "", rl[0]] + [f"- {x}" for x in rl[1:]]
@@ -1503,6 +1547,9 @@ def referee_task(facts: dict, out: Path, study: Study) -> str:
            f"`Confirmation bias:`, in at least {BIAS_LINE_WORDS} words of your own, on the choices that favour the claim and a reading kinder "
            "to it than the record allows.", ""]
           if own_claim_of(study.events()) else []),
+        *(["How much of each work was read, as whoever found it said: " + read_lines(facts.get("literature"))[0] + " A passage taken from an "
+           "excerpt or an abstract was checked against nothing else: read each such work at the address its entry gives before you judge a "
+           "sentence that credits it, and say in your report how much of each you could read.", ""] if read_lines(facts.get("literature")) else []),
         *(["The retraction of these works could not be asked when the draft was written; say in your report whether the paper relies on "
            "any of them:"] + [f"- {x}" for x in retraction_lines(facts)[1:]] + [""] if retraction_lines(facts) else []),
         f"Write your report in {out / 'referee'}/REPORT.md and record it with "
@@ -1663,7 +1710,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     statement = None
     if words:
         prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study))
-        statement = ai_use_from(prov, writer, study.model, planned or None)
+        statement = ai_use_from(prov, writer, study.model, planned or None, read_in_words(facts.get("literature")))
         pure, merged, skipped = compose(statement)
     # factory version 0.57.0: the draft is a paper. Nothing of the tool's or the writer's shows a field, a tool's message or an error; each
     # figure is referred to before it appears; every product the study used has its data citation; the genre's kinds of work are flagged

@@ -1187,7 +1187,7 @@ def fact_ids_of(text: str, facts: dict) -> list:
     index = []
 
     def walk(v, at=""):
-        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations",
+        if at.split(".")[0] in ("open_research", "stamp", "venue", "says", "style_guide", "writing_sample", "genre", "citations", "literature",
                                 "dates_in_words", "question", "decisions_and_judgement_calls", "the_result_in_words", "contributions"):
             return
         if isinstance(v, dict):
@@ -1397,9 +1397,10 @@ def study_library_at(out: Path) -> list:
     return []
 
 
-def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None) -> str:
+def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures: list | None = None, read: str = "") -> str:
     """The sentences of the Use of AI statement the manuscript log gives, from the whole history: where each part of the prose came from,
-    who checked the citations, and who drew the figures (the tool, or code the writer wrote)."""
+    who checked the citations, how much of each cited work was read (`read`, in words), and who drew the figures (the tool, or code the
+    writer wrote)."""
     c, n = prov["counts"], len(prov["paragraphs"])
     if not n:
         return ""
@@ -1419,6 +1420,8 @@ def ai_use_from(prov: dict, writer: str | None, model: str | None, drew_figures:
     elif k:  # factory version 0.57.0: written with the draft, before the check that follows it; the check writes this sentence again
         s += (f" The {k} sentences that credit published work had not yet been checked against the passages they rely on when this version "
               "was written.")
+    if read:  # after the review, M2: a passage from an excerpt is not a work that was read
+        s += f" Of the works cited, the agents read {read}."
     figs = list(drew_figures) if isinstance(drew_figures, list) else []
     free = [n for n, f in enumerate(figs, 1) if f.get("drawn_by") == FREE_CODE]
     if figs and len(free) < len(figs):
@@ -1728,7 +1731,8 @@ def renew_ai_statement(study: Study, out: Path, m: Manuscript, by: str, model) -
     prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = str(last["by"])[6:] if str(last["by"]).startswith("agent:") else None
     old_line = use_of_ai_block(md)
-    new_line = " ".join(statement_lines(facts, writer, ai_use_from(prov, writer, last.get("model"), facts.get("figures") if facts.get("figure_plan") else None))[0])
+    new_line = " ".join(statement_lines(facts, writer, ai_use_from(prov, writer, last.get("model"), facts.get("figures") if facts.get("figure_plan") else None,
+                                                                  read_in_words(facts.get("literature"))))[0])
     if not old_line or norm(old_line) == norm(new_line):
         return False, None
     pure = writer_text(m, last) or md
@@ -1760,7 +1764,7 @@ def manuscript_revise(study: Study, a) -> None:
     md = (out / "draft.md").read_text(errors="replace")
     prov = provenance_of(out, md, facts, entries=study_library(study))
     writer = next((e for e in reversed(m.versions()) if e["kind"] == "written"), None)
-    statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"))
+    statement = ai_use_from(prov, (writer or {}).get("by", "")[6:] or None, (writer or {}).get("model"), None, read_in_words(facts.get("literature")))
     rows = [f"| {' '.join(p['text'].split()[:10])}... | {p['section']} | {p['origin']} | "
             + (p.get("author") or p.get("by") or "") + f" | {utc_minute(p.get('at'))} | " + ", ".join(p.get("facts") or []) + " |" for p in prov["paragraphs"]]
     rows += [f"| {' '.join(c['sentence'].split()[:10])}... | {c['section']} | {FROM_A_WORK} | {', '.join(c['works'])} | | "
@@ -1926,18 +1930,22 @@ def found_problems(given, entries: list, genre: dict | None) -> tuple:
             p.append(f"{where}: {w['doi']} is not a DOI")
         if len(str(w.get("why") or "").split()) < 6:
             p.append(f"{where}: say why a paper of this kind cites it, in a sentence the scientist can judge (`why`)")
-        ps = w.get("passage") if isinstance(w.get("passage"), dict) else {}
-        text, at = " ".join(str(ps.get("text") or "").split()), " ".join(str(ps.get("at") or "").split())
-        if not text or not at:
-            p.append(f"{where}: quote a passage from what you read (`passage: {{at, text}}`), as the work has it")
-        elif word_count(text) > PASSAGE_WORDS or len(text) > PASSAGE_CHARS:
+        if w.get("read") not in READ_KINDS:  # after the review, M2: an excerpt of an abstract is not the abstract, and neither is the paper
+            p.append(f"{where}: say how much of it you read (`read`), one of: {', '.join(READ_KINDS)}")
+        given_ps = (w["passages"] if isinstance(w.get("passages"), list) else []) + ([w["passage"]] if isinstance(w.get("passage"), dict) else [])
+        passages = [{"at": " ".join(str(x.get("at") or "").split()), "text": " ".join(str(x.get("text") or "").split())} for x in given_ps if isinstance(x, dict)]
+        if not passages or any(not x["text"] or not x["at"] for x in passages):
+            p.append(f"{where}: quote a passage from what you read (`passage: {{at, text}}`, or several under `passages`), as the work has it")
+        elif any(word_count(x["text"]) > PASSAGE_WORDS or len(x["text"]) > PASSAGE_CHARS for x in passages):
             p.append(f"{where}: a passage is at most {PASSAGE_WORDS} words and {PASSAGE_CHARS} characters")
+        elif work_words_problem(passages):
+            p.append(f"{where}: {work_words_problem(passages)}")
         doi = norm_doi(w.get("doi")) if w.get("doi") else None
         for e in entries:
             if (doi and e.get("doi") == doi) or (e.get("stable_id") and e.get("stable_id") == str(w.get("url") or "").strip()) or (
                     str(e.get("title") or "").lower() == str(w.get("title") or "").lower() and str(e.get("year")) == str(w.get("year"))):
                 p.append(f"{where}: the study's library already holds it as {e['id']}")
-        works.append({**w, "name": name, "doi": doi, "passage": {"at": at, "text": text}})
+        works.append({**{k: v for k, v in w.items() if k != "passage"}, "name": name, "doi": doi, "passages": passages})
     proposed_data = [{"role": {"is": "data"}, "id": w["name"], "title": w.get("title"), "found": {"product": w.get("product")}}
                      for w in works if w.get("kind") == "data"]
     for prod in products:
@@ -1947,6 +1955,31 @@ def found_problems(given, entries: list, genre: dict | None) -> tuple:
     if not products:
         p.append("say which data products the study used (`products_used`): each has its data citation")
     return works, products, p
+
+
+THIN_PASSAGE_WORDS = 25  # fewer words than this, for a work set beside the result, is half a sentence: a flag at the proposal
+
+
+def passages_of_found(w: dict) -> list:
+    """The passages of a work proposed, as recorded: several (`passages`), or the one an earlier proposal recorded (`passage`)."""
+    return list(w.get("passages") or ([w["passage"]] if isinstance(w.get("passage"), dict) else []))
+
+
+def found_flags(works: list) -> list:
+    """Flags at the proposal, never refusals: a work set beside the result whose passages are a few words (what it concludes is then read
+    from half a sentence), and how many of the works were read as an excerpt only."""
+    out = []
+    for w in works:
+        n = sum(word_count(x["text"]) for x in passages_of_found(w))
+        if w.get("role") in NEEDS_A_CONCLUSION and n < THIN_PASSAGE_WORDS:
+            out.append(f"{w['name']}: its passages hold {n} words, and the work is set beside the result (role {w['role']}): where the page gives the "
+                       f"abstract, keep the sentences that state what the work concludes, both halves of it, in up to {PASSAGE_WORDS} words a passage "
+                       "(`passages` takes several); what a work concludes is not written from half a sentence")
+    return out
+
+
+def excerpt_line(n_excerpt: int, n: int, what: str = "works proposed") -> str:
+    return f"{n_excerpt} of the {n} {what} {'was' if n_excerpt == 1 else 'were'} read as an excerpt only"
 
 
 def library_find(a) -> int:
@@ -1977,12 +2010,14 @@ def library_find(a) -> int:
         for w in e["data"]["works"]:
             if w["name"] in leave:
                 continue
+            ps = passages_of_found(w)
+            # the agent found it and the scientist confirmed the list: found by the agent, with their confirmation beside it (the review's M2)
             ns = argparse.Namespace(what_to_add=w["doi"] or str(w["url"]).strip(), study=str(study.d), by=a.by, model=model, role=w["role"],
-                                    kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), title=w["title"],
+                                    kind=w["kind"], product=w.get("product"), found_at=str(w["url"]).strip(), read=w.get("read"), title=w["title"],
                                     authors="; ".join(w["authors"]) if isinstance(w["authors"], list) else w["authors"],
                                     year=int(w["year"]) if re.fullmatch(r"\d{4}", str(w["year"]).strip()) else None,
-                                    where=w.get("where"), doi=None, unpublished=False, stable_id=None, origin=None, told_by=told_by, in_words=in_words,
-                                    no_lookup=False, passage_at=[w["passage"]["at"]], passage=[w["passage"]["text"]])
+                                    where=w.get("where"), doi=None, unpublished=False, stable_id=None, origin=None, told_by=None, in_words=None,
+                                    found_confirmed=(told_by, in_words), no_lookup=False, passage_at=[x["at"] for x in ps], passage=[x["text"] for x in ps])
             try:  # one work's failure, whatever it is, goes to the refused list: the others are added and the confirmation is recorded
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     library_add(ns)
@@ -2023,12 +2058,13 @@ def library_find(a) -> int:
         m.append(a.by, model, "literature.found", {"file_sha": sha_file(out / FOUND_FILE), "works": works, "products_used": products})
         cite = lambda w: who_of({"authors": authors_of(w["authors"]) if isinstance(w["authors"], str) else list(w["authors"]), "id": w["name"]})  # noqa: E731
         lines = [f"- {w['name']}: {cite(w)} ({w['year']}), {w['title']}, {w['kind']}, role {w['role']}; {' '.join(str(w['why']).split())} "
-                 f"Read at {w['url']}; it says (\"{w['passage']['at']}\"): \"{w['passage']['text']}\"" for w in works]
+                 f"Read {READ_AS[w['read']]}, at {w['url']}; it says " + "; ".join(f"(\"{x['at']}\"): \"{x['text']}\"" for x in w["passages"]) for w in works]
+        how_read = excerpt_line(sum(1 for w in works if w["read"] == "excerpt"), len(works)) + ": a passage from an excerpt was checked against nothing else."
         (out / FOUND_PAGE).write_text(f"# The works found for the paper on {study.d.name}, for you to confirm\n\nThe data products the study "
-                                      f"used: {', '.join(products)}.\n\n" + "\n".join(lines) + "\n")
+                                      f"used: {', '.join(products)}.\n\n{how_read}\n\n" + "\n".join(lines) + "\n")
         flags = literature_problems(entries + [{"id": w["name"], "role": {"is": w["role"]}, "found": {"kind": w["kind"], "product": w.get("product")}}
-                                               for w in works], genre, products, None, answered_flags(m))[1]
-        print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE}:\n" + "\n".join(lines)
+                                               for w in works], genre, products, None, answered_flags(m))[1] + found_flags(works)
+        print(f"{len(works)} work(s) proposed for the scientist to confirm, listed in {out / FOUND_PAGE} ({how_read[:-1].split(':')[0]}):\n" + "\n".join(lines)
               + "\nWhen they agree, record it with `sf.py library find --confirm --told-by <their name> --in-words \"<what they said>\"` "
                 "(and --leave-out <name> for each they do not want)." + "".join(f"\nflag: {f}" for f in flags))
         return 0
@@ -2046,8 +2082,9 @@ def library_find(a) -> int:
              "a_work_proposed": {"name": "a short name", "kind": "|".join(LITERATURE_KINDS), "role": "|".join(LIBRARY_ROLES),
                                  "product": "a data citation: the product", "title": "", "authors": "Family, Given; Family, Given (a team whole)",
                                  "year": 2020, "where": "the journal, volume and pages", "doi": "10.xxxx/... where it has one",
-                                 "url": "the address you read it at", "why": "why a paper of this kind cites it",
-                                 "passage": {"at": "abstract, or a section or page", "text": "the words as the work has them"}}}
+                                 "url": "the address you read it at", "read": "|".join(READ_KINDS), "why": "why a paper of this kind cites it",
+                                 "passages": [{"at": "abstract, or a section or page", "text": "the words as the work has them; several where one "
+                                                                                              "sentence does not hold what the work concludes"}]}}
     folder_to_write(out, "paper draft")
     (out / FIND_LIST).write_text(yaml.safe_dump(sheet, sort_keys=False, allow_unicode=True, width=120))
     flags = literature_problems(entries, genre, [], None, answered_flags(m))[1]

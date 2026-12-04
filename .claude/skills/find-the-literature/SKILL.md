@@ -22,7 +22,7 @@ The genre the settings name (`outputs.paper_draft.genre`) says which kinds of wo
 
 1. **List what is expected and what the library holds**: `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --list`. It writes `paper-drafts/<STUDY>/literature-to-find.yaml`: each kind with the least a referee expects and the works held, the products the plan names, and the form of a work proposed. It prints a flag for each kind the library lacks.
 2. **Search for each work that is missing, and read it.** Use the search and fetch tools you have. A work counts as found only when a page you fetched shows it exists: its authors, year, title and where it appeared, with its DOI where it has one. Never propose a work from memory, and never fill a field you did not read: when a page shows only the first authors, give those and `others`; when it shows no volume, leave it out. A team or an agency is an author written whole, without a comma (`GISTEMP Team`).
-3. **Take one passage from what you read**, in the work's own words, with its place (`abstract`, a section, a page, `the dataset's page`). When you could read only the abstract, the passage is from the abstract and its place says so. A passage is at most 60 words; a short exact phrase is better than a long one you are less sure of. Never write a passage from memory or from a summary of the work.
+3. **Say how much of the work you read, and take its passages from that**, in the work's own words, each with its place (`abstract`, a section, a page, `the dataset's page`). `read` is one of `full text`, `abstract`, `excerpt` (a few words a search showed you, not the whole abstract) and `the dataset's page`: say what is true, because the scientist, the referee and the paper's Use of AI statement are told. Where the page gives the abstract, keep the sentences that state what the work concludes, both halves of it ("no change on the series as measured" and "a change once El Nino is removed" are one conclusion), in one passage or several (`passages`), each at most 60 words and 300 for the work. What a work concludes is not written from half a sentence: the tool flags a work set beside the result whose passages hold fewer than 25 words. When a passage gives a number, keep the words that say what it is a number of: which series, adjusted or as measured, and which years. Never write a passage from memory or from a summary of the work.
 4. **Propose the works in one file**, and say which products the study used:
 
    ```yaml
@@ -37,6 +37,7 @@ The genre the settings name (`outputs.paper_draft.genre`) says which kinds of wo
        year: 2026
        where: "NASA Goddard Institute for Space Studies"
        url: "https://data.giss.nasa.gov/gistemp/"
+       read: "the dataset's page"
        why: "It is the provider's own citation for the product analysed, with the address of the data."
        passage: {at: "the dataset's page", text: "the words as the page has them"}
      - name: nosek-2018
@@ -48,15 +49,22 @@ The genre the settings name (`outputs.paper_draft.genre`) says which kinds of wo
        where: "Proceedings of the National Academy of Sciences 115(11), 2600-2606"
        doi: "10.1073/pnas.1708274114"
        url: "the address you read it at"
+       read: abstract
        why: "It is the usual reference for fixing the analysis before the outcome is seen, which the study did."
-       passage: {at: "abstract", text: "the words as the abstract has them"}
+       passages:
+         - {at: "abstract, first sentence", text: "the words as the abstract has them"}
+         - {at: "abstract, last sentence", text: "the other half of what it concludes, as the abstract has it"}
    ```
 
-   `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --file <works>`. The tool refuses a work without its address, a passage or a reason, a data citation that names no product, a product used that nothing proposed or held cites, and a work the library holds already. It writes the list to `paper-drafts/<STUDY>/literature-found.md` and prints it.
-5. **Put the list to the scientist in one message**, a line a work: how it is cited, its kind and role, why a paper of this kind cites it, where you read it and the passage. Say plainly which passages are from an abstract alone. Ask them to confirm, or to name the works they do not want.
-6. **Record their answer as they gave it**: `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --confirm --told-by "<their name>" --in-words "<what they said>"`, with `--leave-out <name>` for each work they do not want. Each confirmed work enters through `sf.py library add`, by its DOI, as given when the network refuses the DOI, or by its address when it has none; its retraction is then not checked, and the notes for the authors and the referee's task say so. Never confirm for them.
-7. **A work the search missed** is added by hand the same way in: `uv run tools/sf.py library add <DOI or https address> --study studies/<STUDY> --by agent:writer --model <your model> --role <role> --kind <kind> --found-at <the address read> --title "..." --authors "Family, Given; Family, Given" --year 2019 --passage-at "<where>" --passage "<the words>"` (and `--product` for a data citation).
+   `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --file <works>`. The tool refuses a work without its address, how much of it was read, a passage or a reason, a data citation that names no product, a product used that nothing proposed or held cites, and a work the library holds already. It writes the list to `paper-drafts/<STUDY>/literature-found.md` and prints it, with how many works were read as an excerpt only.
+5. **Put the list to the scientist in one message**, a line a work: how it is cited, its kind and role, why a paper of this kind cites it, how much of it you read, where, and its passages. Say plainly which works you read only as an abstract or an excerpt, and that nothing checked those passages. Ask them to confirm, or to name the works they do not want.
+6. **Record their answer as they gave it**: `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --confirm --told-by "<their name>" --in-words "<what they said>"`, with `--leave-out <name>` for each work they do not want. Each confirmed work enters through `sf.py library add`, by its DOI, as given when the network refuses the DOI, or by its address when it has none; its retraction is then not checked, and the notes for the authors and the referee's task say so. It is recorded as found by the agent, with the scientist's confirmation beside it. A DOI whose record names another first author or year, or that nobody registered, is refused and named: check it against the work's page and propose the work again. Never confirm for them.
+7. **A work the search missed** is added by hand the same way in: `uv run tools/sf.py library add <DOI or https address> --study studies/<STUDY> --by agent:writer --model <your model> --role <role> --kind <kind> --found-at <the address read> --read <full text|abstract|excerpt|the dataset's page> --title "..." --authors "Family, Given; Family, Given" --year 2019 --passage-at "<where>" --passage "<the words>"` (and `--product` for a data citation).
 8. **A kind you could not find** stays a flag. Tell the scientist which and what you searched for. When they say the paper does without it, record their answer: `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --answer <the flag's name> --told-by "<their name>" --in-words "<what they said>"`. The flag's name is in brackets in the flag (data, prior, method, review, out-of-sample, both-sides, count).
+
+## What a passage may be made to say
+
+Never credit a work with more than its passage says. A passage that is half of a conclusion supports half of it: when an abstract finds no change on one series and a change on another, both go into the library, and both are said wherever the work is cited. A number is the work's only with what it measures: the series, whether it is adjusted or as measured, and the years. A work read as an excerpt was not read: the next reader of the passage is the scientist, then the referee.
 
 Then place the literature (the skill `place-the-literature`): every work, the new ones included, takes its role and what it concludes, and the scientist confirms the passages with them.
 

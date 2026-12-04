@@ -32,6 +32,10 @@ LIBRARY_ROLES = {
 }
 RELIED_ON = ("method", "data", "comparison")  # a work the analysis relied on: it must appear in the paper
 ORIGINS = {"found": "found by the agent", "added": "added by the scientist", "seeded": "seeded from the scientist's own work"}
+# after the review of 0.57.0 (M2): how much of a work was read by whoever found it, kept in the entry (`found.read`) and counted in the notes
+# for the authors, the referee's task and the Use of AI statement
+READ_KINDS = ("full text", "abstract", "excerpt", "the dataset's page")
+READ_AS = {"full text": "in full", "abstract": "as an abstract", "excerpt": "as an excerpt", "the dataset's page": "on the dataset's page"}
 OWN_WORDS = "the scientist's own work"  # how a seeded work is marked, in your library and in a study's
 CANDIDATE_KINDS = {"claim": "a claim the work makes", "method": "a method the work used, with its code where there is any",
                    "dataset": "a dataset the work used: its product, version or release, period and region"}
@@ -389,6 +393,14 @@ def link_of(e: dict) -> str | None:
     return f"https://doi.org/{e['doi']}" if e.get("doi") else (e.get("stable_id") if re.match(r"https?://", str(e.get("stable_id") or "")) else None)
 
 
+def origin_words(e: dict) -> str:
+    """An entry's origin as a person reads it: found by the agent (with the scientist's confirmation beside it, when they confirmed a list
+    the agent found), added by the scientist, or seeded from their own work."""
+    o = e.get("origin") or {}
+    c = o.get("confirmed") or {}
+    return ORIGINS.get(o.get("kind"), "?") + (f", confirmed by {c.get('told_by')} ({c.get('standing')})" if c.get("told_by") else "")
+
+
 def entry_line(e: dict, scope: str, entries: list | None = None) -> str:
     text, _ = cited_forms(e, entries)
     r = e.get("role") or {}
@@ -397,7 +409,7 @@ def entry_line(e: dict, scope: str, entries: list | None = None) -> str:
         c = r.get("confirmed")
         role = f"; role {r.get('is')}, " + (f"confirmed (standing: {c.get('standing')}, by {c.get('told_by')})" if c else
                                              f"proposed by {(r.get('proposed') or {}).get('by')}, not confirmed")
-    return (f"- {e['id']} ({scope}): {text}, {e.get('title')}. {link_of(e) or e.get('stable_id') or ''}; {ORIGINS.get((e.get('origin') or {}).get('kind'), '?')}"
+    return (f"- {e['id']} ({scope}): {text}, {e.get('title')}. {link_of(e) or e.get('stable_id') or ''}; {origin_words(e)}"
             f"{role}; {len(e.get('passages') or [])} passage(s); {retraction_words(e)}"
             + (f"; your own work, {len(e.get('candidates') or [])} candidate(s), {sum(1 for c in e.get('candidates') or [] if c.get('confirmed'))} "
                "confirmed" if e.get("own") and "candidates" in e else "; your own work" if e.get("own") else ""))
@@ -604,16 +616,21 @@ def library_add(a, seeding: bool = False) -> int:
                                                                if kind == "found" else "a work a person adds, or asks for, is added by the scientist"))
     entry["origin"] = {"kind": kind, "in_words": ORIGINS[kind], "by": a.by, **({"model": model} if model else {}), "at": now(),
                        **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else {})}
+    confirmed = getattr(a, "found_confirmed", None)  # `library find --confirm`: the agent found it, and the scientist said yes to the list
+    if confirmed and kind == "found":
+        entry["origin"]["confirmed"] = {"told_by": confirmed[0], "said": confirmed[1], "standing": TOLD, "at": now()}
     if seeding:
         entry["own"] = {"is": OWN_WORDS, "by": a.by, "at": now(), **({"told_by": told_by, "said": in_words, "standing": TOLD} if told_by else
                                                                      {"standing": "your own command"})}
         entry["candidates"] = []
     elif (mine or {}).get("own"):
         entry["own"] = {"is": OWN_WORDS, "from": "your library", "library_id": mine.get("id")}
-    found = {k: " ".join(str(getattr(a, k2, None) or "").split()) for k, k2 in (("kind", "kind"), ("product", "product"), ("at", "found_at"))}
-    if any(found.values()):  # factory version 0.57.0: what the skill find-the-literature found it as, and where it was read
+    found = {k: " ".join(str(getattr(a, k2, None) or "").split()) for k, k2 in (("kind", "kind"), ("product", "product"), ("at", "found_at"), ("read", "read"))}
+    if any(found.values()):  # factory version 0.57.0: what the skill find-the-literature found it as, where it was read and how much of it
         if study is None:
-            raise Refused("--kind, --product and --found-at describe a work's place in one study: give them with --study")
+            raise Refused("--kind, --product, --found-at and --read describe a work's place in one study: give them with --study")
+        if found["read"] and found["read"] not in READ_KINDS:
+            raise Refused("--read says how much of the work was read, one of: " + ", ".join(READ_KINDS))
         if found["kind"] and found["kind"] not in LITERATURE_KINDS:
             raise Refused("--kind is one of " + ", ".join(LITERATURE_KINDS))
         if found["at"] and not re.match(r"https?://\S+$", found["at"]):
@@ -641,7 +658,7 @@ def library_add(a, seeding: bool = False) -> int:
     said = ("read from the DOI" if meta else f"the DOI could not be read ({why_not}), so as given" if doi and not mine
             else "from your library" if mine else "as given; a work with no DOI has none to ask" if url
             else "as given; an unpublished work has no DOI to ask")
-    print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({ORIGINS[kind]}; metadata {said}; "
+    print(f"added to {lib.name()}: {entry['id']}, {cited_forms(entry)[0]}, {entry['title']} ({origin_words(entry)}; metadata {said}; "
           f"{retraction_words(entry)})"
           + (f"; role {roles}, proposed by {a.by}, for the scientist to confirm" if study is not None else "")
           + (f"; {len(entry['passages'])} passage(s)" if entry["passages"] else "")
@@ -1168,6 +1185,7 @@ def build_library_parser(p, by_help: str) -> None:
     q.add_argument("--kind", default=None, help="in a study, the kind of work, for the genre: " + ", ".join(LITERATURE_KINDS))
     q.add_argument("--product", default=None, help="a data citation: the product it cites, as the provider names it")
     q.add_argument("--found-at", dest="found_at", default=None, help="the address the work was found and read at (https://...)")
+    q.add_argument("--read", default=None, help="how much of the work was read: " + ", ".join(READ_KINDS))
     work(q)
     q = lsub.add_parser("find", allow_abbrev=False, description="find the literature a paper of its genre needs: list what is expected, propose "
                                                                "works with a role and a passage each, and add them on the scientist's word")
