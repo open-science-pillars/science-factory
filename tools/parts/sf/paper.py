@@ -6,7 +6,8 @@
 # writer writes the prose from the fact sheet into a words file, following the style guide of the skill draft-from-facts; the
 # tool checks it (no word a journal does not use, no number the fact sheet lacks, no identifier, label, colon chain or loose
 # citation key, the venue's lengths) and assembles draft.md, draft.tex and references.bib. The Introduction and the Discussion are
-# the scientist's: the tool gives each an evidence list and marks it "for you to write". A referee pass, by the review agent in a
+# the scientist's: the draft marks each "for you to write" in one line, and the tool writes the evidence the record holds for them into
+# the notes for the authors, beside the draft (factory version 0.57.0). A referee pass, by the review agent in a
 # fresh context, is recorded beside the draft. The draft never edits the finding, and stays a draft stamped with its standing.
 
 PAPER_FOLDER = "paper-drafts"
@@ -616,7 +617,7 @@ def paper_words_problems(words, facts: dict, entries: list | None = None) -> lis
     venue, p = facts["venue"], []
     for k in words:
         if k in ("introduction", "discussion"):
-            p.append(f"`{k}` is the scientist's to write: the draft gives it an evidence list and marks it for you to write")
+            p.append(f"`{k}` is the scientist's to write: the draft marks it for you to write, and the notes for the authors hold its evidence")
         elif k not in PAPER_SLOTS:
             p.append(f"`{k}` is not a slot of the draft (its slots: {', '.join(PAPER_SLOTS)})")
     need = ["title", "abstract", "data", "methods", "results", "conclusions"] + (["simulation"] if facts.get("simulation") else [])
