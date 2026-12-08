@@ -371,6 +371,16 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     return p
 
 
+def plan_not_registered(study: Study, ev: list, what: str) -> None:
+    """Refuse an output read from the plan when the plan on disk is not the registered one, as the unblinding refuses it (the review of 0.60.0,
+    M1): the result page and the fact sheet hold the registered plan's headline and rivals, never one added after the unblinding."""
+    reg = study.last("registration.recorded")
+    if reg and reg["data"].get("plan_sha") != study.plan_sha():
+        raise Refused(f"the analysis plan changed after the registration, and {what} holds the registered plan's headline and rivals, not the plan "
+                      "as it is now: put the registered plan back (`git checkout` of analysis-plan.yaml); a rival thought of after the unblinding "
+                      "belongs in the finding's words, or in a new study. Nothing was written")
+
+
 def result_written(ev: list):
     """The last result page written for the finding in force, or None."""
     att = attached_finding(ev)
@@ -418,6 +428,7 @@ def cmd_result(study: Study, a) -> None:
         raise Refused("the result page is written at the finding step, after the finding is attached (`sf.py attach`); there is none in force")
     if study.last("sign-off.recorded"):
         raise Refused("the sign-off is made; the page was refreshed with its standing then, and nothing is written after it")
+    plan_not_registered(study, ev, "the result page")
     settings = output_settings_of(factory)
     src = Path(a.file).resolve()
     try:
@@ -435,8 +446,9 @@ def cmd_result(study: Study, a) -> None:
     (study.d / RESULT_FILE).write_text(text)
     study.append(a.by, "result.written", {"file": RESULT_FILE, "sha": sha_file(study.d / RESULT_FILE), "words_sha": sha_file(src),
                                           "finding_sha": attached_finding(ev)["data"]["sha"], "words": page_words(text)})
-    print(f"result page written: {RESULT_FILE} ({budget_words(study, plan, ev, text)} of {settings['result_page']['words']} words, the tool's own lines "
-          "apart). Next: the review agent reads it with the finding; the request to sign off shows it first.")
+    print(f"result page written: {RESULT_FILE} ({budget_words(study, plan, ev, text)} of {settings['result_page']['words']} words; the tool's lines on "
+          "the scientist's own claim, a changed criterion and the rivals are not counted). Next: the review agent reads it with the finding; the "
+          "request to sign off shows it first.")
 
 
 def result_for_the_request(study: Study) -> list:

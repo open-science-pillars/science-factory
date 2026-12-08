@@ -14,6 +14,7 @@ RIVAL_KEYS = ("id", "says", "predicts", "from")
 PREDICTS_KEYS = ("of", "between")
 RIVAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$")
 RIVAL_SAYS_WORDS = (3, 40)  # one sentence
+RIVALS_MAX = 5  # the result page gives each a line outside the analyst's words: five keep it one phone screen (the review of 0.60.0, L6)
 RIVALS_LINE = "**The rivals.**"  # the tool's line on the result page; one line for each rival follows it
 STILL_STANDING = "still standing"
 AS_WORDS = "kept as words: it predicts no range of a registered estimate, so no record rules it out"
@@ -81,6 +82,9 @@ def rival_problems(v, plan: dict, study=None) -> list:
     if not isinstance(v, list) or not v or not all(isinstance(r, dict) for r in v):
         return [RIVALS_SHAPE]
     p, seen = [], set()
+    if len(v) > RIVALS_MAX:
+        p.append(f"`rivals`: at most {RIVALS_MAX}, so that the result page stays one screen; this plan names {len(v)}, and "
+                 + ", ".join(f"`{r.get('id')}`" for r in v[RIVALS_MAX:]) + " are past the bound: keep the rivals a critic would raise first")
     for n, r in enumerate(v, 1):
         rid = r.get("id")
         where = f"rivals[{rid}]" if is_text(rid) else f"rivals[{n}]"
@@ -142,8 +146,8 @@ def rival_overlaps(plan: dict) -> list:
             lo, hi = max(alo, blo), min(ahi, bhi)
             if lo < hi:
                 out.append(f"`{a['id']}` and `{b['id']}` predict overlapping ranges of {ta['name']} ({shown_number(alo)} to {shown_number(ahi)}, and "
-                           f"{shown_number(blo)} to {shown_number(bhi)}): from {shown_number(lo)} to {shown_number(hi)} they predict the same thing, so no "
-                           "record can rule out one there and leave the other standing")
+                           f"{shown_number(blo)} to {shown_number(bhi)}): from {shown_number(lo)} to {shown_number(hi)} they predict the same thing, so an "
+                           "interval that falls there rules out neither")
     return out
 
 
@@ -154,7 +158,7 @@ def words_only_rivals(plan: dict) -> list:
 def plan_check_notes(plan: dict) -> list:
     """What `check-plan` says of the rivals beside its verdict: each overlap as a warning, each rival kept as words."""
     return ([f"warning: {w}" for w in rival_overlaps(plan)]
-            + [f"note: the rival `{r.get('id')}` predicts no range, so it is {AS_WORDS}" for r in words_only_rivals(plan)])
+            + [f"note: the rival `{r.get('id')}` is {AS_WORDS}" for r in words_only_rivals(plan)])
 
 
 # ---- the table from the simulation study ---------------------------------------------------------------------------------------------
@@ -201,8 +205,10 @@ def rivals_table(plan: dict, known) -> dict:
         for a in g["ids"]:
             for b in g["ids"]:
                 rate = (cells.get(a) or {}).get(b) if isinstance(cells.get(a), dict) else None
-                if not (is_num(rate) and 0 <= float(rate) <= 1):
+                if not is_num(rate):
                     out["problems"].append(f"`ruled_out.{a}.{b}`: how often `{b}` is ruled out when `{a}` is true, a rate between 0 and 1, is missing")
+                elif not 0 <= float(rate) <= 1:
+                    out["problems"].append(f"`ruled_out.{a}.{b}`: {shown_number(rate)} is not a rate between 0 and 1")
                 else:
                     g["cells"].setdefault(a, {})[b] = float(rate)
     out["groups"] = list(groups.values())
@@ -218,33 +224,34 @@ def usual_power(study=None) -> tuple:
 
 
 def cannot_tell(table: dict, study=None) -> list:
-    """Each pair of rivals this design cannot tell apart: with either true, the other is ruled out in fewer of the simulated records than
-    the usual power. [(a, b, the larger of the two rates, the power, whose value)]."""
+    """Each pair of rivals this design cannot tell apart in one direction or both: with one taken as true, the other is ruled out in fewer of
+    the simulated records than the usual power (the review of 0.60.0, M3). [(a, b, [(the one true, the one short, rate)], power, whose)]."""
     power, whose = usual_power(study)
     out = []
     for g in table.get("groups") or []:
         ids = g["ids"]
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
-                ab, ba = g["cells"].get(a, {}).get(b), g["cells"].get(b, {}).get(a)
-                if is_num(ab) and is_num(ba) and ab < power and ba < power:
-                    out.append((a, b, max(ab, ba), power, whose))
+                short = [(t, o, g["cells"][t][o]) for t, o in ((a, b), (b, a)) if is_num(g["cells"].get(t, {}).get(o)) and g["cells"][t][o] < power]
+                if short:
+                    out.append((a, b, short, power, whose))
     return out
 
 
-def window_words(plan: dict) -> str:
-    """The held-out window the plan names, in brackets, or nothing when it cannot be read."""
-    with contextlib.suppress(KeyError, TypeError, AttributeError):
-        w = window_for(plan, (plan.get("tests") or {}).get("held-out") or {}) or {}
-        if w.get("start") and w.get("end"):
-            return f" ({w['start']} to {w['end']})"
-    return ""
-
-
 def cannot_tell_words(plan: dict, table: dict, study=None) -> list:
-    return [f"This design cannot tell `{a}` from `{b}` on the held-out data the plan names{window_words(plan)}: with either true, the simulation "
-            f"study rules the other out in at most {worst:.2f} of its records, short of {whose} for power, {power:.2f}."
-            for a, b, worst, power, whose in cannot_tell(table, study)]
+    """Each pair `cannot_tell` gives, in a sentence: the direction that falls short, or both."""
+    out = []
+    for a, b, short, power, whose in cannot_tell(table, study):
+        bar = f"short of {whose} for power, {power:.2f}."
+        if len(short) == 2:
+            (t1, o1, r1), (t2, o2, r2) = short
+            out.append(f"This design cannot tell `{a}` from `{b}`: with `{t1}` true, the simulation study rules `{o1}` out in only {r1:.2f} of its "
+                       f"records, and with `{t2}` true, `{o2}` in only {r2:.2f}, {bar}")
+        else:
+            t, o, r = short[0]
+            out.append(f"This design cannot tell `{a}` from `{b}` when `{t}` is true: with `{t}` true, the simulation study rules `{o}` out in only "
+                       f"{r:.2f} of its records, {bar}")
+    return out
 
 
 def table_rows(g: dict) -> list:
@@ -269,9 +276,20 @@ def work_in_words(given, study) -> str:
     return f"`{given}` in the study's library"
 
 
+def sentence(text) -> str:
+    """One line of words, ending in a stop (a rival's `says` written without one runs into the tool's next sentence otherwise)."""
+    t = " ".join(str(text or "").split())
+    return t if t.endswith((".", "?", "!")) else t + "."
+
+
+NO_TABLE = ("the simulation study's output record has no `rivals` table, so nothing shows that this design can tell the rivals apart, and a rival "
+            "left standing could not be read. Two ways on: give the block (`rivals: {tested_rivals, put_in, ruled_out}`, the template says how), "
+            "or drop a rival's `predicts` and keep it as words")
+
+
 def rival_line_for_a_person(r: dict, plan: dict, study=None) -> str:
     """A rival as the registration request lists it: its id, what it says, and its range or that it is kept as words."""
-    says = " ".join(str(r.get("says")).split())
+    says = sentence(r.get("says"))
     t, rg = rival_target(plan, (r.get("predicts") or {}).get("of") if isinstance(r.get("predicts"), dict) else None), range_of(r)
     frm = f", taken from {work_in_words(r['from'], study)}" if r.get("from") else ""
     if t and rg:
@@ -281,7 +299,8 @@ def rival_line_for_a_person(r: dict, plan: dict, study=None) -> str:
 
 def rivals_in_words(plan: dict, table: dict | None, study=None) -> list:
     """The registration request's section on the rivals, as Markdown lines: each rival, each overlap as written, the table from the simulation
-    study and each pair this design cannot tell apart; or that the plan names none, or that the simulation study does not say."""
+    study and each pair this design cannot tell apart; or that the plan names none. A ranged rival with no table never gets here: the
+    request is refused (registration_evidence)."""
     rs = rivals_of(plan)
     if not rs:
         return ["The plan names no rival (`rivals`): no other explanation still in play is set beside the question with what it would predict. "
@@ -293,38 +312,30 @@ def rivals_in_words(plan: dict, table: dict | None, study=None) -> list:
         out += ["", f"**Warning, as written.** {w[0].upper() + w[1:]}."]
     if not ranged_rivals(plan):
         return out + ["", "No rival predicts a range, so nothing here says whether this design can tell them apart."]
-    table = table or {}
-    if not table.get("reported"):
-        return out + ["", "The simulation study does not say how often this design would rule each rival out (its output record has no `rivals`), "
-                          "so nothing here shows that this design can tell them apart. Ask before you approve."]
-    for g in table.get("groups") or []:
+    for g in (table or {}).get("groups") or []:
         t = g["target"]
         out += ["", f"How often this design would rule each rival out, from the simulation study: each row a rival taken as true, at the value put "
                     f"in; each cell the share of its simulated records whose {t['level'] * 100:g} percent interval of {t['name']} lies wholly outside "
                     "the column's range.", ""] + table_rows(g)
-    for s in cannot_tell_words(plan, table, study):
+    for s in cannot_tell_words(plan, table or {}, study):
         out += ["", f"**{s.split(':', 1)[0]}:**{s.split(':', 1)[1]}"]
     return out
 
 
 def rivals_after_the_test(plan: dict, known, study=None) -> list:
-    """What `test simulation-study` prints of the rivals after a run: the table in a line for each rival, the pairs it cannot tell apart,
-    or why the table is missing or not for these rivals."""
+    """What `test simulation-study` prints of the rivals after a run: the pairs this design cannot tell apart (the request shows the table),
+    or why the request will be refused: no table, or one not for these rivals."""
     if not ranged_rivals(plan):
         return []
     table = rivals_table(plan, known)
     if not table["reported"]:
-        return ["rivals: the simulation study's output record has no `rivals` table, so the registration request will say that nothing shows "
-                "this design can tell the rivals apart"]
+        return ["rivals: the registration request will be refused: " + NO_TABLE]
     if table["problems"]:
         return ["rivals: the simulation study's table is not for the plan's rivals as they stand, and the registration request will be refused "
                 "until it is: " + "; ".join(table["problems"][:4])]
-    out = []
-    for g in table["groups"]:
-        for a in g["ids"]:
-            out.append(f"rivals: with `{a}` true (put in at {shown_number(g['put_in'][a])}), the simulation study rules out "
-                       + ", ".join(f"`{b}` in {g['cells'][a][b]:.2f}" for b in g["ids"]) + " of its records")
-    return out + [f"rivals: {s[0].lower() + s[1:]}" for s in cannot_tell_words(plan, table, study)]
+    said = cannot_tell_words(plan, table, study)
+    return [f"rivals: {s[0].lower() + s[1:]}" for s in said] or [
+        "rivals: with each rival true, the simulation study rules every other out in as many of its records as the usual power (the request shows the table)"]
 
 
 # ---- after the unblinding -----------------------------------------------------------------------------------------------------------
@@ -341,34 +352,37 @@ def rival_judgements(study, plan: dict, ev: list) -> list:
     for r in rivals_of(plan):
         t, rg = rival_target(plan, (r.get("predicts") or {}).get("of") if isinstance(r.get("predicts"), dict) else None), range_of(r)
         item = {"id": r.get("id"), "says": " ".join(str(r.get("says")).split()), "from": r.get("from"),
-                "range": None, "units": None, "of": None, "line": AS_WORDS}
+                "range": None, "units": None, "of": None, "headline": False, "line": AS_WORDS}
         if t and rg:
-            item.update(range=[rg[0], rg[1]], units=t["units"], of=t["name"])
+            item.update(range=[rg[0], rg[1]], units=t["units"], of=t["name"], headline=t["estimate"] == (headline_of(plan) or {}).get("estimate"))
             try:
                 lo, hi = float(dig(rec, t["low"])), float(dig(rec, t["high"]))
                 ok = math.isfinite(lo) and math.isfinite(hi)
             except (KeyError, TypeError, ValueError):
                 ok = False
-            item["line"] = ((ruled_out_words(t["level"]) if hi < rg[0] or lo > rg[1] else STILL_STANDING) if ok else
-                            f"not judged: the output record gives no interval of {t['name']}")
+            item["line"] = (f"not judged: the output record gives no interval of {t['name']}" if not ok else
+                            f"not judged: the output record's interval of {t['name']} has its low end above its high end" if lo > hi else
+                            ruled_out_words(t["level"]) if hi < rg[0] or lo > rg[1] else STILL_STANDING)
         out.append(item)
     return out
 
 
 def rival_page_lines(study, plan: dict, ev: list) -> list:
-    """The result page's lines on the rivals, the tool's own: one for each rival the plan names, or one saying it names none."""
+    """The result page's lines on the rivals, the tool's own: one for each rival the plan names, the estimate named where it is not the
+    headline (the review of 0.60.0, M2); none for a plan that names none (its request said so, where the person could act on it)."""
     judged = rival_judgements(study, plan, ev)
     if not judged:
-        return [f"{RIVALS_LINE} The plan names no rival, so this page says nothing of which explanations this record rules out.", ""]
+        return []
     out = [f"{RIVALS_LINE} The explanations the plan named before the unblinding, each with the range the plan gave it, held to the interval of "
            "the estimate it predicts:", ""]
     for j in judged:
         frm = f" (from {j['from']})" if j.get("from") else ""
         if j["range"]:
-            out.append(f"- *{j['id']}*{frm}: {j['says']} It predicts {shown_number(j['range'][0])} to {shown_number(j['range'][1])} "
-                       f"{j['units']}: {j['line']}.".replace("  ", " "))
+            of = "" if j["headline"] else f"{j['of']} between "
+            out.append(f"- *{j['id']}*{frm}: {sentence(j['says'])} It predicts {of}{shown_number(j['range'][0])} {'and' if of else 'to'} "
+                       f"{shown_number(j['range'][1])} {j['units']}: {j['line']}.".replace("  ", " "))
         else:
-            out.append(f"- *{j['id']}*{frm}: {j['says']} It is {j['line']}.")
+            out.append(f"- *{j['id']}*{frm}: {sentence(j['says'])} It is {j['line']}.")
     return out + [""]
 
 

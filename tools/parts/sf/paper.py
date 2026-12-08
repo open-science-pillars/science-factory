@@ -720,6 +720,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
     fin = [e for e in ev if e["kind"] == "unblinding.finished"]
     if not fin:
         raise Refused("the paper draft is written after the unblinding: there is no result to write yet")
+    plan_not_registered(study, ev, "the fact sheet")
     settings = output_settings_of(factory)["paper_draft"]
     venue = dict(common.VENUES[settings["venue"]])
     venue["key"] = settings["venue"]
