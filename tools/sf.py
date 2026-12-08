@@ -142,6 +142,18 @@ Commands, by stage. Each has one name.
     referee               a referee's report on the paper draft, from a
                           fresh context, recorded beside the draft, with
                           the marks of its table of works counted
+    routine               a routine of the factory, held by the tool
+                          between two acts of people (read-the-works: one
+                          reader for each work that carries a claim, then
+                          how the published results divide, then the
+                          scientist's word). `start` says how many
+                          readers the run may start and writes its
+                          journal beside the draft; `next` hands out
+                          what may start now, each with its brief;
+                          `done` checks one output against its step's
+                          contract and accepts or refuses it; `status`
+                          says where the run stands. It records no word
+                          of a person and decides no stage
     review                a review agent that did none of the study
                           records approve or block, after the finding
     request-sign-off      write the sign-off request into the study: the
@@ -623,6 +635,7 @@ _part("outputs")  # tools/parts/sf/outputs.py: the final outputs: the result pag
 _part("paper")  # tools/parts/sf/paper.py: the paper draft: the fact sheet, the agent's prose checked, the whole outline, the referee pass
 _part("library")  # tools/parts/sf/library.py: the library, yours and the study's: the one way in, roles, passages, retractions
 _part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the literature placed, the figure plan, provenance, the citation checks
+_part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journal, the briefs, the reading note's contract with its evidence header, the join
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -1825,6 +1838,7 @@ DESCRIBE = {'start': 'a study exists; with --request, the request it answers is 
     'paper-draft': "the writer's only, on demand (or at the sign-off, when the scientist's setting says so): the fact sheet (facts.yaml, every number at the page's digits) and the whole outline beside the studies; with --words, the writer's prose, checked for words a journal does not use, numbers the fact sheet lacks, identifiers, labels, colon chains, repetition and the venue's and genre's lengths, and the draft in full as Markdown and LaTeX (.tex and .bib), merged into your latest version so every unit of yours stands, citations only from the study's library, stamped as a draft with its standing in the header; with --check (the writer's or yours), the draft held to the library; it never edits the finding",
     'manuscript': "the writer's steps, outside the record, each recorded in the manuscript log beside the draft (manuscript-log.jsonl, chained by hash): `place` the literature (a role for every work of the study's library, confirmed in one pass as the scientist told the agent), plan the `figures` (three or four, each a one-sentence message drawn only from output records, approved as told the agent), `draw` them in the sandbox from their data alone, `check-citations` (each sentence that credits a work, against the passage it relies on), `revise` (your edits and the co-authors', from git, and the origin of every paragraph from the differences), `respond` (the response to a referee's report, beside the draft, by its checksum), `check-log`; it never edits the finding (docs/WRITER.md)",
     'referee': "the referee pass on the paper draft: the review agent's report from a fresh context, each flag quoting a line of the draft, recorded beside it with the draft's checksum, and the marks of its table of works counted into the manuscript log; refused from the name that wrote the draft's words; it changes nothing",
+    'routine': "a routine of the factory (factory/routines/), held by the tool between two acts of people: `start` says how many readers the run may start and writes its journal beside the draft (refused while a run is live); `next` hands out what may start now, never more than the bound at once, each with the brief its agent needs; `done` checks one output against its step's contract (a reading note with its evidence header; how the published results divide) and accepts it or refuses it with the reason, a second refusal marking the item failed until the scientist says what to do; `status` says where the run stands, as a table or as JSON. A routine records no word of a person and never decides a study's stage",
     'settings': "the settings in force, every layer read (the factory's floors, the group, the command line, the study for you alone, the study, you), each with the layer that set it; --why KEY for one, --json for all; with --study, a registered study's science settings as its registration froze them",
     'library': "the library, yours (~/.science-factory/library, where full texts stay) and each study's (library.yaml): `add` a work by its DOI or a file, the only way in, with its origin, passages and proposed role; `list` both, `show` one, `role` proposed or confirmed as the scientist told the agent, `passage`, `read` (a later reading of a work: how much was read, and where), `check` (passages and retractions, asked again)",
     'selftest': 'the tool tests itself, attacks included'}  # one line for each command, as the help at the top of this file has it
@@ -1846,7 +1860,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = _Parser(description=_grouped_help("sf.py", "sf: the study tool. It keeps the order of a confirmatory study's events "
                                                           "in a hash-chained log, runs a plan's steps sandboxed, and holds the two acts by people.", [
         ("For agents:", ["start", "check-plan", "test", "dry-run", "request-registration", "request-sign-off", "request-retry", "unblind", "verify-acts",
-                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "manuscript", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
+                         "held-out-change", "criteria-change", "review", "attach", "result", "notebook", "paper-draft", "manuscript", "routine", "referee", "note", "curation-list", "resolve", "close", "fit", "status",
                          "fingerprint", "check-log", "scorecard", "contribution", "unblinding-report"]),
         ("For people (an agent may not): in local mode one short command each, in your own terminal", ["register", "sign-off", "retry-unblinding"]),
         ("For people, the long forms: --local in local mode, --local-practice to try the tools out", ["record-registration --local", "record-sign-off --local",
@@ -1946,6 +1960,7 @@ def build_parser() -> argparse.ArgumentParser:
                                                        "library: every citation an entry, the works relied on in its paragraphs, a contradicting work discussed in the Discussion, nothing retracted"}))
     build_manuscript_parser(sub.add_parser("manuscript", allow_abbrev=False, description=DESCRIBE.get("manuscript")),
                             "who acts: agent:<id>, the writer (an agent also gives --model)", settings_set)
+    build_routine_parser(sub.add_parser("routine", allow_abbrev=False, description=DESCRIBE.get("routine")), settings_set)
     add("referee", cmd_referee, by, proc, (["--file"], {"required": True, "help": "the referee's report (Markdown), with its ```flags block"}),
         (["--out"], {"default": None, "help": "the paper draft's folder (default: paper-drafts/<STUDY>/ beside the studies)"}))
     add("record-sign-off", cmd_sign_off, by, evidence, anchor, comment, proc, practice, local, record_merge, platform_rec,

@@ -36,6 +36,8 @@ class Manuscript:
     """The manuscript log of one paper draft: every step of the writer and every version of the draft, each line chained to the one
     before it by hash, as the study log is. It lives beside the draft, outside the study and its record."""
 
+    called = "manuscript log"  # what this log is called in a refusal (a routine's journal is chained the same way, factory version 0.59.0)
+
     def __init__(self, out: Path):
         self.out = Path(out)
         self.log = self.out / MANUSCRIPT_LOG
@@ -56,9 +58,9 @@ class Manuscript:
                 e = json.loads(line)
                 body = {k: e[k] for k in ("seq", "at", "by", "model", "kind", "data")}
             except (ValueError, KeyError, TypeError):
-                raise Refused(f"the manuscript log {self.log} is not one the tool wrote: line {n + 1} is not an event of it")
+                raise Refused(f"the {self.called} {self.log} is not one the tool wrote: line {n + 1} is not an event of it")
             if e.get("prev") != prev or e["seq"] != len(out) or e.get("hash") != self.digest(prev, body):
-                raise Refused(f"the manuscript log {self.log} does not check out at line {n + 1}: a line was changed, taken out or put in. "
+                raise Refused(f"the {self.called} {self.log} does not check out at line {n + 1}: a line was changed, taken out or put in. "
                               "It is written by the tool only; put it back as the tool wrote it (git checkout)")
             out.append(e)
             prev = e["hash"]
@@ -2209,12 +2211,13 @@ def manuscript_check_log(study: Study, a) -> None:
 
 def cmd_manuscript(study: Study, a) -> None:
     {"place": manuscript_place, "figures": manuscript_figures, "draw": manuscript_draw, "check-citations": manuscript_check_citations,
-     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log}[a.what](study, a)
+     "revise": manuscript_revise, "respond": manuscript_respond, "check-log": manuscript_check_log,
+     "readings": lambda s, x: manuscript_readings(s, x)}[a.what](study, a)  # readings: tools/parts/sf/routine.py, which is read after this file
 
 
 def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
-    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|check-log`, under the parser sf.py made for `manuscript`."""
-    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|check-log>")
+    """`sf.py manuscript place|figures|draw|check-citations|revise|respond|readings|check-log`, under the parser sf.py made for `manuscript`."""
+    msub = p.add_subparsers(dest="what", required=True, metavar="<place|figures|draw|check-citations|revise|respond|readings|check-log>")
 
     def common_args(q, acts=True):
         q.add_argument("--study", required=True, help="the study directory")
@@ -2252,6 +2255,16 @@ def build_manuscript_parser(p, by_help: str, settings_set: tuple) -> None:
     q = msub.add_parser("respond", allow_abbrev=False, description="the response to a referee's report, written beside the draft, recorded by its checksum")
     common_args(q)
     q.add_argument("--report", default=None, help="the report it answers, as recorded beside the draft (default: the last, referee-report.md for the first)")
+    # factory version 0.59.0: the scientist's word on what a routine's readers returned; the routine itself records no word of a person
+    q = msub.add_parser("readings", allow_abbrev=False, description="the scientist's word on the reading notes and on how the published results divide, "
+                                                                    "recorded as they told the agent; or on an item that failed twice")
+    common_args(q)
+    q.add_argument("--routine", default=None, help="the routine whose run it is about (default: read-the-works)")
+    q.add_argument("--confirm", action="store_true", help="the notes and the paragraph confirmed: the scientist's word, with --told-by and --in-words; it ends the run")
+    q.add_argument("--item", default=None, help="an item that failed twice (a work's id, or the step's id), with --again or --without")
+    q.add_argument("--again", action="store_true", help="with --item: the scientist said to read it again")
+    q.add_argument("--without", action="store_true", help="with --item: the scientist said to go on without it")
+    told(q, "word on the readings")
     q = msub.add_parser("check-log", allow_abbrev=False, description="the manuscript log checked: every line chained by hash")
     common_args(q, acts=False)
 

@@ -128,6 +128,12 @@ def read_of(e: dict) -> str | None:
     return r if r in READ_KINDS else ("full text" if (e.get("full_text") or {}).get("in_your_library") else None)
 
 
+def held_of(e: dict) -> str | None:
+    """What text a work's last reading note says was held (factory version 0.59.0, the note's evidence header): `your library`, the full text
+    saved there, or `a fetch tool`, a page read through one, which hands the page to another model; None where the entry holds no reading note."""
+    return next((r.get("held") for r in reversed(e.get("readings") or []) if r.get("held") in ("your library", "a fetch tool")), None)
+
+
 def literature_read(entries: list) -> dict:
     """How much of the study's library was read (after the review of 0.57.0, M2): the count of works, how many by each kind of reading
     (`not said` for an entry that does not say), and the works read as an excerpt only."""
@@ -139,15 +145,36 @@ def literature_read(entries: list) -> dict:
     # says so where the counts rest on an agent's declaration
     by_agent = sum(1 for e in live if ((e.get("found") or {}).get("read") and str((e.get("origin") or {}).get("by") or "").startswith("agent:"))
                    or any(str(x.get("by") or "").startswith("agent:") for x in e.get("readings") or []))
+    # factory version 0.59.0: where a reading note says what was held, the works are counted by it: a text held and searched by code, a page
+    # read through a fetch tool, or no reading note (as declared, as before), each with how much was read
+    notes = {}
+    for e in live:
+        group = {"your library": "held", "a fetch tool": "fetch"}.get(held_of(e), "none")
+        notes.setdefault(group, {})[read_of(e) or "not said"] = notes.setdefault(group, {}).get(read_of(e) or "not said", 0) + 1
     return {"works": len(live), "read": read, "excerpt_only": [e["id"] for e in live if read_of(e) == "excerpt"],
             **({"read_again": sum(1 for e in live if e.get("readings"))} if any(e.get("readings") for e in live) else {}),
-            **({"read_by_an_agent": by_agent} if by_agent else {})}
+            **({"read_by_an_agent": by_agent} if by_agent else {}),
+            **({"by_what_was_held": notes, "held_ids": [e["id"] for e in live if held_of(e) == "your library"],
+                "no_note_ids": [e["id"] for e in live if not held_of(e)]} if set(notes) - {"none"} else {})}
 
 
 def read_in_words(lit: dict | None) -> str:
     """How much of the works cited was read, for half a sentence of the Use of AI statement: `2 in full, 1 as an abstract and 21 as a
     short excerpt only`; '' when no entry says."""
     r = (lit or {}).get("read") or {}
+    kinds = lambda c: in_a_list([f"{c[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),  # noqa: E731
+                                                            ("the dataset's page", "on the dataset's own page"), ("not said", "with no note of how much")) if c.get(k)])
+    by = (lit or {}).get("by_what_was_held")
+    if by:  # factory version 0.59.0: counted by what each reading note says was held; read in full is said only with what was held
+        n = lambda g: sum((by.get(g) or {}).values())  # noqa: E731
+        said = []
+        if n("held"):
+            said.append(f"{n('held')} from a saved copy of the text, which they searched with code ({kinds(by['held'])})")
+        if n("fetch"):
+            said.append(f"{n('fetch')} through a web fetch tool, which hands each page to another model to read ({kinds(by['fetch'])})")
+        return (in_a_list(said) + ", as the reading note of each says"
+                + (f"; the other {n('none')} have no reading note ({kinds(by['none'])}, as declared when each work was added"
+                   + (" through a web fetch tool that may hand each page to another model" if (lit or {}).get("read_by_an_agent") else "") + ")" if n("none") else ""))
     parts = [f"{r[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),
                                         ("the dataset's page", "on the dataset's own page")) if r.get(k)]
     return (in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
@@ -165,7 +192,14 @@ def read_lines(lit: dict | None) -> list:
     ex = lit.get("excerpt_only") or []
     rest = [f"{r[k]} {READ_AS[k]}" for k in ("full text", "abstract", "the dataset's page") if r.get(k)] + (
         [f"{r['not said']} with no note of how much was read"] if r.get("not said") else [])
-    return [excerpt_line(len(ex), lit["works"], "works") + (f" ({', '.join(ex)})" if ex else "") + ("; " + in_a_list(rest) if rest else "") + "."]
+    by = lit.get("by_what_was_held") or {}
+    n = lambda g: sum((by.get(g) or {}).values())  # noqa: E731
+    held = ((f" A reading note says what text was held for {n('held') + n('fetch')} of them: {n('held')} a text saved in your library, which the reader searched "
+             "with code" + (f" ({', '.join(lit.get('held_ids') or [])})" if n("held") else "") + f", and {n('fetch')} a page read through a fetch tool, which hands the "
+             "page to another model, so that the note is that model's reading of the page."
+             + (f" {n('none')} have no reading note ({', '.join((lit.get('no_note_ids') or [])[:12])}{', and more' if n('none') > 12 else ''})." if n("none") else ""))
+            if by else "")
+    return [excerpt_line(len(ex), lit["works"], "works") + (f" ({', '.join(ex)})" if ex else "") + ("; " + in_a_list(rest) if rest else "") + "." + held]
 
 
 def library_draft_problems(study: Study) -> list:
@@ -2376,7 +2410,8 @@ def referee_task(facts: dict, out: Path, study: Study, writer_model: str | None 
         f"study's record in {study.d} (the plan, the output records, the finding, the result page), and the study's library "
         f"({study.d / LIBRARY_FILE}) with the passages it keeps. Do not read the analyst's account of the work (record/analyst/), the "
         f"writer's (record/writer/), or the writer's own working files beside the draft ({CITATIONS_FILE}, {WORDS_COPY}, {PROVENANCE_FILE}, "
-        "reading-notes.md): judge the draft against the record and the works, not against what its authors say of it.",
+        "reading-notes.md, the folder reading-notes/, how-the-results-divide.yaml and a routine's briefs): judge the draft against the record and the "
+        "works, not against what its authors say of it.",
         "",
         # after the trial of 0.58.0 (its note 1): a task copied with its study names the old place and an older factory
         f"Written on {now()[:10]} by the tools of factory version {factory_version()} for the study at {study.d} and the draft at {out}. If you "

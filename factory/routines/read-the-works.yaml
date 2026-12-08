@@ -1,0 +1,37 @@
+# A routine of this factory (factory version 0.59.0): the steps agents take between two acts of people, as data. The study tool
+# holds a run of it (`uv run tools/sf.py routine start|next|done|status read-the-works --study <study>`): it says how many
+# readers the run may start, keeps the run's journal beside the paper draft, hands out the next items with the brief each needs,
+# checks what each returns against the step's contract, and says what comes next. The harness supplies the hands: the
+# coordinating agent asks the tool what is next and starts one writer for each work (docs/WRITER.md).
+#
+# A routine is this and no more: steps in the order written, each a role with a skill; one step that runs once for each item of
+# a list; the step after it, which joins what the items returned; a last step that is a person's word; and the bounds. It has no
+# guards, no loops, no votes and one level only, and the tool refuses a file that asks for one. It records no act of a person
+# and never decides a study's stage. A group adds a routine of its own beside this one by a reviewed pull request, as it adds a
+# skill (docs/TAILORING.md); `for_each` and `returns` name a list the tool draws and a contract it checks (tools/common.py).
+description: "One reader for each work that will carry a claim in the paper, each in a context of its own; then how the published results divide once each is read; then the scientist's word on the notes and that paragraph."
+
+steps:
+  - id: read                               # one reader a work: its brief holds the work's library entry, what the paper may rest on it, these questions, where the note goes and the command to end with
+    role: writer
+    skill: read-the-works
+    for_each: works-that-carry-a-claim
+    returns: reading-note
+    asks:
+      - "For each number the paper may cite: of which series is it (which record, which version)?"
+      - "Is that series adjusted or as measured, and if adjusted, what was removed?"
+      - "Through which year do the data run, and the last month where it matters?"
+      - "What is the plus or minus: one standard error, a 95 percent interval, a 5 to 95 percent range, a spread of models?"
+      - "Does the conclusion have a second half: a change on one series and none on another, a result and the caution beside it?"
+      - "What does the work leave open: a cause it does not settle, a test it did not run?"
+  - id: divide                             # the join: it reads every accepted note, never the works again, and starts once every item is settled
+    role: writer
+    skill: read-the-works
+    returns: how-the-results-divide
+  - id: confirm                            # the run waits here; the writer records the scientist's word (`sf.py manuscript readings --confirm`), the routine never does
+    person: scientist
+
+bounds:
+  items: 60                                # the most readers one run may start
+  at_once: 6                               # how many may be out at once
+  on_failure: wait-for-the-person          # after a second refusal an item is marked failed and the run waits for the scientist
