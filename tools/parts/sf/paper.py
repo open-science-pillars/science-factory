@@ -126,7 +126,11 @@ def paper_citations(study: Study, plan: dict) -> list:
 def read_of(e: dict) -> str | None:
     """How much of a work was read, as whoever found it said (`found.read`) or a later reading recorded (`library read`, factory version
     0.58.0), the most of these; a work whose text your library keeps counts as read in full; None when the entry does not say (a work added
-    before the find step, or by hand without `--read`)."""
+    before the find step, or by hand without `--read`). A work with an accepted reading note (factory version 0.59.0, the trial's fault B)
+    counts as its last note says, whatever the entry declared before it."""
+    note = next((x.get("read") for x in reversed(e.get("readings") or []) if x.get("note") and x.get("read") in READ_KINDS), None)
+    if note:
+        return note
     r = read_most(e)
     return r if r in READ_KINDS else ("full text" if (e.get("full_text") or {}).get("in_your_library") else None)
 
@@ -176,8 +180,9 @@ def read_in_words(lit: dict | None) -> str:
         if n("fetch"):
             said.append(f"{n('fetch')} through a web fetch tool, which hands each page to another model to read ({kinds(by['fetch'])})")
         return (in_a_list(said) + ", as the reading note of each says"
-                + (f"; the other {n('none')} have no reading note ({kinds(by['none'])}, as declared when each work was added"
-                   + (" through a web fetch tool that may hand each page to another model" if (lit or {}).get("read_by_an_agent") else "") + ")" if n("none") else ""))
+                + (f"; the other {n('none')} have no reading note ({kinds(by['none'])}), as declared when each work was added"
+                   + (", their pages read through a web fetch tool that may hand each page to another model" if (lit or {}).get("read_by_an_agent") else "")
+                   if n("none") else ""))
     parts = [f"{r[k]} {w}" for k, w in (("full text", "in full"), ("abstract", "as an abstract"), ("excerpt", "as a short excerpt only"),
                                         ("the dataset's page", "on the dataset's own page")) if r.get(k)]
     return (in_a_list(parts) + (f" ({r['not said']} with no note of how much)" if parts and r.get("not said") else "")
@@ -2689,6 +2694,8 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
             raise Refused("--rewrite-yours is the scientist's word, asked first: give it with --told-by and --in-words. Nothing was written")
     elif rewrite:
         raise Refused("--rewrite-yours names a unit of yours, and the draft holds no version of yours yet. Nothing was written")
+    if released:  # factory version 0.59.0 (the trial's fault A): the origins of this draft already know what you released
+        meta["rewrote_yours"] = {"units": [sha_text(norm(r["text"])) for r in released]}
 
     def compose(statement):
         pure = render_md(draft_blocks(facts, words, writer, None, statement), facts)
@@ -2718,6 +2725,9 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         raise Refused("the draft is not yet a paper: " + "; ".join(leaks + order + (lit_refused if words else [])) + ". Nothing was written")
     moved = kept_in_place(latest_md, merged, mine, released) if yours_exist else []
     freed = {norm(r["text"]) for r in released}
+    # factory version 0.59.0 (the trial's fault A): an earlier version of a unit you released (a near copy of it in a version of yours) is
+    # released with it, so the writer's paragraph that takes its place is not refused as a copy of what you had before you edited it
+    freed |= {x for x in mine if freed and x not in freed and near(x, list(freed))}
     notice = norm((words or {}).get("notice") or "")
     for u in md_units(pure) if yours_exist else []:  # a copy of yours, exact or near, is yours (the recheck's R2)
         k = norm(u["text"])

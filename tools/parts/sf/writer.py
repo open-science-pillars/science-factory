@@ -1590,6 +1590,18 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
     within a sentence, a split, a merge, a move) was edited by you from a draft; one most of whose words are new was written by you. Who
     and when come from the first version that holds the unit."""
     first_writer, first_yours, corpus, yours = {}, {}, [], {}
+    # factory version 0.59.0 (the trial's fault A): a unit of yours released on your word (`--rewrite-yours`), and what the release answered,
+    # is no longer yours to find in the writer's units: its sentences do not make the writer's paragraph that took its place yours
+    released = {k for whose, meta, _ in versions if whose == "writer" for k in ((meta.get("rewrote_yours") or {}).get("units") or [])
+                + ((meta.get("rewrote_yours") or {}).get("cleared") or [])}
+    # and every earlier version of a released unit (a near copy of it in a version of yours), since you edited it before you released it
+    freed_texts = {norm(u["text"]) for whose, _, t in versions if whose == "yours" for u in md_units(t) if sha_text(norm(u["text"])) in released}
+    freed = {}
+
+    def is_freed(k: str) -> bool:
+        if k not in freed:
+            freed[k] = sha_text(k) in released or bool(freed_texts and near(k, freed_texts))
+        return freed[k]
     for n, (whose, meta, text) in enumerate(versions):
         for u in md_units(text):
             k = norm(u["text"])
@@ -1598,7 +1610,7 @@ def unit_origins(versions: list, md: str, facts: dict, tool: set) -> list:
                 corpus += [(n, norm(x)) for x in sentences_of(u["text"])]
             else:
                 first_yours.setdefault(k, (n, meta))
-                if counted(u, tool):  # your own sentences: in a version of yours, and no sentence the writer had written before it
+                if counted(u, tool) and not is_freed(k):  # your own sentences: in a version of yours, and no sentence the writer had written before it
                     before_n = {x for m, x in corpus if m < n}
                     for x in sentences_of(u["text"]):
                         if len(low_words(x)) >= 5 and norm(x) not in yours and not from_the_writer(x, before_n):
@@ -1910,6 +1922,15 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     for u in bef + nw:
         sec_of.setdefault(norm(u["text"]), u["section"])
     restored, gave_way = set(), []  # the writer's units a release puts back in place of yours, no longer weighed as deleted (0.58.0, T20)
+    # factory version 0.59.0 (the trial's fault A): where each released unit stood, between which of the latest version's units it is not
+    # releasing, so that the flag names what of the writer's landed there once the merge is done, not the unit first put back
+    orig = [norm(u["text"]) for u in lat]
+    freed_keys = {norm(r["text"]) for r in release}
+    stood = {}
+    for i, k in enumerate(orig):
+        if k in freed_keys:
+            stood[k] = (next((orig[j] for j in range(i - 1, -1, -1) if orig[j] not in freed_keys), None),
+                        next((orig[j] for j in range(i + 1, len(orig)) if orig[j] not in freed_keys), None))
     for r in release:
         at = next((i for i, u in enumerate(lat) if norm(u["text"]) == norm(r["text"])), None)
         if at is None:
@@ -1936,12 +1957,10 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
                 run.append(dict(u))
                 restored.add(k)
             lat[at + 1:at + 1] = run
-            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way to the writer's \"{norm(best['text'])[:50]}\", "
-                            + ("which it was made from" if best is not same else "which stands in its place in the writer's draft")
-                            + (f", and {len(run)} more of the writer's after it" if run else ""))
+            gave_way.append((sec, rk, norm(best["text"]) if best is not same else None))
         else:
             del lat[at]
-            gave_way.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way; no paragraph of the writer's was put in its place")
+            gave_way.append((sec, rk, None))
         # the review's H2: every earlier version of it you deleted in that section is answered too, not the last alone
         restored |= {k for k in deleted if sec_of.get(k) == sec and (near(k, [rk]) or (best is not None and near(k, [norm(best["text"])])))}
     used = set()
@@ -1957,7 +1976,7 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
         if j is not None:
             used.add(j)
             pos[i] = j
-    put, drop, skipped, groups, moved = {}, set(), [], {}, list(gave_way)
+    put, drop, skipped, groups, moved = {}, set(), [], {}, []
     sm = difflib.SequenceMatcher(None, bef_keys, [norm(u["text"]) for u in nw], autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -2023,7 +2042,19 @@ def merge_into(latest: str, before: str, new: str, mine: set, release: list, del
     skipped = list(dict.fromkeys(skipped))
     if not lat:
         merged = nw
-    return units_md(merged), skipped, list(dict.fromkeys(moved)), sorted(restored)
+    said = []
+    keys = [norm(u["text"]) for u in merged]
+    for sec, rk, made_from in gave_way:  # what of the writer's stands, in the merged draft, where your released unit stood
+        before_it, after_it = stood.get(rk, (None, None))
+        lo = keys.index(before_it) + 1 if before_it in keys else next((i for i, u in enumerate(merged) if u["section"] == sec), len(merged))
+        hi = keys.index(after_it, lo) if after_it in keys[lo:] else len(merged)
+        landed = [u for u in merged[lo:hi] if u["section"] == sec and norm(u["text"]) not in orig and norm(u["text"]) not in mine and u["kind"] != "heading"]
+        prose = [u for u in landed if not norm(u["text"]).startswith(("*[", "*For you", "[To be written"))] or landed
+        said.append(f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way to the writer's \"{norm(prose[0]['text'])[:50]}\""
+                    + (", which it was made from" if made_from and norm(prose[0]["text"]) == made_from else "")
+                    + (f", and {len(prose) - 1} more of the writer's paragraphs with it" if len(prose) > 1 else "")
+                    if prose else f"{sec or 'the head'}: on your word, your \"{rk[:50]}\" gave way; no paragraph of the writer's was put in its place")
+    return units_md(merged), skipped, list(dict.fromkeys(said + moved)), sorted(restored)
 
 
 def deleted_inside(text: str, gone) -> str | None:

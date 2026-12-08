@@ -757,8 +757,9 @@ def library_read(a) -> int:
         raise Refused(f"{lib.name()} has no entry {a.id}: add the work first (`sf.py library add`, or the skill find-the-literature)")
     e["readings"] = list(e.get("readings") or []) + [{"read": a.read, "at": at, "by": a.by, **({"model": model} if model else {}), "at_time": now()}]
     lib.save(entries, a.by, model, f"a reading of {a.id} recorded ({a.read})")
-    print(f"reading recorded on {a.id} in {lib.name()}: {a.read}, at {at}. How much of the work was read now counts as {read_most(e)}, "
-          "as declared; nothing checks a reading. Its passages are added with `sf.py library passage`.")
+    print(f"reading recorded on {a.id} in {lib.name()}: {a.read}, at {at}. How much of the work was read now counts as {read_of(e)}, "
+          "as declared" + (" (the work's reading note counts as it says)" if any(x.get("note") for x in e.get("readings") or []) else "")
+          + "; nothing checks a reading. Its passages are added with `sf.py library passage`.")
     return 0
 
 

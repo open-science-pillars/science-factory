@@ -10046,3 +10046,78 @@ def _selftest_059_yours_first(tmp: Path, check) -> None:
 
 
 ROUND_059 += (_selftest_059_yours_first,)
+
+
+def _selftest_059_trial_release(tmp: Path, check) -> None:
+    """The trial's fault A: the stand-in's Introduction, edited once and then released on their word for the writer's draft from the readings,
+    whose sentences are near the stand-in's. Every paragraph the writer put in its place is drafted from readings, by the writer, not the
+    scientist's; the flag of unedited drafted paragraphs names each of them; the Use of AI statement does not say the authors wrote it; and
+    the flag of the release names the writer's paragraph that landed, not the placeholder put back on the way."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    first = ["Published estimates of this gain divide on whether degraded readings were taken out before the gain was estimated. Okafor and Brandt "
+             "(2019) report a gain of 1.03 with those readings removed.",
+             "This design estimates the gain once, on one year not read until the analysis was fixed, and it can say how large the gain is there."]
+    own = ["Published estimates of this gain divide on whether degraded readings were removed before it was estimated. Okafor and Brandt (2019) "
+           "report a gain of 1.03 with those readings removed.",
+           "This design estimates the gain once, on a year that was not read until the analysis was fixed. It can say how large the gain is on "
+           "those data, and it cannot say why the published values differ."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(first) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    md = (out / "draft.md").read_text()
+    for a, b in zip(first, own):
+        md = md.replace(a, b)
+    (out / "draft.md").write_text(md)
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r2", READINGS_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r3", READINGS_WORDS),
+                                                  rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                                  in_words="Yes, replace my Introduction with your draft from the readings."))
+        _refusal(manuscript_revise, study, A(by="agent:writer"))
+    md, facts = (out / "draft.md").read_text(), yaml.safe_load((out / FACTS_FILE).read_text())
+    intro = [p for p in provenance_of(out, md, facts)["paragraphs"] if p["section"] == "Introduction"]
+    stmt = md.split("## Use of AI")[1].split("##")[0]
+    check("0.59 trial, fault A: after the release every paragraph the writer put in the Introduction is drafted from readings, by the writer, and none "
+          f"is the scientist's; the revise counts none as theirs, and the Use of AI statement does not say they wrote it ({[(p['origin'], p.get('author') or p.get('by')) for p in intro]})"
+          + (f" (said: {said[:200]})" if said else ""),
+          not said and len(intro) == 2 and all(p["origin"] == DRAFTED_FROM_READINGS and p.get("by") == "agent:writer" and not p.get("author") for p in intro)
+          and "0 paragraph(s) are yours" in buf.getvalue() and "wrote the Introduction" not in stmt and "edited parts of the Introduction" not in stmt)
+    flags = Manuscript(out).last("written")["data"]["flags"]
+    check(f"0.59 trial, fault A: the flags name both drafted paragraphs as not yet edited, and each release names the writer's paragraph that landed, "
+          f"not the placeholder ({[f[:110] for f in flags if 'gave way' in f]})",
+          any("the Introduction holds 2 paragraph(s) drafted from the readings" in f for f in flags)
+          and all("gave way to the writer's \"Published estimates of such a gain" in f for f in flags if "gave way" in f)
+          and sum(1 for f in flags if "gave way" in f) == 2 and not any("For you to write" in f for f in flags if "gave way" in f))
+
+
+def _selftest_059_trial_counts(tmp: Path, check) -> None:
+    """The trial's fault B: a work found and declared as read in full, whose accepted reading note says it was read as an excerpt, is counted by
+    its note, and the statement says "as the reading note of each says" only of works that have one."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    lib = Library.of_study(study.d)
+    entries = lib.entries()
+    e = next(x for x in entries if x["id"] == "foster2011")
+    e["found"] = {"read": "full text", "at": "https://example.org/fr2011"}
+    lib.save(entries, "agent:writer", "selftest-model", "foster2011 declared as read in full when it was found")
+    _routine(study, "done", by="agent:writer", step="read", item="foster2011",
+             file=_write_note(tmp, "fx", _note("foster2011", evidence={**_note("foster2011")["evidence"], "read": "excerpt"})))
+    lit = literature_read(Library.of_study(study.d).entries())
+    words = read_in_words(lit)
+    check(f"0.59 trial, fault B: a work with an accepted reading note is counted by its note, not by the most its entry declares ({words})",
+          lit["by_what_was_held"]["fetch"] == {"excerpt": 1} and lit["read"].get("excerpt") == 1 and "foster2011" in lit["excerpt_only"]
+          and "1 through a web fetch tool, which hands each page to another model to read (1 as a short excerpt only), as the reading note of each says" in words
+          and "the other 2 have no reading note (1 in full and 1 with no note of how much), as declared when each work was added" in words
+          and read_of(Library.of_study(study.d).find("foster2011")) == "excerpt")
+
+
+ROUND_059 += (_selftest_059_trial_release, _selftest_059_trial_counts)
