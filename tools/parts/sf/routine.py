@@ -640,7 +640,8 @@ def readings_digest(study: Study, out: Path, st: dict, entries: list) -> str:
     div = next((x for x in st["singles"].values() if x["status"] == "accepted" and (x.get("record") or {}).get("returns") == "how-the-results-divide"), None)
     if div:
         d = yaml.safe_load((out / div["file"]).read_text())
-        lines += ["## How the published results divide, once each is read", "", d["divides"], "", f"This design: {d['this_design']}", "",
+        named = {i: {"in_a_sentence": cited_forms(e, entries)[0], "in_parentheses": cited_forms(e, entries)[1]} for i, e in by_id.items()}
+        lines += ["## How the published results divide, once each is read", "", cite_md(d["divides"], named), "", f"This design: {cite_md(d['this_design'], named)}", "",
                   "It rests on the notes of " + in_a_list([cited_forms(by_id[i], entries)[0] for i in d["rests_on"] if i in by_id]) + "."
                   + (" On no side of the division: " + "; ".join(f"{cited_forms(by_id[i], entries)[0]} ({w})" for i, w in d["on_no_side"].items() if i in by_id) + "." if d["on_no_side"] else ""), ""]
         if d.get("credits_to_change"):

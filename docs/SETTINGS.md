@@ -1,6 +1,6 @@
 # The settings
 
-*A reference for scientists, agents and maintainers (since factory version 0.52.0; checked against 0.55.1). A scientist starts with "Your settings" in [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md#your-settings). It uses the one vocabulary of [the words](WORDS.md).*
+*A reference for scientists, agents and maintainers (since factory version 0.52.0; checked against 0.59.0). A scientist starts with "Your settings" in [FOR-SCIENTISTS.md](FOR-SCIENTISTS.md#your-settings). It uses the one vocabulary of [the words](WORDS.md).*
 
 The factory's settings come in layers, as Claude Code's do: where a file lives says what it overrides. `tools/settings.py` resolves them, every tool reads its settings through it, and the validator holds each layer's file to one schema. Highest first:
 
@@ -21,6 +21,7 @@ A single value comes from the highest layer that sets it, and otherwise the fact
 |---|---|---|
 | `outputs.result_page.words`, `figures`, `caveats`, `sections` | 250, 1, 3, none | the writing |
 | `outputs.paper_draft.after_sign_off`, `venue`, `genre`, `writing_sample` | false, plain, none, none | the writing |
+| `outputs.paper_draft.draft_from_readings` | true | the writing: whether the writer drafts the Introduction and the Discussion from its reading notes, each marked as a draft for you to rewrite and flagged until you edit it or say it stands; `false` leaves both to you, with their evidence in the notes for the authors. A group may fix it ([the writer](WRITER.md)) |
 | `audience` (one-scientist or group) | worked out from CODEOWNERS or `hub.yaml` | the writing |
 | `criteria.false_confirm_at_edge_max`, `criteria.false_refute_at_edge_max` | 0.05 each, and no looser | the science |
 | `criteria.power_to_refute_when_false`, `criteria.coverage_when_true` | 0.80 and 0.90, and no looser | the science |

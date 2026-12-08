@@ -5184,7 +5184,7 @@ def _selftest_052_layers(tmp: Path, check) -> None:
     check("0.52 the defaults are the values the tools held before: the result page, the paper draft's venues and the usual criteria",
           st.outputs(st.values_of(st.resolve(fac))) == {"result_page": {"words": 250, "figures": 1, "caveats": 3, "sections": []},
                                                          "paper_draft": {"after_sign_off": False, "venue": "plain", "genre": None,
-                                                                         "writing_sample": None}}
+                                                                         "draft_from_readings": True, "writing_sample": None}}  # 0.59.0 adds draft_from_readings
           and tuple(st.VENUE_NAMES) == tuple(common.VENUES) and tuple(st.GENRE_NAMES) == tuple(common.GENRES)
           and st.usual_criteria(st.values_of(st.resolve(fac))) == USUAL_CRITERIA)
     before = definition_tool().tree_checksum(fac)["sha256"]
@@ -9341,13 +9341,15 @@ OKAFOR_TEXT = ("Introduction.\nThe gain of the second sensor was 1.03 against th
                "was 0.97, and the two do not differ by more than their intervals.\nSection 2. The interval is one standard error, 0.04.\n")
 
 
-def _routine_study(tmp: Path) -> tuple:
+def _routine_study(tmp: Path, git_repo: bool = False) -> tuple:
     """The paper study with three works to read: foster2011 (method) and klemes1986 (context), which your library keeps no text of, and
     okafor2019 (comparison), whose full text your library keeps."""
-    study, out = _writer_study(tmp, place=False)
-    (tmp / "okafor-2019.txt").write_text(OKAFOR_TEXT)
-    library_add(_lib(None, str(tmp / "okafor-2019.txt"), doi="10.5555/gain-2019", title="The gain of a second sensor against a reference",
-                     authors="Okafor, Ana; Brandt, Lee", year=2019, no_lookup=True))
+    study, out = _writer_study(tmp, git_repo=git_repo, place=False)
+    if git_repo:  # your library keeps full texts, so it stands outside the repository (`tmp` is then a folder of the test's own)
+        os.environ["SCIENCE_FACTORY_HOME"] = str(tmp.parent / "home")
+    (tmp.parent / "okafor-2019.txt" if git_repo else tmp / "okafor-2019.txt").write_text(OKAFOR_TEXT)
+    library_add(_lib(None, str(tmp.parent / "okafor-2019.txt" if git_repo else tmp / "okafor-2019.txt"), doi="10.5555/gain-2019",
+                     title="The gain of a second sensor against a reference", authors="Okafor, Ana; Brandt, Lee", year=2019, no_lookup=True))
     library_add(_lib(study, "10.5555/gain-2019", role="comparison", no_lookup=True, passage_at=["section 1"],
                      passage=["The gain of the second sensor was 1.03 against the reference"]))
     return study, out
@@ -9816,3 +9818,231 @@ def _selftest_059_two_columns(tmp: Path, check) -> None:
 
 
 ROUND_059 += (_selftest_059_two_columns,)
+
+
+KLEMES_NOTE = dict(_note("klemes1986"), reference="Klemes, V. (1986). Operational testing of hydrological simulation models. Hydrological Sciences Journal, 31, 13 to 24.",
+                   concludes="A hydrological model should be judged on a period it was not fitted to, and the split-sample test holds part of the record out for that.",
+                   quotations=[{"text": "A model is judged on a period it was not fitted to.", "at": "abstract"}],
+                   use={"may": "cite it for the split-sample test as a published idea", "may_not": "cite it for any result on temperature records"},
+                   evidence={"held": "a fetch tool", "address": "https://example.org/klemes", "read": "abstract",
+                             "searched": [{"for": "what the test holds out", "how": "asked the fetch tool what the abstract says is held out"}], "seen": ["the abstract"]})
+DIVIDES_GOOD = {
+    "divides": ("The works read here do not disagree about the method. @foster2011 show that the residuals of temperature records follow an ARMA(1,1) model, so "
+                "that an interval built on AR(1) is too narrow, and @okafor2019 report a gain of 1.03 once degraded readings are removed and 0.97 with every "
+                "reading kept, two values their intervals do not tell apart. What divides the published results is therefore whether readings were removed "
+                "before the gain was estimated, and no work read here tests a gain on a period it was not fitted to."),
+    "this_design": ("This design estimates the gain once, on a year withheld until the plan was fixed, so it can say how large the gain is on unseen data and "
+                    "cannot say why the two published values differ."),
+    "rests_on": ["foster2011", "okafor2019"], "on_no_side": {"klemes1986": "it gives the idea of the test and no result"}}
+INTRODUCTION = ("Published estimates of such a gain divide on whether degraded readings were removed before it was estimated. @okafor2019 report a gain of 1.03 with "
+                "those readings removed.\n\nThe present design estimates the gain once, on a year that was not read until the analysis was fixed. It can say how "
+                "large the gain is on those data, and it cannot say why the published values differ.")
+DISCUSSION = "The estimate lies below the gain that @okafor2019 report, and the interval is too wide to tell the two apart."
+READINGS_WORDS = dict(PAPER_WORDS_GOOD, introduction=INTRODUCTION, discussion=DISCUSSION)
+BESIDE_WORDS = dict(PAPER_WORDS_GOOD, methods=PAPER_WORDS_GOOD["methods"] + " The gain is set beside the one that @okafor2019 report.")
+
+
+def _read_all(tmp: Path, study: Study, out: Path, confirm: bool = True) -> None:
+    """A whole run of the routine: three notes accepted, the paragraph accepted, and (unless asked not to) the scientist's word."""
+    _routine(study, "start")
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"note-{wid}", note))
+    _routine(study, "next")
+    _routine(study, "done", by="agent:writer", step="divide", file=_write_note(tmp, "divides", DIVIDES_GOOD))
+    if confirm:
+        _refusal(manuscript_readings, study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right."))
+
+
+def _section(md: str, name: str) -> str:
+    """The text of one numbered section of a draft, its heading left off."""
+    m = re.search(r"(?ms)^## \d+ " + re.escape(name) + r"\n(.*?)(?=^## )", md)
+    return m.group(1).strip() if m else ""
+
+
+def _selftest_059_drafted(tmp: Path, check) -> None:
+    """With the reading notes and the paragraph on how the results divide recorded, the writer drafts the Introduction and the Discussion:
+    each such paragraph has the origin drafted from readings, each section opens with one line saying it is a draft for the authors to
+    rewrite, and `paper-draft --check` flags it until the scientist edits it or says it stands. Without the readings the writer does not
+    draft them and says why; one setting turns it off, and the two sections are then left to the scientist as before."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    key = "outputs.paper_draft.draft_from_readings"
+    check("0.59 drafted: one setting of the writing, on unless a layer turns it off, says whether the writer drafts the Introduction and the Discussion "
+          "from the readings", settings_tool().KEYS.get(key, {}).get("default") is True and settings_tool().KEYS[key]["kind"] == "writing"
+          and output_settings_of(FACTORY)["paper_draft"].get("draft_from_readings") is True)
+    early = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w0", READINGS_WORDS)))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        plain = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w1", BESIDE_WORDS)))
+    md = (out / "draft.md").read_text() if (out / "draft.md").is_file() else ""
+    check("0.59 drafted: without accepted reading notes and the paragraph on how the results divide the writer does not draft the two sections and "
+          f"says why; the draft marks them for the scientist with their evidence in the notes, as before ({early[:150]})" + (f" (said: {plain[:200]})" if plain else ""),
+          "`introduction`" in early and "no reading notes" in early and "routine start read-the-works" in early and not plain
+          and _section(md, "Introduction") == f"*{your_part_placeholder('Introduction')}*" and "no reading notes" in buf.getvalue())
+    _git_commit(repo, "The Writer Agent")
+    _read_all(tmp, study, out, confirm=False)
+    SETTINGS_CLI[:] = [f"{key}=false"]
+    off = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w2", READINGS_WORDS)))
+    off_plain = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w3", BESIDE_WORDS)))
+    md_off = (out / "draft.md").read_text()
+    SETTINGS_CLI[:] = []
+    check("0.59 drafted: with the setting off the two sections are the scientist's as before: words for them are refused, and the draft marks each "
+          f"for you to write with the same line ({off[:120]})" + (f" (said: {off_plain[:200]})" if off_plain else ""),
+          "`introduction` is the scientist's to write" in off and key in off and not off_plain
+          and _section(md_off, "Introduction") == f"*{your_part_placeholder('Introduction')}*" and _section(md_off, "Discussion") == f"*{your_part_placeholder('Discussion')}*")
+    copied = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w4", dict(
+        READINGS_WORDS, introduction=INTRODUCTION + " The gain of the second sensor was 1.03 against the reference in the work of @okafor2019."))))
+    leaked = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w5", dict(
+        READINGS_WORDS, discussion=DISCUSSION + " The readings are in reading-notes.md, and the held-out data were unblinded once."))))
+    check(f"0.59 drafted: the copy check and the checks of a paper's words hold these sections as they hold any of the writer's ({copied[:110]} | {leaked[:110]})",
+          "introduction" in copied and "repeats" in copied and "of a passage" in copied and "discussion: \"reading-notes.md\" is a file name" in leaked
+          and "is the record's word, not a paper's" in leaked)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w6", READINGS_WORDS)))
+    md, tx = (out / "draft.md").read_text(), (out / "draft.tex").read_text()
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    prov = provenance_of(out, md, facts)
+    got = {p["text"][:40]: p for p in prov["paragraphs"]}
+    intro = _section(md, "Introduction").split("\n\n")
+    check("0.59 drafted: with the notes and the paragraph recorded the draft holds the writer's Introduction and Discussion, each under one plain line "
+          "that says it is a draft for the authors to rewrite, in draft.md and in the LaTeX the PDF is set from" + (f" (said: {said[:300]})" if said else ""),
+          not said and len(intro) == 3 and intro[0] == f"*{drafted_mark('Introduction')}*" and "drafted by the writer agent from its reading notes" in intro[0]
+          and intro[1].startswith("Published estimates of such a gain divide") and _section(md, "Discussion").split("\n\n")[0] == f"*{drafted_mark('Discussion')}*"
+          and tx.count("A draft for the authors to rewrite") == 2 and "For you to write: the Introduction" not in md
+          and "The Introduction and Discussion were drafted by the writer from its reading notes" in (out / TASK_FILE).read_text()
+          and "an argument or a list of works" in (out / TASK_FILE).read_text())
+    check("0.59 drafted: each such paragraph has the origin drafted from readings, never drafted from facts; the counts and the Use of AI statement "
+          f"say so, and the Results keep their origin ({prov['counts']})",
+          got[intro[1][:40]]["origin"] == DRAFTED_FROM_READINGS == "drafted from readings" and got[intro[2][:40]]["origin"] == DRAFTED_FROM_READINGS
+          and got["The estimate lies below the gain that Ok"]["origin"] == DRAFTED_FROM_READINGS and prov["counts"][DRAFTED_FROM_READINGS] == 3
+          and got[PAPER_WORDS_GOOD["results"][:40]]["origin"] == DRAFTED
+          and "drafted the Introduction and the Discussion from its reading notes" in md.split("## Use of AI")[1].split("##")[0]
+          and "3 paragraphs of them stand as drafted" in md.split("## Use of AI")[1].split("##")[0])
+    checked = check_paper_draft(study, out)
+    wrote = Manuscript(out).last("written")
+    check("0.59 drafted: `paper-draft --check` flags each section's paragraphs drafted from the readings, by their first words, and the draft says "
+          f"the same when it is written; the scientist's word on the notes, not yet given, is flagged too ({[f[:80] for f in checked.splitlines() if 'drafted from' in f]})",
+          "flag: the Introduction holds 2 paragraph(s) drafted from the readings that the authors have not edited (\"Published estimates of such a gain" in checked
+          and "flag: the Discussion holds 1 paragraph(s) drafted from the readings" in checked and "sf.py manuscript stands --section" in checked
+          and any("the Introduction holds 2 paragraph(s) drafted from the readings" in f for f in wrote["data"]["flags"])
+          and any("has not yet given their word on the reading notes" in f for f in wrote["data"]["flags"]) and "flag: the Introduction holds" in buf.getvalue())
+    _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
+    to_check = yaml.safe_load((out / CITATIONS_FILE).read_text())
+    notes_md, fact_div = (out / NOTES_FILE).read_text(), (facts.get("literature") or {}).get("how_the_results_divide") or {}
+    check("0.59 drafted: the citation check lists the sentences of the drafted sections that credit a work as it lists any other; the fact sheet and "
+          "the notes for the authors carry how the published results divide and each note's line on how the paper may and may not use the work",
+          any(x.get("section") == "Introduction" and "okafor2019" in x.get("works", []) for x in to_check.get("sentences") or [])
+          and any(x.get("section") == "Discussion" for x in to_check.get("sentences") or [])
+          and fact_div.get("divides", "").startswith("The works read here do not disagree") and fact_div.get("rests_on") == ["foster2011", "okafor2019"]
+          and "## How the published results divide, once each work is read" in notes_md and "This design estimates the gain once" in notes_md
+          and "Foster and Rahmstorf (2011) show that the residuals" in notes_md and "@foster2011" not in notes_md
+          and "Foster and Rahmstorf (2011) show that the residuals" in (out / "reading-notes.md").read_text()
+          and "may not: give 1.03 without the 0.97 of all readings" in notes_md)
+    _git_commit(repo, "The Writer Agent")
+    said = [_refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction")),
+            _refusal(manuscript_stands, study, A(by="agent:writer", section="Results", told_by="Ada Scientist", in_words="The Results stand as they are.")),
+            _refusal(manuscript_stands, study, A(by="agent:coordinating", section="Introduction", told_by="Ada Scientist", in_words="The Introduction stands as drafted."))]
+    ok = _refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction", told_by="Ada Scientist", in_words="The Introduction stands as drafted."))
+    after_word = check_paper_draft(study, out)
+    stood = Manuscript(out).last("drafted.stands")
+    check("0.59 drafted: the scientist's word that a section stands is theirs, recorded by the writer as they said it (standing: told the agent); it "
+          f"ends that section's flag and no other's ({[x[:60] for x in said]})" + (f" (said: {ok[:200]})" if ok else ""),
+          "--told-by and --in-words" in said[0] and "Introduction or Discussion" in said[1] and "is the writer's" in said[2] and not ok
+          and stood["data"]["told_by"] == "Ada Scientist" and stood["data"]["standing"] == TOLD and len(stood["data"]["units"]) == 2
+          and "the Introduction holds" not in after_word and "flag: the Discussion holds 1 paragraph(s) drafted from the readings" in after_word)
+    md = (out / "draft.md").read_text()
+    mine = "The estimate lies below the gain that Okafor and Brandt (2019) report, though with an interval this wide the two cannot be told apart."
+    (out / "draft.md").write_text(md.replace("The estimate lies below the gain that Okafor and Brandt (2019) report, and the interval is too wide to tell the two apart.", mine))
+    _git_commit(repo, "Ada Scientist")
+    _refusal(manuscript_revise, study, A(by="agent:writer"))
+    edited = check_paper_draft(study, out)
+    got = {p["text"][:40]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"]}
+    check("0.59 drafted: a paragraph the scientist edits becomes edited by you from a draft, as today, and is no longer flagged",
+          got[mine[:40]]["origin"] == EDITED and "the Discussion holds" not in edited and "the Introduction holds" not in edited)
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "w7", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 drafted: the next draft leaves the line off a section whose drafted paragraphs all stand on the scientist's word, keeps the scientist's "
+          "edit word for word, and keeps the line where a drafted paragraph is still the writer's" + (f" (said: {said[:300]})" if said else ""),
+          not said and f"*{drafted_mark('Introduction')}*" not in md and _section(md, "Introduction").startswith("Published estimates of such a gain divide")
+          and mine in md and "The estimate lies below the gain that Okafor and Brandt (2019) report, and the interval" not in md)
+
+
+ROUND_059 += (_selftest_059_drafted,)
+
+
+def _selftest_059_texts(tmp: Path, check) -> None:
+    """The texts of 0.59.0: read-the-works serves one work in a context of its own and the whole list in turn, with the evidence header;
+    three skills say what a preview and a search support; the coordinating agent supplies a routine's hands and the writer is the reader;
+    draft-from-facts drafts the two sections only from the readings; the setting is in the study's settings file and its page."""
+    text = lambda *parts: " ".join(FACTORY.joinpath(*parts).read_text().split())  # noqa: E731
+    rtw, ref, rev = (text("agents", "writer", "skills", "read-the-works", "SKILL.md"), text("agents", "review", "skills", "referee-a-paper-draft", "SKILL.md"),
+                     text("agents", "review", "skills", "review-work", "SKILL.md"))
+    sentence = "A preview supports a claim about the preview only, and a search supports only what it searched for"
+    method, tools = rtw.split("## With the factory's tools")[0], rtw.split("## With the factory's tools")[-1]
+    check("0.59 texts: read-the-works, the referee's skill and review-work each say that a preview supports a claim about the preview only and a "
+          "search only what it searched for", all(sentence in t for t in (rtw, ref, rev)))
+    check("0.59 texts: read-the-works serves one work in a context of its own and the whole list in turn; its method (the note, the evidence header "
+          "of held, searched and seen, how the results divide from the notes alone) names no command of the factory, which are in its last section",
+          "One work in a context of its own" in method and "The whole list in turn" in method and "**held**" in method and "**searched**" in method
+          and "**seen**" in method and "written from the notes alone" in method and "sf.py" not in method and "uv run" not in method
+          and "sf.py routine done read-the-works" in tools and "sf.py routine start read-the-works" in tools and "sf.py manuscript readings" in tools
+          and "does not lower how much the work counts as read" in tools)
+    coord, writer, dff = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md"), text("agents", "writer", "skills", "draft-from-facts", "SKILL.md")
+    check("0.59 texts: the coordinating agent asks the tool what is next and starts one writer for each item it hands out, never more, and records no "
+          "word of a person; the writer is that reader, ends with the brief's command and records the scientist's word",
+          "sf.py routine next read-the-works" in coord and "start one writer for each item it hands out" in coord and "Never start more than it hands out" in coord
+          and "a routine records no word of a person" in coord and "A routine never says what stage a study is in" in coord
+          and "you are that reader" in writer and "End with the command the brief gives" in writer and "sf.py manuscript readings" in writer
+          and "\"tools/sf.py routine\"" in FACTORY.joinpath("agents", "coordinating", "agent.md").read_text()
+          and "\"tools/sf.py routine\"" in FACTORY.joinpath("agents", "writer", "agent.md").read_text())
+    check("0.59 texts: draft-from-facts drafts the Introduction and the Discussion only from the readings, as a draft for the authors, says what "
+          "each is built from, and records the scientist's word that a section stands; the setting is in the study's settings file and on its page",
+          "an argument built on how the published results divide" in dff and "ending on what this design can and cannot test" in dff
+          and "the limits the record holds" in dff and "sf.py manuscript stands" in dff and "drafted from readings" in dff
+          and "draft_from_readings: true" in (FACTORY / "settings.yaml").read_text()
+          and "`outputs.paper_draft.draft_from_readings`" in (REPO / "docs" / "SETTINGS.md").read_text())
+
+
+ROUND_059 += (_selftest_059_texts,)
+
+
+def _selftest_059_yours_first(tmp: Path, check) -> None:
+    """Where the scientist has written the Introduction, it stands: the writer's draft of that section from the readings is not applied, and
+    the draft names it and says which sections it did draft. On the scientist's word (--rewrite-yours, each paragraph of theirs by its first
+    words) their paragraphs give way to the writer's whole draft of the section, every paragraph of it in order, under the line that marks it."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    own = ["Whether a toy method beats its reference is a question every new method meets, and few answer it on data withheld in advance.",
+           "We ask it of one method, on one year of synthetic data, and say what that year can show."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(own) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y2", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 yours first: the scientist's own Introduction stands word for word; the writer's draft of it is not applied and is named, and the "
+          "draft says only the Discussion was drafted from the readings" + (f" (said: {said[:200]})" if said else ""),
+          not said and _section(md, "Introduction") == "\n\n".join(own) and "not applied: Introduction" in buf.getvalue()
+          and "The Discussion is drafted from the readings" in buf.getvalue()
+          and yaml.safe_load((out / FACTS_FILE).read_text())["from_readings"]["drafted"] == ["Discussion"])
+    _git_commit(repo, "The Writer Agent")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "y3", READINGS_WORDS),
+                                              rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                              in_words="Yes, replace my Introduction with your draft from the readings."))
+    intro = _section((out / "draft.md").read_text(), "Introduction").split("\n\n")
+    check("0.59 yours first: on the scientist's word their two paragraphs give way to the writer's whole drafted Introduction, its line and both "
+          f"paragraphs in order, none of theirs left ({[x[:30] for x in intro]})" + (f" (said: {said[:200]})" if said else ""),
+          not said and intro == [f"*{drafted_mark('Introduction')}*"] + [norm(cite_md(x, {c['key']: c for c in yaml.safe_load((out / FACTS_FILE).read_text())['citations']}))
+                                                                          for x in INTRODUCTION.split("\n\n")]
+          and not any(o[:30] in "\n".join(intro) for o in own))
+
+
+ROUND_059 += (_selftest_059_yours_first,)
