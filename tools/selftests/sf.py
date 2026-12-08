@@ -10446,6 +10446,10 @@ def _selftest_060_table(tmp: Path, check) -> None:
     """Rivals before the registration (0.60.0): the simulation study's table, printed after the test and shown in the registration request with
     each pair the design cannot tell apart; a table that is not for the plan's rivals refused; none given, said plainly; no rival, said plainly."""
     study = _rivals_study(tmp, "rv-table")
+    plan = study.plan()
+    plan["rivals"][1]["from"] = _in_library(study, [{"doi": "10.5555/older-calibration", "title": "The older calibration", "authors": "Older, A.",
+                                                     "year": 2015, "says": "the gain was 1.2 in the older calibration"}])[0]["library"]
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         cmd_test(study, A(what="simulation-study", by="agent:analyst"))
@@ -10456,10 +10460,11 @@ def _selftest_060_table(tmp: Path, check) -> None:
     sect = ev.split("## The rivals the plan names\n\n")[1].split("\n## ")[0] if "## The rivals the plan names" in ev else ""
     check("0.60 table: the test prints how often the simulation study rules each rival out with each true, and the pairs it cannot tell apart",
           "rivals: with `same` true (put in at 1), the simulation study rules out `same` in 0.03, `higher` in 0.97, `near` in 0.20 of its records" in printed
-          and "rivals: This design cannot tell `same` from `near`" in printed)
+          and "rivals: this design cannot tell `same` from `near`" in printed)
     check("0.60 table: the registration request lists each rival, its range or that it is kept as words, and the table, row a rival true, column a "
           "rival ruled out",
-          "- `higher`: The gain is larger, as the older calibration found. It predicts e between 1.1 and 1.3 times the reference." in sect
+          "- `higher`: The gain is larger, as the older calibration found. It predicts e between 1.1 and 1.3 times the reference, taken from "
+          f"Older (2015) (`{plan['rivals'][1]['from']}` in the study's library)." in sect
           and "- `drift`: The gain drifts with the temperature, so no one number holds. It is kept as words" in sect
           and "| If this were true (value put in) | `same` ruled out | `higher` ruled out | `near` ruled out |" in sect
           and "| `higher` (1.2) | 0.97 | 0.03 | 0.20 |" in sect)
@@ -10500,8 +10505,13 @@ def _selftest_060_page(tmp: Path, check) -> None:
     cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
     (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
     cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
-    _result_page(study, tmp)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _result_page(study, tmp)
     page = (study.d / RESULT_FILE).read_text()
+    counted = page_words("\n".join(ln for ln in page.splitlines() if not ln.startswith(("- *", RIVALS_LINE))))
+    check(f"0.60 page: the words the page is said to take are those the settings count, the tool's lines on the rivals apart ({buf.getvalue()[:90]})",
+          f"({counted} of " in buf.getvalue() and counted < page_words(page))
     check("0.60 page: one line for each rival: ruled out by this record at the 95 percent level, still standing (an interval that only reaches "
           "the end of a range), or kept as words",
           "- *higher*: The gain is larger, as the older calibration found. It predicts 1.1 to 1.3 times the reference: ruled out by this record "

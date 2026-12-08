@@ -259,11 +259,21 @@ def table_rows(g: dict) -> list:
     return out
 
 
-def rival_line_for_a_person(r: dict, plan: dict) -> str:
+def work_in_words(given, study) -> str:
+    """The work a rival is taken from, as a person reads it: Foster and Rahmstorf (2026), from the study's library; else its id."""
+    with contextlib.suppress(Refused, OSError, KeyError, TypeError):
+        entries = Library.of_study(study.d).entries()
+        e = next((x for x in entries if x["id"] == str(given)), None)
+        if e:
+            return f"{cited_forms(e, entries)[0]} (`{given}` in the study's library)"
+    return f"`{given}` in the study's library"
+
+
+def rival_line_for_a_person(r: dict, plan: dict, study=None) -> str:
     """A rival as the registration request lists it: its id, what it says, and its range or that it is kept as words."""
     says = " ".join(str(r.get("says")).split())
     t, rg = rival_target(plan, (r.get("predicts") or {}).get("of") if isinstance(r.get("predicts"), dict) else None), range_of(r)
-    frm = f", taken from `{r['from']}` in the study's library" if r.get("from") else ""
+    frm = f", taken from {work_in_words(r['from'], study)}" if r.get("from") else ""
     if t and rg:
         return f"- `{r['id']}`: {says} It predicts {t['name']} between {shown_number(rg[0])} and {shown_number(rg[1])} {t['units']}{frm}.".replace("  ", " ")
     return f"- `{r['id']}`: {says} It is {AS_WORDS}{frm}."
@@ -278,7 +288,7 @@ def rivals_in_words(plan: dict, table: dict | None, study=None) -> list:
                 "Ask which explanations are still in play before you approve."]
     out = ["Each is an explanation still in play, named before the held-out data is read. After the unblinding the result page says of each "
            "with a range whether this record rules it out at the interval's level or leaves it standing.", ""]
-    out += [rival_line_for_a_person(r, plan) for r in rs]
+    out += [rival_line_for_a_person(r, plan, study) for r in rs]
     for w in rival_overlaps(plan):
         out += ["", f"**Warning, as written.** {w[0].upper() + w[1:]}."]
     if not ranged_rivals(plan):
@@ -314,7 +324,7 @@ def rivals_after_the_test(plan: dict, known, study=None) -> list:
         for a in g["ids"]:
             out.append(f"rivals: with `{a}` true (put in at {shown_number(g['put_in'][a])}), the simulation study rules out "
                        + ", ".join(f"`{b}` in {g['cells'][a][b]:.2f}" for b in g["ids"]) + " of its records")
-    return out + [f"rivals: {s}" for s in cannot_tell_words(plan, table, study)]
+    return out + [f"rivals: {s[0].lower() + s[1:]}" for s in cannot_tell_words(plan, table, study)]
 
 
 # ---- after the unblinding -----------------------------------------------------------------------------------------------------------
