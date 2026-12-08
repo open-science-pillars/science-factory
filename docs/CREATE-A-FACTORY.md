@@ -28,6 +28,7 @@ The path is the name: an agent is called what its folder is called, a runner wha
 | `skills/<skill>/SKILL.md` | a skill several agents use (`read-what-is-known`, `propose-held-out-data`) | those agents; the registration, by checksum |
 | `harnesses/<name>/` | what starts an agent (`claude-code`), or carries the acts that unblind or sign: as pull requests an agent opens (`github`), or into a ledger the agent's sandbox cannot write (`local`) | you or a workflow; the validator |
 | `runners/<name>.yaml` | where a job computes; `local`, this machine, is the one built | people; the validator |
+| `routines/<name>.yaml` | the steps agents take between two acts of people, as data: one ships, `read-the-works` (factory version 0.59.0) | `sf.py routine`; the validator |
 | `scorers/<name>/scorer.md` | one check, worked out by a tool; an overclaiming check names its `phrases.yaml` | `sf.py scorecard`; `explore.py` |
 | `templates/` | the request, a commented analysis plan, the kinds of question, the checklist for bringing a pipeline in | you copy them |
 | `checkers.yaml` | the checkers `knowledge.py check-drafts` runs, pinned by checksum | `knowledge.py` |
@@ -82,6 +83,10 @@ The acts must be exactly the stages `done_by: people`, both declared the same wa
 ## Runners
 
 A runner is where a job computes: a file in `runners/` with a status and what it is for. Only `local` is built; the study tool runs every command where it is called. 
+
+## Routines
+
+A routine is one file in `routines/`: steps in the order written, each a role with a skill and what it returns (`returns`, a contract the study tool checks); one step that runs once for each item of a list the tool draws (`for_each`), with the pointed questions its brief carries (`asks`); the step after it, which joins what the items returned; a last step that may be a person's word (`person`); and its `bounds` (`items`, `at_once`, `on_failure: wait-for-the-person`). It has no guards, loops, votes or deeper levels: the validator and the study tool refuse a file that asks for one, a role that is no agent of the factory and a skill its role may not call, and the validator's summary names an added routine and a change of its bounds. A group adds its own beside `read-the-works` by a reviewed pull request; a new list or contract is a change to the tools. [The writer](WRITER.md#reading-the-works-one-reader-each) has the commands, and [what is enforced](WHAT-IS-ENFORCED.md) rows 1.122 and 1.123 what they hold.
 
 ## Checks and the report
 

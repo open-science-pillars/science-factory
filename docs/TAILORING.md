@@ -63,6 +63,16 @@ outputs:
 
 Three skills carry how the paper is read and refereed (factory version 0.58.0): the writer **reads the works** that carry a claim before placing them (`read-the-works`, notes beside the draft), the referee adds two **outside checks** (each work that carries a claim checked on its publisher's or a repository's page and marked in a table of works; the headline numbers recomputed with its own code), and the writer **answers the referee** finding by finding in `response-to-referee.md` (`answer-the-referee`). Each is written so that its method stands without the factory's commands, which are in its last section: a scientist with a search tool, a fetch tool and a shell can follow it. The writer and the review roles are given the web by one line of their role files, `web: true`; a group that wants them without it takes the line out, by a reviewed pull request, and the agents then read only what is given them.
 
+Two parts of 0.59.0 serve the paper. **Reading the works one reader each** is a routine of the factory, `factory/routines/read-the-works.yaml`: the tool holds the run, the coordinating agent starts one writer for each work, and each returns a reading note that says what text was held; the routine's bounds (at most 60 readers, six at once) and its pointed questions are data in that file, and your group may change them, or add a routine of its own beside it, by a reviewed pull request, as it would a skill. **The Introduction and the Discussion drafted from the readings**, each marked as a draft for you to rewrite, is a setting of the writing:
+
+```yaml
+outputs:
+  paper_draft:
+    draft_from_readings: false      # leave both sections to me, as before (default true)
+```
+
+A group that wants every member to write their own Introduction and Discussion fixes it (`fixed: [outputs.paper_draft.draft_from_readings]` in `group-settings.yaml`).
+
 ## Your own skills and methods
 
 **A skill** lives only in the factory itself (`factory/skills/` or an agent's own `skills/`); there is no skill layer for you, a study or a group. It comes in by a reviewed pull request ([defining your own factory](CREATE-A-FACTORY.md#adding-skills-knowledge-tools-and-methods)). A skill kept elsewhere can reach Claude Code as a plugin, but the registration does not bind it.
