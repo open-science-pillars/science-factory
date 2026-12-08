@@ -842,6 +842,10 @@ def registration_evidence(study: Study, a) -> dict:
                             + f": {was[0]['data']['reason']}" if was else "") + need)
         for w in pe.get("waived") or []:
             shown.append(f"    WAIVED {w['criterion']}: {w['reason']}")
+    rivals = rivals_table(plan, known)  # factory version 0.60.0: the table of rivals, when the simulation study gives one, is for the plan's rivals
+    if rivals["problems"]:
+        raise Refused("the simulation study's table of rivals is not for the plan's rivals as they stand: " + "; ".join(rivals["problems"][:4])
+                      + ". A table that is not the plan's would mislead the people registering; run the simulation study again on the plan as it is")
     request = request_of(ev)
     if request:
         on_disk = sha_file(study.d / request["file"])
@@ -969,7 +973,7 @@ def registration_evidence(study: Study, a) -> dict:
     for line in decisions_of:
         say(f"the exploratory study this study comes from, and its person's decision, asked now: {line}")
     data["decisions_of"] = decisions_of
-    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures}
+    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures, "rivals": rivals}
 
 
 def cannot_decide(plan: dict, r: dict, pe: dict, block: dict, study=None) -> str:
@@ -1054,6 +1058,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += fit_in_words(fit) if fit else ([f"From the exploratory study: {came['fit']}"] if came.get("fit") else fit_in_words(None))
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
+    out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]

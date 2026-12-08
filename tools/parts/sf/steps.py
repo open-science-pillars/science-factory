@@ -141,6 +141,8 @@ def cmd_check_plan(study: Study, a) -> None:
         raise Refused(f"{len(problems)} problem(s) in the analysis plan")
     note_held_out(study, study.plan(), study.events())  # in a started study: what is held out goes on record, or a change is refused
     print("plan check: the analysis plan is complete")
+    for x in plan_check_notes(study.plan()):  # the rivals (0.60.0): two ranges that overlap as written, a rival kept as words
+        print("plan check:", x)
 
 
 def passed_names(passes=()) -> list:
@@ -514,6 +516,10 @@ def cmd_test(study: Study, a) -> None:
     print(f"{name}: {'pass' if code == 0 else 'FAIL'} (exit {code})" + (f"; {problem}" if problem else ""))
     if code != 0:
         raise Refused(f"{name} did not pass" + (f": {problem}" if problem else ""))
+    if a.what == "simulation-study":  # the rivals (0.60.0): how often this design rules each out, from this run's output record
+        with contextlib.suppress(OSError, ValueError):
+            for x in rivals_after_the_test(plan, json.loads(rp.read_text()), study):
+                print(x)
 
 
 def criteria_missed(plan: dict, output_record: Path) -> list:

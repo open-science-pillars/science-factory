@@ -60,25 +60,25 @@ kinds:
     the_tool_today: "for two methods the tool can judge the rule, and more than two needs rule families; the method, the test cases and their test script are yours to write"
   - id: forecast-skill
     people_say: ["does it beat persistence", "does this predictor add skill"]
-    quantity_estimated: "a skill score against a named baseline at stated preliminary results"
+    quantity_estimated: "a skill score against a named baseline at stated lead times"
     rule: "direction on skill minus baseline"
-    simulation_study: ["red noise where persistence wins", "predictability put in at one preliminary result"]
+    simulation_study: ["red noise where persistence wins", "predictability put in at one lead time"]
     held_out_data: ["forecasts issued now and scored on months not yet observed"]
-    the_tool_today: "for one preliminary result the tool can judge the rule, and several preliminary results or regions at once need rule families; the method, the test cases and their test script are yours to write"
+    the_tool_today: "for one lead time the tool can judge the rule, and several lead times or regions at once need rule families; the method, the test cases and their test script are yours to write"
   - id: attribution
     people_say: ["which term is to blame", "is it the rating, the evaporation or seepage"]
     quantity_estimated: "none yet"
-    rule: "none: this is exploratory study until it yields a claim of another kind"
+    rule: "none: this is an exploratory study until it yields a claim of another kind"
     simulation_study: ["a cause put in among the candidates, which the diagnostics must find"]
     held_out_data: ["hold something out before exploring"]
-    the_tool_today: "needs the exploratory study, which is designed and not built"
+    the_tool_today: "an exploratory study (tools/explore.py, docs/FIRST-EXPLORATION.md); the candidates it leaves open can be a plan's rivals, and a claim of another kind is then tested as that kind"
   - id: exploratory
     people_say: ["no hypothesis yet, just poke at it", "dig around and tell me what is there"]
     quantity_estimated: "none yet"
-    rule: "none: what it produces is a hypothesis card naming a kind of question, a difference that matters and the held-out data"
+    rule: "none: what it produces is a preliminary result naming a kind of question, a difference that matters and the held-out data, with a proposed plan"
     simulation_study: ["a feature put in that the diagnostics must find, so a blank result means something"]
     held_out_data: ["whatever is held out before exploring starts"]
-    the_tool_today: "needs the exploratory study, which is designed and not built"
+    the_tool_today: "an exploratory study (tools/explore.py, docs/FIRST-EXPLORATION.md): every analysis logged, its preliminary result reviewed, and a person's answer to is it worth testing?"
 questions_back:   # the analyst asks these four and stops
   - "What number would change what you do, and where does it come from?"
   - "What have you already looked at?"

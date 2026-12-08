@@ -246,6 +246,8 @@ def _check_plan(plan, study: Study | None) -> list:
     p += model_knows_problems(plan, study)
     if "published" in plan:  # what is published that bears on the question, each work an entry of the study's library (0.53.0); missing is said in the registration request
         p += plan_published_problems(plan["published"], study)
+    if "rivals" in plan:  # the explanations still in play, each with the range it predicts or kept as words (0.60.0, tools/parts/sf/rivals.py)
+        p += rival_problems(plan["rivals"], plan, study)
     if plan.get("study_kind", "confirmatory") not in STUDY_KINDS:
         p.append(f"`study_kind`: one of {', '.join(STUDY_KINDS)} (left out, it is confirmatory)")
     shapes = (("data", dict, "a mapping with `working` and `held_out`"), ("tests", dict, "a mapping of test names"),

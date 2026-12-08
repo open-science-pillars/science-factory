@@ -308,6 +308,7 @@ def render_result(study: Study, plan: dict, ev: list, words: dict, settings: dic
         lines += [f"![{f['caption']}]({f['file']})", "", f"*{' '.join(str(f['caption']).split())}*", ""]
     if not figs and page["figures"]:
         lines += [NO_FIGURE, ""]
+    lines += rival_page_lines(study, plan, ev)  # the tool's line for each rival, or that the plan names none (0.60.0)
     lines += [CAVEATS_HEAD, ""] + [f"- {' '.join(str(c).split())}" for c in words["caveats"]] + [""]
     for head in page["sections"]:
         lines += [f"## {head}", "", " ".join(str(words["sections"][head]).split()), ""]
@@ -320,6 +321,10 @@ def result_page_problems(study: Study, plan: dict, ev: list, text: str, settings
     """Why a result page is not one the settings allow, in words: over its words or figures, without the number with its interval, the
     standing or the caveat that changes the conclusion, without a section the settings add, or with a number no output record holds."""
     page, p = settings["result_page"], []
+    rival_lines = [ln for ln in rival_page_lines(study, plan, ev) if ln]  # the tool's lines on the rivals (0.60.0)
+    if rivals_of(plan) and not all(ln in text.splitlines() for ln in rival_lines):
+        p.append("it does not carry the tool's line for each rival the plan names (the lines that begin " + RIVALS_LINE + ")")
+    text = "\n".join(ln for ln in text.splitlines() if ln not in rival_lines)  # neither the agent's budget nor a number the words give
     n = page_words("\n".join(ln for ln in text.splitlines() if not ln.startswith((OWN_CLAIM_LINE, CRITERIA_LINE))))  # the tool's lines are not the agent's budget
     if own_claim_of(ev) and not any(ln.startswith(OWN_CLAIM_LINE) for ln in text.splitlines()):
         p.append("it does not say that the study tests the scientist's own claim (the tool's line that begins " + OWN_CLAIM_LINE + ")")

@@ -3685,6 +3685,12 @@ def selftest() -> int:
                 else:
                     os.environ["SCIENCE_FACTORY_HOME"] = kept_home
                 SETTINGS_CLI[:] = []
+    for fn in globals().get("ROUND_060", ()):  # factory version 0.60.0: rivals in the plan
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            try:
+                fn(Path(t).resolve(), check)
+            except Exception as e:  # noqa: BLE001
+                check(f"0.60 {fn.__name__} ran to its end ({type(e).__name__}: {' '.join(str(e).split())[:200]})", False)
     for fn in globals().get("ROUND_052", ()):  # factory version 0.52.0: settings in layers
         kept_home = os.environ.get("SCIENCE_FACTORY_HOME")
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
@@ -10338,3 +10344,213 @@ def _selftest_059_review_l5(tmp: Path, check) -> None:
 
 
 ROUND_059 += (_selftest_059_review, _selftest_059_review_l5)
+
+
+# ---- factory version 0.60.0: rivals in the plan ------------------------------------------------------------------------------------
+RIVALS_TOY = """import hashlib, json, sys
+from pathlib import Path
+import yaml
+mode, out = sys.argv[1], sys.argv[2]
+here = Path(__file__).resolve().parent
+if mode == "simulation-study":
+    plan = yaml.safe_load((here / "analysis-plan.yaml").read_text())
+    e = plan["estimates"][0]
+    got = {"estimates": {"e": {"coverage_when_true": 0.94, "computed_over": ["kind", "edge-low", "edge-high", "far"],
+                               "tested_estimate": {"estimate": e["estimate"], "interval": e["interval"]}}}}
+    ranged = {r["id"]: r["predicts"] for r in plan.get("rivals") or [] if "predicts" in r}
+    put = {k: (v["between"][0] + v["between"][1]) / 2 for k, v in ranged.items()}
+    if (here / "put-outside").exists():
+        put = {k: v["between"][1] + 1 for k, v in ranged.items()}
+    def gap(x, b):
+        return max(b[0] - x, x - b[1], 0)
+    cells = {a: {b: (0.03 if a == b else 0.97 if gap(put[a], ranged[b]["between"]) > 0.1 else 0.2) for b in ranged} for a in ranged}
+    echo = {k: {"of": v["of"], "between": v["between"]} for k, v in ranged.items()}
+    if (here / "stale-rivals").exists():
+        echo = {k: {"of": v["of"], "between": [v["between"][0], v["between"][1] + 0.5]} for k, v in ranged.items()}
+    if not (here / "no-rivals-table").exists():
+        got["rivals"] = {"tested_rivals": echo, "put_in": put, "ruled_out": cells}
+    json.dump(got, open(out, "w"))
+elif mode == "fetch":
+    json.dump({"value": 1.02}, open(out, "w"))
+else:
+    src = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else {"value": 1.0}
+    read = {"sha256": hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()} if len(sys.argv) > 3 else None
+    json.dump({"gain": {"estimate": src["value"], "ci_low": round(src["value"] - 0.04, 6), "ci_high": round(src["value"] + 0.04, 6)},
+               "data": read}, open(out, "w"))
+"""
+RIVALS = [{"id": "same", "says": "The two records agree, as the maker of the sensor says.", "predicts": {"of": "e", "between": [0.95, 1.05]}},
+          {"id": "higher", "says": "The gain is larger, as the older calibration found.", "predicts": {"of": "e", "between": [1.10, 1.30]}},
+          {"id": "near", "says": "The gain is a little above the maker's band.", "predicts": {"of": "e", "between": [1.06, 1.12]}},
+          {"id": "drift", "says": "The gain drifts with the temperature, so no one number holds."}]
+
+
+def _rivals_study(tmp: Path, name: str, rivals=None, marker: str | None = None) -> Study:
+    plan = _estimate_plan()
+    if rivals is not False:
+        plan["rivals"] = copy_of(rivals or RIVALS)
+    study = _fresh(tmp, name, plan=plan)
+    (study.d / "toy.py").write_text(RIVALS_TOY)
+    if marker:
+        (study.d / marker).write_text("")
+    return study
+
+
+def _selftest_060_plan(tmp: Path, check) -> None:
+    """Rivals in the plan (0.60.0), the plan check: each rival's shape, `of` a registered estimate of the plan, `between` a range, `from` an
+    entry of the study's library; two ranges that overlap as written are a warning, a rival without a range is kept as words."""
+    def problems(change, study_too: bool = True) -> str:
+        plan = _estimate_plan()
+        plan["rivals"] = copy_of(RIVALS[:2])
+        plan["data"]["held_out"]["pair"] = "rv-plan"
+        change(plan)
+        study = _rivals_study(tmp, f"rv-plan-{len(list(tmp.iterdir()))}", rivals=False)
+        study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+        return "; ".join(check_plan(study.plan(), study if study_too else None))
+
+    check("0.60 plan: a plan with rivals, each with a range of a registered estimate or none, passes the plan check",
+          problems(lambda p: p["rivals"].append(copy_of(RIVALS[3]))) == "")
+    check("0.60 plan: `of` that names no registered estimate of the plan is refused, saying which it may name",
+          "is not a registered estimate of this plan" in problems(lambda p: p["rivals"][0]["predicts"].update(of="gain"))
+          and "headline, e" in problems(lambda p: p["rivals"][0]["predicts"].update(of="gain")))
+    check("0.60 plan: a range with its low end not below its high end, or not two numbers, is refused",
+          "not a range with its low end below its high end" in problems(lambda p: p["rivals"][0]["predicts"].update(between=[1.0, 1.0]))
+          and "two numbers [low, high]" in problems(lambda p: p["rivals"][0]["predicts"].update(between=[1.0])))
+    check("0.60 plan: a rival with no id, a shared id, a key the tool does not know, or no sentence is refused",
+          "its own id" in problems(lambda p: p["rivals"][0].pop("id")) and "share this id" in problems(lambda p: p["rivals"][1].update(id="same"))
+          and "`rivals[same].range`" in problems(lambda p: p["rivals"][0].update(range=[0, 1]))
+          and "one sentence" in problems(lambda p: p["rivals"][0].update(says="Agree.")))
+    check("0.60 plan: `rivals` that is not a list of rivals, or an empty one, is refused (leave it out to name none)",
+          "Leave `rivals` out to name none" in problems(lambda p: p.update(rivals=[])) and "Leave `rivals` out" in problems(lambda p: p.update(rivals={"a": 1})))
+    study = _rivals_study(tmp, "rv-from")
+    plan = study.plan()
+    plan["rivals"][1]["from"] = "nobody2020"
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    said = "; ".join(check_plan(study.plan(), study))
+    ref = _in_library(study, [{"doi": "10.5555/older-calibration", "title": "The older calibration", "authors": "Older, A.", "year": 2015,
+                               "says": "the gain was 1.2 in the older calibration"}])[0]["library"]
+    plan["rivals"][1]["from"] = ref
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    check("0.60 plan: `from` that names no entry of the study's library is refused, and one that names an entry passes",
+          "`nobody2020` names no entry of the study's library" in said and check_plan(study.plan(), study) == [])
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_check_plan(study, A(by="agent:analyst"))
+    out = buf.getvalue()
+    check("0.60 plan: check-plan warns of two ranges that overlap as written, says where, and says a rival without a range is kept as words; "
+          "ranges that only touch are not warned of",
+          "plan check: warning: `higher` and `near` predict overlapping ranges of e (1.1 to 1.3, and 1.06 to 1.12): from 1.1 to 1.12 they predict the same thing" in out
+          and "the rival `drift` predicts no range, so it is kept as words" in out and "`same` and `near`" not in out)
+
+
+def _selftest_060_table(tmp: Path, check) -> None:
+    """Rivals before the registration (0.60.0): the simulation study's table, printed after the test and shown in the registration request with
+    each pair the design cannot tell apart; a table that is not for the plan's rivals refused; none given, said plainly; no rival, said plainly."""
+    study = _rivals_study(tmp, "rv-table")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cmd_test(study, A(what="simulation-study", by="agent:analyst"))
+    printed = buf.getvalue()
+    cmd_test(study, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(study, A(by="agent:coordinating"))
+    ev = (study.d / "registration-request" / "EVIDENCE.md").read_text()
+    sect = ev.split("## The rivals the plan names\n\n")[1].split("\n## ")[0] if "## The rivals the plan names" in ev else ""
+    check("0.60 table: the test prints how often the simulation study rules each rival out with each true, and the pairs it cannot tell apart",
+          "rivals: with `same` true (put in at 1), the simulation study rules out `same` in 0.03, `higher` in 0.97, `near` in 0.20 of its records" in printed
+          and "rivals: This design cannot tell `same` from `near`" in printed)
+    check("0.60 table: the registration request lists each rival, its range or that it is kept as words, and the table, row a rival true, column a "
+          "rival ruled out",
+          "- `higher`: The gain is larger, as the older calibration found. It predicts e between 1.1 and 1.3 times the reference." in sect
+          and "- `drift`: The gain drifts with the temperature, so no one number holds. It is kept as words" in sect
+          and "| If this were true (value put in) | `same` ruled out | `higher` ruled out | `near` ruled out |" in sect
+          and "| `higher` (1.2) | 0.97 | 0.03 | 0.20 |" in sect)
+    check("0.60 table: the request warns of the overlap as written and names each pair this design cannot tell apart, on the held-out window, "
+          "beside the usual power",
+          "**Warning, as written.** `higher` and `near` predict overlapping ranges" in sect
+          and "**This design cannot tell `same` from `near` on the held-out data the plan names (2031-01-01 to 2031-12-31):** with either true, "
+              "the simulation study rules the other out in at most 0.20 of its records, short of the factory's usual value for power, 0.80." in sect
+          and "cannot tell `same` from `higher`" not in sect)
+    for marker, want in (("stale-rivals", "its `tested_rivals` are not the plan's rivals"), ("put-outside", "lies outside its range")):
+        bad = _rivals_study(tmp, f"rv-{marker}", marker=marker)
+        cmd_test(bad, A(what="simulation-study", by="agent:analyst"))
+        cmd_test(bad, A(what="working-data", by="agent:analyst"))
+        said = _refusal(cmd_request_registration, bad, A(by="agent:coordinating"))
+        check(f"0.60 table: a table whose {marker.replace('-', ' ')} is refused at the request to register, saying why ({said[:120]})",
+              want in said and "table of rivals is not for the plan's rivals" in said)
+    none = _rivals_study(tmp, "rv-none", marker="no-rivals-table")
+    cmd_test(none, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(none, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(none, A(by="agent:coordinating"))
+    check("0.60 table: a simulation study that gives no table is not refused, and the request says plainly that nothing shows the design can "
+          "tell the rivals apart",
+          "The simulation study does not say how often this design would rule each rival out" in (none.d / "registration-request" / "EVIDENCE.md").read_text())
+    bare = _rivals_study(tmp, "rv-bare", rivals=False)
+    cmd_test(bare, A(what="simulation-study", by="agent:analyst"))
+    cmd_test(bare, A(what="working-data", by="agent:analyst"))
+    cmd_request_registration(bare, A(by="agent:coordinating"))
+    check("0.60 table: a plan that names no rival says so plainly in the registration request",
+          "The plan names no rival (`rivals`)" in (bare.d / "registration-request" / "EVIDENCE.md").read_text())
+
+
+def _selftest_060_page(tmp: Path, check) -> None:
+    """Rivals after the unblinding (0.60.0): the result page gives each rival one line, ruled out by this record at the interval's level when the
+    interval lies wholly outside its range (a shared end is not outside), else still standing, or kept as words; the lines are the tool's,
+    required on the page and outside the analyst's words and numbers; the fact sheet carries them; a plan with none says so on its page."""
+    study = _rivals_study(tmp, "rv-page")
+    _to_registration(study)
+    cmd_unblind(study, A(test="held-out", by="agent:coordinating"))
+    (tmp / "f.md").write_text(PRACTICE_WORDS + "\n\n" + ESTIMATE_WORDS + "\n\nThe gain is 1.02 times the reference, with a 95 percent interval from 0.98 to 1.06.\n")
+    cmd_attach(study, A(by="agent:analyst", file=str(tmp / "f.md")))
+    _result_page(study, tmp)
+    page = (study.d / RESULT_FILE).read_text()
+    check("0.60 page: one line for each rival: ruled out by this record at the 95 percent level, still standing (an interval that only reaches "
+          "the end of a range), or kept as words",
+          "- *higher*: The gain is larger, as the older calibration found. It predicts 1.1 to 1.3 times the reference: ruled out by this record "
+          "at the 95 percent level." in page
+          and "- *same*: The two records agree, as the maker of the sensor says. It predicts 0.95 to 1.05 times the reference: still standing." in page
+          and "- *near*: The gain is a little above the maker's band. It predicts 1.06 to 1.12 times the reference: still standing." in page
+          and "- *drift*: The gain drifts with the temperature, so no one number holds. It is kept as words" in page
+          and page.index(RIVALS_LINE) < page.index(CAVEATS_HEAD))
+    ev = study.events()
+    check("0.60 page: the rivals' lines are the tool's: outside the analyst's words and the number check, and a page without them is refused",
+          result_page_problems(study, study.plan(), ev, page, output_settings_of()) == []
+          and any("the tool's line for each rival" in q for q in result_page_problems(
+              study, study.plan(), ev, "\n".join(ln for ln in page.splitlines() if not ln.startswith("- *higher*")), output_settings_of())))
+    facts = paper_facts(study, study.plan(), ev)
+    riv = {r["id"]: r for r in facts["results"]["rivals"]}
+    check("0.60 page: the fact sheet carries each rival with its range and the result page's line, and no stronger word",
+          riv["higher"]["on_the_result_page"] == "ruled out by this record at the 95 percent level" and riv["same"]["on_the_result_page"] == "still standing"
+          and riv["higher"]["predicts"] == "e between 1.1 and 1.3 times the reference" and riv["drift"]["predicts"] is None)
+    bare = _rivals_study(tmp, "rv-page-bare", rivals=False)
+    _to_registration(bare)
+    cmd_unblind(bare, A(test="held-out", by="agent:coordinating"))
+    cmd_attach(bare, A(by="agent:analyst", file=str(tmp / "f.md")))
+    _result_page(bare, tmp)
+    check("0.60 page: the result page of a plan that names no rival says so plainly, and the fact sheet says none was named",
+          f"{RIVALS_LINE} The plan names no rival" in (bare.d / RESULT_FILE).read_text()
+          and paper_facts(bare, bare.plan(), bare.events())["results"]["rivals"] == "none named in the plan")
+
+
+def _selftest_060_texts(tmp: Path, check) -> None:
+    """The texts of 0.60.0: the template, the analyst's text on planning, review-work, write-the-result-page and draft-from-facts say how to name
+    rivals and how far their lines go; the intake's list of kinds says lead times, not preliminary results, and no longer calls exploratory
+    studies unbuilt."""
+    def text(rel: str) -> str:
+        return " ".join((FACTORY / rel).read_text().split())
+    kinds = yaml.safe_load((FACTORY / "templates" / "kinds-of-question.yaml").read_text())["kinds"]
+    by = {k["id"]: k for k in kinds}
+    fs = json.dumps(by["forecast-skill"])
+    check("0.60 texts: the kinds of question: a forecast's skill is at stated lead times, and exploratory studies are built",
+          "lead time" in fs and "preliminary result" not in fs
+          and not any("designed and not built" in str(k.get("the_tool_today")) for k in kinds)
+          and "explore.py" in by["exploratory"]["the_tool_today"] and "hypothesis card" not in json.dumps(by["exploratory"]))
+    analyst, review = text("agents/analyst/agent.md"), text("agents/review/skills/review-work/SKILL.md")
+    check("0.60 texts: the analyst's text on the plan says how to name rivals: a range tied to a published number, no straw rival",
+          "`rivals`" in analyst and "published number" in analyst and "straw rival" in analyst and "rivals:" in (FACTORY / "templates" / "analysis-plan.yaml").read_text())
+    check("0.60 texts: review-work asks whether a serious rival is missing, and holds the result page's rival lines to their words",
+          "serious rival" in review and "ruled out by this record" in review)
+    check("0.60 texts: the result page skill and the writer's skill say the rival lines are the tool's and the paper never says more",
+          "rival" in text("agents/analyst/skills/write-the-result-page/SKILL.md")
+          and "never stronger than the result page" in text("agents/writer/skills/draft-from-facts/SKILL.md"))
+
+
+ROUND_060 = (_selftest_060_plan, _selftest_060_table, _selftest_060_page, _selftest_060_texts)
