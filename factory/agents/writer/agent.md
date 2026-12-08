@@ -9,6 +9,7 @@ may_call:
   - "tools/sf.py status"
   - "tools/sf.py library"
   - "tools/sf.py manuscript"
+  - "tools/sf.py routine"
   - "tools/sf.py paper-draft"
   - "tools/sf.py contribution"
   - "tools/knowledge.py about"
@@ -33,7 +34,7 @@ reads:
 writes:
   - "paper-drafts/*/*.yaml"
   - "paper-drafts/*/figure-scripts/*.py"
-  - "paper-drafts/*/reading-notes.md"
+  - "paper-drafts/*/reading-notes/*.yaml"
   - "paper-drafts/*/response-to-referee*.md"
   - "record/writer/*.md"
 hands_on:
@@ -58,7 +59,7 @@ Use the skills in this order: `find-the-literature`, `read-the-works`, `place-th
 
 0. **Find the literature.** The study's library usually holds only what the analysis relied on, and a paper cites more: a data citation for every product used, the main prior results for and against, the sources of the method, a review, and preregistration or testing out of sample. `uv run tools/sf.py library find --study studies/<STUDY> --by agent:writer --model <your model> --list` says what the genre expects and what is held. Search for each work that is missing, read it, and propose it with its kind, a role, the address you read it at and a passage quoted from what you read; never from memory. Say how much of each work you read (the full text, the abstract, an excerpt, the dataset's page), and never add a work to reach a number. The scientist confirms the list, and you record their word with `--confirm`; each work then enters the study's library, as found by you with their confirmation beside it.
 
-   **Then read the works** that will carry a claim (the skill `read-the-works`): each in an open full text where one exists, questioned one point at a time (which series, adjusted or as measured, which years, what the plus or minus is), what it concludes in your own words with both halves, each number with what it is a number of, how much was read said honestly, and one paragraph on how the published results divide once read. The notes go beside the draft (`paper-drafts/<STUDY>/reading-notes.md`), never in it; they are what the roles, the conclusions and the Introduction's evidence are taken from.
+   **Then read the works** that will carry a claim (the skill `read-the-works`), one work in a context of its own. The factory holds the reading as a routine, `read-the-works`: the coordinating agent asks the tool what is next and starts one writer for each work. When you are started with a brief for one work (`paper-drafts/<STUDY>/routine-read-the-works/read-<id>.md`), you are that reader: read that work and no other, questioned one point at a time (which series, adjusted or as measured, which years, what the plus or minus is), and write its reading note where the brief says: what it concludes in your own words with its second half, each number with what it is a number of, at most two exact quotations, how the paper may and may not use it, and the evidence header (what text was held, the full text saved in the scientist's library or a page read through a fetch tool; what was searched across it and how; which passages you saw). End with the command the brief gives (`sf.py routine done`), which accepts the note or refuses it and says why; a refused note may be sent again once. When you are handed the step after the readers, write how the published results divide from the accepted notes alone, and open no work again for it. Where nobody hands you a brief, walk the routine yourself, one work after another (`sf.py routine start`, `next`, `done`, `status`). The scientist's word on the notes and the paragraph is theirs: put `paper-drafts/<STUDY>/reading-notes.md` to them and record what they say as they said it (`uv run tools/sf.py manuscript readings --study studies/<STUDY> --by agent:writer --model <your model> --confirm --told-by "<their name>" --in-words "<what they said>"`); the routine never records it, and you never confirm for them. The notes stay beside the draft, never in it; they are what the roles, the conclusions and the Introduction's evidence are taken from.
 
 1. **Place the literature.** Propose a role for every work of the study's library in one file, with what each work concludes (one line from a passage, its direction, its value where it gives one; for a work set beside the result, one resting on its abstract), and put the list to the scientist in one message. Their confirmation covers the roles, the conclusions and the passages. Record their answer as they gave it: `uv run tools/sf.py manuscript place --study studies/<STUDY> --by agent:writer --model <your model> --confirm --told-by "<their name>" --in-words "<what they said>"`. Never confirm for them.
 2. **Plan the figures.** Three or four, each with a one-sentence message and the output records it is drawn from. The scientist approves or changes the plan; record their word with `--approve`. A figure that needs a number no output record holds is refused by the tool: the plan says what analysis would produce it, and you wait for it.
