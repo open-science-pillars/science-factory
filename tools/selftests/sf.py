@@ -7477,7 +7477,8 @@ def _selftest_057_review_m2(tmp: Path, check) -> None:
     manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-m2.yaml")))
     manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, as placed."))
     words = dict(PAPER_WORDS_GOOD, methods=PLAN_WORDS_GOOD["methods"], data=PAPER_WORDS_GOOD["data"][:-1] + " [@toyrecordteam2026].",
-                 results=PAPER_WORDS_GOOD["results"] + " @okoye2024 reported a gain on withheld years.")
+                 results=PAPER_WORDS_GOOD["results"] + " @okoye2024 reported a gain on withheld years.",
+                 conclusions=PAPER_WORDS_GOOD["conclusions"] + " @ruiz2025 found none on such data.")  # 0.59.0 (F): the counts are of the works cited
     said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "m2", words)))
     notes = (out / NOTES_FILE).read_text() if (out / NOTES_FILE).is_file() else ""
     task = (out / TASK_FILE).read_text() if (out / TASK_FILE).is_file() else ""
@@ -9699,7 +9700,7 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
     check("0.59 join: a paragraph that leaves an accepted note unread, gives a number no note it rests on holds, or names a work with no accepted "
           f"note is refused; a paragraph that holds is kept beside the draft, and the notes and the paragraph are written as one page for the scientist "
           f"({[q[:70] for q in probs]})" + (f" (said: {ok[:200]})" if ok else ""),
-          "every accepted note is read: klemes1986 is neither in `rests_on` nor in `on_no_side`" in probs[0] and "gives 0.79, which no note it rests on holds" in probs[1]
+          "every accepted note is read: klemes1986 is neither in `rests_on` nor in `on_no_side`" in probs[0] and "gives 0.79, which neither a note it rests on nor a passage of those works holds" in probs[1]
           and "names nobody1999, which has no accepted note" in probs[2] and "names okafor2019, which is not among the notes it rests on" in probs[2] and not ok
           and yaml.safe_load((out / "how-the-results-divide.yaml").read_text())["rests_on"] == ["foster2011", "okafor2019"]
           and "## How the published results divide, once each is read" in digest and "held: a text saved in your library" in digest
@@ -9987,7 +9988,7 @@ def _selftest_059_texts(tmp: Path, check) -> None:
     check("0.59 texts: read-the-works serves one work in a context of its own and the whole list in turn; its method (the note, the evidence header "
           "of held, searched and seen, how the results divide from the notes alone) names no command of the factory, which are in its last section",
           "One work in a context of its own" in method and "The whole list in turn" in method and "**held**" in method and "**searched**" in method
-          and "**seen**" in method and "written from the notes alone" in method and "sf.py" not in method and "uv run" not in method
+          and "**seen**" in method and "written from the notes and the passages already kept of each work" in method and "sf.py" not in method and "uv run" not in method
           and "sf.py routine done read-the-works" in tools and "sf.py routine start read-the-works" in tools and "sf.py manuscript readings" in tools
           and "does not lower how much the work counts as read" in tools)
     coord, writer, dff = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md"), text("agents", "writer", "skills", "draft-from-facts", "SKILL.md")
@@ -10121,3 +10122,170 @@ def _selftest_059_trial_counts(tmp: Path, check) -> None:
 
 
 ROUND_059 += (_selftest_059_trial_release, _selftest_059_trial_counts)
+
+
+def _selftest_059_trial_references(tmp: Path, check) -> None:
+    """The trial's fault F: once the text no longer cites a work of the study's library, the References, the .bib and the LaTeX's \\nocite list
+    leave it out, the notes for the authors name it, and the counts of works read count only the works cited; `paper-draft --check` flags a
+    reference the text no longer cites."""
+    study, out = _writer_study(tmp, git_repo=True)
+    words = dict(PAPER_WORDS_GOOD, methods="We estimated the gain with a 95 percent interval. The interval was widened for autocorrelation as @foster2011 proposed.")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "c1", words)))
+    md, bib, tx = (out / "draft.md").read_text(), (out / "references.bib").read_text(), (out / "draft.tex").read_text()
+    refs = md.split("## References")[1].split("##")[0]
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    check("0.59 trial, fault F: a work of the library the text does not cite is in neither the References, the .bib nor the \\nocite list, the notes "
+          "for the authors name it, and the counts of works read are of the works cited" + (f" (said: {said[:200]})" if said else ""),
+          not said and "Foster" in refs and "Klemes" not in refs and "klemes1986" not in bib and "foster2011" in bib and "\\nocite{foster2011}" in tx
+          and "Klemes (1986) (klemes1986)" in (out / NOTES_FILE).read_text() and facts["literature"]["works"] == 1 and facts["literature"]["not_cited"] == ["klemes1986"])
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "c2", PAPER_WORDS_GOOD)))
+    _git_commit(tmp, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(md.replace("We estimated the gain with a 95 percent interval, in the spirit of the split-sample test of (Klemes, 1986).",
+                                             "We estimated the gain with a 95 percent interval."))
+    _git_commit(tmp, "Ada Scientist")
+    try:
+        checked = check_paper_draft(study, out)
+    except Refused as r:  # its citing sentences are not checked here; the flags follow the refusal's reasons
+        checked = str(r)
+    check(f"0.59 trial, fault F: with the work cited the References list it, and once the scientist's edit takes its last citation out, the check flags "
+          f"the reference ({[f[:90] for f in checked.splitlines() if 'no longer cites' in f]})" + (f" (said: {said[:200]})" if said else ""),
+          not said and "Klemes" in md.split("## References")[1] and "flag: the References list klemes1986, which the text no longer cites" in checked
+          and "flag: the References list foster2011" not in checked)
+
+
+ROUND_059 += (_selftest_059_trial_references,)
+
+
+def _selftest_059_trial_citations(tmp: Path, check) -> None:
+    """The trial's faults D and C: a sentence the word test reads as turning around what its work concludes is a flag the writer answers in
+    words, never a refusal; and a number in brackets of its own, (2022), is a number the passage gives, while the 3 of 0.27(3) is still none."""
+    study, out = _writer_study(tmp, place=False)
+    roles = copy_of(ROLES_GOOD)
+    roles["works"]["foster2011"]["concludes"] = {"says": "Over 1979 to 2010 the records warmed steadily, with no change of rate.", "passage": "section 2",
+                                                 "direction": "no-change"}
+    library_passage(A(study=str(study.d), by="agent:analyst", id="foster2011", at="abstract", text="The residuals of these records fit ARMA(1,1) noise."))
+    roles["works"]["foster2011"]["concludes"] = [roles["works"]["foster2011"]["concludes"],
+                                                 {"says": "The residuals fit ARMA(1,1) noise.", "passage": "abstract", "direction": "none"}]
+    (tmp / "roles-d.yaml").write_text(yaml.safe_dump(roles))
+    manuscript_place(study, A(by="agent:writer", file=str(tmp / "roles-d.yaml")))
+    manuscript_place(study, A(by="agent:writer", confirm=True, told_by="Ada Scientist", in_words="Yes, those roles and readings are right."))
+    words = dict(PAPER_WORDS_GOOD, methods=("We estimated the gain with its interval, in the spirit of the split-sample test of [@klemes1986]. The interval "
+                                            "was widened for autocorrelation as @foster2011 proposed. Had the rate risen, @foster2011 would have found "
+                                            "faster warming in their residuals."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "d1", words)))
+    _refusal(manuscript_check_citations, study, A(by="agent:writer", list=True))
+    rows = yaml.safe_load((out / CITATIONS_FILE).read_text())["sentences"]
+    for r in rows:
+        r["relies_on"] = {i: {"foster2011": ["section 3"], "klemes1986": ["p. 13"]}[i] for i in r["works"]}
+        r.update(supports="yes", why="a conditional: the work found no change, and the sentence says what a rise would have shown")
+    (tmp / "checks-d.yaml").write_text(yaml.safe_dump({"sentences": rows}))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        got = _refusal(manuscript_check_citations, study, A(by="agent:writer", file=str(tmp / "checks-d.yaml")))
+    ev = Manuscript(out).last("citations.checked")
+    check("0.59 trial, fault D: a sentence the word test reads as turning around what its work concludes (a conditional) is accepted with a flag that "
+          f"quotes the writer's words for it as the answer ({buf.getvalue()[-200:]})" + (f" (said: {said[:120]} | {got[:200]})" if said or got else ""),
+          not said and not got and ev is not None and any("may read as turning around what the work concludes" in f and "a conditional: the work found" in f
+                                                          for f in ev["data"]["flags"]) and "flag: \"Had the rate risen" in buf.getvalue())
+    passage = "Removing the imprint of the sea surface pattern, the La Nina influenced years (2022) is consistent with the long-term trend."
+    check("0.59 trial, fault C: a number in brackets of its own is a number the passage gives, and a digit in brackets after a number (the 3 of "
+          "0.27(3)) or a date like 2013/APR is still none of its own",
+          number_in_passage(2022, passage) and number_in_passage("2022", "(2022)") and not number_in_passage(3, "NASA 0.27(3) 0.36(3) 2013/APR 2028")
+          and number_in_passage(0.36, "NASA 0.27(3) 0.36(3) 2013/APR 2028") and not number_in_passage(2013, "NASA 0.27(3) 0.36(3) 2013/APR 2028"))
+
+
+ROUND_059 += (_selftest_059_trial_citations,)
+
+
+def _selftest_059_trial_join(tmp: Path, check) -> None:
+    """The trial's fault G: the join reads the accepted notes and the passages the study's library holds of each work, never the works; a number
+    or a quotation of its paragraph or of a credit it says should change stands when a passage holds it and no note does, and is refused when
+    neither holds it; its brief says so."""
+    study, out = _routine_study(tmp)
+    _routine(study, "start")
+    _routine(study, "next")
+    for wid, note in (("foster2011", _note("foster2011")), ("klemes1986", KLEMES_NOTE), ("okafor2019", dict(OKAFOR_NOTE, work="okafor2019"))):
+        _routine(study, "done", by="agent:writer", step="read", item=wid, file=_write_note(tmp, f"n-{wid}", note))
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        _routine(study, "next", json=True)
+    brief = Path(json.loads(buf.getvalue())["hand_out"][0]["brief"]).read_text()
+    st = run_state(Journal(out, "read-the-works"), Manuscript(out))
+    notes, entries = accepted_notes(out, st)[0], Library.of_study(study.d).entries()
+    in_passage = dict(DIVIDES_GOOD, credits_to_change=["@klemes1986 is credited for holding out a part of the record; its passage says \"holds out 30 percent of the record\"."])
+    in_neither = dict(DIVIDES_GOOD, credits_to_change=["@klemes1986 is credited for holding out \"half of the record\", which is 0.50 of it."])
+    ok, bad = divides_problems(in_passage, notes, entries)[0], divides_problems(in_neither, notes, entries)[0]
+    check("0.59 trial, fault G: a credit to change that quotes a passage the study's library holds (and no note) stands; one that quotes or gives "
+          f"what neither a note nor a passage holds is refused; the join's brief says to read the notes and the library's passages, never the works ({bad[:2]})",
+          not ok and any("quotes \"half of the record\", which neither the note nor a passage of klemes1986 holds" in q for q in bad)
+          and any("gives 0.50, which neither the note nor a passage of klemes1986 holds" in q for q in bad)
+          and "the passages the study's library holds of each work" in brief and "sf.py library show <id>" in brief and "open no work again" in brief)
+
+
+ROUND_059 += (_selftest_059_trial_join,)
+
+
+def _selftest_059_trial_figures(tmp: Path, check) -> None:
+    """The trial's fault E: a figure plan changed only in a label or in what a published value measures does not run a notebook variation
+    again once the tool has run it and found it writes its record; a variation never run again by the tool is still run."""
+    global RERUNS
+    RERUNS.clear()
+    REPRODUCED.clear()
+    study, out = _writer_study(tmp, git_repo=True)
+    nb = _variation_notebook(tmp, study)
+    subprocess.run(["uv", "run", "--no-config", "--no-project", str(nb / "made.py")], cwd=nb, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
+    plan = copy_of(FIGURE_PLAN_GOOD)
+    plan["figures"][0]["sources"].append({"notebook": "the mean speedup", "fields": ["record.speedup"]})
+    f = tmp / "figure-plan-e.yaml"
+    f.write_text(yaml.safe_dump(plan, sort_keys=False))
+    first = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(f)))
+    reproduced = (Manuscript(out).last("figures.planned") or {}).get("data", {}).get("reproduced") or []
+    kept = sandbox.Prepared
+
+    class NoRun:  # a new command, in which nothing may run: the label alone changed
+        def __init__(self, *a, **k):
+            raise sandbox.Cannot("the self-test runs nothing here")
+    RERUNS.clear()
+    REPRODUCED.clear()
+    sandbox.Prepared = NoRun
+    try:
+        plan["figures"][0]["draw"]["panels"][0]["title"] = plan["figures"][0]["draw"]["panels"][0].get("title", "The gain") + ", as estimated"
+        f.write_text(yaml.safe_dump(plan, sort_keys=False))
+        second = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(f)))
+        RERUNS.clear()
+        REPRODUCED.clear()
+        fresh = _refusal(notebook_variation, study, "the mean speedup")
+    finally:
+        sandbox.Prepared = kept
+        RERUNS.clear()
+        REPRODUCED.clear()
+    check("0.59 trial, fault E: once the tool has run a variation again and found it writes its record, a plan changed only in a label runs it not "
+          f"again; outside such a plan's record it is run as before ({fresh[:90]})" + (f" (said: {first[:160]} | {second[:200]})" if first or second else ""),
+          not first and len(reproduced) == 1 and not second and "was not run again" in fresh)
+
+
+ROUND_059 += (_selftest_059_trial_figures,)
+
+
+def _selftest_059_trial_referee(tmp: Path, check) -> None:
+    """The trial's fault H: a row of the referee's table of works that names several works counts each of them, not once; a second report says
+    it is the second and where its response goes."""
+    study, out = _writer_study(tmp, place=False)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "h", PAPER_WORDS_GOOD)))
+    report = ("# Referee's report\n\nMinor revision.\n\n| Work | Mark | How |\n|---|---|---|\n"
+              "| Foster and Rahmstorf (2011); Klemes (1986) | not checked | budget |\n| Ruiz (2020); Okoye (2024); Smith (2019) | not checked | budget |\n"
+              "| Klemes (1986) | confirmed | fetch |\n\n```flags\nnone\n```\n")
+    (tmp / "report-h.md").write_text(report)
+    said = _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report-h.md")))
+    first = (Manuscript(out).last("refereed") or {}).get("data", {}).get("works") or {}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        again = _refusal(cmd_referee, study, A(by="agent:review", file=str(tmp / "report-h.md")))
+    check(f"0.59 trial, fault H: a row naming two works of the library counts two, a row naming three works by semicolons counts three; a second "
+          f"report says it is the second and where its response goes ({first}; {buf.getvalue()[:160]})" + (f" (said: {said[:160]} {again[:160]})" if said or again else ""),
+          not said and not again and first.get("not checked") == 5 and first.get("confirmed") == 1
+          and "It is report 2 on this paper, beside referee-report.md; the response to it is response-to-referee-2.md" in buf.getvalue())
+
+
+ROUND_059 += (_selftest_059_trial_referee,)

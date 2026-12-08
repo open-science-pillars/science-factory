@@ -390,8 +390,9 @@ def join_brief(study: Study, out: Path, st: dict, step: dict) -> str:
         f"# How the published results divide, once each work is read ({study.d.name})",
         "",
         f"You are the {step['role']} agent (factory/agents/{step['role']}/agent.md), started for this one step. Follow the skill {step['skill']}, its part on how "
-        "the results divide. Read every note below and nothing else of the works: open no work again, search for none and fetch none. A claim no note "
-        "holds is not yours to add.",
+        "the results divide. Read every note below and the passages the study's library holds of each work (`uv run tools/sf.py library show <id> --study "
+        f"{study.d}`), and nothing else of the works: open no work again, search for none and fetch none. A claim neither a note nor a passage holds is not "
+        "yours to add, and the tool holds a number or a quotation of yours, in the paragraph and in a credit to change, to them.",
         "",
         f"## The {len(notes)} accepted reading notes",
         "",
@@ -614,14 +615,31 @@ def divides_problems(given, notes: dict, entries: list) -> tuple:
     named = works_cited_in(text + " " + design, entries)
     p += [f"the paragraph names {i}, which is not among the notes it rests on (`rests_on`)" for i in sorted(named[0]) if i not in rests]
     p += [f"the paragraph names {u}, which is no work of the study's library" for u in named[1]]
-    held = " ".join(notes_text(notes[i]) for i in rests if i in notes)
+    # factory version 0.59.0 (the trial's fault G): the join reads the accepted notes and the passages the study's library holds of each work,
+    # which the tool holds too, never the works themselves; what it says of a work is held to both
+    by_id = {e["id"]: e for e in entries}
+    held_of_work = lambda i: notes_text(notes.get(i)) + " " + " ".join(str(x.get("text") or "") for x in (by_id.get(i) or {}).get("passages") or [])  # noqa: E731
+    held = " ".join(held_of_work(i) for i in rests if i in notes)
     loose = [t for t in dict.fromkeys(NUMBER_IN_TEXT.findall(text)) if "." in t and not number_in_passage(t, held)
              and not any(str(v) == t for v, _ in bracketed_uncertainties(held))]
     if loose:
-        p.append(f"`divides` gives {', '.join(loose)}, which no note it rests on holds: a number of the paragraph is a number of a note")
+        p.append(f"`divides` gives {', '.join(loose)}, which neither a note it rests on nor a passage of those works holds: a number of the paragraph is a "
+                 "number of a note or of a passage of the study's library")
     credits = given.get("credits_to_change") if given.get("credits_to_change") is not None else []
     if not isinstance(credits, list) or not all(isinstance(c, str) and c.strip() for c in credits):
         p.append("`credits_to_change` is a list of lines, each what should change in a draft's credits (or leave it out)")
+        credits = []
+    for line in credits:  # a credit to change is held to the notes and the passages of the works it names, as a citing sentence is to its passages
+        names = sorted(works_cited_in(line, entries)[0] | {i for i in notes if re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", line)})
+        there = " ".join(held_of_work(i) for i in names)
+        if not names:
+            continue
+        for q in re.findall(r"[\"\u201c]([^\"\u201d]{3,})[\"\u201d]", line):
+            if not in_text(q, there):
+                p.append(f"`credits_to_change`: \"{line[:60]}\" quotes \"{q[:60]}\", which neither the note nor a passage of {', '.join(names)} holds as written")
+        for t in dict.fromkeys(NUMBER_IN_TEXT.findall(re.sub(r"[\"\u201c][^\"\u201d]*[\"\u201d]", " ", line))):
+            if "." in t and not number_in_passage(t, there) and not any(str(v) == t for v, _ in bracketed_uncertainties(there)):
+                p.append(f"`credits_to_change`: \"{line[:60]}\" gives {t}, which neither the note nor a passage of {', '.join(names)} holds")
     if p:
         return p, None
     return [], {"divides": text, "this_design": design, "rests_on": list(dict.fromkeys(rests)),

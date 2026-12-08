@@ -394,6 +394,10 @@ def notebook_variation(study: Study, label: str) -> dict:
 
 
 RERUNS = {}  # (code checksum, inputs' checksums, record): what the tool's own run of that code wrote, once per command
+# factory version 0.59.0 (the trial's fault E): a variation the tool already ran again in an earlier command of this draft and found to write
+# its record (the code, the inputs and the record by checksum, in the manuscript log's `figures.planned`) is not run again: a change of a
+# figure's label or of what a published value measures re-runs no analysis
+REPRODUCED = set()
 
 
 def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
@@ -401,6 +405,9 @@ def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
     and the study, and takes the values from the output record its own run writes. Refused when that differs from the record the line
     names: a record written by hand, or a line chained by hand to another record, never feeds a figure (factory version 0.54.0, R4)."""
     key = (found["code"]["sha256"], tuple(sorted(x.get("sha256") or "" for x in found["inputs"])), found["record"]["file"])
+    bound = "|".join([found["code"]["sha256"], *key[1], found["record"]["sha256"]])  # the code, the inputs and the record, by checksum
+    if bound in REPRODUCED and key not in RERUNS:
+        RERUNS[key] = json.loads((folder / found["record"]["file"]).read_text())  # its checksum was held to the line by notebook_variation
     if key not in RERUNS:
         scratch = sandbox.make_scratch("sf-variation-")
         try:
@@ -425,10 +432,12 @@ def rerun_variation(study: Study, folder: Path, found: dict) -> dict:
     if json.dumps(RERUNS[key], sort_keys=True) != json.dumps(logged, sort_keys=True):
         raise Refused(f"the output record {found['record']['file']} is not what its code writes when the tool runs it again on its inputs: a "
                       "figure is drawn only from a record the tool can reproduce")
+    REPRODUCED.add(bound)
     return RERUNS[key]
 
 
-NUMBER_IN_TEXT = re.compile(r"(?<![\w.(/])[-\u2212]?\d+(?:\.\d+)?(?![\w/])")  # a number as it stands; not the 3 of 0.27(3), not 2013/APR
+# a number as it stands; not the 3 of 0.27(3), not 2013/APR; a number in brackets of its own, (2022), is one (factory version 0.59.0, the trial's fault C)
+NUMBER_IN_TEXT = re.compile(r"(?<![\w./])(?<!\d\()[-\u2212]?\d+(?:\.\d+)?(?![\w/])")
 
 
 def number_in_passage(value, text: str) -> bool:
@@ -1091,6 +1100,8 @@ def manuscript_figures(study: Study, a) -> None:
     if not getattr(a, "file", None):
         raise Refused("name the plan with --file (YAML: figures: [{id, message, sources, script}]), or approve it with --approve")
     genre = paper_genre(getattr(a, "factory", None))
+    REPRODUCED.clear()  # what this draft's own log says was reproduced, and nothing another study's command left in this process
+    REPRODUCED.update(x for e in m.events() if e["kind"] == "figures.planned" for x in e["data"].get("reproduced") or [])
     figs, p = figure_plan_problems(study, Path(a.file), genre, m)
     if p:
         raise Refused("the figure plan cannot be recorded: " + "; ".join(p) + ". Nothing was written")
@@ -1105,7 +1116,7 @@ def manuscript_figures(study: Study, a) -> None:
         else:
             dest.unlink(missing_ok=True)
             f["data_sha"] = None
-    m.append(a.by, model, "figures.planned", {"plan_sha": sha_file(out / FIGURE_PLAN), "figures": figs})
+    m.append(a.by, model, "figures.planned", {"plan_sha": sha_file(out / FIGURE_PLAN), "figures": figs, "reproduced": sorted(REPRODUCED)})
     lines = [f"Figure {f['n']} ({f['id']}): {f['message']} From " + "; ".join(s["from"] for s in f["sources"])
              + ("" if f["held"] else f". Refused for now: it needs {', '.join(f['missing'])}, which no output record holds; the analysis that "
                                      f"would produce it: {f['needs_analysis']}")
@@ -2175,10 +2186,13 @@ def manuscript_check_citations(study: Study, a) -> None:
         shared = {w for w in plain_tokens(body) if len(w) >= 5 and w not in STOP_WORDS} & {w for x in texts for w in plain_tokens(x)}
         if not shared and not numbers:
             p.append(f"\"{s[:60]}\" and the passages it names share no word or number: are they the passages the sentence relies on?")
-        for i in ids:
+        for i in ids:  # factory version 0.59.0 (the trial's fault D): a flag the writer answers, never a refusal; a word test cannot read a
+            # conditional, a conjecture or a sentence about a dispute, and refused three right sentences of one draft
             why = direction_problem(body, i, concl.get(i) or [], numbers)
             if why:
-                p.append(f"\"{s[:60]}\" reverses what the work concludes: {why}")
+                flags.append(f"\"{s[:60]}\" may read as turning around what the work concludes ({why}): where the sentence keeps the work's direction "
+                             f"(a conditional, a conjecture, a sentence about a dispute), your words for it stand as the answer (\"{norm(r['why'])[:80]}\"); "
+                             "where it does not, rewrite it")
         flags += framing_flags(body, ids, concl)
         done.append({"sha256": sha_text(s), "works": ids, "relies_on": {i: relies.get(i) for i in ids}, "supports": "yes", "why": norm(r["why"])})
     if p:

@@ -1673,6 +1673,12 @@ def notes_for_the_authors(facts: dict, flags: list = (), answered: dict | None =
                   "the paper does without it, and it records your answer under the name in brackets (`sf.py library find --answer`).", ""]
         lines += [f"- {f}" for f in flags]
         lines += [f"- answered ({k}), as {v.get('told_by')} told the agent: \"{v.get('said')}\"" for k, v in (answered or {}).items()]
+    uncited = (facts.get("literature") or {}).get("not_cited") or []
+    if uncited:  # factory version 0.59.0 (the trial's fault F)
+        by_key = {c["key"]: c for c in facts.get("citations") or []}
+        lines += ["", "## Works of the study's library the text does not cite", "",
+                  "They are not in the References or the .bib; cite one where the paper needs it, and the next draft lists it: "
+                  + "; ".join(f"{by_key[k]['in_a_sentence']} ({k})" for k in uncited if k in by_key) + "."]
     how_read = read_lines(facts.get("literature"))
     if how_read:
         lines += ["", "## How much of each work was read", "", "As declared when each work was found or read again; nothing checks it. " + how_read[0]
@@ -2161,6 +2167,21 @@ NO_REFERENCES = "No published work is cited: the study's library holds none."
 FIGURE_PLACEMENT = "H"  # factory version 0.57.0: a figure stays right after the paragraph that opens with it (the float package's [H])
 
 
+def listed_citations(facts: dict) -> list:
+    """The works the References, the .bib and the LaTeX's \\nocite list (factory version 0.59.0, the trial's fault F): in a draft in full, only
+    those its text cites (`cited`, worked out from the draft as merged); in the skeleton, every work of the library, which is what can be cited."""
+    cited = facts.get("cited")
+    return [c for c in facts.get("citations") or [] if cited is None or c["key"] in cited]
+
+
+def cited_in_text(md: str, facts: dict, entries: list) -> list:
+    """The ids of the works a draft cites, in the order of the library: in a part of the prose (not the tool's own sections, its notes or
+    the References) and the data citations Open Research names."""
+    tool = tool_texts(facts)
+    found = {i for _, _, ids in citing_sentences(md, tool, entries) for i in ids} | set((facts.get("open_research") or {}).get("data_citations") or [])
+    return [c["key"] for c in facts.get("citations") or [] if c["key"] in found]
+
+
 def reference_line(c: dict) -> str:
     """One item of the References, as the tool writes it from the study's library."""
     title = str(c["title"]) + ("" if str(c["title"]).rstrip()[-1:] in "?!." else ".")
@@ -2200,7 +2221,7 @@ def render_md(blocks: list, facts: dict) -> str:
             out += [f"![Figure {x['n']}]({x['dest']})", "", f"**Figure {x['n']}.** {cite_md(x['caption'], cites)}", ""]
         elif kind == "references":
             out += ["## References", ""]
-            out += [f"- {reference_line(c)}" for c in facts.get("citations") or []] or [f"- {NO_REFERENCES}"]
+            out += [f"- {reference_line(c)}" for c in listed_citations(facts)] or [f"- {NO_REFERENCES}"]
             out.append("")
     return "\n".join(out)
 
@@ -2355,8 +2376,9 @@ def render_tex(blocks: list, facts: dict) -> str:
             inc = f"\\includegraphics[{FIGURE_SIZE}]{{{x.get('tex_dest') or x['dest']}}}"  # an SVG as the PDF it was converted to
             t += [f"\\begin{{figure}}[{FIGURE_PLACEMENT}]", "\\centering", inc, f"\\caption{{{cite_tex(x['caption'], cites)}}}", "\\end{figure}", ""]
         elif kind == "references":
-            if cites:
-                t += [f"\\nocite{{{','.join(cites)}}}", f"\\bibliographystyle{{{venue['bst'] if venue['class_installed'] else 'plainnat'}}}", "\\bibliography{references}", ""]
+            listed = [c["key"] for c in listed_citations(facts)]
+            if listed:
+                t += [f"\\nocite{{{','.join(listed)}}}", f"\\bibliographystyle{{{venue['bst'] if venue['class_installed'] else 'plainnat'}}}", "\\bibliography{references}", ""]
             else:
                 t += ["\\section*{References}", NO_REFERENCES, ""]
     t += ["\\end{document}", ""]
@@ -2704,7 +2726,12 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         return (pure, *merge_into(latest_md, writer_text(m, last_writer), pure, mine, released, deleted, earlier))
     pure, merged, skipped, elsewhere, restored = compose(None)
     statement = None
-    if words:
+    if words:  # factory version 0.59.0 (the trial's fault F): the References, the .bib and the counts of works read hold only the works the text cites
+        facts["cited"] = cited_in_text(merged, facts, live)
+        facts["literature"] = {**literature_read([e for e in live if e["id"] in facts["cited"]]),
+                               **{k: v for k, v in facts["literature"].items() if k in ("how_the_results_divide", "readings")},
+                               "not_cited": [c["key"] for c in facts.get("citations") or [] if c["key"] not in facts["cited"]]}
+        pure, merged, skipped, elsewhere, restored = compose(None)
         prov = provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=study_library(study))
         statement = ai_use_from(prov, writer, study.model, planned or None, read_in_words(facts.get("literature")))
         pure, merged, skipped, elsewhere, restored = compose(statement)
@@ -2778,7 +2805,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     (out / FACTS_FILE).write_text(yaml.safe_dump(facts, sort_keys=False, allow_unicode=True, width=120))
     (out / "draft.md").write_text(merged)
     (out / "draft.tex").write_text(tex_text)
-    (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c) for c in facts["citations"]]) + "\n")
+    (out / "references.bib").write_text("\n\n".join([f"% {facts['stamp']}"] + [bib_entry(c) for c in listed_citations(facts)]) + "\n")
     if words:
         if Path(words_file).resolve() != (out / WORDS_COPY).resolve():  # the tool's own copy given back as the words is already there (L9)
             shutil.copyfile(Path(words_file).resolve(), out / WORDS_COPY)
@@ -3147,6 +3174,13 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
     flags = lit_flags + [f"your text: {q}" for q in dict.fromkeys(leak_flags)]
     flags += unanswered_reports(m)  # factory version 0.58.0
     prov = provenance_of(out, md, facts, entries=entries)  # factory version 0.59.0: what was drafted from the readings and still stands unedited
+    if facts.get("cited") is not None:  # the trial's fault F: a reference the text no longer cites
+        live_now = [e for e in entries if (e.get("retraction") or {}).get("status") != RETRACTED]
+        now_cited = set(cited_in_text(md, facts, live_now))
+        listed = [expected[" ".join(it.split())] for sec, kind, text in draft_blocks_of(md) if sec == "References" and kind == "list"
+                  for it in re.split(r"(?:^|\s)- ", text) if " ".join(it.split()) in expected]
+        flags += [f"the References list {k}, which the text no longer cites: write the draft again (the References and the .bib hold only the works "
+                  "the text cites), or cite it where the paper needs it" for k in listed if k not in now_cited]
     flags += drafted_flags(prov) + readings_unconfirmed_flag(prov, readings_for_the_paper(out))
     flags += [q for u in md_units(md) if counted(u, tool) and "copied" not in answered_flags(m)
               for q in copied_problems(u["section"] or "the head", u["text"], entries)]
@@ -3254,9 +3288,11 @@ def referee_flags(text: str) -> tuple:
 WORK_MARKS = ("confirmed", "exists but miscited", "could not verify", "not found", "not checked")
 
 
-def works_table(text: str) -> tuple:
+def works_table(text: str, entries: list | None = None) -> tuple:
     """(counts, problems) from the first Markdown table of a referee's report with a column headed Mark, outside code blocks: how many works
-    each mark has, the cell holding the mark alone (bold or a full stop aside). (None, []) with no such table."""
+    each mark has, the cell holding the mark alone (bold or a full stop aside). (None, []) with no such table. A row whose first cell names
+    several works counts each of them (factory version 0.59.0, the trial's fault H: two rows held seven works between them): the works of
+    the study's library it cites, else the parts its semicolons divide it into."""
     rows, in_code, cells_of = [], False, lambda ln: [c.strip() for c in ln.strip().strip("|").split("|")]
     lines = text.splitlines()
     for i, ln in enumerate(lines):
@@ -3271,15 +3307,18 @@ def works_table(text: str) -> tuple:
             if not row.lstrip().startswith("|"):
                 break
             cells = cells_of(row)
-            rows.append(re.sub(r"[*_`]", "", cells[col]).strip().lower() if col < len(cells) else "")
+            work = cells[0 if col else 1] if len(cells) > (0 if col else 1) else ""
+            named = len(works_cited_in(work, entries)[0]) if entries else 0
+            rows.append((re.sub(r"[*_`]", "", cells[col]).strip().lower() if col < len(cells) else "",
+                         named or max(1, len([x for x in work.split(";") if x.strip()]))))
         break
     else:
         return None, []
     counts, problems = {k: 0 for k in WORK_MARKS}, []
-    for cell in rows:  # after the trial of 0.58.0 (its note 5): `confirmed in part` was counted as confirmed; a mark is one of the five, alone
+    for cell, n in rows:  # after the trial of 0.58.0 (its note 5): `confirmed in part` was counted as confirmed; a mark is one of the five, alone
         mark = " ".join(cell.rstrip(".").split())
         if mark in counts:
-            counts[mark] += 1
+            counts[mark] += n
         else:
             problems.append(f"a row of the table of works is marked \"{cell[:40]}\": the Mark column holds one of the five marks and nothing else "
                             f"({', '.join(WORK_MARKS)}); a caveat goes in another column, and a work whose claim could be read only in a preprint or "
@@ -3304,7 +3343,7 @@ def cmd_referee(study: Study, a) -> None:
                       "`sf.py manuscript revise`, or write it again with `sf.py paper-draft --words`, then referee that")
     text = Path(a.file).read_text(errors="replace")
     flags, problems = referee_flags(text)
-    works, wp = works_table(text)
+    works, wp = works_table(text, Library.of_study(study.d).entries())
     problems += wp
     bias = bias_review_problem(study.events(), text)  # factory version 0.55.0: the referee of the scientist's own claim speaks to confirmation bias
     if bias:
@@ -3323,5 +3362,7 @@ def cmd_referee(study: Study, a) -> None:
     said = ", ".join(f"{sum(1 for f in flags if f['kind'] == k)} {k}" for k in FLAG_KINDS) if flags else "no line flagged"
     if works is not None:
         said += f"; its table of works marks {sum(works.values())}: " + ", ".join(f"{v} {k}" for k, v in works.items() if v)
-    print(f"referee's report recorded beside the draft: {dest} ({said}). The draft and the finding are unchanged; the writer "
-          "takes the flags into a new words file, and the scientist decides on the rest.")
+    print(f"referee's report recorded beside the draft: {dest} ({said})."
+          + (f" It is report {n} on this paper, beside {', '.join(e['data']['report'] for e in m.events() if e['kind'] == 'refereed' and e['data']['report'] != dest.name)}; "
+             f"the response to it is {response_file(dest.name)} (`sf.py manuscript respond` takes the newest report unless told another)." if n > 1 else "")
+          + " The draft and the finding are unchanged; the writer takes the flags into a new words file, and the scientist decides on the rest.")
