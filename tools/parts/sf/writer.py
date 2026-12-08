@@ -460,9 +460,15 @@ def bracketed_in_passage(value, plus_minus, text: str) -> bool:
 
 
 def confirmed_passages(m) -> dict:
-    """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation)."""
+    """{work: {passage checksum}} the scientist confirmed with the roles and the conclusions (the last confirmation), and the quotations
+    of the reading notes they gave their word on (factory version 0.59.0, `readings.confirmed`)."""
     c = m.last("literature.confirmed") if m is not None else None
-    return {k: set(v) for k, v in ((c or {}).get("data", {}).get("passages_confirmed") or {}).items()}
+    out = {k: set(v) for k, v in ((c or {}).get("data", {}).get("passages_confirmed") or {}).items()}
+    for e in (m.events() if m is not None else []):
+        if e["kind"] == "readings.confirmed":
+            for k, v in (e["data"].get("passages_confirmed") or {}).items():
+                out.setdefault(k, set()).update(v)
+    return out
 
 
 def passage_standing(e: dict, passage: dict, confirmed: dict) -> str | None:

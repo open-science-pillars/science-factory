@@ -9508,7 +9508,7 @@ def _selftest_059_run(tmp: Path, check) -> None:
           "Its id: foster2011" in brief and "A passage the library holds, at section 2" in brief and "The analysis plan says of it" in brief
           and "what was removed?" in brief and f"Write it to {out / 'reading-notes' / 'foster2011.yaml'}" in brief and "evidence:" in brief
           and f"routine done read-the-works --study {study.d} --step read --item foster2011 --file {out / 'reading-notes' / 'foster2011.yaml'} --by agent:writer" in brief
-          and "Do not write to the library yourself" in brief and "Your library keeps no text of it" in brief)
+          and "Do not write to the library yourself" in brief and "Your library keeps no text of it" in brief and "with no --study" in brief)
     ok = _routine(study, "done", by="agent:writer", step="read", item="foster2011", file=_write_note(tmp, "n-f", _note("foster2011")))
     # a restart: nothing is kept in memory, so a new command reads the journal and finds the run as it stood
     st = run_state(Journal(out, "read-the-works"), Manuscript(out))
@@ -9661,7 +9661,8 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
           and j.events()[-1]["kind"] == "item.handed-out" and j.events()[-1]["data"].get("on_the_word_recorded_as") == told["hash"])
     klemes = _note("klemes1986", reference="Klemes, V. (1986). Operational testing of hydrological simulation models. Hydrological Sciences Journal, 31, 13 to 24.",
                    concludes="A hydrological model should be judged on a period it was not fitted to, and the split-sample test holds part of the record out for that.",
-                   quotations=[{"text": "A model is judged on a period it was not fitted to.", "at": "abstract"}],
+                   quotations=[{"text": "A model is judged on a period it was not fitted to.", "at": "abstract"},
+                               {"text": "Operational testing asks whether a model holds outside the period it was fitted to.", "at": "section 1"}],
                    use={"may": "cite it for the split-sample test as a published idea", "may_not": "cite it for any result on temperature records"},
                    evidence={"held": "a fetch tool", "address": "https://example.org/klemes", "read": "abstract",
                              "searched": [{"for": "what the test holds out", "how": "asked the fetch tool what the abstract says is held out"}], "seen": ["the abstract"]})
@@ -9703,6 +9704,8 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
           and "held: a page read through a fetch tool, which hands the page to another model" in digest and "found in the text your library holds" in digest
           and "A preview supports a claim about the preview only" in digest)
     stage_before = _stage(study)
+    new_passage = next(x for x in Library.of_study(study.d).find("klemes1986")["passages"] if x.get("from") == "a reading note")
+    unverified = passage_standing(Library.of_study(study.d).find("klemes1986"), new_passage, confirmed_passages(m))
     by_routine = _routine(study, "done", by="agent:writer", step="confirm", file=str(out / "reading-notes.md"))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -9732,6 +9735,10 @@ def _selftest_059_join_and_person(tmp: Path, check) -> None:
           and not any("told_by" in json.dumps(e) or "Ada" in json.dumps(e) for e in j.events())
           and {e["kind"] for e in j.events()} == {"run.started", "item.handed-out", "output.refused", "output.accepted"} and _stage(study) == stage_before
           and "already has Ada Scientist's word" in readings(confirm=True, told_by="Ada Scientist", in_words="Yes, the notes and the paragraph are right."))
+    check("0.59 person: a quotation a note brought into the library for a work whose text your library does not keep is unverified until the "
+          f"scientist's word on the notes, which covers the notes' quotations as their word on the roles covers the passages held then ({str(unverified)[:90]})",
+          unverified and "is unverified" in unverified and new_passage["sha256"] in conf["data"]["passages_confirmed"]["klemes1986"]
+          and passage_standing(Library.of_study(study.d).find("klemes1986"), new_passage, confirmed_passages(m)) is None)
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         new = _routine(study, "start", works=["foster2011,okafor2019"])
@@ -9771,3 +9778,41 @@ def _selftest_059_counts(tmp: Path, check) -> None:
 
 
 ROUND_059 = (_selftest_059_routine_form, _selftest_059_run, _selftest_059_note, _selftest_059_join_and_person, _selftest_059_counts)
+
+
+TWO_COLUMN_TEX = r"""\documentclass[twocolumn]{article}
+\begin{document}
+\noindent The gain of the second sensor was 1.03 against the reference, with degraded readings removed, and the gain stayed within one
+standard error of that value in every season we examined over the whole record. We repeat this sentence so that the column fills.
+\newpage
+\noindent In the right column we say something else entirely, about the instruments and their housing, so that a reader of the page by
+lines would mix the two columns together when the layout is kept as it is printed.
+\end{document}
+"""
+
+
+def _selftest_059_two_columns(tmp: Path, check) -> None:
+    """Found while the routine's commands were tried: a PDF your library keeps was read with its layout kept, so a page of two columns
+    was read line by line across both, and a quotation that runs over a line end in one column was not found in it. The text is now read
+    both ways, by layout and in reading order, and a quotation in either is in the work. Checked where pdflatex and pdftotext are installed."""
+    if not (shutil.which("pdflatex") and shutil.which("pdftotext")):
+        return  # compiled only where TeX and poppler are installed; the runners of checks.yml have none
+    os.environ["SCIENCE_FACTORY_HOME"] = str(tmp / "home")
+    work = tmp / "two"
+    work.mkdir()
+    (work / "okafor-2019.tex").write_text(TWO_COLUMN_TEX)
+    done = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "okafor-2019.tex"], cwd=work, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=300)
+    library_add(_lib(None, str(work / "okafor-2019.pdf"), doi="10.5555/gain-2019", title="The gain of a second sensor against a reference",
+                     authors="Okafor, Ana; Brandt, Lee", year=2019, no_lookup=True))
+    study = _fresh(tmp / "studies", "STUDY-T")
+    across = "The gain of the second sensor was 1.03 against the reference, with degraded readings removed"
+    said = _refusal(library_add, _lib(study, "10.5555/gain-2019", role="comparison", no_lookup=True, passage_at=["page 1"], passage=[across]))
+    other = _refusal(library_passage, A(study=str(study.d), by="agent:analyst", id="okafor2019", at="page 1",
+                                        text="The gain of the second sensor was 1.30 against the reference"))
+    check("0.59 two columns: a quotation that runs over a line end in one column of a two-column PDF your library keeps is found in it, and "
+          "one the work does not hold is still refused" + ("" if done.returncode == 0 else f" (pdflatex exit {done.returncode})") + (f" (said: {said[:160]})" if said else ""),
+          done.returncode == 0 and not said and "is not in the text of the work in your library" in other)
+
+
+ROUND_059 += (_selftest_059_two_columns,)

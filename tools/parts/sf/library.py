@@ -327,7 +327,8 @@ def authors_of(given) -> list:
 
 def full_text_of(e: dict) -> str | None:
     """The text of a work in your library, read from the file kept beside it: a text file, or a PDF through pdftotext where it is
-    installed; None when your library holds no text of it."""
+    installed, read both with its layout kept and in reading order (factory version 0.59.0: on a page of two columns the layout runs each
+    line across both, so a passage that passes a line end in one column was not found); None when your library holds no text of it."""
     mine = None
     try:
         mine = next((x for x in Library.yours().entries() if (e.get("doi") and x.get("doi") == e.get("doi"))
@@ -340,8 +341,8 @@ def full_text_of(e: dict) -> str | None:
     if f.suffix.lower() in TEXT_SUFFIXES:
         return f.read_text(errors="replace")
     if f.suffix.lower() == ".pdf" and shutil.which("pdftotext"):
-        done = subprocess.run(["pdftotext", "-layout", str(f), "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-        return done.stdout if done.returncode == 0 else None
+        read = [subprocess.run(["pdftotext", *how, str(f), "-"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120) for how in (["-layout"], [])]
+        return "\n\n".join(d.stdout for d in read if d.returncode == 0) or None
     return None
 
 

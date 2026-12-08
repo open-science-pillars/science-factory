@@ -343,8 +343,11 @@ def reader_brief(study: Study, out: Path, st: dict, step: dict, e: dict, entries
         f"- How it came in: {origin_words(e)}" + (f"; first read at {found['at']}" if found.get("at") else "")
         + (f", {READ_AS.get(found.get('read'), found.get('read'))}, as declared then" if found.get("read") else "") + ".",
         *[f"- A later reading, as declared: {r.get('read')}, at {r.get('at')}" + (f" ({r['held']})" if r.get("held") else "") + "." for r in e.get("readings") or []],
-        (f"- Your library keeps its text ({mine}): read that file, search it with code, and say `held: your library`." if mine else
-         "- Your library keeps no text of it: find an open full text and read it through your fetch tool, and say `held: a fetch tool`."),
+        (f"- Your library keeps its text ({your_library() / mine}): read that file, search it with code, and say `held: your library`." if mine else
+         "- Your library keeps no text of it. Where an open copy can be saved as a file (the publisher's PDF of an open-access work, a repository's copy), save "
+         "it and keep it there (`uv run tools/sf.py library add <the file> --doi <its DOI> --by agent:" + step["role"] + " --model <your model>`, with no --study: "
+         "it stays on this machine), then search the file with code and say `held: your library`; the tool then checks your quotations and numbers against "
+         "it. Where none can be saved, or that folder cannot be written, read a page through your fetch tool and say `held: a fetch tool`."),
         f"- Its role in the paper: {role or 'none proposed yet'}" + (f" ({LIBRARY_ROLES[role][0]}; what must be said of it: {LIBRARY_ROLES[role][1]})." if role in LIBRARY_ROLES else "."),
         *[f"- A passage the library holds, at {x.get('at')}: \"{x.get('text')}\"" for x in e.get("passages") or []],
         "",
@@ -473,7 +476,7 @@ def reading_note_problems(e: dict, given, entries: list) -> tuple:
         mine = full_text_file(e)
         if not mine:
             p.append(f"evidence: the note says the text was held in your library, and your library keeps no text of {e['id']}: keep one there (`sf.py "
-                     "library add <the file> --study <study>`), or say `held: a fetch tool` with the address read")
+                     "library add <the file> --doi <its DOI>`, with no --study), or say `held: a fetch tool` with the address read")
         else:
             text = full_text_of(e)
     elif not re.match(r"https?://\S+$", address):
@@ -982,6 +985,9 @@ def manuscript_readings(study: Study, a) -> None:
         m.append(a.by, model, READINGS_CONFIRMED, {"routine": name, "run": st["run"], "notes": st["accepted"],
                                                    "outputs": {s: x["sha256"] for s, x in st["singles"].items()},
                                                    "left_out": [i for i, x in st["items"].items() if x["status"] == "left out"],
+                                                   # their word covers the notes' quotations, as their word on the roles covers the passages held then
+                                                   "passages_confirmed": {i: [q["sha256"] for q in (st["items"][i].get("record") or {}).get("quotations") or []]
+                                                                          for i in st["accepted"]},
                                                    "told_by": told_by, "said": in_words, "standing": TOLD})
         print(f"{len(st['accepted'])} reading note(s) and the paragraph on how the published results divide confirmed, as {told_by} told the agent (standing: "
               f"{TOLD}). Run {st['run']} of {name} is finished. The finding is unchanged.")
