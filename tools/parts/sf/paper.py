@@ -1521,9 +1521,10 @@ def drafted_section(w: dict, slot: str, facts: dict) -> list:
     """The blocks of a section the writer drafted from the readings: the line that marks it as a draft, unless every paragraph of it stands
     on the scientist's word, then its paragraphs."""
     cites = {c["key"]: c for c in facts.get("citations") or []}
-    stood = set((facts.get("from_readings") or {}).get("stands") or [])
+    fr = facts.get("from_readings") or {}
+    stood = set(fr.get("stands") or [])
     paras = paragraphs(w.get(slot))
-    marked = not all(sha_text(norm(cite_md(x, cites))) in stood for x in paras)
+    marked = (READING_SLOTS[slot] in fr["marked"]) if "marked" in fr else not all(sha_text(norm(cite_md(x, cites))) in stood for x in paras)
     return ([("note", drafted_mark(READING_SLOTS[slot]))] if marked else []) + [("p", x) for x in paras]
 
 
@@ -2700,6 +2701,10 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     latest_md = m.text_of(last) if last else None
     history = history_of(m)
     mine = mine_in(history) if yours_exist else set()
+    if yours_exist:  # factory version 0.59.0 (the review's M2): a paragraph drafted from the readings that you said stands is yours in the merge,
+        # kept until you release it, as a paragraph you edited is
+        stood = stands_said(m)
+        mine |= {norm(u["text"]) for u in md_units(latest_md or "") if sha_text(norm(u["text"])) in stood}
     deleted = deleted_in(m, history) if yours_exist else {}
     # factory version 0.58.0 (T22): a deletion a release answered (the writer's unit put back on the scientist's word) no longer counts in
     # later drafts, so a later change of the writer's unit there reaches the paragraph
@@ -2728,6 +2733,10 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
     statement = None
     if words:  # factory version 0.59.0 (the trial's fault F): the References, the .bib and the counts of works read hold only the works the text cites
         facts["cited"] = cited_in_text(merged, facts, live)
+        # the review's M1: a section is marked as a draft while the merged draft holds a paragraph of it drafted from the readings that is neither
+        # edited nor said to stand (as the flag says), not while the writer's words hold one
+        facts["from_readings"]["marked"] = sorted({p["section"] for p in provenance_of(out, merged, facts, extra=[("writer", meta, pure)], entries=live)["paragraphs"]
+                                                   if p["origin"] == DRAFTED_FROM_READINGS and not p.get("stands")})
         facts["literature"] = {**literature_read([e for e in live if e["id"] in facts["cited"]]),
                                **{k: v for k, v in facts["literature"].items() if k in ("how_the_results_divide", "readings")},
                                "not_cited": [c["key"] for c in facts.get("citations") or [] if c["key"] not in facts["cited"]]}
@@ -2762,7 +2771,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
         # count moves, is near the paragraph you made of it; your paragraph stays where it is (`merge_into`), and a flag gives you the count
         if u["section"] in TOOL_SECTIONS and k != notice:
             continue
-        hit = k if k in mine else (near(k, mine - freed) if k not in earlier and u["kind"] != "heading" else None)
+        hit = k if (k in mine and k not in earlier) else (near(k, mine - freed) if k not in earlier and u["kind"] != "heading" else None)
         if hit and hit not in freed:
             moved.append(f"the writer's words repeat a unit of yours, \"{k[:60]}\" ({u['section'] or 'the head'}), "
                          + ("word for word" if hit == k else f"as a near copy of \"{hit[:50]}\", so edited from yours")
@@ -2820,7 +2829,7 @@ def write_paper_draft(study: Study, factory=None, out: Path | None = None, words
                   for q in prose_problems(u["section"] or "the head", u["text"], keys, tokens)]
     your_flags += [f"your text: {q}" for q in leak_problems(merged, cite_keys, names) if q not in leak_problems(pure, cite_keys, names)]
     if prov and yours_exist and norm(use_of_ai_block(merged)) in mine and norm(use_of_ai_block(merged)) != norm(use_of_ai_block(pure)):
-        your_flags.append(yours_statement_flag(prov))  # the flag the citation check prints, at the draft too
+        your_flags.append(yours_statement_flag(prov, writer))  # the flag the citation check prints, at the draft too
     your_flags += [f"your text: {q}" for u in md_units(merged) if norm(u["text"]) in mine and "copied" not in answered_flags(m)
                    for q in copied_problems(u["section"] or "the head", u["text"], study_library(study))]
     n = len(m.versions()) + 1
@@ -3182,6 +3191,9 @@ def check_paper_draft(study: Study, out: Path, by: str | None = None) -> str:
         flags += [f"the References list {k}, which the text no longer cites: write the draft again (the References and the .bib hold only the works "
                   "the text cites), or cite it where the paper needs it" for k in listed if k not in now_cited]
     flags += drafted_flags(prov) + readings_unconfirmed_flag(prov, readings_for_the_paper(out))
+    writer_by = str((m.last("written") or {}).get("by") or "")
+    if readings_sentence(prov, writer_by[6:] or None) and norm(use_of_ai_block(md) or "") in mine_in(history_of(m)):  # the review's H1
+        flags.append(yours_statement_flag(prov, writer_by[6:] or None))
     flags += [q for u in md_units(md) if counted(u, tool) and "copied" not in answered_flags(m)
               for q in copied_problems(u["section"] or "the head", u["text"], entries)]
     if p:

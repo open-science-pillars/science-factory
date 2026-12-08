@@ -9990,7 +9990,8 @@ def _selftest_059_texts(tmp: Path, check) -> None:
           "One work in a context of its own" in method and "The whole list in turn" in method and "**held**" in method and "**searched**" in method
           and "**seen**" in method and "written from the notes and the passages already kept of each work" in method and "sf.py" not in method and "uv run" not in method
           and "sf.py routine done read-the-works" in tools and "sf.py routine start read-the-works" in tools and "sf.py manuscript readings" in tools
-          and "does not lower how much the work counts as read" in tools)
+          and "does not lower how much the work counts as read" in tools
+          and "`read` is how much of the work's text was before you or the fetch tool" in method)  # the review's M4
     coord, writer, dff = text("agents", "coordinating", "agent.md"), text("agents", "writer", "agent.md"), text("agents", "writer", "skills", "draft-from-facts", "SKILL.md")
     check("0.59 texts: the coordinating agent asks the tool what is next and starts one writer for each item it hands out, never more, and records no "
           "word of a person; the writer is that reader, ends with the brief's command and records the scientist's word",
@@ -10060,12 +10061,12 @@ def _selftest_059_trial_release(tmp: Path, check) -> None:
     _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "r1", BESIDE_WORDS)))
     _git_commit(repo, "The Writer Agent")
     first = ["Published estimates of this gain divide on whether degraded readings were taken out before the gain was estimated. Okafor and Brandt "
-             "(2019) report a gain of 1.03 with those readings removed.",
+             "(2019) report a gain of 1.03 once those readings are removed.",
              "This design estimates the gain once, on one year not read until the analysis was fixed, and it can say how large the gain is there."]
     own = ["Published estimates of this gain divide on whether degraded readings were removed before it was estimated. Okafor and Brandt (2019) "
-           "report a gain of 1.03 with those readings removed.",
+           "report a gain of 1.03 with the degraded readings removed.",  # near the writer's sentences, none word for word (the review's L5)
            "This design estimates the gain once, on a year that was not read until the analysis was fixed. It can say how large the gain is on "
-           "those data, and it cannot say why the published values differ."]
+           "these data, and it cannot say why the published values differ."]
     md = (out / "draft.md").read_text()
     (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(first) + "\n", md, flags=re.S))
     _git_commit(repo, "Ada Scientist")
@@ -10096,7 +10097,8 @@ def _selftest_059_trial_release(tmp: Path, check) -> None:
           f"not the placeholder ({[f[:110] for f in flags if 'gave way' in f]})",
           any("the Introduction holds 2 paragraph(s) drafted from the readings" in f for f in flags)
           and all("gave way to the writer's \"Published estimates of such a gain" in f for f in flags if "gave way" in f)
-          and sum(1 for f in flags if "gave way" in f) == 2 and not any("For you to write" in f for f in flags if "gave way" in f))
+          and sum(1 for f in flags if "gave way" in f) == 1 and not any("For you to write" in f for f in flags if "gave way" in f)
+          and any("your 2 paragraphs (" in f and "and 1 more of the writer's paragraphs with it" in f for f in flags if "gave way" in f))  # the review's L4
 
 
 def _selftest_059_trial_counts(tmp: Path, check) -> None:
@@ -10226,47 +10228,6 @@ def _selftest_059_trial_join(tmp: Path, check) -> None:
 ROUND_059 += (_selftest_059_trial_join,)
 
 
-def _selftest_059_trial_figures(tmp: Path, check) -> None:
-    """The trial's fault E: a figure plan changed only in a label or in what a published value measures does not run a notebook variation
-    again once the tool has run it and found it writes its record; a variation never run again by the tool is still run."""
-    global RERUNS
-    RERUNS.clear()
-    REPRODUCED.clear()
-    study, out = _writer_study(tmp, git_repo=True)
-    nb = _variation_notebook(tmp, study)
-    subprocess.run(["uv", "run", "--no-config", "--no-project", str(nb / "made.py")], cwd=nb, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=300)
-    plan = copy_of(FIGURE_PLAN_GOOD)
-    plan["figures"][0]["sources"].append({"notebook": "the mean speedup", "fields": ["record.speedup"]})
-    f = tmp / "figure-plan-e.yaml"
-    f.write_text(yaml.safe_dump(plan, sort_keys=False))
-    first = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(f)))
-    reproduced = (Manuscript(out).last("figures.planned") or {}).get("data", {}).get("reproduced") or []
-    kept = sandbox.Prepared
-
-    class NoRun:  # a new command, in which nothing may run: the label alone changed
-        def __init__(self, *a, **k):
-            raise sandbox.Cannot("the self-test runs nothing here")
-    RERUNS.clear()
-    REPRODUCED.clear()
-    sandbox.Prepared = NoRun
-    try:
-        plan["figures"][0]["draw"]["panels"][0]["title"] = plan["figures"][0]["draw"]["panels"][0].get("title", "The gain") + ", as estimated"
-        f.write_text(yaml.safe_dump(plan, sort_keys=False))
-        second = _refusal(manuscript_figures, study, A(by="agent:writer", file=str(f)))
-        RERUNS.clear()
-        REPRODUCED.clear()
-        fresh = _refusal(notebook_variation, study, "the mean speedup")
-    finally:
-        sandbox.Prepared = kept
-        RERUNS.clear()
-        REPRODUCED.clear()
-    check("0.59 trial, fault E: once the tool has run a variation again and found it writes its record, a plan changed only in a label runs it not "
-          f"again; outside such a plan's record it is run as before ({fresh[:90]})" + (f" (said: {first[:160]} | {second[:200]})" if first or second else ""),
-          not first and len(reproduced) == 1 and not second and "was not run again" in fresh)
-
-
-ROUND_059 += (_selftest_059_trial_figures,)
-
 
 def _selftest_059_trial_referee(tmp: Path, check) -> None:
     """The trial's fault H: a row of the referee's table of works that names several works counts each of them, not once; a second report says
@@ -10289,3 +10250,91 @@ def _selftest_059_trial_referee(tmp: Path, check) -> None:
 
 
 ROUND_059 += (_selftest_059_trial_referee,)
+
+
+def _selftest_059_review(tmp: Path, check) -> None:
+    """The review of 0.59.0: H1, a Use of AI paragraph of the scientist's own written before the drafted sections is flagged with the sentence the
+    tool's statement would add, at the draft, the citation check and --check; M1, a section none of whose drafted paragraphs is left unedited
+    and unsaid loses its mark, an edited one included; M2, a paragraph said to stand is the scientist's in the merge, kept when the writer's
+    words leave it out."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    own_ai = "We wrote the Introduction and the Discussion ourselves; an AI agent drafted the other sections, which we checked."
+    old_ai = md.split("## Use of AI\n\n")[1].split("\n\n")[0]
+    (out / "draft.md").write_text(md.replace(old_ai, own_ai))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v2", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    try:
+        checked = check_paper_draft(study, out)
+    except Refused as r:
+        checked = str(r)
+    cflag = renew_ai_statement(study, out, Manuscript(out), "agent:writer", "selftest-model")[1] or ""  # what the citation check prints after its check
+    add = "the tool's own statement would add \"The writer agent drafted the Introduction and the Discussion from its reading notes"
+    check("0.59 review H1: the scientist's own Use of AI paragraph stands, and the draft, the citation check and --check each flag it with the sentence "
+          f"the tool's statement would add on the sections drafted from the readings" + (f" (said: {said[:160]})" if said else ""),
+          not said and own_ai in md and add in buf.getvalue() and add in checked and add in cflag)
+    _git_commit(repo, "The Writer Agent")
+    md = (out / "draft.md").read_text()
+    first = _section(md, "Introduction").split("\n\n")[1]
+    (out / "draft.md").write_text(md.replace(first, first.replace("Published estimates of such a gain divide", "Published estimates of this gain divide")))
+    _git_commit(repo, "Ada Scientist")
+    stood = _refusal(manuscript_stands, study, A(by="agent:writer", section="Introduction", told_by="Ada Scientist", in_words="The rest of the Introduction stands."))
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v3", READINGS_WORDS)))
+    md = (out / "draft.md").read_text()
+    check("0.59 review M1: a section with one drafted paragraph edited and the other said to stand loses its mark at the next draft, and a section "
+          "still holding a drafted paragraph keeps it" + (f" (said: {stood[:100]} {said[:160]})" if stood or said else ""),
+          not stood and not said and f"*{drafted_mark('Introduction')}*" not in md and f"*{drafted_mark('Discussion')}*" in md
+          and "Published estimates of this gain divide" in md)
+    _git_commit(repo, "The Writer Agent")
+    _refusal(manuscript_stands, study, A(by="agent:writer", section="Discussion", told_by="Ada Scientist", in_words="The Discussion stands as drafted."))
+    kept_intro = _section(md, "Introduction")
+    disc = _section(md, "Discussion")
+    SETTINGS_CLI[:] = ["outputs.paper_draft.draft_from_readings=false"]
+    try:
+        said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "v4", BESIDE_WORDS)))
+    finally:
+        SETTINGS_CLI[:] = []
+    md = (out / "draft.md").read_text()
+    check("0.59 review M2: paragraphs drafted from the readings and said to stand are the scientist's in the merge: with the setting off and the "
+          "writer's words without the two sections, they stay where they were" + (f" (said: {said[:200]})" if said else ""),
+          not said and "The present design estimates the gain once" in _section(md, "Introduction") and "Published estimates of this gain divide" in md
+          and "The estimate lies below the gain that Okafor and Brandt (2019) report" in _section(md, "Discussion")
+          and "For you to write: the Introduction" not in md and kept_intro and disc)
+
+
+def _selftest_059_review_l5(tmp: Path, check) -> None:
+    """The review of 0.59.0, L5: a sentence of a released paragraph that the writer copies word for word into its own stays the scientist's;
+    only the likeness rule is dropped for a released paragraph."""
+    repo = tmp / "repo"
+    repo.mkdir()
+    study, out = _routine_study(repo, git_repo=True)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l1", BESIDE_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    theirs = "Published estimates of such a gain divide on whether degraded readings were removed before it was estimated."
+    own = [theirs + " We ask which way our year falls.", "This design says how large the gain is on one unseen year, and no more than that."]
+    md = (out / "draft.md").read_text()
+    (out / "draft.md").write_text(re.sub(r"\*\[For you to write: the Introduction.*?(?=\n## 2 Data)", "\n\n".join(own) + "\n", md, flags=re.S))
+    _git_commit(repo, "Ada Scientist")
+    _read_all(tmp, study, out)
+    _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l2", READINGS_WORDS)))
+    _git_commit(repo, "The Writer Agent")
+    said = _refusal(cmd_paper_draft, study, A(by="agent:writer", no_compile=True, words=_paper_words(tmp, "l3", READINGS_WORDS),
+                                              rewrite_yours=[" ".join(x.split()[:9]) for x in own], told_by="Ada Scientist",
+                                              in_words="Yes, replace my Introduction with your draft from the readings."))
+    facts = yaml.safe_load((out / FACTS_FILE).read_text())
+    got = {p["text"][:40]: p for p in provenance_of(out, (out / "draft.md").read_text(), facts)["paragraphs"] if p["section"] == "Introduction"}
+    p1, p2 = got.get("Published estimates of such a gain divid") or {}, got.get("The present design estimates the gain on") or {}
+    check(f"0.59 review L5: the writer's paragraph that holds a sentence of the released paragraph word for word keeps that sentence as the scientist's "
+          f"({p1.get('origin')}, {p1.get('your_sentences')}), and one only like theirs is the writer's ({p2.get('origin')})" + (f" (said: {said[:200]})" if said else ""),
+          not said and p1.get("your_sentences") == [theirs] and p1.get("author") == "Ada Scientist" and p2.get("origin") == DRAFTED_FROM_READINGS)
+
+
+ROUND_059 += (_selftest_059_review, _selftest_059_review_l5)

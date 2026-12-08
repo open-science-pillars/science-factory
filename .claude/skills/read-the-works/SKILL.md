@@ -31,7 +31,7 @@ One note a work, short, in your own words:
 - **At most two short quotations**, exact, each with where it stands: the words a citing sentence will rest on. Choose them so that they carry the numbers and the halves the paper needs.
 - **Fair use**, one line each way: what the paper may say of it, and what it may not.
 - **The evidence header**, three things kept apart:
-  - **held**: what text you had. The full text as a file you keep, or a page read through a fetch tool (which hands the page to another model). Say "read in full" only of a text you name here; a reading through a fetch tool is said as that, however many questions you asked.
+  - **held**: what text you had. The full text as a file you keep, or a page read through a fetch tool (which hands the page to another model). `read` is how much of the work's text was before you or the fetch tool: the whole published text, read from a file you keep or put to the fetch tool, is the full text, and a part of it is an excerpt or the abstract. `held` says who read it, you from a file or another model through the fetch tool, and the paper says so.
   - **searched**: what you searched for across all of the held text, and how. For a file, the searches you ran by code (the words, the tool). Through a fetch tool, the questions you asked.
   - **seen**: the passages you saw yourself, each by where it stands.
 
