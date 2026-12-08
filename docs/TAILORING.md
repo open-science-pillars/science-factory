@@ -43,7 +43,7 @@ outputs:
     sections: [What this means for the regional budget]
 ```
 
-Below the floors (fewer than 120 words, or no caveat) it is refused.
+Below the floors (fewer than 120 words, or no caveat) it is refused. The tool's own lines (the scientist's own claim, a changed criterion, a line for each rival the plan names) are not counted against the words.
 
 ## Your library
 
@@ -141,4 +141,5 @@ The confirmed claim can start a question with `explore.py start --from-own-claim
 - **A voice made from your papers.** The writer follows one sample you name (`writing_sample`), not a voice built from your papers.
 - **A group library.** Your library stays on your machine; no library is shared by a group.
 - **Onboarding from your body of work.** Seeding takes one work at a time; finding all of your work (by ORCID or name, with its data, code and drafts) and driving studies from it is under design, not built.
+- **Rivals with rules of their own.** A rival predicts a range of one registered estimate, or is kept as words; a rival with its own rule over several quantities, and a plan that must show it can separate them (strong inference), needs rules over several quantities at once, which the tool does not have.
 - **A venue beyond plain, agu and erl, or a genre beyond `trend-detection-letter`**, is a change to the tools, not a setting.
