@@ -639,6 +639,7 @@ _part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the
 _part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journal, the briefs, the reading note's contract with its evidence header, the join
 _part("rivals")  # tools/parts/sf/rivals.py: rivals in the plan (0.60.0): their check, the table from the simulation study, a line each on the result page
 _part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words, the genre
+_part("validation")  # tools/parts/sf/validation.py: the validation design (0.61.0): a requirement with its source, or an estimate with none; one primary metric
 
 
 def cmd_attach(study: Study, a) -> None:

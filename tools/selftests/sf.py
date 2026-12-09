@@ -10699,7 +10699,7 @@ def _design_factory(tmp: Path, name: str, design=None, where: str = "factory") -
     fac = _settings_repo(tmp, name)
     body = copy_of(design or TRIAL_DESIGN)
     if where == "factory":
-        (fac / "designs").mkdir()
+        (fac / "designs").mkdir(exist_ok=True)
         (fac / "designs" / "trial.yaml").write_text(yaml.safe_dump(body, sort_keys=False))
     elif where == "group":
         _layer(fac.parent / "group-settings.yaml", {"designs": [{"name": "trial", **body}]})
@@ -10739,9 +10739,9 @@ def _selftest_061_plan(tmp: Path, check) -> None:
           check_plan(plain.plan(), plain) == [] and design_notes(plain.plan(), plain) == [])
     check("0.61 plan: a plan of the fixture design with its parts passes the plan check", problems() == "")
     check("0.61 plan: `design_parts` without `design` is refused", "it needs `design`" in problems(lambda p: p.pop("design")))
-    said = problems(lambda p: p.update(design="validation"))
+    said = problems(lambda p: p.update(design="no-such-design"))
     check(f"0.61 plan: an unknown design is refused with the list of known ones ({said[:140]})",
-          "`validation` is not a design this factory knows" in said and "the known designs are `trial` (the factory)" in said)
+          "`no-such-design` is not a design this factory knows" in said and "the known designs are `trial` (the factory)" in said)
     check("0.61 plan: a part the design does not have is refused, naming its parts",
           "`design_parts.version`: not a part of the design `trial` (its parts: product, reference, conditions, fixed_on)" in problems(
               lambda p: p["design_parts"].update(version="2")))
@@ -10885,3 +10885,118 @@ def _selftest_061_page(tmp: Path, check) -> None:
 
 
 ROUND_061 = (_selftest_061_plan, _selftest_061_layers, _selftest_061_request, _selftest_061_page)
+
+
+# ---- factory version 0.61.0, stage 2: the validation design --------------------------------------------------------------------------
+VALIDATION_PARTS = {"product": "The gain record, version 2.", "reference": "The reference record of the same gain.",
+                    "reference_uncertainty": ["the reference's stated error", "the spread between its two calibrations"],
+                    "match_up": "Each day of the product paired with the same day of the reference; days the reference flags are screened out.",
+                    "primary_metric": "the gain, product over reference", "other_metrics": ["the daily scatter"],
+                    "conditions": ["cold days", "warm days"], "tuned_on_reference": "No: the product was calibrated in the laboratory only.",
+                    "held_out_reference": "The days of the held-out window, never matched."}
+VALIDATION_CASES = ["kind", "known error", "Reference error", "representativeness"]
+
+
+def _validation_study(tmp: Path, name: str, kind: str = "estimate", parts=None, cases=None) -> Study:
+    """A study of the shipped validation design: an estimate on the rivals' toy, or a confirmatory plan on the gain toy."""
+    if kind == "estimate":
+        study = _rivals_study(tmp, name, rivals=False)
+        (study.d / "toy.py").write_text(DESIGN_TOY)
+    else:
+        study = _fresh(tmp, name)
+        (study.d / "toy.py").write_text(TOY.replace("POWER", "0.9").replace("TESTED", "None").replace(
+            '"computed_over": ["kind", "edge-low", "edge-high", "far"]',
+            '"computed_over": (json.loads((here / "cases.json").read_text()) if (here / "cases.json").exists() else ["kind"])'))
+    (study.d / "cases.json").write_text(json.dumps(VALIDATION_CASES if cases is None else cases))
+    plan = study.plan()
+    plan["design"] = "validation"
+    plan["design_parts"] = copy_of(VALIDATION_PARTS if parts is None else parts)
+    if kind != "estimate":
+        plan["design_parts"].update(requirement="The gain lies within 0.95 to 1.05 of the reference.", requirement_from="The maker's specification.")
+    study.plan_path.write_text(yaml.safe_dump(plan, sort_keys=False))
+    return study
+
+
+def _selftest_061_validation_plan(tmp: Path, check) -> None:
+    """The validation design (0.61.0), the plan check: it ships as a file of the factory and passes the validator; a plan of it states the
+    product, the reference and its uncertainty (each term), the match-up rule, one primary metric, the conditions, whether the product was
+    tuned on the reference and the reference held out; one that decides names its requirement and where it comes from, an estimate names
+    none, and the primary metric is not among the others."""
+    v = _validation_study(tmp, "vd-estimate")
+    known, _ = designs_known(v)
+    check("0.61 validation plan: the validation design ships in the factory, of the design's form",
+          known.get("validation", {}).get("from") == "factory" and common.design_problems(known["validation"]["body"]) == []
+          and not any("validation" in q for q in definition_tool().validate(FACTORY)[0]))
+    check("0.61 validation plan: a validation registered as an estimate, with every part but the requirement, passes", check_plan(v.plan(), v) == [])
+    c = _validation_study(tmp, "vd-decides", kind="confirmatory")
+    check("0.61 validation plan: a validation that decides, with its requirement and where it comes from, passes", check_plan(c.plan(), c) == [])
+
+    def said(study, change) -> str:
+        plan = study.plan()
+        change(plan)
+        return "; ".join(design_plan_problems(plan, study))
+    check("0.61 validation plan: the reference's uncertainty is refused when missing, and taken as a list of terms",
+          "`design_parts.reference_uncertainty`: missing" in said(v, lambda p: p["design_parts"].pop("reference_uncertainty"))
+          and "as a list" in said(v, lambda p: p["design_parts"].update(reference_uncertainty="the stated error")))
+    check("0.61 validation plan: the match-up rule, the primary metric, the conditions, the tuning and the reference held out are each refused when missing",
+          all(f"`design_parts.{k}`: missing" in said(v, lambda p, k=k: p["design_parts"].pop(k))
+              for k in ("match_up", "primary_metric", "conditions", "tuned_on_reference", "held_out_reference")))
+    check("0.61 validation plan: a validation that decides with no requirement, or no source for it, is refused, pointing to the estimate",
+          "a validation that decides names the requirement that counts as success" in said(c, lambda p: p["design_parts"].pop("requirement"))
+          and "(`study_kind: estimate`)" in said(c, lambda p: p["design_parts"].pop("requirement_from"))
+          and "names where the requirement comes from" in said(c, lambda p: p["design_parts"].pop("requirement_from")))
+    check("0.61 validation plan: a validation registered as an estimate that names a requirement is refused",
+          "registered as an estimate gives no verdict, so it names no requirement" in said(v, lambda p: p["design_parts"].update(requirement="within 1 percent")))
+    check("0.61 validation plan: the primary metric listed again among the others is refused (one primary, fixed first)",
+          "holds the primary metric again" in said(v, lambda p: p["design_parts"].update(other_metrics=["the daily scatter", "The gain,  product over reference"])))
+
+
+def _selftest_061_validation_record(tmp: Path, check) -> None:
+    """The validation design (0.61.0) before and after the registration: its three cases (a known error, the reference's error,
+    representativeness) refuse the request when one is missing; the request says which way the validation reads; the result page reads
+    the estimate with no verdict, or the primary rule's outcome as meets the requirement, does not meet it or cannot tell."""
+    for missing in ("known error", "Reference error", "representativeness"):
+        s = _validation_study(tmp, f"vd-no-{missing.split()[0].lower()}", cases=[c for c in VALIDATION_CASES if c != missing])
+        got = _tested_request(s)
+        check(f"0.61 validation record: a simulation study without the case \"{missing.lower()}\" refuses the request ({got[:90]})",
+              "the design `validation` needs its simulation study to hold these cases" in got and missing.lower() in got.lower())
+    v = _validation_study(tmp, "vd-est-request")
+    got = _tested_request(v)
+    sect = (v.d / "registration-request" / "EVIDENCE.md").read_text().split("## The study's design\n\n")[1].split("\n## ")[0] if not got else ""
+    check(f"0.61 validation record: the request of an estimate says plainly it has no requirement and so no verdict ({got[:90]})",
+          "**No requirement.** The plan names none, so this validation is an estimate with no verdict" in sect
+          and "- The reference's own uncertainty, each term of it (the reference is not the truth) (`reference_uncertainty`): the reference's stated error; "
+          "the spread between its two calibrations" in sect and "The simulation study holds the case \"reference error\"" in sect)
+    _to_registration(v)
+    cmd_unblind(v, A(test="held-out", by="agent:coordinating"))
+    line = estimate_sentence(v, v.plan(), v.events())
+    check("0.61 validation record: the result page of a validation with no requirement reads an estimate with no verdict, and says why",
+          line.endswith("; an estimate with no verdict: the plan names no requirement, so nothing is met or missed."))
+    c = _validation_study(tmp, "vd-dec-request", kind="confirmatory")
+    got = _tested_request(c)
+    text = (c.d / "registration-request" / "EVIDENCE.md").read_text() if not got else ""
+    check(f"0.61 validation record: the request of a validation that decides names its requirement and its source ({got[:90]})",
+          "**The requirement.** The gain lies within 0.95 to 1.05 of the reference. (from: The maker's specification.)" in text)
+    _to_registration(c)
+    cmd_unblind(c, A(test="held-out", by="agent:coordinating"))
+    outcome = (c.last("unblinding.finished")["data"].get("outcomes") or {}).get("r")
+    line = estimate_sentence(c, c.plan(), c.events())
+    words = {"supported": "meets the requirement", "refuted": "does not meet it", "inconclusive": "cannot tell"}
+    check(f"0.61 validation record: the result page gives the primary rule's outcome ({outcome}) in the design's words",
+          outcome in words and line.endswith(f"under the registered rule r: {words[outcome]}.")
+          and all(design_verdict_words(c, k) == w for k, w in words.items()))
+
+
+def _selftest_061_validation_texts(tmp: Path, check) -> None:
+    """The validation design (0.61.0) in the texts: the analyst's kinds of question name it, the plan template and the analyst's planning text
+    name designs, and the review's skill asks the design's three red-team questions."""
+    kinds = yaml.safe_load((FACTORY / "templates" / "kinds-of-question.yaml").read_text())["kinds"]
+    text = lambda rel: (FACTORY / rel).read_text()  # noqa: E731
+    check("0.61 validation texts: the kinds of question name the validation design where it fits",
+          any(k.get("design") == "validation" for k in kinds) and all(k.get("design") in (None, "validation") for k in kinds))
+    check("0.61 validation texts: the template and the analyst name the design; the review asks of the reference's uncertainty, the tuning and one metric",
+          "design: validation" in text("templates/analysis-plan.yaml") and "design: validation" in text("agents/analyst/agent.md")
+          and all(w in text("agents/review/skills/review-work/SKILL.md") for w in ("reference is not the truth", "tuned", "one primary metric")))
+
+
+ROUND_061 += (_selftest_061_validation_plan, _selftest_061_validation_record, _selftest_061_validation_texts)

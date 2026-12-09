@@ -1,0 +1,66 @@
+# A study design of this factory (factory version 0.61.0): a validation, a product or a method set against an independent reference.
+# The form is held in tools/common.py (`design_problems`); docs/TAILORING.md says how a plan names it and states its parts. The plan
+# states every part below before any match-up is made; tools/parts/sf/validation.py adds the checks no form can say: a plan that decides
+# names the requirement and where it comes from, an estimate names none, and the primary metric is one and is not among the others.
+# The reference is not the truth: its own uncertainty is a part, and the simulation study carries it as a case. The held-out data are
+# reference sites or periods never matched.
+description: "A product or a method set against an independent reference, with the match-up rule and the metric fixed first."
+study_kinds: [confirmatory, estimate]
+parts:
+  - id: product
+    asks: "the product or method checked, and its version"
+    missing: refused
+  - id: reference
+    asks: "the reference it is set against, and what the reference measures"
+    missing: refused
+  - id: reference_uncertainty
+    asks: "the reference's own uncertainty, each term of it (the reference is not the truth)"
+    form: list
+    missing: refused
+  - id: match_up
+    asks: "the match-up rule: how a product value is paired with a reference value in space and time, and what is screened out"
+    missing: refused
+  - id: primary_metric
+    asks: "the one primary metric, fixed before any match-up is made"
+    missing: refused
+  - id: other_metrics
+    asks: "the other metrics, reported beside the primary one and never in its place"
+    form: list
+    missing: flagged
+  - id: requirement
+    asks: "the requirement that counts as success, as a value of the primary metric"
+    missing: flagged
+  - id: requirement_from
+    asks: "where the requirement comes from (a mission document, a user's need, a published threshold)"
+    missing: flagged
+  - id: conditions
+    asks: "the conditions reported separately (settings, seasons, sources of the reference)"
+    form: list
+    missing: refused
+  - id: tuned_on_reference
+    asks: "whether the product was tuned, calibrated or chosen on any of the reference sites or periods, and which"
+    missing: refused
+  - id: held_out_reference
+    asks: "the reference sites or periods held out, never matched before the unblinding"
+    missing: refused
+cases:
+  - id: known error
+    asks: "a known error put into the product at the real match-up positions, which the design must find"
+    missing: refused
+  - id: reference error
+    asks: "the reference's own error put in, as its stated uncertainty says"
+    missing: refused
+  - id: representativeness
+    asks: "a point reference set against an area's value: the mismatch of scales put in"
+    missing: refused
+words:
+  name: "a validation"
+  request: >-
+    A validation sets a product against an independent reference whose own uncertainty is stated, with the match-up rule and one
+    primary metric fixed before any pair is made. With a requirement and where it comes from, the result reads meets the requirement,
+    does not meet it, or cannot tell. Without one it is an estimate with no verdict, which is what much validation honestly is.
+  result_page:
+    supported: "meets the requirement"
+    refuted: "does not meet it"
+    inconclusive: "cannot tell"
+    estimate: "an estimate with no verdict: the plan names no requirement, so nothing is met or missed"

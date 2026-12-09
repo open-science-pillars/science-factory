@@ -10,6 +10,11 @@
 
 DESIGN_PLAN_KEYS = ("design", "design_parts")
 DESIGN_FROM_WORDS = {"factory": "the factory", "group": "your group", "study": "the study"}
+# The checks a factory design needs beyond its parts' presence and form, by its name: each a function (plan, design) -> problems, set
+# by the part that ships with that design (tools/parts/sf/validation.py). A design of a group's has none: it is data only.
+DESIGN_CHECKS = {}
+DESIGN_REQUEST_LINES = {}
+DESIGN_NOT_ASKED = {}  # likewise, by name: (plan, design) -> the ids of flagged parts this plan rightly leaves out, which no note or line asks about  # likewise, by name: (plan, design) -> lines the request's section on the design shows after its paragraph
 
 
 def design_sha(body) -> str:
@@ -116,12 +121,19 @@ def design_plan_problems(plan: dict, study=None) -> list:
                 p.append(f"`design_parts.{pid}`: {x['asks']}, as {why}")
         elif x.get("missing") == "refused":
             p.append(f"`design_parts.{pid}`: missing; the design `{name}` asks for {str(x['asks']).rstrip('.')}, and a plan of it states it")
+    if d["from"] == "factory" and name in DESIGN_CHECKS:
+        p += DESIGN_CHECKS[name](plan, d)
     return p
 
 
+def not_asked(plan: dict, design: dict) -> set:
+    fn = DESIGN_NOT_ASKED.get(design["name"]) if design.get("from") == "factory" else None
+    return set(fn(plan, design)) if fn else set()
+
+
 def unstated_flagged(plan: dict, design: dict) -> list:
-    given = stated_parts(plan)
-    return [x for x in design_parts_of(design) if x.get("missing") == "flagged" and given.get(x.get("id")) is None]
+    given, skip = stated_parts(plan), not_asked(plan, design)
+    return [x for x in design_parts_of(design) if x.get("missing") == "flagged" and given.get(x.get("id")) is None and x.get("id") not in skip]
 
 
 def design_notes(plan: dict, study=None) -> list:
@@ -227,8 +239,12 @@ def design_in_words(plan: dict, rep: dict | None, study=None) -> list:
     w = design_words(d)
     out = [f"**{str(w.get('name', d['name']))[0].upper() + str(w.get('name', d['name']))[1:]}** (`{d['name']}`, from {DESIGN_FROM_WORDS.get(d['from'], d['from'])}, "
            f"`{d['file']}`). {' '.join(str(d['body'].get('description', '')).split())}", "", " ".join(str(w.get("request", "")).split()), ""]
-    given = stated_parts(plan)
+    if d["from"] == "factory" and d["name"] in DESIGN_REQUEST_LINES:
+        out += DESIGN_REQUEST_LINES[d["name"]](plan, d) + [""]
+    given, skip = stated_parts(plan), not_asked(plan, d)
     for x in design_parts_of(d):
+        if x.get("id") in skip and given.get(x.get("id")) is None:
+            continue
         v = given.get(x.get("id"))
         if v is not None:
             shown = "; ".join(map(str, v)) if isinstance(v, list) else " ".join(str(v).split())
