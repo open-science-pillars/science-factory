@@ -58,6 +58,14 @@ def _headings(v) -> bool:
     return isinstance(v, list) and all(isinstance(s, str) and s.strip() for s in v) and len(set(v)) == len(v)
 
 
+DESIGN_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # common.DESIGN_NAME; the self-test holds the two to the same pattern
+
+
+def _designs(v) -> bool:
+    names = [d.get("name") for d in v] if isinstance(v, list) and all(isinstance(d, dict) for d in v) else None
+    return names is not None and all(isinstance(n, str) and DESIGN_NAME.match(n) for n in names) and len(set(names)) == len(names)
+
+
 def _sample(v) -> bool:
     return v is None or (isinstance(v, str) and bool(v.strip()) and not v.startswith("/") and ".." not in v.split("/"))
 
@@ -102,6 +110,13 @@ KEYS = {
                                             "means": "the usual power, at least"},
     "criteria.coverage_when_true": {"kind": "science", "default": 0.90, "form": (_rate, "a rate between 0 and 1"), "floor": ("at least", 0.90),
                                     "means": "the usual interval coverage, at least"},
+    # factory version 0.61.0: the group's or the study's own study designs, each as a file of factory/designs/ is, with its `name`
+    # (tools/common.py, `design_problems`, holds the form; here only its outline). A plan that names one is checked against it, and
+    # the registration freezes that design with the plan; set only in a committed layer, so the machine that checks a request reads it too.
+    "designs": {"kind": "design", "default": [], "list": True, "form": (lambda v: _designs(v), "a list of designs, each a mapping with its `name` (lower "
+                                                                                       "case words joined by hyphens), each name once"),
+                "means": "the group's or the study's own study designs (docs/TAILORING.md): a plan names one as `design`, and its registration "
+                         "freezes it with the plan"},
     # the factory's own rules, shown so that a person sees what no setting moves
     "held_out.registered_before_unblinding": {"kind": "floor", "default": True,
                                               "means": "the plan is registered before its held-out data is unblinded"},
@@ -377,6 +392,16 @@ def resolve(factory, cli=()) -> dict:
             entry.update(value=set_by[0]["value"], layer=set_by[0]["layer"], file=set_by[0]["file"])
         else:
             entry.update(value=spec["default"], layer="default", file=None)
+        if spec["kind"] == "design":  # factory version 0.61.0: a design shapes the plan check, so it is read alike on every machine
+            for s in set_by:
+                if s["layer"] not in COMMITTED:
+                    problems.append(f"{where_set(s)}: `{key}` is set only in a committed layer ({GROUP_FILE} or hub.yaml's `settings` for the "
+                                    f"group, factory/{STUDY_FILE} for the study): the machine that checks a request to register reads the same design")
+            names = [d.get("name") for d in entry["value"] if isinstance(d, dict)]
+            twice = sorted({n for n in names if names.count(n) > 1})
+            if twice:
+                problems.append(f"`{key}`: the group and the study both give a design named " + ", ".join(f"`{n}`" for n in twice)
+                                + ": a name is given once")
         if key in fixed:
             for s in set_by:
                 if s["layer"] != "group":
@@ -559,7 +584,8 @@ def listing(resolved: dict) -> list:
     for k in keys:
         e = keys[k]
         mark = " [frozen at the registration]" if e["science"] else ""
-        lines.append(f"{k.ljust(width)} = {shown(e['value'])}   ({e['layer']}{', fixed by the group' if e['fixed'] else ''}){mark if e['layer'] != 'frozen at the registration' else ''}")
+        value = [d.get("name") for d in e["value"] if isinstance(d, dict)] if e["kind"] == "design" else e["value"]
+        lines.append(f"{k.ljust(width)} = {shown(value)}   ({e['layer']}{', fixed by the group' if e['fixed'] else ''}){mark if e['layer'] != 'frozen at the registration' else ''}")
     return lines
 
 
@@ -572,9 +598,10 @@ def why(resolved: dict, key: str) -> list:
         near = nearest(key)
         raise ValueError(f"`{key}` is not a setting" + (f"; did you mean `{near}`?" if near else "") + " (`sf.py settings` lists them all)")
     e = keys[key]
-    out = [f"{key} = {shown(e['value'])}", f"  set by: {layer_words(e)}", f"  means: {e['means']}"]
+    value = [d.get("name") for d in e["value"] if isinstance(d, dict)] if e["kind"] == "design" else e["value"]  # names, not bodies (0.61.0)
+    out = [f"{key} = {shown(value)}", f"  set by: {layer_words(e)}", f"  means: {e['means']}"]
     if e.get("items"):
-        out += [f"  item {shown(i['item'])}: from {i['layer']}" for i in e["items"]]
+        out += [f"  item {shown(i['item'].get('name') if isinstance(i['item'], dict) else i['item'])}: from {i['layer']}" for i in e["items"]]
     # every other layer that set it (the one in force is not among them): under a group's bound the value in force may come from a
     # layer below the group, stricter, and the group's own value is then the bound it keeps, not a value it overrides
     for s in [s for s in e.get("set_by", []) if s["layer"] != e["layer"]] if not e.get("items") else []:
@@ -589,7 +616,9 @@ def why(resolved: dict, key: str) -> list:
         out.append("  a floor: the factory's own rule, which no layer sets")
     if e.get("fixed"):
         out.append("  fixed by the group: no layer below the group sets it")
-    if e["science"]:
+    if e["kind"] == "design":
+        out.append("  a study's design: read by the plan that names it, and frozen with that plan at its registration")
+    elif e["science"]:
         out.append("  touches the science: frozen into the study's record at the registration, with its layer" if e["layer"] != "frozen at the registration"
                    else f"  touches the science: frozen at this study's registration; as the layers stand now it would be {shown(e.get('now'))}")
     else:

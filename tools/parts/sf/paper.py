@@ -754,6 +754,7 @@ def paper_facts(study: Study, plan: dict, ev: list, factory=None) -> dict:
         result["decision_rule"] = rule_in_words(plan)
         result["decision_rule_in_a_paper"] = rule_in_a_paper(plan)  # None when a condition names more than the estimate and its interval
     result["output"] = numbers_at(out_rec, d)
+    result["design"] = design_facts(study)  # 0.61.0: the registered design, its words for the verdict and the genre it suggests
     result["rivals"] = rival_facts(study, plan, ev)  # 0.60.0: each rival with the result page's line, which the paper repeats and never strengthens
     cites = paper_citations(study, plan)
     people, agents = who_did_what(study, factory)

@@ -399,7 +399,8 @@ VERDICT_WORDS = re.compile(r"\b(supported|supports the idea|refuted|refutes|inco
 # Every key the plan check accepts. A key outside these is refused, so a misspelled key cannot hide.
 PLAN_KEYS = ("study", "study_kind", "question", "quantity_estimated", "roots", "code", "data", "tests",
              "dry_runs", "rules", "estimates", "unblindings_allowed", "planned_handling", "independence", "what_this_can_show",
-             "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know", "rivals")
+             "overturn", "limitations", "scheduled_retest", "published", "headline", "model_may_already_know", "rivals",
+             "design", "design_parts")
 PLAN_NEEDS = {
     "study": "the study's id, such as STUDY-0002",
     "question": "one question, ending in a question mark",
@@ -641,6 +642,8 @@ _part("library")  # tools/parts/sf/library.py: the library, yours and the study'
 _part("writer")  # tools/parts/sf/writer.py: the writer: the manuscript log, the literature placed, the figure plan, provenance, the citation checks
 _part("routine")  # tools/parts/sf/routine.py: routines (0.59.0): a run's journal, the briefs, the reading note's contract with its evidence header, the join
 _part("rivals")  # tools/parts/sf/rivals.py: rivals in the plan (0.60.0): their check, the table from the simulation study, a line each on the result page
+_part("designs")  # tools/parts/sf/designs.py: study designs as data (0.61.0): the parts a plan states, the cases its simulation study holds, the words
+_part("validation")  # tools/parts/sf/validation.py: the validation design (0.61.0): a requirement with its source beside its rule, or an estimate with none; one primary
 
 
 def cmd_attach(study: Study, a) -> None:
@@ -671,7 +674,7 @@ def cmd_attach(study: Study, a) -> None:
         if not any(w in " ".join(text.split()) for w in (ESTIMATE_WORDS, ESTIMATE_WORDS_BEFORE)):
             raise Refused("this study is an estimate registered in advance, and its finding has to say so plainly. Put this sentence in the "
                           f"finding, word for word, and attach again: {ESTIMATE_WORDS}")
-        said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)})
+        said = sorted({m.group(1).lower() for m in VERDICT_WORDS.finditer(text)} | set(design_verdict_found(study, text)))  # the design's too (0.61.0)
         if said:
             raise Refused("this study is an estimate registered in advance, which gives no verdict, and its finding uses the words of one: "
                           + ", ".join(f"`{w}`" for w in said) + ". Report the estimate and its interval, and what they mean, without a "

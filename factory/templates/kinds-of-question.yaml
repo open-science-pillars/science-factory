@@ -14,6 +14,14 @@ kinds:
     simulation_study: ["the true value", "values right at the difference that matters, on both sides", "a value far from true", "the hard cases of the data"]
     held_out_data: ["the next window", "sites never unblinded", "a new release"]
     the_tool_today: "built for a gain between two records: the tool judges the rule, and the method, the test cases and their test script ship in methods/gain/ (gain.py, confront.py, test_cases.py, simulation_study.py). For any other equivalence the tool can judge the rule; the method, the test cases and their test script are yours to write"
+  - id: validation
+    design: validation              # factory/designs/validation.yaml: the plan names it and states its parts (docs/TAILORING.md)
+    people_say: ["how good is this product against the gauges", "does it meet its requirement", "how far off is the satellite from the ground"]
+    quantity_estimated: "one primary metric of the product against an independent reference (a bias, a residual trend, a scatter), with an interval"
+    rule: "with a requirement and its source: supported when the interval lies inside it (meets the requirement), refuted when wholly outside (does not meet it), else cannot tell; with none, an estimate with no verdict"
+    simulation_study: ["a known error put in at the real match-up positions", "the reference's own error, as its uncertainty says", "representativeness: a point against an area", "the pitfalls of the match-up rule"]
+    held_out_data: ["reference sites never matched", "reference periods never matched"]
+    the_tool_today: "the validation design: the plan check holds its parts and the request its cases; the method, the match-up and the simulation study are yours to write"
   - id: direction
     people_say: ["did it go up", "is A bigger than B"]
     quantity_estimated: "a signed difference with an interval"

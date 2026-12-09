@@ -99,6 +99,17 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
 #                                 #   wholly outside the range), or still standing. Left out, the registration request says that the
 #                                 #   plan names no rival.
 
+# design: validation              # for people, checked (factory version 0.61.0): the study's design, a file of factory/designs/ (the
+# design_parts:                   #   factory ships `validation`) or an item of `designs` in the group's or the study's settings
+#   product: "The altimetry product, version 5.1."   # (docs/TAILORING.md). Its parts, each by its id, are stated here: a part
+#   reference: "Monthly means at the matched gauges, with land motion from GNSS."   # the design refuses without is refused when
+#   reference_uncertainty: ["the GNSS rate's stated error", "half the spread between GNSS solutions"]   # missing, one it flags is
+#   match_up: "Cells within 1 degree of each gauge, averaged to months; flagged months screened out."   # asked of the person in
+#   primary_metric: "the residual trend over the matched gauges, mm per year"   # the request. A validation that decides (a plan
+#   conditions: [setting, GNSS solution]                 #   of kind confirmatory) also states `requirement` and `requirement_from`;
+#   tuned_on_reference: "No: the product is not adjusted to gauges."   # one with no requirement is an estimate with no verdict.
+#                                 #   Left out, no named design.
+
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...
 

@@ -406,7 +406,9 @@ def manifest_now(study: Study, plan: dict, ev: list, factory: Path, act: str) ->
            # what the registration freezes (factory version 0.52.0): the science settings of the request, carried with it and approved with it
            "settings": (frozen_settings(study) if act != "registration" else None) or science_settings(study, factory),
            # the study's library as it stands (factory version 0.53.0): what the plan cites and the works' roles, bound with the request
-           "library": library_sha(study)}
+           "library": library_sha(study),
+           # the study's design (factory version 0.61.0): its name, where it comes from and its checksum, bound with the request
+           "design": design_bound(study, plan, factory)}
     fresh = ((plan.get("data") or {}).get("held_out") or {}).get("held_out_data")
     if fresh is not None:  # the proposal and, for a random hold-out, its seed: a change to either after the request shows
         f = study.path(fresh)
@@ -443,6 +445,8 @@ def manifest_difference(asked: dict, now_: dict) -> list:
         elif key == "definition" and isinstance(a_, dict) and isinstance(b_, dict):
             out.append(f"the factory (the request binds version {a_.get('version')}, sha256 {str(a_.get('sha256'))[:16]}; "
                        f"here it is version {b_.get('version')}, sha256 {str(b_.get('sha256'))[:16]})")
+        elif key == "design":
+            out.append(f"the study's design (the request binds {design_said(a_)}; here it is {design_said(b_)})")
         elif isinstance(a_, dict) and isinstance(b_, dict):
             out += [f"{key}: {k}" for k in sorted(set(a_) | set(b_)) if a_.get(k) != b_.get(k)]
         else:
@@ -848,6 +852,7 @@ def registration_evidence(study: Study, a) -> dict:
     if rivals["problems"]:
         raise Refused("the simulation study's table of rivals is not for the plan's rivals as they stand: " + "; ".join(rivals["problems"][:4])
                       + ". A table that is not the plan's would mislead the people registering; run the simulation study again on the plan as it is")
+    design_cases = refuse_missing_cases(plan, known, study)  # factory version 0.61.0: a case the design needs, named in `computed_over`
     request = request_of(ev)
     if request:
         on_disk = sha_file(study.d / request["file"])
@@ -971,11 +976,14 @@ def registration_evidence(study: Study, a) -> dict:
             "held_out_data": {k: fresh[k] for k in ("file", "sha256", "kind", "seed_sha256", "revealed_seed", "to_be_drawn_at_the_registration")} if fresh else None,
             "figures": {f["file"]: f["sha256"] for f in figures}, **({"release": release} if release else {}),
             # every setting that touches the science, frozen into the record with the layer that set it (factory version 0.52.0)
-            "settings": science_settings(study, getattr(a, "factory", None))}
+            "settings": science_settings(study, getattr(a, "factory", None)),
+            # the study's design, frozen with the plan (factory version 0.61.0): the result page reads it from here
+            "design": design_record(study, plan, getattr(a, "factory", None))}
     for line in decisions_of:
         say(f"the exploratory study this study comes from, and its person's decision, asked now: {line}")
     data["decisions_of"] = decisions_of
-    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures, "rivals": rivals}
+    return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures, "rivals": rivals,
+            "design_cases": design_cases}
 
 
 def cannot_decide(plan: dict, r: dict, pe: dict, block: dict, study=None) -> str:
@@ -1061,6 +1069,8 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
+    designed = design_in_words(plan, got.get("design_cases"), study)  # 0.61.0: no section for a plan of no design
+    out += (["", "## The study's design", ""] + designed) if designed else []
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]

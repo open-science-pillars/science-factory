@@ -26,6 +26,8 @@ folder or file is called, and nothing inside a file can rename it):
   harnesses/<name>/harness.yaml       what starts an agent, and the models it can start
   runners/<name>.yaml                 where a job computes
   routines/<name>.yaml                the steps agents take between two acts of people, as data (factory version 0.59.0)
+  designs/<name>.yaml                 a study's design, as data: the parts a plan of it states, the cases its simulation
+                                      study holds, its words and the genre it suggests (factory version 0.61.0)
   scorers/<name>/scorer.md            one check the study tool works out from a study's log
   templates/, checkers.yaml, change-log.jsonl
   settings.yaml, settings.local.yaml  the study's settings, committed and personal (not bound with the tree)
@@ -39,7 +41,8 @@ The rules, by name (the name is printed with each broken rule):
               routine (routines/<name>.yaml) is steps in the order written,
               one of which may run once for each item of a list, a last one
               that may be a person's word, and its bounds, with no guard,
-              loop, vote or deeper level
+              loop, vote or deeper level; a design (designs/<name>.yaml)
+              has the form tools/common.py holds (`design_problems`)
   references  everything named resolves to a file: an agent's harness,
               model (one the harness lists; a concrete model, never a
               router and never `auto`) and runner; the coordinator; who
@@ -186,7 +189,7 @@ TOOL_FILES = ("_start.py", "check_factory.py", "check_roles.py", "common.py", "d
 TOOL_FILES += tuple(f"selftests/{t}" for t in TOOL_FILES if t not in ("_start.py", "common.py", "settings.py"))
 TOOL_FILES += ("vocabulary.yaml",)  # the one vocabulary: the renames of 0.51.0 and what the words rule refuses (check_words.py)
 # the parts of the two largest tools, each run in its tool's globals where it stood
-TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper", "library", "writer", "routine", "rivals")) + tuple(
+TOOL_FILES += tuple(f"parts/sf/{p}.py" for p in ("log", "plan", "steps", "release", "acts", "shared", "outputs", "paper", "library", "writer", "routine", "rivals", "designs", "validation")) + tuple(
     f"parts/explore/{p}.py" for p in ("dates", "analyses", "preliminary_result", "decision"))
 
 
@@ -526,7 +529,7 @@ def allowed_path(rel: str) -> bool:
         return True
     if top == "harnesses" and len(parts) >= 3:
         return True
-    if top in ("runners", common.ROUTINES_FOLDER) and len(parts) == 2 and rel.endswith(".yaml"):
+    if top in ("runners", common.ROUTINES_FOLDER, common.DESIGNS_FOLDER) and len(parts) == 2 and rel.endswith(".yaml"):
         return True
     if top == "scorers" and len(parts) == 3 and parts[2] in ("scorer.md", "phrases.yaml"):
         return True
@@ -543,7 +546,7 @@ def names_in(rel: str) -> list:
         return out
     if parts[0] == "skills" and len(parts) >= 2:
         return [parts[1]]
-    if parts[0] in ("runners", common.ROUTINES_FOLDER) and len(parts) == 2:
+    if parts[0] in ("runners", common.ROUTINES_FOLDER, common.DESIGNS_FOLDER) and len(parts) == 2:
         return [parts[1].removesuffix(".yaml")]
     return []
 
@@ -678,6 +681,21 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             elif isinstance(s.get("skill"), str) and f"skill:{s['skill']}" not in [str(x) for x in (agents[s["role"]] or {}).get("may_call") or []]:
                 bad("references", f"{rel}: the step `{s.get('id')}` names the skill `{s['skill']}`, which the role `{s['role']}` may not call "
                                   f"(its `may_call` lists no `skill:{s['skill']}`)")
+
+    # ---- designs (factory version 0.61.0): each file's form; a design is named by its path
+    for rel in rels:
+        if not re.fullmatch(common.DESIGNS_FOLDER + r"/[^/]+\.yaml", rel):
+            continue
+        try:
+            design = load_yaml((root / rel).read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError) as e:
+            nv.append(f"form: {rel} cannot be read ({e})")
+            continue
+        except yaml.YAMLError as e:
+            bad("form", f"{rel}: {' '.join(str(e).split())[:200]}")
+            continue
+        for q in common.design_problems(design, rel):
+            bad("form", q)
 
     # ---- references
     proc = spec.get("procedure") if isinstance(spec.get("procedure"), dict) else {}
@@ -879,8 +897,14 @@ def validate(root: Path, repository: Path | None = None) -> tuple:
             bad("acts", f"factory.yaml: `decision.answers` are the four the exploring tool takes, in order: {', '.join(DECISION_ANSWERS)}")
 
     # ---- the settings in layers (factory version 0.52.0): each layer's file against the schema, the group's fixes, the floors
-    for q in settings.resolve(root)["problems"]:
+    resolved_layers = settings.resolve(root)
+    for q in resolved_layers["problems"]:
         bad("settings", q)
+    # a group's or a study's own design (factory version 0.61.0, the review's L3): its form, whether or not a plan names it yet
+    for it in (resolved_layers["keys"].get(common.DESIGNS_KEY) or {}).get("items") or []:
+        d = it["item"]
+        for q in common.design_problems(d, f"the {it['layer']} layer's design `{d.get('name') if isinstance(d, dict) else d}`", named=True):
+            bad("settings", q)
 
     # ---- MCP servers: declared once, named by agents, pinned where a package, credentials from the environment only
     for q in mcp_problems(root, spec, agents):
@@ -1309,6 +1333,9 @@ def describe(root: Path) -> dict:
         except (OSError, yaml.YAMLError):
             got = None
         routines[f.name.removesuffix(".yaml")] = (got.get("bounds") if isinstance(got, dict) and isinstance(got.get("bounds"), dict) else {})
+    designs = {}  # factory version 0.61.0: each design by its checksum, so an added, removed or changed design is seen
+    for f in sorted((root / common.DESIGNS_FOLDER).glob("*.yaml")):
+        designs[f.name.removesuffix(".yaml")] = sha_bytes(f.read_bytes())
     return {"version": spec.get("version"), "schemaVersion": spec.get("schemaVersion"),
             "stages": {s.get("id"): s for s in proc.get("stages") or [] if isinstance(s, dict)},
             "stage_order": [s.get("id") for s in proc.get("stages") or [] if isinstance(s, dict)],
@@ -1318,6 +1345,7 @@ def describe(root: Path) -> dict:
                        for a, fm in agents_of(root).items()},
             "scorers": scorers,
             "routines": routines,
+            "designs": designs,
             "files": {rel: "+".join(entry_of(root, rel)[1:]) for rel in files_of(root)},
             "mcp_servers": spec.get("mcp_servers") if isinstance(spec.get("mcp_servers"), dict) else {},
             "checksum": tree_checksum(root)["sha256"]}
@@ -1400,6 +1428,11 @@ def summary(old: Path | None, new: Path) -> list:
         if a["routines"][name] != b["routines"][name]:
             first.append(f"TAKE NOTE: the routine `{name}`: its bounds were {json.dumps(a['routines'][name], sort_keys=True)} and are "
                          f"{json.dumps(b['routines'][name], sort_keys=True)}.")
+    added_removed("TAKE NOTE: the study design", a.get("designs") or {}, b.get("designs") or {}, first)  # factory version 0.61.0
+    for name in sorted(set(a.get("designs") or {}) & set(b.get("designs") or {})):
+        if a["designs"][name] != b["designs"][name]:
+            first.append(f"TAKE NOTE: the study design `{name}` is changed: what a plan of it must state, the cases its simulation study "
+                         "holds, or its words.")
     added_removed("The scorer", a["scorers"], b["scorers"], first)
     for name in sorted(set(a["scorers"]) & set(b["scorers"])):
         x, y = a["scorers"][name], b["scorers"][name]
