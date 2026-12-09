@@ -1,0 +1,28 @@
+# The forecast design (factory version 0.62.0): a forecast issued at the registration of its plan and scored when its observations exist.
+# Two shapes: one prediction with its interval, read against the forecast's interval and a named baseline's (the plan's rivals `forecast`
+# and `baseline`); or a set of forecasts scored by a skill score against a named baseline. What it needs beyond its parts' presence and
+# form (the forecast file bound by checksum, the scoring date, a hindcast refused) is tools/parts/sf/forecast.py. docs/TAILORING.md says how.
+description: "A forecast registered at its issue and scored once its observations exist: one prediction with its interval, or a set scored against a baseline."
+study_kinds: [confirmatory, estimate]
+parts:
+  - {id: shape, asks: "one prediction with its interval, or a set of forecasts scored by a skill score (`one prediction` or `a set`)", missing: refused}
+  - {id: forecast_file, asks: "the file that holds the forecast as issued, a path in the study bound with the code", missing: refused}
+  - {id: observed, asks: "what will be observed, and from which product", missing: refused}
+  - {id: product_version, asks: "which version of the product rules if a new one comes out before the scoring", missing: refused}
+  - {id: scoring_date, asks: "the first day the forecast may be scored, after the held-out window ends", form: date, missing: refused}
+  - {id: score, asks: "the score: inside the interval for one prediction, or the skill score for a set", missing: refused}
+  - {id: baseline, asks: "the baseline the forecast is scored against, such as persistence or climatology", missing: refused}
+cases:
+  - {id: baseline right, asks: "data simulated as the baseline predicts, so the forecast should not seem better", missing: flagged}
+  - {id: forecast right, asks: "data simulated as the forecast predicts, so the design can show it", missing: flagged}
+words:
+  name: "a forecast"
+  request: >-
+    A forecast is issued at this registration and scored only once its observations exist. Its file is bound now by its checksum, and
+    a forecast revised after its issue is a new study that cites this one. One prediction cannot show skill; a set of forecasts scored
+    against a baseline can.
+  result_page:
+    supported: "beats its baseline"
+    refuted: "does not beat its baseline"
+    inconclusive: "cannot be told from its baseline"
+    estimate: "a forecast scored as registered, with no verdict"

@@ -59,12 +59,13 @@ kinds:
     held_out_data: ["sites or years no method was tuned on"]
     the_tool_today: "for two methods the tool can judge the rule, and more than two needs rule families; the method, the test cases and their test script are yours to write"
   - id: forecast-skill
-    people_say: ["does it beat persistence", "does this predictor add skill"]
+    people_say: ["does it beat persistence", "does this predictor add skill", "will the forecast we issue now hold"]
+    design: forecast              # the plan names this design (factory/designs/forecast.yaml): one prediction with its interval, or a set scored against a baseline
     quantity_estimated: "a skill score against a named baseline at stated lead times"
     rule: "direction on skill minus baseline"
     simulation_study: ["red noise where persistence wins", "predictability put in at one lead time"]
     held_out_data: ["forecasts issued now and scored on months not yet observed"]
-    the_tool_today: "for one lead time the tool can judge the rule, and several lead times or regions at once need rule families; the method, the test cases and their test script are yours to write"
+    the_tool_today: "for one lead time the tool can judge the rule, and several lead times or regions at once need rule families; the forecast design issues the forecast at the registration, waits for its scoring date and refuses a hindcast; the method, the test cases and their test script are yours to write"
   - id: attribution
     people_say: ["which term is to blame", "is it the rating, the evaporation or seepage"]
     quantity_estimated: "none yet"

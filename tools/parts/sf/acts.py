@@ -853,6 +853,7 @@ def registration_evidence(study: Study, a) -> dict:
         raise Refused("the simulation study's table of rivals is not for the plan's rivals as they stand: " + "; ".join(rivals["problems"][:4])
                       + ". A table that is not the plan's would mislead the people registering; run the simulation study again on the plan as it is")
     design_cases = refuse_missing_cases(plan, known, study)  # factory version 0.61.0: a case the design needs, named in `computed_over`
+    forecast = forecast_at_registration(study, plan)  # factory version 0.62.0: a hindcast refused; the forecast file, its date and the day of issue
     request = request_of(ev)
     if request:
         on_disk = sha_file(study.d / request["file"])
@@ -969,6 +970,9 @@ def registration_evidence(study: Study, a) -> dict:
                                                        "matches them by meaning)"))
     for ln in same + [ln for ln in on_record if ln not in same][-20:]:
         say(("  SAME SUBJECT  " if ln in same else "  ") + json.dumps(ln, sort_keys=True))
+    if forecast:
+        say(f"the forecast, issued at this registration on {forecast['issued']}: {forecast['file']} (sha256 {str(forecast['sha256'])[:16]}), "
+            f"scored on or after {forecast['scoring_date']}")
     data = {"plan_sha": psha, "code": code, "output-records": bound, "after_unblinding": after_unblinding, "request": request,
             "uv_environments": environments,
             "definition": {k: definition[k] for k in ("path", "sha256", "files", "version", "models", "skills", "knowledge", "tools")},
@@ -978,12 +982,13 @@ def registration_evidence(study: Study, a) -> dict:
             # every setting that touches the science, frozen into the record with the layer that set it (factory version 0.52.0)
             "settings": science_settings(study, getattr(a, "factory", None)),
             # the study's design, frozen with the plan (factory version 0.61.0): the result page reads it from here
-            "design": design_record(study, plan, getattr(a, "factory", None))}
+            "design": design_record(study, plan, getattr(a, "factory", None)),
+            **({"forecast": forecast} if forecast else {})}
     for line in decisions_of:
         say(f"the exploratory study this study comes from, and its person's decision, asked now: {line}")
     data["decisions_of"] = decisions_of
     return {"plan": plan, "ev": ev, "lines": lines, "data": data, "shown": shown, "fresh": fresh, "figures": figures, "rivals": rivals,
-            "design_cases": design_cases}
+            "design_cases": design_cases, "forecast": forecast}
 
 
 def cannot_decide(plan: dict, r: dict, pe: dict, block: dict, study=None) -> str:
@@ -1069,7 +1074,7 @@ def registration_summary(study: Study, got: dict, factory: Path) -> list:
     out += ["", "## What is published", ""] + (published_in_words(plan, study) if plan.get("published") else [
         "The plan cites no published work (`published`), and nothing says whether any was searched for. Ask what is known before you approve."])
     out += ["", "## The rivals the plan names", ""] + rivals_in_words(plan, got.get("rivals"), study)
-    out += ["", "## The study's design", ""] + design_in_words(plan, got.get("design_cases"), study)
+    out += ["", "## The study's design", ""] + design_in_words(plan, got.get("design_cases"), study) + forecast_in_words(plan, got, study)
     out += ["", "## What would count for and against (the plan's rules)", ""] + ["    " + ln for ln in got["shown"]] + [""]
     out += ["## The settings that touch the science, frozen at the registration", ""] + frozen_in_words(d.get("settings")) + [""]
     out += ["## The held-out data that will check the idea, and why it was chosen", ""]
@@ -1759,6 +1764,7 @@ def start_unblinding(study: Study, plan: dict, test: str, by: str, f, factory=No
     registration = registrations[-1]
     if study.plan_sha() != registration["data"]["plan_sha"]:
         raise Refused("the analysis plan changed after the registration")
+    refuse_early_scoring(study, plan)  # a forecast (0.62.0): not before its scoring date, and only the forecast as issued
     registered_definition = registration["data"].get("definition") or {}
     here = definition_tool().tree_checksum(Path(factory or FACTORY).resolve())
     tools_here = definition_tool().tools_checksum(TOOL.parent)

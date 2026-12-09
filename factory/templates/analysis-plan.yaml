@@ -104,6 +104,19 @@ model_may_already_know: "The gauge's record is public, so the model may know rou
 #   product: "The altimetry product, version 5.1."   # by its id, are stated here: a part the design refuses without is refused
 #   conditions: [coastal, open ocean]                 #   when missing, one it flags is asked of the person in the request. Left
 #                                 #   out, the plan has no named design and is checked as before.
+# design: forecast                # the factory's forecast design (factory version 0.62.0): issued at the registration, scored once
+# design_parts:                   #   the observations exist. Its parts, every one refused when missing:
+#   shape: one prediction         #   `one prediction` (read against the rivals `forecast` and `baseline`, each with its interval as
+#                                 #   `predicts: {of, between}`) or `a set` (scored by a skill score against the baseline)
+#   forecast_file: "{study}/forecast.yaml"   # the forecast as issued, a file in the study named in `code`: bound by checksum at
+#                                 #   the registration; a forecast revised after it is a new study that cites this one
+#   observed: "Global mean surface temperature of 1992, from the product named below."
+#   product_version: "Version 5; a later version issued before the scoring does not replace it."
+#   scoring_date: "1993-03-01"    #   the first day it may be scored, after the held-out window ends; the unblinding is refused before
+#   score: "Whether the observation falls inside the forecast's interval, and inside the baseline's."
+#   baseline: "Persistence of the last year's value."
+#                                 #   A held-out window that has begun at the registration is a hindcast, refused there: test it as a
+#                                 #   later period instead. A scoring script run by `uv run` pins its dependencies or sets exclude-newer.
 
 roots:                            # optional: short names for folders outside the study, each a path
   lab: ../../../my-lab-repository #   relative to this study directory; use them as {lab}/...

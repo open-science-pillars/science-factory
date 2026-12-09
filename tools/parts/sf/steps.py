@@ -145,6 +145,8 @@ def cmd_check_plan(study: Study, a) -> None:
         print("plan check:", x)
     for x in design_notes(study.plan(), study):  # the design (0.61.0): a flagged part not stated, the cases its simulation study should name
         print("plan check:", x)
+    for x in forecast_notes(study.plan(), study):  # a forecast (0.62.0): a window already begun, a scoring script resolved on the day it runs
+        print("plan check:", x)
 
 
 def passed_names(passes=()) -> list:
